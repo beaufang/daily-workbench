@@ -1,0 +1,264 @@
+import { Plugin, PluginSettingTab, Notice, TFile, TFolder, getLanguage, moment, type App } from 'obsidian';
+import { HomeDataService } from './data-service';
+import { normalizePath } from './source';
+import { applyViewState, defaultSettings, legacyViewSnapshot, normalizeHistory, restoreSettings, sharedSettingsSnapshot, viewStateSnapshot, type HomeSettings, type LegacyViewSnapshot, type OpenHistory, type Target, type WorkbenchTheme } from './settings';
+import { obsidianStore } from './obsidian-store';
+import { HomeView, HOME_VIEW } from './home-view';
+import { AddModal } from './view/modals/task-add';
+import type { FeatureHost } from './feature-api';
+import { openSettings as openSettingsTab } from './feature-api';
+import { registerFeatures } from './features';
+import { renderHomeSettings } from './settings-view';
+import { WorkbenchService } from './workbench/service';
+import { mergeDiscovered, readLists, visibleLists, writeLists } from './workbench/lists';
+import { RecordService, type RecordEntry } from './record-service';
+import { DistillService } from './distill-service';
+import { msg, resolveLocale, type MessageKey, type ResolvedLocale } from './i18n';
+import { captureService } from './features/capture';
+import type { CaptureService } from './capture-service';
+import { registerWorkbenchIds } from './workbench/editor';
+import { RECORD_SIDEBAR_VIEW, RecordSidebarView } from './view/record-sidebar';
+import { RECORD_EDITOR_VIEW, RecordEditorView } from './view/record-editor-view';
+import { RECORD_STUDIO_VIEW, RecordStudioView } from './view/record-studio-view';
+import type { RecordStudioState } from './record-studio-state';
+import type { RecordSelection } from './view/record-input';
+import { RecordDrag } from './view/record-drag';
+import { recordEditState } from './record-edit-state';
+import { WorkbenchAgentGateway, type WorkbenchAgentApi } from './agent-gateway';
+
+const FOLLOW_OBSIDIAN_THEME='wb-follow-obsidian';
+
+export default class HomePlugin extends Plugin implements FeatureHost {
+ settings:HomeSettings=defaultSettings();data!:HomeDataService;
+ workbench!:WorkbenchService;capture!:CaptureService;records!:RecordService;distill!:DistillService;
+ agentApi!:WorkbenchAgentApi;
+ actions=new Map<string,{label:string;action:()=>unknown}>();
+ private dailyAction?:(date?:string)=>Promise<void>;
+ private settingsWriteTail:Promise<void>=Promise.resolve();
+ private historyWriteTail:Promise<void>=Promise.resolve();
+ private viewWriteTail:Promise<void>=Promise.resolve();
+ private pendingLegacyViews:LegacyViewSnapshot|'copied'|null=null;
+ private indexFingerprint='';
+ private readonly privacyListeners=new Set<(enabled:boolean)=>void>();
+ private readonly themeBodies=new Set<HTMLElement>();
+ recordDrag!:RecordDrag;
+ get recordPrivacy():boolean{return !!this.settings.recordPrivacy;}
+ onRecordPrivacy(listener:(enabled:boolean)=>void):()=>void{
+  this.privacyListeners.add(listener);
+  return ()=>this.privacyListeners.delete(listener);
+ }
+ setRecordPrivacy(next:boolean){
+  const enabled=!!next;
+  if(enabled){
+   const active=document.activeElement as HTMLElement|null;
+   if(active?.closest('.wb-record-input,.wb-capture-input,.wb-studio-input'))active.blur();
+  }
+  const changed=this.settings.recordPrivacy!==enabled;
+  this.settings.recordPrivacy=enabled;
+  for(const listener of this.privacyListeners)listener(enabled);
+  for(const leaf of this.app.workspace.getLeavesOfType(HOME_VIEW)){
+   if(leaf.view instanceof HomeView)leaf.view.syncPrivacyClass();
+  }
+  if(changed)void this.savePrefs();
+ }
+ resolvedLocale():ResolvedLocale{return resolveLocale(getLanguage?.()??moment.locale());}
+ t(key:MessageKey):string{return msg(this.resolvedLocale(),key);}
+ private currentIndexFingerprint(){return JSON.stringify({sections:this.settings.sections,dailySource:this.settings.dailySource});}
+ private registerTheme(){
+  const workspace=this.app.workspace;
+  const mainBody=workspace.containerEl.ownerDocument.body;
+  const add=(body:HTMLElement)=>{
+   this.themeBodies.add(body);
+   body.classList.toggle(FOLLOW_OBSIDIAN_THEME,mainBody.classList.contains(FOLLOW_OBSIDIAN_THEME));
+  };
+  add(mainBody);
+  workspace.iterateAllLeaves(leaf=>add(leaf.view.containerEl.ownerDocument.body));
+  this.syncTheme();
+  this.registerEvent(workspace.on('window-open',win=>add(win.doc.body)));
+  this.registerEvent(workspace.on('window-close',win=>this.themeBodies.delete(win.doc.body)));
+  this.register(()=>{for(const body of this.themeBodies)body.classList.remove(FOLLOW_OBSIDIAN_THEME);this.themeBodies.clear();});
+ }
+ private syncTheme(){
+  for(const body of this.themeBodies)body.classList.toggle(FOLLOW_OBSIDIAN_THEME,this.settings.theme==='obsidian');
+ }
+ async onload(){
+  const raw=await this.loadData() as Partial<HomeSettings>|null;
+  this.settings=restoreSettings(raw);
+  this.registerTheme();
+  this.indexFingerprint=this.currentIndexFingerprint();
+  const stored=await this.readHistory();
+  const legacy=!stored&&this.settings.history.length>0;
+  if(stored)this.settings.history=stored;
+  const viewState=await this.readViewState();
+  if(viewState)applyViewState(this.settings,viewState);
+  else this.pendingLegacyViews=legacyViewSnapshot(raw);
+  this.data=new HomeDataService(obsidianStore(this.app),this.settings);this.data.updateSettings(this.settings);
+  if(legacy){void this.persistHistory();void this.save();}
+  else if(stored&&Array.isArray(raw?.history))void this.save();
+  if(this.pendingLegacyViews)void this.savePrefs().catch(()=>new Notice('暂时无法完成视图偏好迁移。'));
+  this.capture=captureService(this);this.workbench=new WorkbenchService(this.data,this.capture,{id:()=>`wb-${crypto.randomUUID()}`,isDaily:(relative,format)=>relative.endsWith('.md')&&moment(relative.slice(0,-3),format,true).isValid()});
+  this.records=new RecordService(this.data,this.capture,{isDaily:(relative,format)=>relative.endsWith('.md')&&moment(relative.slice(0,-3),format,true).isValid(),date:(relative,format)=>{const parsed=moment(relative.replace(/\.md$/i,''),format,true);return parsed.isValid()?parsed.format('YYYY-MM-DD'):null;}});
+  this.distill=new DistillService(this.data,this.records,this.capture);
+  const agentGateway=new WorkbenchAgentGateway(this,async drafts=>{
+   (await this.agentHome()).openAgentTaskReview(drafts);
+  },async text=>{
+   await (await this.agentHome()).stageAgentRecord(text);
+  });
+  this.agentApi=agentGateway.api;
+  this.register(()=>agentGateway.dispose());
+  registerFeatures(this);this.registerView(HOME_VIEW,leaf=>new HomeView(leaf,this));
+  this.registerView(RECORD_SIDEBAR_VIEW,leaf=>new RecordSidebarView(leaf,this));
+  this.registerView(RECORD_EDITOR_VIEW,leaf=>new RecordEditorView(leaf,this));
+  this.registerView(RECORD_STUDIO_VIEW,leaf=>new RecordStudioView(leaf,this));this.recordDrag=new RecordDrag(this);
+  this.addCommand({id:'open-record-sidebar',name:'在右侧边栏打开记录框',callback:()=>void this.openRecordSidebar()});
+  this.addCommand({id:'open-record-studio',name:this.t('recordStudioOpen'),callback:()=>void this.openRecordStudio()});
+  this.addCommand({id:'toggle-record-privacy',name:'切换记录隐私模式',callback:()=>this.setRecordPrivacy(!this.recordPrivacy)});
+  this.addCommand({id:'open-home',name:'打开工作台',callback:()=>void this.openHome()});
+  this.addCommand({id:'add-task',name:'添加任务',callback:()=>void this.addTaskFromCommand()});
+  this.addCommand({id:'task-search',name:'搜索任务',callback:()=>void this.focusTask('search')});
+  this.addCommand({id:'tasks-due-today',name:'查看今天到期的任务',callback:()=>void this.focusTask('today')});
+  this.addCommand({id:'daily-review',name:'今日收口',callback:()=>void this.openDailyReview('daily')});
+  this.addCommand({id:'weekly-review',name:'本周复盘',callback:()=>void this.openDailyReview('weekly')});
+  this.addCommand({id:'task-triage',name:'整理静置任务',callback:()=>void this.openTaskTriage()});
+  this.addCommand({id:'record-review',name:'回顾历史记录',callback:()=>void this.openRecordReview()});
+  this.addCommand({id:'highlight-review',name:this.t('reviewHighlightCommand'),callback:()=>void this.openRecordReview('highlights')});
+  this.addCommand({id:'shortcuts',name:'查看工作台快捷键',callback:()=>void this.openShortcuts()});
+  this.addRibbonIcon('house','打开工作台',()=>void this.openHome());this.addSettingTab(new HomeSettingsTab(this.app,this));
+  this.registerEvent(this.app.vault.on('modify',file=>{if(this.data.allowed(file.path)){this.data.invalidate(file.path);this.workbench.markDirty(file.path);this.records.markDirty(file.path);this.refresh(file.path);}}));
+  this.registerEvent(this.app.vault.on('create',file=>{if(this.data.allowed(file.path)){this.data.invalidate(file.path);this.workbench.markDirty(file.path);this.records.markDirty(file.path);this.refresh(file.path);}}));
+  registerWorkbenchIds(this);
+  this.registerEvent(this.app.vault.on('rename',(file,oldPath)=>{this.data.onRename(oldPath,file.path);this.workbench.dropPath(oldPath);this.workbench.markDirty(file.path);this.records.dropPath(oldPath);this.records.markDirty(file.path);void this.save();}));
+  this.registerEvent(this.app.vault.on('delete',file=>{this.data.onDelete(file.path);this.workbench.dropPath(file.path);this.records.dropPath(file.path);void this.save();}));
+  this.registerEvent(this.app.workspace.on('file-open',file=>{if(file&&this.data.allowed(file.path)){this.data.recordOpen(file.path);void this.persistHistory();this.refresh();}}));
+  if(this.settings.openOnStartup)this.app.workspace.onLayoutReady(()=>void this.openHome());
+ }
+ async openHome(){let leaf=this.app.workspace.getLeavesOfType(HOME_VIEW)[0];if(!leaf){leaf=this.app.workspace.getLeaf('tab');await leaf.setViewState({type:HOME_VIEW,active:true});}await this.app.workspace.revealLeaf(leaf);}
+ private async agentHome(){
+  let leaf=this.app.workspace.getLeavesOfType(HOME_VIEW)[0];
+  if(!leaf){await this.openHome();leaf=this.app.workspace.getLeavesOfType(HOME_VIEW)[0];}
+  await leaf?.loadIfDeferred();
+  if(!(leaf?.view instanceof HomeView))throw Error('工作台还没有可以接收草稿的视图。');
+  return leaf.view;
+ }
+ async openRecordSidebar(){
+  let leaf=this.app.workspace.getLeavesOfType(RECORD_SIDEBAR_VIEW)[0];
+  if(!leaf){leaf=this.app.workspace.getRightLeaf(false)??this.app.workspace.getLeaf('tab');await leaf.setViewState({type:RECORD_SIDEBAR_VIEW,active:true});}
+  await this.app.workspace.revealLeaf(leaf);
+ }
+ async openRecordEditor(row:RecordEntry){
+  if(!this.data.allowed(row.path))return;
+  let leaf=this.app.workspace.getLeavesOfType(RECORD_EDITOR_VIEW).find(leaf=>{const state=recordEditState(leaf.view.getState());return state?.row.path===row.path&&state.row.version===row.version;});
+  if(!leaf){leaf=this.app.workspace.getRightLeaf(true)??this.app.workspace.getLeaf('tab');await leaf.setViewState({type:RECORD_EDITOR_VIEW,state:{row,text:row.text,attachments:[]},active:false});}
+  this.app.workspace.rightSplit.expand();await this.app.workspace.revealLeaf(leaf);
+ }
+ async openRecordStudio(initial?:Partial<RecordStudioState>,options?:{newTab?:boolean;selection?:RecordSelection|null}){
+  if(initial?.entry&&!this.data.allowed(initial.entry.path))return;
+  const leaves=this.app.workspace.getLeavesOfType(RECORD_STUDIO_VIEW);
+  let leaf=initial?.entry
+   ?leaves.find(item=>{const st=item.view.getState() as Partial<RecordStudioState>|undefined;return st?.entry?.path===initial.entry!.path&&st?.entry?.version===initial.entry!.version;})
+   :undefined;
+  const hasPayload=!!(initial?.entry||initial?.text?.trim()||initial?.attachments?.length||initial?.topic);
+  if(!leaf&&!options?.newTab){
+   if(hasPayload){
+    leaf=leaves.find(item=>{const st=item.view.getState() as Partial<RecordStudioState>|undefined;return !st?.entry&&!(st?.text||'').trim()&&!(st?.attachments?.length);});
+   }else{
+    leaf=leaves[0];
+   }
+  }
+  const state:RecordStudioState={
+   text:initial?.text??'',
+   attachments:initial?.attachments??[],
+   mode:initial?.mode??'continuous',
+   ...(initial?.topic?{topic:initial.topic}:{}),
+   ...(initial?.entry?{entry:initial.entry}:{}),
+   ...(initial?.preview?{preview:true}:{}),
+  };
+  if(!leaf){
+   leaf=this.app.workspace.getLeaf('tab');
+   await leaf.setViewState({type:RECORD_STUDIO_VIEW,state:{...state},active:true});
+  }
+  await leaf.loadIfDeferred();
+  if(leaf.view instanceof RecordStudioView&&hasPayload){
+   leaf.view.applyInitial(state,options?.selection);
+  }
+  await this.app.workspace.revealLeaf(leaf);
+ }
+ async openShortcuts(){await this.openHome();const leaf=this.app.workspace.getLeavesOfType(HOME_VIEW)[0];if(leaf?.view instanceof HomeView)leaf.view.openShortcuts();}
+ async openDailyReview(mode:'daily'|'weekly'='daily'){await this.openHome();const leaf=this.app.workspace.getLeavesOfType(HOME_VIEW)[0];if(leaf?.view instanceof HomeView)leaf.view.openDailyReview(mode);}
+ async openTaskTriage(){await this.openHome();const leaf=this.app.workspace.getLeavesOfType(HOME_VIEW)[0];if(leaf?.view instanceof HomeView)leaf.view.openTaskTriage();}
+ async openRecordReview(mode:'history'|'random'|'highlights'='random'){
+  await this.openHome();
+  const leaf=this.app.workspace.getLeavesOfType(HOME_VIEW)[0];
+  await leaf?.loadIfDeferred();
+  if(leaf?.view instanceof HomeView)await leaf.view.openRecordReview(mode);
+ }
+ async addTaskFromCommand(){
+  const lists=visibleLists(readLists(this.settings));
+  if(!lists.length){new Notice('还没有可用清单：请先在设置里显示或新建一个清单');return;}
+  new AddModal(this,lists[0].name,undefined,info=>{
+   for(const leaf of this.app.workspace.getLeavesOfType(HOME_VIEW)){const view=leaf.view;if(view instanceof HomeView)view.afterListedAdd(info);}
+  }).open();
+ }
+ async focusTask(kind:'search'|'today'){
+  await this.openHome();
+  for(const leaf of this.app.workspace.getLeavesOfType(HOME_VIEW)){if(leaf.view instanceof HomeView)void leaf.view.focusTask(kind);}
+ }
+ openSettings(){openSettingsTab(this.app,this.manifest.id);}
+ async openDaily(date?:string){if(this.dailyAction)await this.dailyAction(date);else new Notice('日记入口尚未配置');}
+ private historyFile(){return this.app.vault.configDir+'/plugins/'+this.manifest.id+'/history.json';}
+ private async readHistory():Promise<OpenHistory[]|null>{try{const file=this.historyFile();if(!await this.app.vault.adapter.exists(file))return null;return normalizeHistory(JSON.parse(await this.app.vault.adapter.read(file)));}catch{return null;}}
+ private persistHistory(){const snapshot=structuredClone(this.settings.history);const write=this.historyWriteTail.catch(()=>{}).then(()=>this.app.vault.adapter.write(this.historyFile(),JSON.stringify(snapshot)));this.historyWriteTail=write;return write;}
+ private viewStateFile(){return this.app.vault.configDir+'/plugins/'+this.manifest.id+'/view-state.json';}
+ private async readViewState(){try{const file=this.viewStateFile();if(!await this.app.vault.adapter.exists(file))return null;return JSON.parse(await this.app.vault.adapter.read(file));}catch{return null;}}
+ private persistSettings(cleanupOnly=false,theme?:WorkbenchTheme){
+  const snapshot=sharedSettingsSnapshot(this.settings);
+  const write=this.settingsWriteTail.catch(()=>{}).then(async()=>{
+   const pending=this.pendingLegacyViews;
+   if(cleanupOnly&&pending!=='copied')return;
+   const data=pending==='copied'?snapshot:{...snapshot,...pending};
+   data.theme=theme??this.settings.theme;
+   await this.saveData(data);
+   if(theme!==undefined){this.settings.theme=theme;this.syncTheme();}
+   if(pending==='copied')this.pendingLegacyViews=null;
+  });
+  this.settingsWriteTail=write;
+  return write;
+ }
+ setTheme(theme:WorkbenchTheme){return this.persistSettings(false,theme);}
+ async save(){const policyChanged=this.data.updateSettings(this.settings);const nextIndex=this.currentIndexFingerprint();const indexChanged=nextIndex!==this.indexFingerprint;if(policyChanged||indexChanged){this.indexFingerprint=nextIndex;this.workbench.resetIndex();this.records.resetIndex();}await this.persistSettings();void this.persistHistory();this.refresh();}
+ onunload(){this.recordDrag?.end();this.app.workspace.detachLeavesOfType(RECORD_SIDEBAR_VIEW);this.app.workspace.detachLeavesOfType(RECORD_EDITOR_VIEW);}
+ async savePrefs(){
+  const snapshot=viewStateSnapshot(this.settings);
+  const write=this.viewWriteTail.catch(()=>{}).then(async()=>{
+   await this.app.vault.adapter.write(this.viewStateFile(),JSON.stringify(snapshot));
+   if(this.pendingLegacyViews){
+    this.pendingLegacyViews='copied';
+    void this.persistSettings(true).catch(()=>new Notice('视图偏好已保存，旧字段将在下次保存时重试清理。'));
+   }
+  });
+  this.viewWriteTail=write;
+  return write;
+ }
+ syncDiscoveredLists(names:string[]){const lists=mergeDiscovered(this.settings,names);if(!lists)return;writeLists(this.settings,lists);void this.save();}
+ refresh(path?:string){for(const leaf of this.app.workspace.getLeavesOfType(HOME_VIEW)){if(leaf.view instanceof HomeView&&(path===undefined||leaf.view.affects(path)))void leaf.view.render();}}
+ registerAction(id:string,label:string,action:()=>unknown){this.actions.set(id,{label,action});}
+ registerCommand(id:string,name:string,callback:()=>unknown){this.addCommand({id,name,callback:()=>void callback()});}
+ registerDaily(action:(date?:string)=>Promise<void>){this.dailyAction=action;}
+ button(parent:HTMLElement,label:string,action:()=>unknown){const el=document.createElement('button');el.type='button';el.textContent=label;el.addEventListener('click',()=>{try{void Promise.resolve(action()).catch(()=>new Notice('操作失败，请检查来源或依赖。'));}catch{new Notice('操作失败，请检查来源或依赖。');}});parent.append(el);return el;}
+ text(parent:HTMLElement,text:string,className?:string){const el=document.createElement('p');el.textContent=text;if(className)el.className=className;parent.append(el);return el;}
+ async openTarget(target:Target){
+  if(target.kind==='daily'){await this.openDaily();return;}
+  if(target.kind==='url'){if(/^https?:\/\//i.test(target.path))window.open(target.path,'_blank','noopener');else new Notice('仅支持 http 或 https 网址');return;}
+  if(target.kind==='command'){const commands=(this.app as App&{commands:{commands:Record<string,unknown>;executeCommandById(id:string):boolean}}).commands;if(commands.commands[target.path])commands.executeCommandById(target.path);else new Notice('依赖命令不可用');return;}
+  if(!this.data.allowed(target.path)){new Notice('来源不可用');return;}
+  if(target.kind==='folder'){const folder=this.app.vault.getAbstractFileByPath(normalizePath(target.path)!);const explorer=this.app.workspace.getLeavesOfType('file-explorer')[0];const view=explorer?.view as unknown as {revealInFolder?:(folder:TFolder)=>void};if(folder instanceof TFolder&&view?.revealInFolder){view.revealInFolder(folder);await this.app.workspace.revealLeaf(explorer);}else new Notice('文件夹入口不可用，请在文件列表中打开安全目录。');return;}
+  let path=normalizePath(target.path)!;let file=this.app.vault.getAbstractFileByPath(path);
+  if(!(file instanceof TFile)){try{const recovered=await this.data.reopenPath(path);if(recovered&&recovered!==path){path=recovered;file=this.app.vault.getAbstractFileByPath(path);}}catch{}}
+  if(!(file instanceof TFile)){new Notice('来源失效');return;}
+  const leaf=this.app.workspace.getLeaf(false);if(target.line!==undefined)await leaf.openFile(file,{eState:{line:target.line}});else await this.app.workspace.openLinkText(path+(target.heading?'#'+target.heading:''),'',false);
+ }
+}
+class HomeSettingsTab extends PluginSettingTab {
+ constructor(app:App,readonly plugin:HomePlugin){super(app,plugin);}
+ display(){renderHomeSettings(this.containerEl,this.plugin,()=>this.display());}
+}

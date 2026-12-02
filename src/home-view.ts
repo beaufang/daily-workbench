@@ -1,0 +1,763 @@
+import { ItemView, setTooltip, type ViewStateResult, type WorkspaceLeaf } from 'obsidian';
+import type HomePlugin from './main';
+import type { Domain, RecordRange } from './settings';
+import type { BoardGroup } from './task-view-settings';
+import type { WorkbenchRecord, WorkbenchSnapshot } from './workbench/parse';
+import { dailyTaskSummary, viewKey, type TaskScope } from './workbench/query';
+import { calendarDate, localCalendar } from './capture-service';
+import type { RecordEntry, RecordSnapshot } from './record-service';
+import { progressAlias, RelatedRecordIndex } from './related-records';
+import { button, errorText, icon, modKey, node } from './view/dom';
+import { syncPrivacyButton } from './view/record-compose-parts';
+import { AddModal, type TaskDraft } from './view/modals/task-add';
+import { ShortcutsModal } from './view/modals/shortcuts';
+import { DailyReviewModal } from './view/modals/daily-review';
+import { TaskTriageModal } from './view/modals/task-triage';
+import { AgentTaskReviewModal } from './view/modals/agent-drafts';
+import { coreDailyConfig } from './features/capture';
+import { openSettings as openObsidianSettings } from './feature-api';
+import { readLists, visibleLists } from './workbench/lists';
+import type { AgentTaskDraft } from './agent-gateway';
+import { DailyPicker } from './view/daily-picker';
+import { ViewSession, type UndoDeletion } from './view/session';
+import { RecordsPane, recordErrorText } from './view/records-pane';
+import { TasksPane } from './view/tasks-pane';
+import { RenderQueue } from './view/render-queue';
+import { type FlashTone } from './view/flash';
+import { DEFAULT_SPLIT, MODES, MODE_LABELS, clampSplit, normalizeLayout, type WorkbenchLayout, type WorkspaceMode } from './workbench/layout';
+
+export const HOME_VIEW='obsidian-home';
+export type RenderTarget='shell'|'top'|'records'|'tasks';
+const NARROW_WIDTH=920;
+const DAY_CHECK_MS=300000;
+
+function sameRecords(a:readonly RecordEntry[],b:readonly RecordEntry[]){
+ return a.length===b.length&&a.every((row,i)=>row===b[i]||(row.path===b[i].path&&row.version===b[i].version&&row.line===b[i].line&&row.date===b[i].date&&row.ambiguous===b[i].ambiguous));
+}
+
+function formatTopDate(now:Date){
+ const weekday='周'+'日一二三四五六'[now.getDay()];
+ return (now.getMonth()+1)+'月'+now.getDate()+'日 '+weekday;
+}
+
+export class HomeView extends ItemView {
+ private layoutTimer?:number;private dragCleanup?:()=>void;private dayKey?:string;
+ private liveEl?:HTMLElement;private announceTimer?:number;
+ private toastWrap?:HTMLElement;
+ private readonly renders=new RenderQueue(current=>this.renderOnce(current));
+ private dirtyTargets=new Set<RenderTarget>();
+ private searchTargets=new Set<'records'|'tasks'>();
+ private shellPage?:HTMLElement;private shellTop?:HTMLElement;private shellStudio?:HTMLElement;
+ private shellOnboarding?:HTMLElement;private shellNarrow?:HTMLElement;
+ private shellRecCol?:HTMLElement;private shellTaskCol?:HTMLElement;private shellHandle?:HTMLElement;
+ private lastRecordDate?:string;private relatedItems?:RecordEntry[];
+ private viewId=crypto.randomUUID();
+ private readonly dailyPicker=new DailyPicker();
+ private searchTimer?:number;private lastSearch:Partial<Record<'tasks'|'records',string>>={};private composing=0;private composingEl?:EventTarget|null;private searchHold=false;
+ private readonly session=new ViewSession();
+ private readonly records:RecordsPane;
+ private readonly tasks:TasksPane;
+ private relatedRecords?:RelatedRecordIndex;
+ private dailyReview?:DailyReviewModal;
+ private taskTriage?:TaskTriageModal;
+ private agentTasks?:AgentTaskReviewModal;
+ private narrow=false;private narrowTab:'records'|'tasks'='records';private resizeObserver?:ResizeObserver;
+ constructor(leaf:WorkspaceLeaf,readonly plugin:HomePlugin){
+  super(leaf);
+  this.session.setAnnouncer(message=>this.announce(message));
+  this.session.attachMessage((text,tone)=>this.paintToast(text,tone));
+  this.tasks=new TasksPane(plugin,this.session,{
+   contentEl:this.contentEl,viewId:this.viewId,
+   render:()=>this.render(['top','tasks']),scheduleSearchRender:()=>this.scheduleSearchRender('tasks'),
+   switchView:(scope,focus)=>this.switchView(scope,focus),addTask:draft=>this.addTask(draft),
+   openTagSearch:tag=>this.openTagSearch(tag),
+   logProgress:row=>this.logProgress(row),
+   renderRelatedRecords:(host,row,open)=>{if(this.relatedRecords)this.records.renderTaskRecords(host,this.relatedRecords.forTask(row),open);},
+   revealRecord:row=>this.revealRecord(row),
+   getBoardGroup:()=>this.ensureLayout().boardGroup,
+   setBoardGroup:group=>this.setBoardGroup(group),
+   isWideTasks:()=>this.ensureLayout().mode==='tasks',
+   toggleWideTasks:()=>this.setMode(this.ensureLayout().mode==='tasks'?'dual':'tasks'),
+   openTriage:()=>this.openTaskTriage(),
+   activeRecordDate:()=>this.activeRecordDate(),
+   promoteRecordDrop:(recordId,overrides)=>this.promoteRecordDrop(recordId,overrides),
+   notify:(text,tone)=>this.notify(text,tone)
+  });
+  this.records=new RecordsPane(plugin,this.session,{
+   contentEl:this.contentEl,render:()=>this.renderRecordsTrigger(),scheduleSearchRender:()=>this.scheduleSearchRender('records'),
+   rowArrow:(event,controls)=>this.rowArrow(event,controls),openTagSearch:tag=>this.openTagSearch(tag),
+   addTask:draft=>this.addTask(draft),promoteToTask:input=>this.promoteToTask(input),
+   rescheduleTaskById:(id,due)=>this.rescheduleTaskById(id,due),
+   notify:(text,tone)=>this.notify(text,tone)
+  });
+ }
+ get pendingFocus(){return this.session.pendingFocus;}
+ get renderQueued(){return this.renders.pending;}
+ set pendingFocus(key:string|undefined){this.session.pendingFocus=key;}
+ get message(){return this.session.message;}
+ set message(value:string){this.session.message=value;}
+ get rowError(){return this.session.rowError;}
+ set rowError(value:{id:string;text:string}|undefined){this.session.rowError=value;}
+ get selecting(){return this.session.selecting;}
+ set selecting(value:Set<string>|undefined){this.session.selecting=value;}
+ get selectAnchor(){return this.session.selectAnchor;}
+ set selectAnchor(value:string|undefined){this.session.selectAnchor=value;}
+ get clipboard(){return this.session.clipboard;}
+ set clipboard(value:{id:string;name:string;path:string}|undefined){this.session.clipboard=value;}
+ get gate(){return this.session.gate;}
+ set gate(value:{id:string;kind:'confirm'|'offer'}|undefined){this.session.gate=value;}
+ get echo(){return this.session.echo;}
+ set echo(value:{key:string;index:number;text:string}|undefined){this.session.echo=value;}
+ get undoAction(){return this.session.undoAction;}
+ set undoAction(value:{label:string;run:()=>Promise<unknown>}|undefined){this.session.undoAction=value;}
+ get recordUndo(){return this.session.recordUndo;}
+ set recordUndo(value:UndoDeletion|undefined){this.session.recordUndo=value;}
+ get collapsedSteps(){return this.session.collapsedSteps;}
+ set collapsedSteps(value:Set<string>){this.session.collapsedSteps=value;}
+ get stepAdd(){return this.session.stepAdd;}
+ set stepAdd(value:string|undefined){this.session.stepAdd=value;}
+ get quickError(){return this.session.quickError;}
+ set quickError(value:string|undefined){this.session.quickError=value;}
+ get recordText(){return this.records.recordText;}
+ set recordText(value:string){this.records.recordText=value;}
+ get recordRange(){return this.records.recordRange;}
+ set recordRange(value:RecordRange){this.records.recordRange=value;}
+ get recordLimit(){return this.records.recordLimit;}
+ set recordLimit(value:number){this.records.recordLimit=value;}
+ get recordMessage(){return this.records.recordMessage;}
+ set recordMessage(value:string){this.records.recordMessage=value;}
+ get expandedRecords(){return this.records.expandedRecords;}
+ get taskScope(){return this.tasks.taskScope;}
+ set taskScope(value:TaskScope){this.tasks.applyScope(value);}
+ get taskViews(){return this.tasks.taskViews;}
+ get filtersOpen(){return this.tasks.filtersOpen;}
+ set filtersOpen(value:Record<string,boolean|undefined>){this.tasks.filtersOpen=value;}
+ get searchOpen(){return this.tasks.searchOpen;}
+ set searchOpen(value:Record<string,boolean|undefined>){this.tasks.searchOpen=value;}
+ get mode():WorkspaceMode{return this.ensureLayout().mode;}
+ set mode(value:WorkspaceMode){this.setMode(value);}
+ get boardGroup():BoardGroup{return this.ensureLayout().boardGroup;}
+ set boardGroup(value:BoardGroup){this.setBoardGroup(value);}
+ taskView(key:string){return this.tasks.taskView(key);}
+ getState(){return {capture:this.records.captureState()};}
+ async setState(state:unknown,result:ViewStateResult){if(state&&typeof state==='object'&&'capture' in state)await this.records.restoreCaptureState(state.capture);await super.setState(state as Record<string,unknown>,result);}
+ getViewType(){return HOME_VIEW;}
+ getDisplayText(){return '工作台';}
+ getIcon(){return 'house';}
+ private ensureLayout(){return this.plugin.settings.layout??=normalizeLayout(undefined);}
+ private persistLayout(){window.clearTimeout(this.layoutTimer);this.layoutTimer=undefined;void this.plugin.savePrefs();}
+ private scheduleLayoutSave(){window.clearTimeout(this.layoutTimer);this.layoutTimer=window.setTimeout(()=>{this.layoutTimer=undefined;void this.plugin.savePrefs();},300);}
+ private onCompositionStart=(event:CompositionEvent)=>{this.composing++;this.composingEl=event.target;};
+ private onCompositionEnd=()=>{this.composingEl=undefined;this.composing=Math.max(0,this.composing-1);if(!this.composing&&this.searchHold){this.searchHold=false;this.scheduleSearchRender();}};
+ openTagSearch(tag:string){this.records.openTagSearch(tag);}
+ openShortcuts(){new ShortcutsModal(this.app).open();}
+ rowArrow(event:KeyboardEvent,controls:()=>HTMLElement[]){this.tasks.rowArrow(event,controls);}
+ notify(text:string,tone:FlashTone='ok'){this.session.flash(text,tone,undefined,false);}
+ private setMode(next:WorkspaceMode){
+  const layout=this.ensureLayout();if(layout.mode===next)return;
+  layout.mode=next;if(next==='records'||next==='tasks')this.narrowTab=next;
+  this.session.pendingFocus='mode-'+next;this.persistLayout();void this.render(['shell','top']);
+ }
+ private setBoardGroup(next:BoardGroup){
+  const layout=this.ensureLayout();if(layout.boardGroup===next)return;
+  layout.boardGroup=next;this.session.pendingFocus='board-group-'+next;this.persistLayout();void this.render(['tasks']);
+ }
+ private async promoteToTask(input:{title:string;note:string;source:string;focused?:boolean;list?:string;due?:string}){
+  const target=input.list||this.tasks.addDestination;
+  try{
+   const focused=input.focused===undefined?this.tasks.addingFocused:input.focused;
+   const added=await this.plugin.workbench.add(target,{title:input.title||'来自记录的任务',note:input.note,due:input.due,focused});
+   this.tasks.highlightAdded(added.id);
+   if(this.narrow)this.narrowTab='tasks';
+   else if(this.ensureLayout().mode==='records')this.ensureLayout().mode='dual';
+   this.session.undoAction={label:'撤销',run:added.undo};
+   this.session.flash('已转为任务到「'+target+'」','ok',undefined,true);
+   this.session.announce('已转为任务到「'+target+'」，可按 '+modKey()+'+Z 撤销');
+   await this.render();
+   return true;
+  }catch(error){this.notify('转为任务失败：'+errorText(error),'error');return false;}
+ }
+ private async promoteRecordDrop(recordId:string,overrides?:{list?:string;due?:string}){
+  const row=this.records.findRecordById(recordId);
+  if(!row)return;
+  try{
+   const citation=await this.plugin.records.citation(row);
+   const title=this.plugin.data.sanitize(row.text,row.path).text.split('\n').map(l=>l.trim()).find(Boolean)||'来自记录的任务';
+   await this.promoteToTask({title:title.slice(0,80),note:'来源：'+citation.link,source:row.date+' '+row.time.slice(0,5),list:overrides?.list,due:overrides?.due});
+  }catch(error){this.notify(errorText(error),'error');}
+ }
+ private async rescheduleTaskById(id:string,due:string){
+  const row=this.tasks.rowIndex.get(id);
+  if(!row||row.problem)return;
+  await this.tasks.applyDue(row,due);
+ }
+ async onOpen(){
+  this.renders.open();this.records.restoreRecordView();
+  const live=node('div',this.containerEl,'wb-live');live.setAttribute('role','status');live.setAttribute('aria-live','polite');live.setAttribute('aria-atomic','true');this.liveEl=live;
+  this.contentEl.addEventListener('keydown',this.viewKeys,true);
+  this.contentEl.addEventListener('compositionstart',this.onCompositionStart,true);
+  this.contentEl.addEventListener('compositionend',this.onCompositionEnd,true);
+  this.watchWidth();this.registerInterval(window.setInterval(()=>this.checkDay(),DAY_CHECK_MS));
+  await this.render();
+ }
+ private announce(message:string){const live=this.liveEl;if(!live)return;window.clearTimeout(this.announceTimer);live.textContent='';this.announceTimer=window.setTimeout(()=>{this.announceTimer=undefined;if(this.liveEl===live)live.textContent=message;},40);}
+ private runLatestUndo(){
+  const entry=this.session.peekUndo();
+  if(!entry)return false;
+  if(entry.kind==='records')void this.records.runRecordUndo();
+  else void this.tasks.runUndo();
+  return true;
+ }
+ private paintToast(text:string,tone:FlashTone){
+  if(!text){this.toastWrap?.remove();this.toastWrap=undefined;return;}
+  const shown=this.plugin.recordPrivacy?this.maskToastText(text):text;
+  const wrap=this.toastWrap?.isConnected?this.toastWrap:node('div',this.containerEl,'wb-toast-wrap');
+  this.toastWrap=wrap;wrap.replaceChildren();
+  const pill=node('div',wrap,'wb-toast is-visible'+(tone==='error'?' is-error':''));pill.setAttribute('role','status');
+  pill.addEventListener('mouseenter',()=>this.session.pauseMessage());
+  pill.addEventListener('mouseleave',()=>this.session.resumeMessage());
+  pill.addEventListener('focusin',()=>this.session.pauseMessage());
+  pill.addEventListener('focusout',()=>this.session.resumeMessage());
+  icon(pill,tone==='error'?'alert-circle':'check-circle-2');
+  setTooltip(node('span',pill,'wb-toast-text',shown),shown);
+  if(this.session.undoVisible&&this.session.hasUndo){
+   const undoBtn=button(pill,'撤销',()=>{this.runLatestUndo();},'wb-toast-undo');
+   undoBtn.setAttribute('aria-label','撤销最近一次操作');
+  }
+  const close=button(pill,'',()=>{this.session.message='';},'wb-toast-close');icon(close,'x');close.setAttribute('aria-label','关闭提示');
+ }
+ private maskToastText(text:string):string{
+  if(text.startsWith('已沉淀到 '))return '已沉淀到笔记';
+  if(text.startsWith('已合成到 '))return '已合成笔记';
+  if(text.startsWith('已保存筛选器'))return '已保存筛选器';
+  if(text.startsWith('已删除筛选器'))return '已删除筛选器';
+  return text;
+ }
+ syncPrivacyClass(){
+  const enabled=this.plugin.recordPrivacy;
+  const active=this.contentEl.ownerDocument.activeElement as HTMLElement|null;
+  if(enabled&&active&&this.contentEl.contains(active)&&active.closest('.wb-record-input,.wb-capture-input'))active.blur();
+  this.contentEl.querySelector<HTMLElement>('.wb-page')?.classList.toggle('is-record-privacy',enabled);
+  const btn=this.contentEl.querySelector<HTMLButtonElement>('[data-wb-focus="record-privacy"]');
+  if(btn)syncPrivacyButton(btn,enabled,this.plugin);
+ }
+ async onClose(){
+  this.dailyReview?.close();
+  this.taskTriage?.close();
+  this.agentTasks?.close();
+  this.session.setAnnouncer(()=>{});window.clearTimeout(this.announceTimer);this.announceTimer=undefined;this.liveEl?.remove();this.liveEl=undefined;
+  this.toastWrap?.remove();this.toastWrap=undefined;
+  this.renders.close();this.dirtyTargets.clear();this.searchTargets.clear();
+  this.shellPage?.remove();this.shellPage=this.shellTop=this.shellOnboarding=this.shellNarrow=this.shellStudio=undefined;
+  this.shellRecCol=this.shellHandle=this.shellTaskCol=undefined;this.relatedItems=undefined;this.relatedRecords=undefined;
+  this.contentEl.removeEventListener('keydown',this.viewKeys,true);
+  this.contentEl.removeEventListener('compositionstart',this.onCompositionStart,true);
+  this.contentEl.removeEventListener('compositionend',this.onCompositionEnd,true);
+  this.resizeObserver?.disconnect();this.resizeObserver=undefined;this.dailyPicker.dispose();window.clearTimeout(this.searchTimer);this.searchTimer=undefined;
+  const layoutPending=this.layoutTimer!==undefined;window.clearTimeout(this.layoutTimer);this.layoutTimer=undefined;
+  this.dragCleanup?.();this.dragCleanup=undefined;this.session.clear();
+  await Promise.all([this.records.dispose(),this.tasks.dispose(),layoutPending?this.plugin.savePrefs():Promise.resolve()]);
+ }
+ private viewKeys=(event:KeyboardEvent)=>{
+  if(!event.isComposing&&event.altKey&&!event.ctrlKey&&!event.metaKey&&event.key.toLowerCase()==='p'){
+   event.preventDefault();event.stopPropagation();
+   this.plugin.setRecordPrivacy(!this.plugin.recordPrivacy);
+   return;
+  }
+  const target=event.target as HTMLElement|null;
+  if(target?.closest('.wb-detail-editor'))return;
+  const editing=!!target&&(target instanceof HTMLInputElement||target instanceof HTMLTextAreaElement||target.isContentEditable);
+  if(event.key==='Escape'){
+   if(editing)return;
+   if(this.session.gate){event.preventDefault();this.session.gate=undefined;void this.render(['tasks']);return;}
+   if(this.session.selecting){event.preventDefault();this.tasks.exitSelection();}
+   return;
+  }
+  if(editing||event.isComposing||event.altKey)return;
+  if(event.key==='?'&&!event.ctrlKey&&!event.metaKey){event.preventDefault();this.openShortcuts();return;}
+  if(event.key.toLowerCase()==='z'&&(event.ctrlKey||event.metaKey)&&!event.shiftKey){
+   if(this.runLatestUndo()){event.preventDefault();return;}
+  }
+  if(event.key==='/'&&!event.ctrlKey&&!event.metaKey&&this.focusPaneSearch(target))event.preventDefault();
+ };
+ private focusPaneSearch(target:HTMLElement|null){
+  const col=target?.closest('.wb-col')??this.contentEl.querySelector<HTMLElement>('.wb-col-tasks')??this.contentEl.querySelector<HTMLElement>('.wb-col-records');
+  if(!col)return false;
+  if(col.classList.contains('wb-col-tasks')){
+   const box=col.querySelector<HTMLElement>('.wb-task-search-box');
+   if(box&&!box.classList.contains('is-open')){box.querySelector<HTMLButtonElement>('.wb-search-toggle')?.click();return true;}
+  }
+  const search=col.querySelector<HTMLInputElement>('input[type="search"]');
+  if(!search||search.closest('[inert]')||!search.getClientRects().length)return false;
+  search.focus();search.select();return true;
+ }
+ private switchView(scope:TaskScope,focus:string){
+  this.tasks.taskScope=scope;this.session.gate=undefined;this.session.echo=undefined;this.session.selecting=undefined;this.session.selectAnchor=undefined;this.session.pendingFocus=focus;void this.render(['top','tasks']);
+ }
+ private loading(){const root=this.contentEl;root.classList.add('obsidian-home','home-workbench');const body=node('div',root,'wb-loading');icon(body,'loader');node('p',body,'wb-hint','正在读取日记…');}
+ async show(tab:Domain){const name=tab==='learning'?'学习':tab==='reading'?'阅读':'工作';this.tasks.taskScope={scope:'list',list:name};this.ensureTasksVisible();await this.render();this.contentEl.querySelector<HTMLElement>('[data-wb-focus="list-summary"]')?.focus();}
+ private ensureTasksVisible(){const layout=this.ensureLayout();if(layout.mode==='records')layout.mode='dual';this.narrowTab='tasks';this.persistLayout();}
+ private ensureRecordsVisible(){
+  const layout=this.ensureLayout();
+  this.narrowTab='records';
+  if(layout.mode==='tasks'){layout.mode='dual';this.persistLayout();}
+ }
+ private async revealRecord(row:RecordEntry){
+  this.ensureRecordsVisible();
+  try{await this.records.revealRecord(row);}
+  catch(error){this.notify(errorText(error),'error');}
+ }
+ private async logProgress(row:WorkbenchRecord){
+  try{
+   const current=await this.plugin.workbench.reload(row);
+   if(current.state!=='pending'&&current.state!=='doing')throw Error('请在未完成任务上记录进展。');
+   const file=await this.plugin.data.shortestLinkPath(current.path);
+   const title=progressAlias(this.plugin.workbench.display(current));
+   let lead='进展：[['+file+'#'+this.plugin.workbench.sectionHeading()+'|'+title+']]';
+   const reference=await this.plugin.workbench.referenceTarget(current);
+   if(reference&&(reference.kind==='note'||reference.kind==='heading')&&this.plugin.data.allowed(reference.path)){
+    const linked=await this.plugin.data.shortestLinkPath(reference.path);
+    lead+=' · [['+linked+(reference.heading?'#'+reference.heading:'')+']]';
+   }
+   const hadDraft=!!this.records.captureText.trim();
+   this.ensureRecordsVisible();
+   await this.records.appendCapture(lead+'\n');
+   if(hadDraft)this.notify('已将进展链接追加到现有记录草稿');
+  }catch(error){this.notify(errorText(error),'error');}
+ }
+ private togglePulse(kind:'records'|'doing'|'completed'){
+  if(kind==='records'){
+   this.ensureRecordsVisible();
+   this.records.toggleTodayRange();
+  }else{
+   this.ensureTasksVisible();
+   this.tasks.togglePulse(kind);
+  }
+  this.session.pendingFocus='pulse-'+kind;
+  if(kind==='records')void this.renderRecordsTrigger(true);
+  else void this.render(['shell','top','tasks']);
+ }
+ private activeRecordDate(){return this.records.recordRange==='day'?this.records.recordDate:undefined;}
+ private renderRecordsTrigger(shell=false){
+  const targets:RenderTarget[]=['top','records'];
+  if(shell)targets.push('shell');
+  if(this.activeRecordDate()!==this.lastRecordDate)targets.push('tasks');
+  return this.render(targets);
+ }
+ private searchQueryKey(target:'records'|'tasks'){
+  if(target==='records')return this.records.recordText.trim().toLocaleLowerCase();
+  const key=viewKey(this.tasks.taskScope);
+  return key+':'+this.tasks.taskView(key).query.text.trim().toLocaleLowerCase();
+ }
+ private scheduleSearchRender(target?:'records'|'tasks'){
+  if(target)this.searchTargets.add(target);
+  window.clearTimeout(this.searchTimer);
+  this.searchTimer=window.setTimeout(()=>{
+   this.searchTimer=undefined;
+   if(this.composing&&this.composingEl instanceof HTMLElement&&this.composingEl.isConnected){this.searchHold=true;return;}
+   this.composing=0;this.composingEl=undefined;this.searchHold=false;
+   const targets=[...this.searchTargets].filter(key=>this.searchQueryKey(key)!==this.lastSearch?.[key]);
+   this.searchTargets.clear();if(targets.length)void this.render(targets);
+  },200);
+ }
+ render(targets?:readonly RenderTarget[]){
+  for(const target of targets?.length?targets:['shell','top','records','tasks'] as const)this.dirtyTargets.add(target);
+  return this.renders.request();
+ }
+ private checkDay(){if(this.dayKey===undefined)return;const today=calendarDate(localCalendar(this.plugin.workbench.capture.environment.now()));if(today!==this.dayKey)void this.render();}
+ affects(path:string):boolean{
+  return this.plugin.workbench.isDaily(path);
+ }
+ private async renderOnce(current:()=>boolean){
+  if(!current())return;
+  const dirty=this.dirtyTargets;this.dirtyTargets=new Set();
+  const root=this.contentEl;
+  if(!root.childElementCount)this.loading();
+  const mount=!this.shellPage?.isConnected;
+  const layout=this.ensureLayout();
+  const effectiveMode:WorkspaceMode=this.narrow?this.narrowTab:layout.mode;
+  const showRecords=effectiveMode!=='tasks',showTasks=effectiveMode!=='records';
+  if(mount||this.shellStudio?.dataset.wbMode!==effectiveMode)dirty.add('shell');
+  if(showRecords&&(mount||!this.shellRecCol?.isConnected))dirty.add('records');
+  if(showTasks&&(mount||!this.shellTaskCol?.isConnected||this.activeRecordDate()!==this.lastRecordDate))dirty.add('tasks');
+  const paintTop=dirty.has('top')||dirty.has('shell');
+  const renderRecordsNow=showRecords&&dirty.has('records');
+  if(paintTop)this.dailyPicker.close(false);
+  let snapshot=this.tasks.snapshotCache;let error='';
+  let records=this.records.recordCache;let recordError=this.records.recordError;
+  const draft=this.records.captureDraft();
+  if(renderRecordsNow)this.records.syncCaptureTimer();
+  const reads:Promise<unknown>[]=[];
+  if(paintTop||dirty.has('tasks')||!snapshot){
+   reads.push(this.plugin.workbench.snapshot().then(next=>{snapshot=next;},()=>{
+    snapshot=undefined;error='日记来源尚未就绪。请启用核心日记，并确认日记目录未被排除。';
+   }));
+  }
+  if(paintTop||dirty.has('records')||!records){
+   reads.push(this.plugin.records.snapshot().then(next=>{records=next;recordError=undefined;},caught=>{recordError=recordErrorText(caught);}));
+  }
+  if(renderRecordsNow)reads.push(draft.select('daily'));
+  await Promise.all(reads);
+  if(renderRecordsNow)await this.records.readyToRender();
+  if(!current())return;
+  if(this.tasks.detail&&records){
+   const previous=this.relatedItems;
+   if(!previous||!sameRecords(previous,records.items)){
+    await this.plugin.data.ensureLinkCandidates().catch(()=>undefined);
+    if(!current())return;
+    const task=this.tasks.detail?.row;
+    const before=task&&this.relatedRecords?.forTask(task);
+    this.relatedItems=records.items;this.relatedRecords=new RelatedRecordIndex(records.items,this.plugin.data);
+    if(task&&!dirty.has('tasks')){
+     const after=this.relatedRecords.forTask(task);
+     if(!before||before.ambiguous!==after.ambiguous||before.missing!==after.missing||!sameRecords(before.sources,after.sources)||!sameRecords(before.progress,after.progress))dirty.add('tasks');
+    }
+   }
+  }else{this.relatedItems=undefined;this.relatedRecords=undefined;}
+  if(snapshot&&snapshot!==this.tasks.snapshotCache){this.plugin.syncDiscoveredLists(snapshot.lists);this.tasks.snapshotCache=snapshot;}
+  this.records.recordCache=records;this.records.recordError=recordError;
+  const incomplete=!!snapshot?.failures;
+  const now=this.plugin.workbench.capture.environment.now();const today=calendarDate(localCalendar(now));this.dayKey=today;
+  const renderTasksNow=showTasks&&dirty.has('tasks');
+  const active=root.ownerDocument.activeElement as HTMLElement|null;
+  const owner=[paintTop&&this.shellTop,dirty.has('shell')&&this.shellNarrow,renderRecordsNow&&this.shellRecCol,renderTasksNow&&this.shellTaskCol].find(el=>el&&el.contains(active));
+  const focus=owner?active?.dataset.wbFocus:undefined;
+  const caret=focus&&(active instanceof HTMLInputElement||active instanceof HTMLTextAreaElement)?{start:active.selectionStart,end:active.selectionEnd,direction:active.selectionDirection}:null;
+  const recScroll=renderRecordsNow?this.shellRecCol?.scrollTop??0:0;
+  const taskScroll=renderTasksNow?this.shellTaskCol?.scrollTop??0:0;
+
+  if(mount){
+   root.querySelector('.wb-loading')?.remove();root.classList.add('obsidian-home','home-workbench');
+   const page=node('div',root,'wb-page');this.shellPage=page;this.shellTop=node('header',page,'wb-top');
+   this.shellOnboarding=node('div',page,'wb-onboarding-slot');this.shellNarrow=node('div',page,'wb-narrow-slot');
+   this.shellStudio=node('main',page,'wb-studio');
+   this.shellRecCol=this.shellHandle=this.shellTaskCol=undefined;
+  }
+  this.shellPage!.classList.toggle('is-record-privacy',this.plugin.recordPrivacy);
+  const studio=this.shellStudio!;
+  studio.dataset.wbMode=effectiveMode;studio.style.setProperty('--wb-split-ratio',layout.splitRatio+'%');
+  if(paintTop){
+   this.shellTop!.replaceChildren();this.renderTop(this.shellTop!,now,today,records,snapshot,layout);
+   this.shellOnboarding!.replaceChildren();this.renderOnboarding(this.shellOnboarding!,records,snapshot,error);
+  }
+  if(dirty.has('shell')){
+   this.shellNarrow!.replaceChildren();if(this.narrow)this.renderNarrowSwitch(this.shellNarrow!);
+  }
+  if(showRecords){
+   this.shellRecCol??=node('div',studio,'wb-col wb-col-records');
+   if(studio.firstElementChild!==this.shellRecCol)studio.prepend(this.shellRecCol);
+   this.shellRecCol.classList.toggle('is-solo',effectiveMode==='records');
+  }else if(this.shellRecCol){
+   this.records.unmount();
+   this.shellRecCol.remove();this.shellRecCol=undefined;
+  }
+  if(effectiveMode==='dual'){
+   this.shellHandle??=this.renderSeam(studio,layout);
+   if(this.shellRecCol!.nextElementSibling!==this.shellHandle)this.shellRecCol!.after(this.shellHandle);
+   this.shellHandle.setAttribute('aria-valuenow',String(Math.round(layout.splitRatio)));
+  }else if(this.shellHandle){this.dragCleanup?.();this.shellHandle.remove();this.shellHandle=undefined;}
+  if(showTasks){
+   this.shellTaskCol??=node('div',studio,'wb-col wb-col-tasks');
+   if(this.shellTaskCol.parentElement!==studio)studio.append(this.shellTaskCol);
+   this.shellTaskCol.classList.toggle('is-solo',effectiveMode==='tasks');
+  }else if(this.shellTaskCol){
+   this.tasks.unmount();this.shellTaskCol.remove();this.shellTaskCol=undefined;
+  }
+  const jobs:Promise<unknown>[]=[];
+  if(renderRecordsNow){
+   this.lastSearch={...this.lastSearch,records:this.searchQueryKey('records')};
+   this.records.beforeRender();this.records.recordRender?.unload();this.records.recordRender=undefined;
+   this.shellRecCol!.replaceChildren();jobs.push(this.records.renderRecords(this.shellRecCol!,records,today,now,draft,current));
+  }
+  if(renderTasksNow){
+   this.lastSearch={...this.lastSearch,tasks:this.searchQueryKey('tasks')};this.lastRecordDate=this.activeRecordDate();
+   this.records.closeRefCard();this.tasks.unmount();this.shellTaskCol!.replaceChildren();
+   jobs.push(this.tasks.renderTasks(this.shellTaskCol!,snapshot,error,today,'tasks',current));
+  }
+  await Promise.all(jobs);
+  if(!current())return;
+  if(renderRecordsNow){this.records.syncRecords();this.shellRecCol!.scrollTop=recScroll;}
+  if(renderTasksNow)this.shellTaskCol!.scrollTop=taskScroll;
+  if(focus&&owner&&(!root.ownerDocument.activeElement||root.ownerDocument.activeElement===root.ownerDocument.body||owner.contains(root.ownerDocument.activeElement))){
+   const matched=Array.from(owner.querySelectorAll<HTMLElement>('[data-wb-focus]')).find(el=>el.dataset.wbFocus===focus);
+   if(matched&&!matched.isContentEditable)matched.focus({preventScroll:true});
+   if(caret&&(matched instanceof HTMLInputElement||matched instanceof HTMLTextAreaElement)){try{matched.setSelectionRange(caret.start??0,caret.end??caret.start??0,caret.direction??undefined);}catch{}}
+   if(matched instanceof HTMLTextAreaElement)this.records.grow(matched);
+  }
+  const focused=root.ownerDocument.activeElement;
+  if(renderRecordsNow&&(focused===root.ownerDocument.body||this.shellRecCol?.contains(focused)))this.records.restoreInputFocus();
+  const pending=this.session.pendingFocus;this.session.pendingFocus=undefined;
+  if(pending){
+   const target=Array.from(root.querySelectorAll<HTMLElement>('[data-wb-focus]')).find(el=>el.dataset.wbFocus===pending);
+   if(target)target.focus({preventScroll:true});
+   else if(incomplete)this.session.pendingFocus=pending;
+  }else if(renderTasksNow&&this.session.quickFocusUntil>Date.now()&&(!document.activeElement||document.activeElement===document.body)){
+   root.querySelector<HTMLElement>('[data-wb-focus="quick-add"]')?.focus({preventScroll:true});
+  }
+  if(this.session.message)this.paintToast(this.session.message,this.session.messageTone);
+ }
+
+ private renderSeam(studio:HTMLElement,layout:WorkbenchLayout){
+  const handle=node('div',studio,'wb-handle');
+  handle.tabIndex=0;handle.setAttribute('role','separator');handle.setAttribute('aria-orientation','vertical');
+  handle.setAttribute('aria-label','调整双栏比例：拖动、方向键微调，双击或 Home 恢复默认');
+  handle.setAttribute('aria-valuenow',String(Math.round(layout.splitRatio)));
+  handle.addEventListener('pointerdown',event=>this.seamDrag(event,studio,handle));
+  handle.addEventListener('keydown',event=>this.seamKey(event,studio,handle));
+  handle.addEventListener('dblclick',event=>{event.preventDefault();this.resetSeam(studio,handle);});
+  return handle;
+ }
+ private resetSeam(studio:HTMLElement,handle:HTMLElement){
+  const layout=this.ensureLayout();layout.splitRatio=DEFAULT_SPLIT;
+  studio.style.setProperty('--wb-split-ratio',DEFAULT_SPLIT+'%');
+  handle.setAttribute('aria-valuenow',String(DEFAULT_SPLIT));
+  this.scheduleLayoutSave();
+ }
+ private seamDrag(event:PointerEvent,studio:HTMLElement,handle:HTMLElement){
+  if(event.button!==0)return;
+  const rect=studio.getBoundingClientRect();if(rect.width<=0)return;
+  const layout=this.ensureLayout();const startX=event.clientX;const startRatio=layout.splitRatio;let last=startRatio;
+  event.preventDefault();
+  const move=(moveEvent:PointerEvent)=>{
+   const delta=((moveEvent.clientX-startX)/rect.width)*100;
+   last=clampSplit(startRatio+delta);
+   studio.style.setProperty('--wb-split-ratio',last+'%');
+   handle.setAttribute('aria-valuenow',String(Math.round(last)));
+  };
+  const up=()=>{
+   window.removeEventListener('pointermove',move);window.removeEventListener('pointerup',up);window.removeEventListener('pointercancel',up);
+   document.body.classList.remove('wb-resizing');document.body.style.removeProperty('cursor');this.dragCleanup=undefined;
+   layout.splitRatio=last;studio.style.setProperty('--wb-split-ratio',last+'%');
+   if(last!==startRatio)this.persistLayout();
+  };
+  document.body.classList.add('wb-resizing');document.body.style.cursor='col-resize';
+  window.addEventListener('pointermove',move);window.addEventListener('pointerup',up);window.addEventListener('pointercancel',up);
+  this.dragCleanup=up;
+ }
+ private seamKey(event:KeyboardEvent,studio:HTMLElement,handle:HTMLElement){
+  if((event.key==='Enter'||event.key==='Home')&&!event.altKey&&!event.ctrlKey&&!event.metaKey){event.preventDefault();this.resetSeam(studio,handle);return;}
+  const dir=event.key==='ArrowRight'?1:event.key==='ArrowLeft'?-1:0;if(!dir)return;
+  event.preventDefault();const layout=this.ensureLayout();
+  layout.splitRatio=clampSplit(layout.splitRatio+dir*(event.shiftKey?5:1.5));
+  studio.style.setProperty('--wb-split-ratio',layout.splitRatio+'%');
+  handle.setAttribute('aria-valuenow',String(Math.round(layout.splitRatio)));
+  this.scheduleLayoutSave();
+ }
+ private watchWidth(){
+  if(typeof ResizeObserver==='undefined')return;
+  if(this.contentEl.clientWidth>0){
+   this.narrow=this.contentEl.clientWidth<=NARROW_WIDTH;
+   const mode=this.ensureLayout().mode;
+   if(this.narrow&&(mode==='records'||mode==='tasks'))this.narrowTab=mode;
+  }
+  this.resizeObserver=new ResizeObserver(entries=>{
+   const width=entries[0]?.contentRect.width??this.contentEl.clientWidth;if(width<=0)return;
+   const narrow=width<=NARROW_WIDTH;if(narrow===this.narrow)return;
+   this.narrow=narrow;
+   const mode=this.ensureLayout().mode;
+   if(narrow&&(mode==='records'||mode==='tasks'))this.narrowTab=mode;
+   void this.render(['shell','top']);
+  });
+  this.resizeObserver.observe(this.contentEl);
+ }
+ private renderNarrowSwitch(page:HTMLElement){
+  const bar=node('nav',page,'wb-narrow-switch');bar.setAttribute('aria-label','切换面板');
+  for(const [id,label] of [['records','记录'],['tasks','任务']] as const){
+   const b=button(bar,label,()=>{if(this.narrowTab===id)return;this.narrowTab=id;void this.render(['shell','top']);},'wb-narrow-tab'+(this.narrowTab===id?' is-active':''));
+   b.setAttribute('aria-pressed',String(this.narrowTab===id));b.dataset.wbFocus='narrow-'+id;
+  }
+ }
+ private renderTop(top:HTMLElement,now:Date,today:string,records:RecordSnapshot|undefined,snapshot:WorkbenchSnapshot|undefined,layout:WorkbenchLayout){
+  const left=node('div',top,'wb-top-left');
+  const dateGroup=node('div',left,'wb-date-group');
+  const daily=button(dateGroup,'',()=>this.plugin.openDaily(),'wb-today-btn');
+  icon(daily,'calendar-days');node('span',daily,'wb-today-label',formatTopDate(now));
+  daily.dataset.wbFocus='daily';setTooltip(daily,'打开今天的日记 · '+formatTopDate(now));
+  const dailyMore=node('button',dateGroup,'wb-icon-button wb-daily-more');dailyMore.type='button';dailyMore.dataset.wbFocus='daily-more';dailyMore.setAttribute('aria-haspopup','dialog');dailyMore.setAttribute('aria-expanded','false');dailyMore.setAttribute('aria-label','选择日期打开日记');icon(dailyMore,'chevron-down');
+  const noteDates=new Set<string>(records?.dates??(records?.items??[]).map(item=>item.date));
+  dailyMore.addEventListener('click',()=>{
+   this.dailyPicker.toggle({host:this.shellPage!,anchor:dailyMore,today,noteDates,onPick:date=>this.plugin.openDaily(date)});
+  });
+
+  const todayRecs=(records?.items??[]).filter(item=>item.date===today&&this.plugin.data.allowed(item.path)).length;
+  const summary=dailyTaskSummary(snapshot?.items??[],today);
+  const done=summary.completed.length;
+  const total=done+summary.focus.length;
+  const pulse=node('div',left,'wb-pulse');
+  pulse.setAttribute('role','group');pulse.setAttribute('aria-label','今日脉搏');
+  const pulseButton=(kind:'records'|'doing'|'completed',iconName:string,prefix:string,value:string,label:string,pressed:boolean,emphasis=false)=>{
+   const control=button(pulse,'',()=>this.togglePulse(kind),'wb-pulse-item'+(emphasis?' is-doing':''));
+   icon(control,iconName);
+   node('span',control,'wb-pulse-label',prefix);
+   node('span',control,'wb-pulse-num',value);
+   control.dataset.wbFocus='pulse-'+kind;
+   control.setAttribute('aria-pressed',String(pressed));
+   control.setAttribute('aria-label',label);
+  };
+  const todayRecords=this.records.recordRange==='today';
+  const doingOnly=this.tasks.pulseActive('doing');
+  const completedOnly=this.tasks.pulseActive('completed');
+  pulseButton('records','pen-line','已记 ',String(todayRecs),'今日已记 '+todayRecs+' 条，'+(todayRecords?'查看全部时间':'只看今天'),todayRecords);
+  pulseButton('doing','play','进行中 ',String(summary.doing),'进行中 '+summary.doing+' 项，'+(doingOnly?'查看未完成任务':'仅看进行中任务'),doingOnly,summary.doing>0);
+  pulseButton('completed','check-circle-2','今日完成 ',done+'/'+total,'今日已完成 '+done+' 项，聚焦总计 '+total+' 项，'+(completedOnly?'返回今日聚焦':'查看今天完成的任务'),completedOnly);
+
+  const center=node('div',top,'wb-mode-switch');center.setAttribute('role','group');center.setAttribute('aria-label','工作区视图');
+  const modeText:Record<WorkspaceMode,string>={dual:this.plugin.t('modeDual'),records:this.plugin.t('modeRecords'),tasks:this.plugin.t('modeTasks')};
+  for(const mode of MODES){
+   const active=layout.mode===mode;
+   const item=button(center,modeText[mode]||MODE_LABELS[mode],()=>this.setMode(mode),'wb-mode-btn'+(active?' is-active':''));
+   item.dataset.wbFocus='mode-'+mode;item.setAttribute('aria-pressed',String(active));
+  }
+
+  const right=node('div',top,'wb-top-right');
+  const review=button(right,'',()=>this.openDailyReview('daily'),'wb-icon-button wb-top-review');
+  icon(review,'list-checks');review.setAttribute('aria-label',this.plugin.t('dailyReview'));review.setAttribute('aria-description','右键打开'+this.plugin.t('weeklyReview'));review.dataset.wbFocus='daily-review';
+  review.addEventListener('contextmenu',event=>{event.preventDefault();this.openDailyReview('weekly');});
+  const captureAction=this.plugin.actions.get('capture');
+  if(captureAction&&layout.mode==='tasks'){
+   const recall=button(right,'',()=>captureAction.action(),'wb-quiet wb-labeled');
+   icon(recall,'pencil');node('span',recall,'wb-label-text','闪记');
+   recall.setAttribute('aria-label','闪记');recall.dataset.wbFocus='capture';
+  }
+  const privacyBtn=button(right,'',()=>this.plugin.setRecordPrivacy(!this.plugin.recordPrivacy),'wb-icon-button wb-top-privacy wb-privacy-toggle');
+  privacyBtn.dataset.wbFocus='record-privacy';
+  privacyBtn.addEventListener('mousedown',event=>event.preventDefault());
+  syncPrivacyButton(privacyBtn,this.plugin.recordPrivacy,this.plugin);
+  const shortcutsBtn=button(right,'',()=>this.openShortcuts(),'wb-icon-button wb-top-shortcuts');
+  icon(shortcutsBtn,'keyboard');shortcutsBtn.setAttribute('aria-label','快捷键总览（?）');shortcutsBtn.dataset.wbFocus='shortcuts';
+  const settings=button(right,'',()=>this.plugin.openSettings(),'wb-icon-button wb-top-settings');
+  icon(settings,'settings-2');settings.setAttribute('aria-label','工作台设置');
+ }
+ private addTask(draft?:TaskDraft){
+  const list=draft?.list||this.tasks.addDestination;
+  new AddModal(this.plugin,list,draft,info=>{
+   this.tasks.created(info.id,info.list,info.title||'未命名任务');
+   this.session.undoAction={label:'撤销',run:info.undo};
+   this.session.flash(this.session.message,'ok',undefined,true);
+  },draft?.focused??this.tasks.addingFocused).open();
+ }
+ private renderOnboarding(page:HTMLElement,records:RecordSnapshot|undefined,snapshot:WorkbenchSnapshot|undefined,error:string){
+  if(this.plugin.settings.onboardingDismissed)return;
+  const daily=coreDailyConfig(this.plugin.app,this.plugin.settings.dailySource);
+  const emptyVault=(records?.items.length??0)===0&&(snapshot?.items.length??0)===0;
+  if(daily&&!error&&!emptyVault)return;
+  const card=node('section',page,'wb-onboarding');
+  card.setAttribute('aria-label',this.plugin.t('onboardingTitle'));
+  const head=node('div',card,'wb-onboarding-head');
+  const titleWrap=node('div',head,'wb-onboarding-title-wrap');
+  icon(titleWrap,'sparkles');
+  node('strong',titleWrap,'',this.plugin.t('onboardingTitle'));
+  node('span',titleWrap,'wb-hint',this.plugin.t('onboardingLead'));
+  const dismiss=button(head,this.plugin.t('onboardingDismiss'),()=>{
+   this.plugin.settings.onboardingDismissed=true;
+   void this.plugin.save();
+  },'wb-text-button');
+  dismiss.dataset.wbFocus='onboarding-dismiss';
+
+  const steps=node('div',card,'wb-onboarding-steps');
+  const s1=node('div',steps,'wb-onboarding-step'+(daily?' is-done':''));
+  icon(s1,daily?'check-circle-2':'circle');
+  node('span',s1,'',daily?this.plugin.t('onboardingStepDaily')+'（'+daily.folder.path+'）':this.plugin.t('onboardingStepDaily'));
+  if(!daily)button(s1,this.plugin.t('onboardingOpenDaily'),()=>openObsidianSettings(this.plugin.app,'daily-notes'),'wb-text-button');
+
+  const s2=node('div',steps,'wb-onboarding-step is-done');
+  icon(s2,'check-circle-2');
+  node('span',s2,'',this.plugin.t('onboardingStepSections')+'（## '+this.plugin.settings.sections.records+' / ## '+this.plugin.settings.sections.workbench+'）');
+  button(s2,this.plugin.t('onboardingOpenSettings'),()=>this.plugin.openSettings(),'wb-text-button');
+
+  const s3=node('div',steps,'wb-onboarding-step');
+  icon(s3,'play-circle');
+  node('span',s3,'',this.plugin.t('onboardingStepSample'));
+  const sampleBtn=button(s3,this.plugin.t('onboardingSampleBtn'),async()=>{
+   sampleBtn.disabled=true;
+   try{
+    const targetList=visibleLists(readLists(this.plugin.settings))[0]?.name||'工作';
+    await this.plugin.capture.submit('daily','这是第一条工作台记录，支持 #标签 和 [[双链]]。');
+    await this.plugin.workbench.add(targetList,{title:'体验工作台：完成或编辑这条示例任务',focused:true});
+    this.plugin.settings.onboardingDismissed=true;
+    await this.plugin.save();
+    this.notify('已写入示例记录与任务');
+   }catch(caught){
+    this.notify(errorText(caught),'error');
+    sampleBtn.disabled=false;
+   }
+  },'wb-primary');
+  sampleBtn.disabled=!daily||!!error;
+  sampleBtn.dataset.wbFocus='onboarding-sample';
+ }
+ openDailyReview(mode:'daily'|'weekly'='daily'){
+  if(this.dailyReview)return;
+  this.dailyReview=new DailyReviewModal(this.plugin,{
+   promote:record=>this.records.promote(record,false,false),
+   openTriage:()=>this.openTaskTriage(),
+   rememberUndo:undo=>{
+    this.session.undoAction={label:'撤销',run:undo};
+    this.session.flash('已更新待收尾任务','ok',undefined,true);
+    void this.render();
+   },
+   undo:async()=>{
+    const entry=this.session.popUndo();
+    if(!entry)throw Error('没有可撤销的操作。');
+    try{await entry.run();this.session.flash('已撤销');this.session.announce('已撤销');}
+    finally{await this.render();}
+   },
+   closed:()=>{
+    this.dailyReview=undefined;
+    const trigger=this.contentEl.querySelector<HTMLElement>('[data-wb-focus="daily-review"]');
+    trigger?.focus({preventScroll:true});
+   },
+  },mode);
+  this.dailyReview.open();
+ }
+ openTaskTriage(){
+  if(this.taskTriage)return;
+  this.taskTriage=new TaskTriageModal(this.plugin,{
+   rememberUndo:undo=>{
+    this.session.undoAction={label:'撤销',run:undo};
+    this.session.flash('已处理静置任务','ok',undefined,true);
+    void this.render(['top','tasks']);
+   },
+   undo:async()=>{
+    const entry=this.session.popUndo();
+    if(!entry)throw Error('没有可撤销的操作。');
+    try{await entry.run();this.session.flash('已撤销');this.session.announce('已撤销');}
+    finally{await this.render(['top','tasks']);}
+   },
+   closed:()=>{
+    this.taskTriage=undefined;
+    void this.render(['top','tasks']);
+   },
+  });
+  this.taskTriage.open();
+ }
+ async openRecordReview(mode:'history'|'random'|'highlights'='random'){
+  this.ensureRecordsVisible();
+  await this.render();
+  this.records.openReview(mode);
+ }
+ openAgentTaskReview(drafts:readonly AgentTaskDraft[]){
+  if(this.agentTasks)throw Error('请先处理当前的任务草稿。');
+  this.agentTasks=new AgentTaskReviewModal(this.plugin,drafts,(count,undo)=>{
+   this.ensureTasksVisible();
+   const message='已写入 '+count+' 项任务';
+   this.session.undoAction={label:'撤销',run:undo};
+   this.session.flash(message,'ok',undefined,true);this.session.announce(message);
+   void this.render();
+  },()=>{this.agentTasks=undefined;});
+  this.agentTasks.open();
+ }
+ async stageAgentRecord(text:string){
+  this.ensureRecordsVisible();
+  await this.records.stageAgentDraft(text);
+ }
+ afterListedAdd(info:{list:string;title:string}){
+  this.tasks.taskScope={scope:'list',list:info.list};this.session.message='已创建到「'+info.list+'」：'+(info.title||'未命名任务');this.session.pendingFocus='quick-add';this.plugin.refresh();void this.render();
+ }
+ async focusTask(kind:'search'|'today'){
+  this.ensureTasksVisible();
+  if(kind==='today')this.tasks.taskScope={scope:'smart',smart:'today'};
+  else this.tasks.searchOpen[viewKey(this.tasks.taskScope)]=true;
+  this.session.pendingFocus=kind==='search'?'search':'smart-due';
+  await this.render();
+ }
+}

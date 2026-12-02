@@ -1,0 +1,1010 @@
+{
+  "version": 1,
+  "note": "现役旅程、前置顺序与历史脚本状态的唯一清单。full 包含全部现役 test-*.js；capture 按 visual 或单脚本选择。断言数是下限，实际读数进入 suite.json。",
+  "scripts": [
+    {
+      "file": "test-workbench-fixture.js",
+      "kind": "journey",
+      "features": [],
+      "minimumAssertions": 4
+    },
+    {
+      "file": "test-workbench.js",
+      "kind": "retired",
+      "features": [
+        "tasks",
+        "layout",
+        "settings"
+      ],
+      "requires": [
+        "test-workbench-fixture.js"
+      ],
+      "minimumAssertions": 180,
+      "reason": "已被工作台 2.0 两栏架构与统一看板替代"
+    },
+    {
+      "file": "test-shell-usability.js",
+      "kind": "retired",
+      "features": [
+        "layout"
+      ],
+      "requires": [
+        "test-workbench-fixture.js"
+      ],
+      "requiresVisible": true,
+      "minimumAssertions": 26,
+      "reason": "已被工作台 2.0 两栏架构与统一看板替代"
+    },
+    {
+      "file": "test-record-longform.js",
+      "kind": "journey",
+      "features": [
+        "records",
+        "layout"
+      ],
+      "requires": [
+        "test-workbench-fixture.js"
+      ],
+      "minimumAssertions": 38
+    },
+    {
+      "file": "capture-record-longform.js",
+      "kind": "capture",
+      "features": [
+        "records",
+        "visual"
+      ],
+      "requires": [
+        "test-workbench-fixture.js"
+      ],
+      "requiresVisible": true
+    },
+    {
+      "file": "test-record-editing.js",
+      "kind": "journey",
+      "features": [
+        "records",
+        "layout"
+      ],
+      "requires": [
+        "test-workbench-fixture.js"
+      ],
+      "minimumAssertions": 32
+    },
+    {
+      "file": "capture-record-editing.js",
+      "kind": "capture",
+      "features": [
+        "records",
+        "layout",
+        "visual"
+      ],
+      "requires": [
+        "test-workbench-fixture.js"
+      ],
+      "requiresVisible": true
+    },
+    {
+      "file": "test-feedback-lifetime.js",
+      "kind": "retired",
+      "features": [
+        "tasks",
+        "records",
+        "layout"
+      ],
+      "requires": [
+        "test-workbench-fixture.js"
+      ],
+      "requiresVisible": true,
+      "minimumAssertions": 29,
+      "reason": "已被工作台 2.0 两栏架构与统一看板替代"
+    },
+    {
+      "file": "test-task-order.js",
+      "kind": "retired",
+      "features": [
+        "tasks"
+      ],
+      "requires": [
+        "test-workbench-fixture.js"
+      ],
+      "minimumAssertions": 16,
+      "reason": "已被工作台 2.0 两栏架构与统一看板替代"
+    },
+    {
+      "file": "test-task-format-keys.js",
+      "kind": "journey",
+      "features": [
+        "tasks"
+      ],
+      "requires": [
+        "test-workbench-fixture.js"
+      ],
+      "minimumAssertions": 17
+    },
+    {
+      "file": "test-input-links.js",
+      "kind": "retired",
+      "features": [
+        "tasks",
+        "records",
+        "settings"
+      ],
+      "requires": [
+        "test-workbench-fixture.js"
+      ],
+      "minimumAssertions": 34,
+      "requiresVisible": true,
+      "reason": "已被工作台 2.0 两栏架构与统一看板替代"
+    },
+    {
+      "file": "test-record-sidebar.js",
+      "kind": "journey",
+      "features": [
+        "records",
+        "layout"
+      ],
+      "requires": [
+        "test-workbench-fixture.js"
+      ],
+      "minimumAssertions": 25
+    },
+    {
+      "file": "capture-record-sidebar.js",
+      "kind": "capture",
+      "features": [
+        "records",
+        "layout",
+        "visual"
+      ],
+      "requires": [
+        "test-workbench-fixture.js"
+      ],
+      "requiresVisible": true
+    },
+    {
+      "file": "test-record-format.js",
+      "kind": "journey",
+      "features": [
+        "records"
+      ],
+      "requires": [
+        "test-workbench-fixture.js"
+      ],
+      "minimumAssertions": 146
+    },
+    {
+      "file": "test-ui-review-fixes.js",
+      "kind": "retired",
+      "features": [
+        "tasks",
+        "records",
+        "layout",
+        "settings"
+      ],
+      "requires": [
+        "test-workbench-fixture.js"
+      ],
+      "requiresVisible": true,
+      "minimumAssertions": 126,
+      "reason": "已被工作台 2.0 两栏架构与统一看板替代"
+    },
+    {
+      "file": "test-view-state-split.js",
+      "kind": "journey",
+      "features": [
+        "layout",
+        "settings"
+      ],
+      "requires": [
+        "test-workbench-fixture.js"
+      ],
+      "minimumAssertions": 21
+    },
+    {
+      "file": "test-detail-ctrl-enter.js",
+      "kind": "retired",
+      "features": [
+        "work-tasks",
+        "layout"
+      ],
+      "requires": [
+        "test-workbench-fixture.js"
+      ],
+      "minimumAssertions": 6,
+      "reason": "已被工作台 2.0 两栏架构与统一看板替代"
+    },
+    {
+      "file": "test-record-suggestions.js",
+      "kind": "journey",
+      "features": [
+        "records"
+      ],
+      "requires": [
+        "test-workbench-fixture.js"
+      ],
+      "requiresVisible": true,
+      "minimumAssertions": 30
+    },
+    {
+      "file": "test-record-attachments.js",
+      "kind": "journey",
+      "features": [
+        "records"
+      ],
+      "requires": [
+        "test-workbench-fixture.js"
+      ],
+      "requiresVisible": true,
+      "minimumAssertions": 9
+    },
+    {
+      "file": "test-capture-draft.js",
+      "kind": "retired",
+      "features": [
+        "records"
+      ],
+      "requires": [
+        "test-workbench-fixture.js"
+      ],
+      "requiresVisible": true,
+      "minimumAssertions": 28,
+      "reason": "已被工作台 2.0 两栏架构与统一看板替代"
+    },
+    {
+      "file": "test-capture-races.js",
+      "kind": "journey",
+      "features": [
+        "records"
+      ],
+      "requires": [
+        "test-workbench-fixture.js"
+      ],
+      "minimumAssertions": 29
+    },
+    {
+      "file": "test-workbench-lifecycle.js",
+      "kind": "retired",
+      "features": [
+        "tasks",
+        "records",
+        "layout"
+      ],
+      "requires": [
+        "test-workbench-fixture.js"
+      ],
+      "minimumAssertions": 18,
+      "reason": "已被工作台 2.0 两栏架构与统一看板替代"
+    },
+    {
+      "file": "test-workbench-tree.js",
+      "kind": "retired",
+      "features": [
+        "tasks"
+      ],
+      "requires": [
+        "test-workbench-fixture.js"
+      ],
+      "minimumAssertions": 119,
+      "reason": "已被工作台 2.0 两栏架构与统一看板替代"
+    },
+    {
+      "file": "test-workbench-reload.js",
+      "kind": "retired",
+      "features": [
+        "tasks",
+        "layout",
+        "settings"
+      ],
+      "requires": [
+        "test-workbench-fixture.js"
+      ],
+      "minimumAssertions": 10,
+      "reason": "已被工作台 2.0 两栏架构与统一看板替代"
+    },
+    {
+      "file": "test-workbench-management.js",
+      "kind": "retired",
+      "features": [
+        "tasks",
+        "settings"
+      ],
+      "requires": [
+        "test-workbench-fixture.js"
+      ],
+      "minimumAssertions": 40,
+      "reason": "已被工作台 2.0 两栏架构与统一看板替代"
+    },
+    {
+      "file": "test-workbench-cleanup.js",
+      "kind": "retired",
+      "features": [
+        "settings",
+        "records"
+      ],
+      "requires": [
+        "test-workbench-fixture.js"
+      ],
+      "minimumAssertions": 25,
+      "reason": "已被工作台 2.0 两栏架构与统一看板替代"
+    },
+    {
+      "file": "test-workbench-today.js",
+      "kind": "retired",
+      "features": [
+        "records",
+        "tasks",
+        "layout"
+      ],
+      "requires": [
+        "test-workbench-fixture.js"
+      ],
+      "minimumAssertions": 77,
+      "reason": "已被工作台 2.0 两栏架构与统一看板替代"
+    },
+    {
+      "file": "test-workbench-records.js",
+      "kind": "retired",
+      "features": [
+        "records"
+      ],
+      "requires": [
+        "test-workbench-fixture.js"
+      ],
+      "minimumAssertions": 100,
+      "reason": "已被工作台 2.0 两栏架构与统一看板替代"
+    },
+    {
+      "file": "test-workbench-requirements.js",
+      "kind": "retired",
+      "features": [
+        "requirements"
+      ],
+      "requires": [
+        "test-workbench-fixture.js"
+      ],
+      "minimumAssertions": 40,
+      "reason": "已被工作台 2.0 两栏架构与统一看板替代"
+    },
+    {
+      "file": "test-requirements-board-ops.js",
+      "kind": "retired",
+      "features": [
+        "requirements"
+      ],
+      "requires": [
+        "test-workbench-fixture.js"
+      ],
+      "minimumAssertions": 20,
+      "reason": "已被工作台 2.0 两栏架构与统一看板替代"
+    },
+    {
+      "file": "test-workbench-review.js",
+      "kind": "retired",
+      "features": [
+        "tasks",
+        "records"
+      ],
+      "requires": [
+        "test-workbench-fixture.js"
+      ],
+      "minimumAssertions": 20,
+      "reason": "已被工作台 2.0 两栏架构与统一看板替代"
+    },
+    {
+      "file": "test-workbench-course.js",
+      "kind": "retired",
+      "features": [
+        "course"
+      ],
+      "requires": [
+        "test-workbench-fixture.js"
+      ],
+      "minimumAssertions": 35,
+      "reason": "已被工作台 2.0 两栏架构与统一看板替代"
+    },
+    {
+      "file": "test-workbench-abandon.js",
+      "kind": "retired",
+      "features": [
+        "tasks"
+      ],
+      "requires": [
+        "test-workbench-fixture.js"
+      ],
+      "minimumAssertions": 30,
+      "reason": "已被工作台 2.0 两栏架构与统一看板替代"
+    },
+    {
+      "file": "test-task-pause.js",
+      "kind": "retired",
+      "features": [
+        "tasks"
+      ],
+      "requires": [
+        "test-workbench-fixture.js"
+      ],
+      "minimumAssertions": 16,
+      "reason": "已被工作台 2.0 两栏架构与统一看板替代"
+    },
+    {
+      "file": "test-workbench-conflict.js",
+      "kind": "retired",
+      "features": [
+        "tasks",
+        "records"
+      ],
+      "requires": [
+        "test-workbench-fixture.js"
+      ],
+      "minimumAssertions": 23,
+      "requiresVisible": true,
+      "reason": "已被工作台 2.0 两栏架构与统一看板替代"
+    },
+    {
+      "file": "test-workbench-recovery.js",
+      "kind": "retired",
+      "features": [
+        "tasks",
+        "records",
+        "requirements",
+        "course"
+      ],
+      "requires": [
+        "test-workbench-fixture.js"
+      ],
+      "minimumAssertions": 30,
+      "reason": "已被工作台 2.0 两栏架构与统一看板替代"
+    },
+    {
+      "file": "test-workbench-ux-fixes.js",
+      "kind": "retired",
+      "features": [
+        "tasks",
+        "layout"
+      ],
+      "requires": [
+        "test-workbench-fixture.js"
+      ],
+      "minimumAssertions": 40,
+      "reason": "已被工作台 2.0 两栏架构与统一看板替代"
+    },
+    {
+      "file": "capture-row-polish.js",
+      "kind": "retired",
+      "features": [
+        "visual",
+        "tasks"
+      ],
+      "requires": [
+        "test-workbench-fixture.js"
+      ],
+      "requiresVisible": true,
+      "reason": "已被工作台 2.0 两栏架构与统一看板替代"
+    },
+    {
+      "file": "capture-hover-card.js",
+      "kind": "retired",
+      "features": [
+        "visual",
+        "tasks"
+      ],
+      "requires": [
+        "test-workbench-fixture.js"
+      ],
+      "requiresVisible": true,
+      "reason": "已被工作台 2.0 两栏架构与统一看板替代"
+    },
+    {
+      "file": "capture-record-markdown.js",
+      "kind": "retired",
+      "features": [
+        "visual",
+        "records"
+      ],
+      "requires": [
+        "test-workbench-fixture.js"
+      ],
+      "requiresVisible": true,
+      "reason": "已被工作台 2.0 两栏架构与统一看板替代"
+    },
+    {
+      "file": "capture-lists.js",
+      "kind": "retired",
+      "features": [
+        "visual",
+        "tasks"
+      ],
+      "requires": [
+        "test-workbench-fixture.js"
+      ],
+      "requiresVisible": true,
+      "reason": "已被工作台 2.0 两栏架构与统一看板替代"
+    },
+    {
+      "file": "capture-split.js",
+      "kind": "retired",
+      "features": [
+        "visual",
+        "layout"
+      ],
+      "requires": [
+        "test-workbench-fixture.js"
+      ],
+      "requiresVisible": true,
+      "reason": "已被工作台 2.0 两栏架构与统一看板替代"
+    },
+    {
+      "file": "capture-course.js",
+      "kind": "retired",
+      "features": [
+        "visual",
+        "course"
+      ],
+      "requires": [
+        "test-workbench-fixture.js"
+      ],
+      "requiresVisible": true,
+      "reason": "已被工作台 2.0 两栏架构与统一看板替代"
+    },
+    {
+      "file": "capture-iterations.js",
+      "kind": "retired",
+      "features": [
+        "visual",
+        "requirements"
+      ],
+      "requires": [
+        "test-workbench-fixture.js"
+      ],
+      "requiresVisible": true,
+      "reason": "已被工作台 2.0 两栏架构与统一看板替代"
+    },
+    {
+      "file": "capture-record-polish.js",
+      "kind": "retired",
+      "features": [
+        "visual",
+        "records"
+      ],
+      "requires": [
+        "test-workbench-fixture.js"
+      ],
+      "requiresVisible": true,
+      "reason": "已被工作台 2.0 两栏架构与统一看板替代"
+    },
+    {
+      "file": "capture-step-add.js",
+      "kind": "retired",
+      "features": [
+        "visual",
+        "tasks"
+      ],
+      "requires": [
+        "test-workbench-fixture.js"
+      ],
+      "requiresVisible": true,
+      "reason": "已被工作台 2.0 两栏架构与统一看板替代"
+    },
+    {
+      "file": "capture-task-polish2.js",
+      "kind": "retired",
+      "features": [
+        "visual",
+        "tasks"
+      ],
+      "requires": [
+        "test-workbench-fixture.js"
+      ],
+      "requiresVisible": true,
+      "reason": "已被工作台 2.0 两栏架构与统一看板替代"
+    },
+    {
+      "file": "capture-review2.js",
+      "kind": "retired",
+      "features": [
+        "visual",
+        "tasks"
+      ],
+      "requires": [
+        "test-workbench-fixture.js"
+      ],
+      "requiresVisible": true,
+      "reason": "已被工作台 2.0 两栏架构与统一看板替代"
+    },
+    {
+      "file": "capture-tree2.js",
+      "kind": "retired",
+      "features": [
+        "visual",
+        "tasks"
+      ],
+      "requires": [
+        "test-workbench-fixture.js"
+      ],
+      "requiresVisible": true,
+      "reason": "已被工作台 2.0 两栏架构与统一看板替代"
+    },
+    {
+      "file": "capture-task-scenario.js",
+      "kind": "helper"
+    },
+    {
+      "file": "journey-lib.js",
+      "kind": "helper"
+    },
+    {
+      "file": "qa-modal.js",
+      "kind": "helper"
+    },
+    {
+      "file": "qa-ui.js",
+      "kind": "helper"
+    },
+    {
+      "file": "qa-runtime.js",
+      "kind": "helper"
+    },
+    {
+      "file": "qa-shell.js",
+      "kind": "retired",
+      "reason": "已被工作台 2.0 两栏架构与统一看板替代"
+    },
+    {
+      "file": "qa-window-guard.js",
+      "kind": "helper"
+    },
+    {
+      "file": "reset-state.js",
+      "kind": "helper"
+    },
+    {
+      "file": "seed-demo-iterations.js",
+      "kind": "helper"
+    },
+    {
+      "file": "close-tabs.js",
+      "kind": "helper"
+    },
+    {
+      "file": "instrument-home.js",
+      "kind": "helper"
+    },
+    {
+      "file": "reload-plugin.js",
+      "kind": "helper"
+    },
+    {
+      "file": "capture-workbench-management.js",
+      "kind": "capture",
+      "features": [
+        "visual",
+        "tasks"
+      ],
+      "requires": [
+        "test-workbench-fixture.js"
+      ],
+      "requiresVisible": true
+    },
+    {
+      "file": "capture-workbench-quick-actions.js",
+      "kind": "capture",
+      "features": [
+        "visual",
+        "tasks"
+      ],
+      "requires": [
+        "test-workbench-fixture.js"
+      ],
+      "requiresVisible": true
+    },
+    {
+      "file": "capture-review-fixes.js",
+      "kind": "capture",
+      "features": [
+        "visual",
+        "tasks"
+      ],
+      "requires": [
+        "test-workbench-fixture.js"
+      ],
+      "requiresVisible": true
+    },
+    {
+      "file": "capture-visual-polish.js",
+      "kind": "capture",
+      "features": [
+        "visual",
+        "tasks"
+      ],
+      "requires": [
+        "test-workbench-fixture.js"
+      ],
+      "requiresVisible": true
+    },
+    {
+      "file": "capture-priority.js",
+      "kind": "capture",
+      "features": [
+        "visual",
+        "tasks"
+      ],
+      "requires": [
+        "test-workbench-fixture.js"
+      ],
+      "requiresVisible": true
+    },
+    {
+      "file": "capture-interaction.js",
+      "kind": "capture",
+      "features": [
+        "visual",
+        "tasks"
+      ],
+      "requires": [
+        "test-workbench-fixture.js"
+      ],
+      "requiresVisible": true
+    },
+    {
+      "file": "capture-polish.js",
+      "kind": "capture",
+      "features": [
+        "visual",
+        "tasks"
+      ],
+      "requires": [
+        "test-workbench-fixture.js"
+      ],
+      "requiresVisible": true
+    },
+    {
+      "file": "capture-task-polish2b.js",
+      "kind": "capture",
+      "features": [
+        "visual",
+        "tasks"
+      ],
+      "requires": [
+        "test-workbench-fixture.js"
+      ],
+      "requiresVisible": true
+    },
+    {
+      "file": "capture-task-polish2c.js",
+      "kind": "capture",
+      "features": [
+        "visual",
+        "tasks"
+      ],
+      "requires": [
+        "test-workbench-fixture.js"
+      ],
+      "requiresVisible": true
+    },
+    {
+      "file": "test-task-workflow.js",
+      "kind": "retired",
+      "features": [
+        "tasks",
+        "visual"
+      ],
+      "requires": [
+        "test-workbench-fixture.js"
+      ],
+      "requiresVisible": true,
+      "minimumAssertions": 144,
+      "reason": "已被工作台 2.0 两栏架构与统一看板替代"
+    },
+    {
+      "file": "test-quick-add-polish.js",
+      "kind": "retired",
+      "features": [
+        "tasks"
+      ],
+      "requires": [
+        "test-workbench-fixture.js"
+      ],
+      "requiresVisible": true,
+      "minimumAssertions": 14,
+      "reason": "已被工作台 2.0 两栏架构与统一看板替代"
+    },
+    {
+      "file": "test-settings-ux.js",
+      "kind": "journey",
+      "features": [
+        "settings"
+      ],
+      "requires": [
+        "test-workbench-fixture.js"
+      ],
+      "minimumAssertions": 35
+    },
+    {
+      "file": "test-theme-task-list.js",
+      "kind": "journey",
+      "features": [
+        "settings",
+        "tasks"
+      ],
+      "requiresVisible": true,
+      "minimumAssertions": 20
+    },
+    {
+      "file": "test-persistence-split.js",
+      "kind": "journey",
+      "features": [
+        "settings"
+      ],
+      "minimumAssertions": 7
+    },
+    {
+      "file": "capture-settings.js",
+      "kind": "capture",
+      "features": [
+        "settings",
+        "visual"
+      ],
+      "requires": [
+        "test-workbench-fixture.js"
+      ],
+      "requiresVisible": true
+    },
+    {
+      "file": "capture-quick-add-geometry.js",
+      "kind": "retired",
+      "features": [
+        "visual",
+        "tasks"
+      ],
+      "requires": [
+        "test-workbench-fixture.js"
+      ],
+      "requiresVisible": true,
+      "reason": "已被工作台 2.0 两栏架构与统一看板替代"
+    },
+    {
+      "file": "capture-narrow-topbar.js",
+      "kind": "retired",
+      "features": [
+        "visual",
+        "shell"
+      ],
+      "requires": [
+        "test-workbench-fixture.js"
+      ],
+      "requiresVisible": true,
+      "reason": "已被工作台 2.0 两栏架构与统一看板替代"
+    },
+    {
+      "file": "test-record-annotation.js",
+      "kind": "journey",
+      "features": [
+        "records"
+      ],
+      "requires": [
+        "test-workbench-fixture.js"
+      ],
+      "requiresVisible": true,
+      "minimumAssertions": 18
+    },
+    {
+      "file": "test-records-calendar.js",
+      "kind": "retired",
+      "features": [
+        "records"
+      ],
+      "requires": [
+        "test-workbench-fixture.js"
+      ],
+      "requiresVisible": true,
+      "minimumAssertions": 46,
+      "reason": "已被工作台 2.0 两栏架构与统一看板替代"
+    },
+    {
+      "file": "test-capture-expand.js",
+      "kind": "journey",
+      "features": [
+        "records"
+      ],
+      "requires": [
+        "test-workbench-fixture.js"
+      ],
+      "requiresVisible": true,
+      "minimumAssertions": 10
+    },
+    {
+      "file": "test-workbench-v2.js",
+      "kind": "journey",
+      "features": [
+        "tasks",
+        "records",
+        "layout"
+      ],
+      "requires": [
+        "test-workbench-fixture.js"
+      ],
+      "requiresVisible": true,
+      "minimumAssertions": 32
+    },
+    {
+      "file": "capture-workbench-v2.js",
+      "kind": "capture",
+      "features": [
+        "visual",
+        "tasks",
+        "records",
+        "layout"
+      ],
+      "requires": [
+        "test-workbench-fixture.js"
+      ],
+      "requiresVisible": true
+    },
+    {
+      "file": "evolution-qa.js",
+      "kind": "helper"
+    },
+    {
+      "file": "test-evolution-daily.js",
+      "kind": "journey",
+      "features": ["records", "tasks", "layout"],
+      "requires": ["test-workbench-fixture.js"],
+      "requiresVisible": true,
+      "minimumAssertions": 14
+    },
+    {
+      "file": "test-evolution-topics.js",
+      "kind": "journey",
+      "features": ["records", "tasks", "settings"],
+      "requires": ["test-workbench-fixture.js"],
+      "requiresVisible": true,
+      "minimumAssertions": 13
+    },
+    {
+      "file": "test-evolution-gateway.js",
+      "kind": "journey",
+      "features": ["records", "tasks"],
+      "requires": ["test-workbench-fixture.js"],
+      "minimumAssertions": 14
+    },
+    {
+      "file": "test-knowledge-flow.js",
+      "kind": "journey",
+      "features": ["records", "tasks", "settings"],
+      "requires": ["test-workbench-fixture.js"],
+      "minimumAssertions": 14
+    },
+    {
+      "file": "test-workbench-tooltips.js",
+      "kind": "journey",
+      "features": ["layout", "records", "tasks"],
+      "requires": ["test-workbench-fixture.js"],
+      "requiresVisible": true,
+      "minimumAssertions": 13
+    },
+    {
+      "file": "test-note-highlights.js",
+      "kind": "journey",
+      "features": ["records"],
+      "requires": ["test-workbench-fixture.js"],
+      "requiresVisible": true,
+      "minimumAssertions": 10
+    },
+    {
+      "file": "test-record-privacy-studio.js",
+      "kind": "journey",
+      "features": ["records", "layout", "settings"],
+      "requires": ["test-workbench-fixture.js"],
+      "requiresVisible": true,
+      "minimumAssertions": 25
+    },
+    {
+      "file": "capture-evolution.js",
+      "kind": "capture",
+      "features": ["visual"],
+      "requires": ["test-workbench-fixture.js"],
+      "requiresVisible": true
+    }
+  ]
+}

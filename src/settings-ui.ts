@@ -1,0 +1,51 @@
+import type HomePlugin from './main';
+
+export class SettingsEditor {
+ readonly drafts=new Map<string,string>();
+ busy=false;
+ redrawing=false;
+ message='开关、顺序与快捷双链自动保存；排除目录修改后请点击应用。';
+ failed=false;
+ constructor(readonly root:HTMLElement,readonly plugin:HomePlugin,readonly display:()=>void){}
+ draft(key:string,value:string){return this.drafts.get(key)??value;}
+ redraw(focus?:string){
+  const active=this.root.ownerDocument.activeElement as HTMLInputElement|null;
+  const key=focus??active?.dataset.wbSetting;
+  const selection=active?.tagName==='INPUT'||active?.tagName==='TEXTAREA'?[active.selectionStart,active.selectionEnd]:undefined;
+  const scrolls:{el:HTMLElement;top:number}[]=[];
+  for(let el:HTMLElement|null=this.root;el;el=el.parentElement)scrolls.push({el,top:el.scrollTop});
+  this.redrawing=true;
+  try{this.display();}finally{this.redrawing=false;}
+  const target=key?Array.from(this.root.querySelectorAll<HTMLElement>('[data-wb-setting]')).find(el=>el.dataset.wbSetting===key):undefined;
+  target?.focus({preventScroll:true});
+  if(selection&&target&&(target.tagName==='INPUT'||target.tagName==='TEXTAREA'))try{(target as HTMLInputElement).setSelectionRange(selection[0],selection[1]);}catch{}
+  for(const {el,top} of scrolls)el.scrollTop=top;
+ }
+ async commit(change:()=>()=>void,done?:()=>void,focus?:string){
+  await this.save(async()=>{
+   let undo:(()=>void)|undefined;
+   try{undo=change();await this.plugin.save();done?.();}
+   catch(error){undo?.();if(this.plugin.data.updateSettings(this.plugin.settings)){this.plugin.workbench.resetIndex();this.plugin.records.resetIndex();}this.plugin.refresh();throw error;}
+  },focus);
+ }
+ async save(write:()=>Promise<void>,focus?:string){
+  if(this.busy)return;
+  this.busy=true;this.failed=false;this.message='正在保存…';this.feedback();
+  try{await write();this.message='已保存';}
+  catch{this.failed=true;this.message='保存失败，修改尚未生效。输入已保留，请重试。';}
+  finally{this.busy=false;this.redraw(focus);}
+ }
+ feedback(){
+  const status=this.root.querySelector<HTMLElement>('.wb-settings-feedback');
+  if(status){status.textContent=this.message;status.classList.toggle('is-error',this.failed);}
+  this.root.setAttribute('aria-busy',String(this.busy));
+  if(this.busy)for(const el of Array.from(this.root.querySelectorAll<HTMLInputElement|HTMLButtonElement|HTMLSelectElement|HTMLTextAreaElement>('input,button,select,textarea')))el.disabled=true;
+  if(this.busy)for(const el of Array.from(this.root.querySelectorAll<HTMLElement>('.checkbox-container'))){el.setAttribute('aria-disabled','true');el.tabIndex=-1;}
+ }
+}
+const editors=new WeakMap<HTMLElement,SettingsEditor>();
+export function settingsEditor(root:HTMLElement,plugin:HomePlugin,display:()=>void){
+ let editor=editors.get(root);if(!editor||editor.plugin!==plugin){editor=new SettingsEditor(root,plugin,display);editors.set(root,editor);}return editor;
+}
+export function settingsKey(el:HTMLElement,key:string,label?:string){el.dataset.wbSetting=key;if(label)el.setAttribute('aria-label',label);}
+export function settingsError(parent:HTMLElement){const el=parent.createDiv({cls:'wb-settings-error'});el.setAttribute('role','status');el.setAttribute('aria-live','polite');return el;}

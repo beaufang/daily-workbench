@@ -1,0 +1,992 @@
+[
+  {
+    "id": "editor:toggle-bold",
+    "scenario": "empty",
+    "text": "",
+    "anchor": 0,
+    "head": 0,
+    "executed": true,
+    "expected": "****",
+    "selection": [
+      {
+        "anchor": 2,
+        "head": 2
+      }
+    ]
+  },
+  {
+    "id": "editor:toggle-bold",
+    "scenario": "selected",
+    "text": "前 中文 后",
+    "anchor": 2,
+    "head": 4,
+    "executed": true,
+    "expected": "前 **中文** 后",
+    "selection": [
+      {
+        "anchor": 4,
+        "head": 6
+      }
+    ]
+  },
+  {
+    "id": "editor:toggle-bold",
+    "scenario": "wrapped",
+    "text": "**中文**",
+    "anchor": 2,
+    "head": 4,
+    "executed": true,
+    "expected": "中文",
+    "selection": [
+      {
+        "anchor": 0,
+        "head": 2
+      }
+    ]
+  },
+  {
+    "id": "editor:toggle-bold",
+    "scenario": "word",
+    "text": "hello world",
+    "anchor": 2,
+    "head": 2,
+    "executed": true,
+    "expected": "**hello** world",
+    "selection": [
+      {
+        "anchor": 4,
+        "head": 4
+      }
+    ]
+  },
+  {
+    "id": "editor:toggle-bold",
+    "scenario": "chinese-word",
+    "text": "中文词语",
+    "anchor": 2,
+    "head": 2,
+    "executed": true,
+    "expected": "**中文词语**",
+    "selection": [
+      {
+        "anchor": 4,
+        "head": 4
+      }
+    ]
+  },
+  {
+    "id": "editor:toggle-bold",
+    "scenario": "multiline",
+    "text": "第一行\n第二行",
+    "anchor": 0,
+    "head": 7,
+    "executed": true,
+    "expected": "**第一行**\n**第二行**",
+    "selection": [
+      {
+        "anchor": 2,
+        "head": 13
+      }
+    ]
+  },
+  {
+    "id": "editor:toggle-bold",
+    "scenario": "wrapped-all",
+    "text": "**中文**",
+    "anchor": 0,
+    "head": 6,
+    "executed": true,
+    "expected": "中文",
+    "selection": [
+      {
+        "anchor": 0,
+        "head": 2
+      }
+    ]
+  },
+  {
+    "id": "editor:toggle-bold",
+    "scenario": "wrapped-caret",
+    "text": "**中文**",
+    "anchor": 3,
+    "head": 3,
+    "executed": true,
+    "expected": "中文",
+    "selection": [
+      {
+        "anchor": 1,
+        "head": 1
+      }
+    ]
+  },
+  {
+    "id": "editor:toggle-bold",
+    "scenario": "reverse",
+    "text": "前 中文 后",
+    "anchor": 4,
+    "head": 2,
+    "executed": true,
+    "expected": "前 **中文** 后",
+    "selection": [
+      {
+        "anchor": 6,
+        "head": 4
+      }
+    ]
+  },
+  {
+    "id": "editor:toggle-bold",
+    "scenario": "space",
+    "text": "a  b",
+    "anchor": 2,
+    "head": 2,
+    "executed": true,
+    "expected": "a **** b",
+    "selection": [
+      {
+        "anchor": 4,
+        "head": 4
+      }
+    ]
+  },
+  {
+    "id": "editor:toggle-bold",
+    "scenario": "blank-lines",
+    "text": "一\n\n二",
+    "anchor": 0,
+    "head": 4,
+    "executed": true,
+    "expected": "**一**\n\n**二**",
+    "selection": [
+      {
+        "anchor": 2,
+        "head": 10
+      }
+    ]
+  },
+  {
+    "id": "editor:toggle-italics",
+    "scenario": "empty",
+    "text": "",
+    "anchor": 0,
+    "head": 0,
+    "executed": true,
+    "expected": "**",
+    "selection": [
+      {
+        "anchor": 1,
+        "head": 1
+      }
+    ]
+  },
+  {
+    "id": "editor:toggle-italics",
+    "scenario": "selected",
+    "text": "前 中文 后",
+    "anchor": 2,
+    "head": 4,
+    "executed": true,
+    "expected": "前 *中文* 后",
+    "selection": [
+      {
+        "anchor": 3,
+        "head": 5
+      }
+    ]
+  },
+  {
+    "id": "editor:toggle-italics",
+    "scenario": "wrapped",
+    "text": "*中文*",
+    "anchor": 1,
+    "head": 3,
+    "executed": true,
+    "expected": "中文",
+    "selection": [
+      {
+        "anchor": 0,
+        "head": 2
+      }
+    ]
+  },
+  {
+    "id": "editor:toggle-italics",
+    "scenario": "word",
+    "text": "hello world",
+    "anchor": 2,
+    "head": 2,
+    "executed": true,
+    "expected": "*hello* world",
+    "selection": [
+      {
+        "anchor": 3,
+        "head": 3
+      }
+    ]
+  },
+  {
+    "id": "editor:toggle-italics",
+    "scenario": "chinese-word",
+    "text": "中文词语",
+    "anchor": 2,
+    "head": 2,
+    "executed": true,
+    "expected": "*中文词语*",
+    "selection": [
+      {
+        "anchor": 3,
+        "head": 3
+      }
+    ]
+  },
+  {
+    "id": "editor:toggle-italics",
+    "scenario": "multiline",
+    "text": "第一行\n第二行",
+    "anchor": 0,
+    "head": 7,
+    "executed": true,
+    "expected": "*第一行*\n*第二行*",
+    "selection": [
+      {
+        "anchor": 1,
+        "head": 10
+      }
+    ]
+  },
+  {
+    "id": "editor:toggle-italics",
+    "scenario": "wrapped-all",
+    "text": "*中文*",
+    "anchor": 0,
+    "head": 4,
+    "executed": true,
+    "expected": "中文",
+    "selection": [
+      {
+        "anchor": 0,
+        "head": 2
+      }
+    ]
+  },
+  {
+    "id": "editor:toggle-italics",
+    "scenario": "wrapped-caret",
+    "text": "*中文*",
+    "anchor": 2,
+    "head": 2,
+    "executed": true,
+    "expected": "中文",
+    "selection": [
+      {
+        "anchor": 1,
+        "head": 1
+      }
+    ]
+  },
+  {
+    "id": "editor:toggle-italics",
+    "scenario": "reverse",
+    "text": "前 中文 后",
+    "anchor": 4,
+    "head": 2,
+    "executed": true,
+    "expected": "前 *中文* 后",
+    "selection": [
+      {
+        "anchor": 5,
+        "head": 3
+      }
+    ]
+  },
+  {
+    "id": "editor:toggle-italics",
+    "scenario": "space",
+    "text": "a  b",
+    "anchor": 2,
+    "head": 2,
+    "executed": true,
+    "expected": "a ** b",
+    "selection": [
+      {
+        "anchor": 3,
+        "head": 3
+      }
+    ]
+  },
+  {
+    "id": "editor:toggle-italics",
+    "scenario": "blank-lines",
+    "text": "一\n\n二",
+    "anchor": 0,
+    "head": 4,
+    "executed": true,
+    "expected": "*一*\n\n*二*",
+    "selection": [
+      {
+        "anchor": 1,
+        "head": 7
+      }
+    ]
+  },
+  {
+    "id": "editor:toggle-strikethrough",
+    "scenario": "empty",
+    "text": "",
+    "anchor": 0,
+    "head": 0,
+    "executed": true,
+    "expected": "~~~~",
+    "selection": [
+      {
+        "anchor": 2,
+        "head": 2
+      }
+    ]
+  },
+  {
+    "id": "editor:toggle-strikethrough",
+    "scenario": "selected",
+    "text": "前 中文 后",
+    "anchor": 2,
+    "head": 4,
+    "executed": true,
+    "expected": "前 ~~中文~~ 后",
+    "selection": [
+      {
+        "anchor": 4,
+        "head": 6
+      }
+    ]
+  },
+  {
+    "id": "editor:toggle-strikethrough",
+    "scenario": "wrapped",
+    "text": "~~中文~~",
+    "anchor": 2,
+    "head": 4,
+    "executed": true,
+    "expected": "中文",
+    "selection": [
+      {
+        "anchor": 0,
+        "head": 2
+      }
+    ]
+  },
+  {
+    "id": "editor:toggle-strikethrough",
+    "scenario": "word",
+    "text": "hello world",
+    "anchor": 2,
+    "head": 2,
+    "executed": true,
+    "expected": "~~hello~~ world",
+    "selection": [
+      {
+        "anchor": 4,
+        "head": 4
+      }
+    ]
+  },
+  {
+    "id": "editor:toggle-strikethrough",
+    "scenario": "chinese-word",
+    "text": "中文词语",
+    "anchor": 2,
+    "head": 2,
+    "executed": true,
+    "expected": "~~中文词语~~",
+    "selection": [
+      {
+        "anchor": 4,
+        "head": 4
+      }
+    ]
+  },
+  {
+    "id": "editor:toggle-strikethrough",
+    "scenario": "multiline",
+    "text": "第一行\n第二行",
+    "anchor": 0,
+    "head": 7,
+    "executed": true,
+    "expected": "~~第一行~~\n~~第二行~~",
+    "selection": [
+      {
+        "anchor": 2,
+        "head": 13
+      }
+    ]
+  },
+  {
+    "id": "editor:toggle-strikethrough",
+    "scenario": "wrapped-all",
+    "text": "~~中文~~",
+    "anchor": 0,
+    "head": 6,
+    "executed": true,
+    "expected": "中文",
+    "selection": [
+      {
+        "anchor": 0,
+        "head": 2
+      }
+    ]
+  },
+  {
+    "id": "editor:toggle-strikethrough",
+    "scenario": "wrapped-caret",
+    "text": "~~中文~~",
+    "anchor": 3,
+    "head": 3,
+    "executed": true,
+    "expected": "中文",
+    "selection": [
+      {
+        "anchor": 1,
+        "head": 1
+      }
+    ]
+  },
+  {
+    "id": "editor:toggle-strikethrough",
+    "scenario": "reverse",
+    "text": "前 中文 后",
+    "anchor": 4,
+    "head": 2,
+    "executed": true,
+    "expected": "前 ~~中文~~ 后",
+    "selection": [
+      {
+        "anchor": 6,
+        "head": 4
+      }
+    ]
+  },
+  {
+    "id": "editor:toggle-strikethrough",
+    "scenario": "space",
+    "text": "a  b",
+    "anchor": 2,
+    "head": 2,
+    "executed": true,
+    "expected": "a ~~~~ b",
+    "selection": [
+      {
+        "anchor": 4,
+        "head": 4
+      }
+    ]
+  },
+  {
+    "id": "editor:toggle-strikethrough",
+    "scenario": "blank-lines",
+    "text": "一\n\n二",
+    "anchor": 0,
+    "head": 4,
+    "executed": true,
+    "expected": "~~一~~\n\n~~二~~",
+    "selection": [
+      {
+        "anchor": 2,
+        "head": 10
+      }
+    ]
+  },
+  {
+    "id": "editor:toggle-highlight",
+    "scenario": "empty",
+    "text": "",
+    "anchor": 0,
+    "head": 0,
+    "executed": true,
+    "expected": "====",
+    "selection": [
+      {
+        "anchor": 2,
+        "head": 2
+      }
+    ]
+  },
+  {
+    "id": "editor:toggle-highlight",
+    "scenario": "selected",
+    "text": "前 中文 后",
+    "anchor": 2,
+    "head": 4,
+    "executed": true,
+    "expected": "前 ==中文== 后",
+    "selection": [
+      {
+        "anchor": 4,
+        "head": 6
+      }
+    ]
+  },
+  {
+    "id": "editor:toggle-highlight",
+    "scenario": "wrapped",
+    "text": "==中文==",
+    "anchor": 2,
+    "head": 4,
+    "executed": true,
+    "expected": "中文",
+    "selection": [
+      {
+        "anchor": 0,
+        "head": 2
+      }
+    ]
+  },
+  {
+    "id": "editor:toggle-highlight",
+    "scenario": "word",
+    "text": "hello world",
+    "anchor": 2,
+    "head": 2,
+    "executed": true,
+    "expected": "==hello== world",
+    "selection": [
+      {
+        "anchor": 4,
+        "head": 4
+      }
+    ]
+  },
+  {
+    "id": "editor:toggle-highlight",
+    "scenario": "chinese-word",
+    "text": "中文词语",
+    "anchor": 2,
+    "head": 2,
+    "executed": true,
+    "expected": "==中文词语==",
+    "selection": [
+      {
+        "anchor": 4,
+        "head": 4
+      }
+    ]
+  },
+  {
+    "id": "editor:toggle-highlight",
+    "scenario": "multiline",
+    "text": "第一行\n第二行",
+    "anchor": 0,
+    "head": 7,
+    "executed": true,
+    "expected": "==第一行==\n==第二行==",
+    "selection": [
+      {
+        "anchor": 2,
+        "head": 13
+      }
+    ]
+  },
+  {
+    "id": "editor:toggle-highlight",
+    "scenario": "wrapped-all",
+    "text": "==中文==",
+    "anchor": 0,
+    "head": 6,
+    "executed": true,
+    "expected": "中文",
+    "selection": [
+      {
+        "anchor": 0,
+        "head": 2
+      }
+    ]
+  },
+  {
+    "id": "editor:toggle-highlight",
+    "scenario": "wrapped-caret",
+    "text": "==中文==",
+    "anchor": 3,
+    "head": 3,
+    "executed": true,
+    "expected": "中文",
+    "selection": [
+      {
+        "anchor": 1,
+        "head": 1
+      }
+    ]
+  },
+  {
+    "id": "editor:toggle-highlight",
+    "scenario": "reverse",
+    "text": "前 中文 后",
+    "anchor": 4,
+    "head": 2,
+    "executed": true,
+    "expected": "前 ==中文== 后",
+    "selection": [
+      {
+        "anchor": 6,
+        "head": 4
+      }
+    ]
+  },
+  {
+    "id": "editor:toggle-highlight",
+    "scenario": "space",
+    "text": "a  b",
+    "anchor": 2,
+    "head": 2,
+    "executed": true,
+    "expected": "a ==== b",
+    "selection": [
+      {
+        "anchor": 4,
+        "head": 4
+      }
+    ]
+  },
+  {
+    "id": "editor:toggle-highlight",
+    "scenario": "blank-lines",
+    "text": "一\n\n二",
+    "anchor": 0,
+    "head": 4,
+    "executed": true,
+    "expected": "==一==\n\n==二==",
+    "selection": [
+      {
+        "anchor": 2,
+        "head": 10
+      }
+    ]
+  },
+  {
+    "id": "editor:toggle-code",
+    "scenario": "empty",
+    "text": "",
+    "anchor": 0,
+    "head": 0,
+    "executed": true,
+    "expected": "``",
+    "selection": [
+      {
+        "anchor": 1,
+        "head": 1
+      }
+    ]
+  },
+  {
+    "id": "editor:toggle-code",
+    "scenario": "selected",
+    "text": "前 中文 后",
+    "anchor": 2,
+    "head": 4,
+    "executed": true,
+    "expected": "前 `中文` 后",
+    "selection": [
+      {
+        "anchor": 3,
+        "head": 5
+      }
+    ]
+  },
+  {
+    "id": "editor:toggle-code",
+    "scenario": "wrapped",
+    "text": "`中文`",
+    "anchor": 1,
+    "head": 3,
+    "executed": true,
+    "expected": "中文",
+    "selection": [
+      {
+        "anchor": 0,
+        "head": 2
+      }
+    ]
+  },
+  {
+    "id": "editor:toggle-code",
+    "scenario": "word",
+    "text": "hello world",
+    "anchor": 2,
+    "head": 2,
+    "executed": true,
+    "expected": "`hello` world",
+    "selection": [
+      {
+        "anchor": 3,
+        "head": 3
+      }
+    ]
+  },
+  {
+    "id": "editor:toggle-code",
+    "scenario": "chinese-word",
+    "text": "中文词语",
+    "anchor": 2,
+    "head": 2,
+    "executed": true,
+    "expected": "`中文词语`",
+    "selection": [
+      {
+        "anchor": 3,
+        "head": 3
+      }
+    ]
+  },
+  {
+    "id": "editor:toggle-code",
+    "scenario": "multiline",
+    "text": "第一行\n第二行",
+    "anchor": 0,
+    "head": 7,
+    "executed": true,
+    "expected": "`第一行`\n`第二行`",
+    "selection": [
+      {
+        "anchor": 1,
+        "head": 10
+      }
+    ]
+  },
+  {
+    "id": "editor:toggle-code",
+    "scenario": "wrapped-all",
+    "text": "`中文`",
+    "anchor": 0,
+    "head": 4,
+    "executed": true,
+    "expected": "中文",
+    "selection": [
+      {
+        "anchor": 0,
+        "head": 2
+      }
+    ]
+  },
+  {
+    "id": "editor:toggle-code",
+    "scenario": "wrapped-caret",
+    "text": "`中文`",
+    "anchor": 2,
+    "head": 2,
+    "executed": true,
+    "expected": "中文",
+    "selection": [
+      {
+        "anchor": 1,
+        "head": 1
+      }
+    ]
+  },
+  {
+    "id": "editor:toggle-code",
+    "scenario": "reverse",
+    "text": "前 中文 后",
+    "anchor": 4,
+    "head": 2,
+    "executed": true,
+    "expected": "前 `中文` 后",
+    "selection": [
+      {
+        "anchor": 5,
+        "head": 3
+      }
+    ]
+  },
+  {
+    "id": "editor:toggle-code",
+    "scenario": "space",
+    "text": "a  b",
+    "anchor": 2,
+    "head": 2,
+    "executed": true,
+    "expected": "a `` b",
+    "selection": [
+      {
+        "anchor": 3,
+        "head": 3
+      }
+    ]
+  },
+  {
+    "id": "editor:toggle-code",
+    "scenario": "blank-lines",
+    "text": "一\n\n二",
+    "anchor": 0,
+    "head": 4,
+    "executed": true,
+    "expected": "`一`\n\n`二`",
+    "selection": [
+      {
+        "anchor": 1,
+        "head": 7
+      }
+    ]
+  },
+  {
+    "id": "editor:insert-link",
+    "scenario": "empty",
+    "text": "",
+    "anchor": 0,
+    "head": 0,
+    "executed": true,
+    "expected": "[]()",
+    "selection": [
+      {
+        "anchor": 1,
+        "head": 1
+      }
+    ]
+  },
+  {
+    "id": "editor:insert-link",
+    "scenario": "selected",
+    "text": "前 中文 后",
+    "anchor": 2,
+    "head": 4,
+    "executed": true,
+    "expected": "前 [中文]() 后",
+    "selection": [
+      {
+        "anchor": 7,
+        "head": 7
+      }
+    ]
+  },
+  {
+    "id": "editor:insert-link",
+    "scenario": "wrapped",
+    "text": "[中文](https://example.com)",
+    "anchor": 1,
+    "head": 3,
+    "executed": true,
+    "expected": "[[中文]()](https://example.com)",
+    "selection": [
+      {
+        "anchor": 6,
+        "head": 6
+      }
+    ]
+  },
+  {
+    "id": "editor:insert-link",
+    "scenario": "word",
+    "text": "hello world",
+    "anchor": 2,
+    "head": 2,
+    "executed": true,
+    "expected": "he[]()llo world",
+    "selection": [
+      {
+        "anchor": 3,
+        "head": 3
+      }
+    ]
+  },
+  {
+    "id": "editor:insert-link",
+    "scenario": "chinese-word",
+    "text": "中文词语",
+    "anchor": 2,
+    "head": 2,
+    "executed": true,
+    "expected": "中文[]()词语",
+    "selection": [
+      {
+        "anchor": 3,
+        "head": 3
+      }
+    ]
+  },
+  {
+    "id": "editor:insert-link",
+    "scenario": "multiline",
+    "text": "第一行\n第二行",
+    "anchor": 0,
+    "head": 7,
+    "executed": true,
+    "expected": "[第一行\n第二行]()",
+    "selection": [
+      {
+        "anchor": 10,
+        "head": 10
+      }
+    ]
+  },
+  {
+    "id": "editor:insert-link",
+    "scenario": "wrapped-all",
+    "text": "中文",
+    "anchor": 0,
+    "head": 2,
+    "executed": true,
+    "expected": "[中文]()",
+    "selection": [
+      {
+        "anchor": 5,
+        "head": 5
+      }
+    ]
+  },
+  {
+    "id": "editor:insert-link",
+    "scenario": "wrapped-caret",
+    "text": "中文",
+    "anchor": 1,
+    "head": 1,
+    "executed": true,
+    "expected": "中[]()文",
+    "selection": [
+      {
+        "anchor": 2,
+        "head": 2
+      }
+    ]
+  },
+  {
+    "id": "editor:insert-link",
+    "scenario": "reverse",
+    "text": "前 中文 后",
+    "anchor": 4,
+    "head": 2,
+    "executed": true,
+    "expected": "前 [中文]() 后",
+    "selection": [
+      {
+        "anchor": 7,
+        "head": 7
+      }
+    ]
+  },
+  {
+    "id": "editor:insert-link",
+    "scenario": "space",
+    "text": "a  b",
+    "anchor": 2,
+    "head": 2,
+    "executed": true,
+    "expected": "a []() b",
+    "selection": [
+      {
+        "anchor": 3,
+        "head": 3
+      }
+    ]
+  },
+  {
+    "id": "editor:insert-link",
+    "scenario": "blank-lines",
+    "text": "一\n\n二",
+    "anchor": 0,
+    "head": 4,
+    "executed": true,
+    "expected": "[一\n\n二]()",
+    "selection": [
+      {
+        "anchor": 7,
+        "head": 7
+      }
+    ]
+  }
+]

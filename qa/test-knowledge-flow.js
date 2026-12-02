@@ -1,0 +1,161 @@
+(async()=>{
+ const qa=eval(require('fs').readFileSync(globalThis.qaScriptRoot+'/evolution-qa.js','utf8'));
+ const {plugin:p,assert,wait,read,write,cleanup,click,btn,closeModal}=qa;
+ const target=await p.capture.preview('daily');
+ const today=qa.dateFrom(target.path);
+ const oldDate='2024-01-01';
+ const oldDaily=qa.dailyPath(oldDate);
+ const notePath='Notes/QA 沉淀目标.md';
+ const vaultTaskPath='Notes/QA 外部待办.md';
+ const view=await qa.home();
+ const {root,q,control,record,row}=qa.definitions(view);
+ const prevVaultTasks=structuredClone(p.settings.vaultTasks);
+ const prevStaleDays=p.settings.staleDays;
+ const previousDismissal=p.settings.staleDismissedDate;
+ const localPrefs=app.vault.configDir+'/plugins/'+p.manifest.id+'/view-state.json';
+ const staleTrigger=()=>q('.wb-task-tools .wb-stale-trigger');
+ const stalePopover=()=>root.ownerDocument.querySelector('.wb-stale-popover:popover-open');
+ const prevReviewFolders=[...p.settings.reviewVaultFolders];
+ const noteBackups=new Map();
+ const writeNote=async(path,text)=>{
+  if(!noteBackups.has(path))noteBackups.set(path,await read(path));
+  const folder=path.slice(0,path.lastIndexOf('/'));
+  if(folder&&!app.vault.getAbstractFileByPath(folder))await app.vault.createFolder(folder);
+  const file=app.vault.getAbstractFileByPath(path);
+  if(file)await app.vault.modify(file,text);else await app.vault.create(path,text);
+  p.data.invalidate(path);
+ };
+ const cleanupNotes=async()=>{
+  for(const [path,before] of noteBackups){
+   const file=app.vault.getAbstractFileByPath(path);
+   if(before===null){if(file)await app.vault.delete(file);}
+   else if(file)await app.vault.modify(file,before);else await app.vault.create(path,before);
+   p.data.invalidate(path);
+  }
+ };
+ const tick=String.fromCharCode(96),fence=tick.repeat(3);
+ try{
+  await writeNote(notePath,'# QA 沉淀目标\n\n## 摘录\n已有要点\n');
+  await writeNote(vaultTaskPath,'# QA 外部待办\n- [ ] QA 库内散落事项\n');
+  await write(oldDaily,'## 工作台\n### 工作\n- [ ] QA 静置旧任务 <!-- wb:id=qa-kf-stale -->\n');
+  await write(target.path,[
+   '## 记录',
+   '### 09:10:00',
+   '[[QA 沉淀目标]]：这是值得沉淀的系统观察。',
+   fence+'txt',
+   'echo hello-workbench',
+   fence,
+   '',
+   '## 工作台',
+   '### 工作',
+   '- [ ] QA 专注任务 <!-- wb:id=qa-kf-now -->',
+   '- [ ] QA 周期巡检 🔁 every week 📅 '+today+' <!-- wb:id=qa-kf-recur -->',
+   ''
+  ].join('\n'));
+  delete p.settings.staleDismissedDate;
+  p.settings.staleDays=14;
+  p.settings.vaultTasks={enabled:true,folders:['Notes']};
+  p.settings.reviewVaultFolders=['Notes'];
+  await p.save();
+  view.mode='dual';
+  view.taskScope={scope:'smart',smart:'all'};
+  view.recordText='';
+  view.recordRange='all';
+  await view.render();
+
+  await wait(()=>record('这是值得沉淀的系统观察')&&row('qa-kf-now')&&row('qa-kf-recur'),'知识流夹具渲染就绪');
+  assert(!!record('这是值得沉淀的系统观察').querySelector('.wb-code-copy'),'记录内代码块挂载一键复制按钮');
+
+  await click(()=>record('这是值得沉淀的系统观察').querySelector('[aria-label="添加星标"]'),'给记录加星标');
+  await wait(async()=>(await read(target.path)).includes('<!-- wb:star -->'),'星标写回日记正本');
+  await wait(()=>record('这是值得沉淀的系统观察')?.classList.contains('is-starred'),'记录呈现星标状态');
+
+  await click(()=>record('这是值得沉淀的系统观察').querySelector('[aria-label="沉淀到笔记"]'),'打开沉淀到笔记弹窗');
+  const distillModal=await wait(()=>document.querySelector('.wb-distill [data-wb-focus="distill-submit"]')?.closest('.wb-distill'),'沉淀弹窗加载就绪');
+  assert(distillModal.textContent.includes('QA 沉淀目标'),'沉淀弹窗自动推荐记录中提及的笔记');
+  await click(()=>distillModal.querySelector('[data-wb-focus="distill-submit"]'),'确认追加到目标笔记');
+  await wait(()=>!document.querySelector('.wb-distill'),'沉淀弹窗提交后关闭');
+  const noteAfter=await read(notePath);
+  assert(noteAfter.includes('这是值得沉淀的系统观察')&&noteAfter.includes(today+'#09:10:00'),'目标笔记写入正文与溯源双链');
+  assert((await read(target.path)).includes('wb:distilled='),'原日记记录写入沉淀回链标记');
+  await wait(()=>!!record('这是值得沉淀的系统观察')?.querySelector('.wb-distilled-badge'),'记录卡片渲染已沉淀胶囊');
+
+  await click(()=>control('records-topics'),'打开主题浮层验证双链与星标');
+  const topicsPopup=await wait(()=>document.querySelector('.wb-topics-popup'),'主题浮层已打开');
+  assert(topicsPopup.textContent.includes('仅看星标'),'主题浮层提供仅看星标筛选');
+  const noteChip=Array.from(topicsPopup.querySelectorAll('button')).find(el=>el.textContent.includes('QA 沉淀目标'));
+  assert(!!noteChip,'高频提及笔记包含目标笔记');
+  await click(()=>noteChip,'点击高频提及笔记进入专题线程');
+  await click(()=>control('records-topics'),'收起主题浮层');
+  const threadBar=await wait(()=>q('.wb-thread-bar'),'专题线程条已展示');
+  assert(threadBar.textContent.includes('QA 沉淀目标'),'专题线程条显示笔记名与计数');
+  await click(()=>q('[data-wb-focus="records-thread-order"]'),'切换专题正序阅读');
+  await wait(()=>q('[data-wb-focus="records-thread-order"]')?.textContent.includes('正序'),'专题线程切换为按时间正序');
+  await click(()=>q('.wb-col-records button[aria-label*="清除提及筛选"]'),'清除专题筛选');
+
+  const recurRow=row('qa-kf-recur');
+  assert(!!recurRow.querySelector('.wb-row-metadata .wb-badge-recur svg')&&!recurRow.querySelector('.wb-warning'),'重复任务显示循环徽标且无异常警告');
+  await click(()=>recurRow.querySelector('.wb-checkbox-btn'),'勾选完成重复任务');
+  const nextDue=qa.dateShift(today,7);
+  await wait(async()=>{
+   const text=await read(target.path);
+   return text.includes('- [x] QA 周期巡检')&&text.includes('📅 '+nextDue);
+  },'完成重复任务自动生成下一期');
+  assert((await read(target.path)).includes('📅 '+nextDue),'下一期截止日推进 7 天');
+
+  await click(()=>row('qa-kf-now').querySelector('[aria-label="标记为进行中"]'),'启动专注槽');
+  const nowBar=await wait(()=>q('.wb-now-bar'),'专注槽出现');
+  assert(nowBar.textContent.includes('QA 专注任务'),'专注槽展示当前任务名');
+  await click(()=>q('[data-wb-focus="now-stop"]'),'结束专注');
+  await wait(()=>!q('.wb-now-bar'),'结束后专注槽收起');
+
+  await wait(staleTrigger,'任务工具栏显示静置提醒');
+  assert(!q('.wb-col-tasks .wb-stale-banner'),'任务列表上方没有静置横幅');
+  assert(/^[1-9]\d*$/.test(staleTrigger().querySelector('.wb-stale-count')?.textContent||''),'静置按钮显示任务数');
+  await click(staleTrigger,'展开静置提醒');
+  await click(()=>stalePopover()?.querySelector('[data-wb-focus="tasks-triage"]'),'从提醒打开静置任务分拣');
+  const triageModal=await wait(()=>document.querySelector('.wb-triage .wb-triage-card')?.closest('.wb-triage'),'分拣弹窗加载就绪');
+  assert(triageModal.textContent.includes('QA 静置旧任务'),'分拣弹窗展示静置旧任务');
+  await click(()=>Array.from(triageModal.querySelectorAll('button')).find(b=>b.textContent.includes('以后再说')),'将静置任务移入暂停');
+  await wait(async()=>(await read(oldDaily)).includes('- [=] QA 静置旧任务'),'分拣暂停写回原日记');
+  await wait(()=>triageModal.querySelector('.wb-form-status')?.textContent.includes('已移入暂停'),'分拣操作完成');
+  await closeModal(triageModal,'关闭静置分拣弹窗');
+  await write(oldDaily,(await read(oldDaily))+'- [ ] QA 暂缓提醒 <!-- wb:id=qa-kf-dismiss -->\n');
+  await view.render();
+  await click(staleTrigger,'展开剩余静置任务提醒');
+  await click(()=>stalePopover()?.querySelector('[data-wb-focus="tasks-stale-dismiss"]'),'今日不再提醒');
+  await wait(()=>!staleTrigger()&&!stalePopover(),'暂缓后提醒收起');
+  await wait(async()=>JSON.parse(await read(localPrefs))?.staleDismissedDate===today,'暂缓日期自动写入设备偏好');
+  assert(p.settings.staleDismissedDate===today&&!staleTrigger(),'暂缓标记生效且工具栏隐藏静置提醒');
+  await click(()=>control('filters-toggle'),'打开任务筛选');
+  await click(()=>document.querySelector('.wb-task-filter-popup [data-wb-focus="filter-triage"]'),'暂缓后从筛选进入分拣');
+  const manualTriage=await wait(()=>document.querySelector('.wb-triage .wb-triage-card')?.closest('.wb-triage'),'手动分拣加载');
+  await closeModal(manualTriage,'关闭手动分拣');
+
+  await click(()=>control('daily-review'),'打开收口并切换本周复盘');
+  const dailyModal=await wait(()=>document.querySelector('.wb-daily-review'),'收口弹窗打开');
+  await click(()=>dailyModal.querySelector('[data-wb-focus="review-period-weekly"]'),'切换本周复盘');
+  await wait(()=>dailyModal.textContent.includes('本周脉搏')&&dailyModal.textContent.includes('本周值得沉淀的记录'),'本周复盘渲染脉搏与待沉淀候选');
+  await closeModal(dailyModal,'关闭复盘弹窗');
+
+  const vaultDetails=await wait(()=>q('.wb-vault-tasks'),'库内笔记任务折叠区出现');
+  vaultDetails.open=true;
+  vaultDetails.dispatchEvent(new Event('toggle'));
+  const vaultRow=await wait(()=>q('.wb-vault-task-row'),'扫描出库内散落任务');
+  assert(vaultRow.textContent.includes('QA 库内散落事项'),'显示非日记笔记中的任务');
+  await click(()=>vaultRow.querySelector('.wb-checkbox-btn'),'原地勾选完成库内笔记任务');
+  await wait(async()=>(await read(vaultTaskPath)).includes('- [x] QA 库内散落事项'),'库内笔记任务原地勾选写回');
+  assert(!(await read(vaultTaskPath)).includes('wb:id='),'库内笔记不被注入 wb:id');
+ }finally{
+  p.settings.vaultTasks=prevVaultTasks;
+  p.settings.staleDays=prevStaleDays;
+  if(previousDismissal===undefined)delete p.settings.staleDismissedDate;
+  else p.settings.staleDismissedDate=previousDismissal;
+  await p.savePrefs();
+  p.settings.reviewVaultFolders=prevReviewFolders;
+  await p.save();
+  await cleanup();
+  await cleanupNotes();
+ }
+ return {passed:qa.results.length,results:qa.results};
+})().catch(error=>({error:error.message,stack:error.stack}))

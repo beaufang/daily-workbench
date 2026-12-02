@@ -1,0 +1,62 @@
+let checks=[];
+(async()=>{
+ const p=app.plugins.plugins['obsidian-home'];
+ if(app.vault.adapter.basePath.replaceAll('\\','/')!==globalThis.qaExpectedVault)throw Error('Refusing non-QA vault');
+ const settings=structuredClone(p.settings),reveal=app.workspace.revealLeaf;
+ const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+ const wait=async(test,label)=>{for(let i=0;i<160;i++){if(await test())return;await pause(50);}throw Error('Timeout: '+label);};
+ const check=(label,pass)=>checks.push({label,pass:!!pass});
+ const read=async path=>await app.vault.adapter.exists(path)?await app.vault.adapter.read(path):null;
+ const write=async(path,text)=>{const parts=path.split('/');for(let i=1;i<parts.length;i++){const folder=parts.slice(0,i).join('/');if(!app.vault.getAbstractFileByPath(folder))await app.vault.createFolder(folder);}const file=app.vault.getAbstractFileByPath(path);if(file)await app.vault.modify(file,text);else await app.vault.create(path,text);};
+ const modalUi=eval(require('fs').readFileSync(globalThis.qaScriptRoot+'/qa-modal.js','utf8'));
+ const capture=()=>document.querySelector('.modal-container .wb-capture');
+ const field=()=>document.querySelector('.modal-container .wb-record-input[aria-label="记录内容"]');
+ const expand=()=>capture()?.querySelector('.wb-capture-expand');
+ const longform=()=>document.querySelector('.wb-longform-modal');
+ const submit=()=>[...(capture()?.querySelectorAll('button')??[])].find(el=>el.textContent.trim()==='记录');
+ const receipt=()=>capture()?.querySelector('.wb-capture-status')?.textContent||'';
+ const type=text=>{field().focus();field().textContent=text;field().dispatchEvent(new Event('input',{bubbles:true}));};
+ const open=async()=>{app.commands.executeCommandById('obsidian-home:capture');await wait(()=>field()&&submit()&&submit().disabled,'闪记弹窗就绪且空输入禁用提交');};
+ const todayPath=(await p.capture.preview('daily')).path;
+ const todayBackup=await read(todayPath);
+ try{
+  await write(todayPath,'## 记录\n### 08:00\nQA闪记展开前置\n');
+  p.data.invalidate(todayPath);p.records.markDirty(todayPath);
+  await modalUi.closeModals();
+  const text='QA 闪记展开 '+Date.now();
+  await open();
+  check('闪记弹窗提供展开按钮且声明弹层语义',!!expand()&&expand().getAttribute('aria-haspopup')==='dialog'&&expand().getAttribute('aria-expanded')==='false'&&expand().getAttribute('aria-label')==='展开编辑');
+  type(text);
+  expand().click();
+  await wait(()=>longform()&&document.querySelector('.wb-longform .wb-record-input'),'展开后长文弹窗出现');
+  check('展开后进入长文形态并翻转展开语义',!!longform()&&expand().getAttribute('aria-expanded')==='true'&&expand().getAttribute('aria-label')==='收起编辑');
+  check('展开后草稿随迁到同一长文输入框',document.querySelector('.wb-longform .wb-record-input')===field()&&field().textContent===text);
+  await wait(()=>document.activeElement===field(),'展开后焦点回到输入框');
+  check('展开后初始焦点落回输入框',document.activeElement===field());
+  check('格式工具栏并入标题行，正文区不再单占一行提示',!!document.querySelector('.wb-longform-modal .wb-longform-tools')&&!document.querySelector('.wb-longform .wb-longform-tools'));
+  expand().click();
+  await wait(()=>!longform()&&field()&&field().textContent===text,'收起后回到闪记弹窗');
+  check('收起后草稿保留回闪记弹窗',!longform()&&field().textContent===text&&expand().getAttribute('aria-expanded')==='false');
+  expand().click();
+  await wait(()=>longform()&&field().textContent===text,'再次展开');
+  submit().click();
+  await wait(async()=>(await read(todayPath))?.includes(text),'展开形态提交写入');
+  check('展开形态提交写入今日日记记录节（秒级时间标题）',/### \d{2}:\d{2}:\d{2}\nQA 闪记展开 \d+/.test(await read(todayPath)||''));
+  await wait(()=>field()&&!field().textContent&&receipt()==='已记录','提交后清空与回执');
+  check('展开形态提交后输入清空并出现已记录回执',field().textContent===''&&receipt()==='已记录');
+  const second='QA 闪记快捷提交 '+Date.now();
+  type(second);
+  field().dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',ctrlKey:true,bubbles:true,cancelable:true}));
+  await wait(async()=>(await read(todayPath))?.includes(second),'展开形态快捷键提交写入');
+  check('展开形态 Ctrl+Enter 提交写入今日日记（秒级时间标题）',/### \d{2}:\d{2}:\d{2}\nQA 闪记快捷提交 \d+/.test(await read(todayPath)||''));
+  await wait(()=>field()&&!field().textContent,'快捷键提交后清空');
+  check('快捷键提交后输入清空',field().textContent==='');
+  return {passed:checks.filter(c=>c.pass).length,results:checks.filter(c=>c.pass).map(c=>c.label),checks,failed:checks.filter(c=>!c.pass).map(c=>c.label),shots:[]};
+ }finally{
+  app.workspace.revealLeaf=reveal;
+  await modalUi.closeModals();
+  if(todayBackup===null){const file=app.vault.getAbstractFileByPath(todayPath);if(file)await app.vault.delete(file);}else await write(todayPath,todayBackup);
+  p.data.invalidate(todayPath);p.records.markDirty(todayPath);
+  p.settings=settings;await p.save();p.data.invalidate();p.records.resetIndex();
+ }
+})().catch(error=>({error:error.message,stack:error.stack,checks}))

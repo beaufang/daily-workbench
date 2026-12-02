@@ -1,0 +1,7 @@
+node_modules/
+main.js
+coverage/
+build-info.json
+.tmp/
+.scratch/
+.obsidian/

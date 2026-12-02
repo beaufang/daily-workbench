@@ -1,0 +1,384 @@
+(async()=>{
+ const expected=globalThis.qaExpectedVault;
+ if(app.vault.adapter.basePath.replaceAll('\\','/')!==expected)throw Error('Refusing non-QA vault');
+ const root=globalThis.qaCaptureRoot?String(globalThis.qaCaptureRoot).replace(/\/+$/,''):require('os').tmpdir()+'/obsidian-home-verify';
+ const output=root+'/.scratch/obsidian-home-tree/verify';const fs=require('fs');fs.mkdirSync(output,{recursive:true});
+ const win=require('@electron/remote').getCurrentWindow();const throttled=win.webContents.getBackgroundThrottling();win.webContents.setBackgroundThrottling(false);
+ const results=[];const assert=(value,name)=>{if(!value)throw Error(name);results.push(name);};
+ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+ const wait=async(predicate,name)=>{for(let i=0;i<100;i++){if(await predicate())return;await sleep(60);}throw Error('Timeout: '+name);};
+ const write=async(target,text)=>{const parts=target.split('/');for(let i=1;i<parts.length;i++){const folder=parts.slice(0,i).join('/');if(!app.vault.getAbstractFileByPath(folder))await app.vault.createFolder(folder);}const found=app.vault.getAbstractFileByPath(target);if(found)await app.vault.modify(found,text);else await app.vault.create(target,text);};
+ const shot=async name=>{try{const image=await win.webContents.capturePage();fs.writeFileSync(output+'/'+name+'.png',image.toPNG());}catch(error){results.push('screenshot skipped: '+name+' ('+String(error?.message||error)+')');}};
+ const p=app.plugins.plugins['obsidian-home'];if(!p?.workbench)throw Error('Workbench build not loaded');
+ const {boundedRetry}=eval(require('fs').readFileSync(globalThis.qaScriptRoot+'/journey-lib.js','utf8'));
+ const fmt=date=>date.getFullYear()+'-'+String(date.getMonth()+1).padStart(2,'0')+'-'+String(date.getDate()).padStart(2,'0');
+ const todayIso=fmt(new Date());
+ const treePath='Daily/Workbench/2026-11-20.md';const structPath='Daily/Workbench/2026-11-22.md';const widePath='Daily/Workbench/2026-11-21.md';const handPath='Daily/Workbench/2026-11-19.md';
+ const report={};
+ const cleanup=async()=>{for(const target of [treePath,widePath,handPath,structPath]){const file=app.vault.getAbstractFileByPath(target);if(file)await app.vault.delete(file);}p.data.invalidate();p.workbench.resetIndex();};
+ try{
+  window.qaHomeAccess?.reset();
+  for(const el of document.querySelectorAll('.modal-container .modal-close-button, .modal-container .modal-header-button'))el.click();
+  await write(treePath,['## 工作台','### 工作',
+   '- [ ] 三层目标 <!-- wb:id=tree-root -->',
+   '  - [ ] 子任务甲 ⏫ <!-- wb:id=tree-step-1 -->',
+   '    - [ ] 孙任务一 📅 '+todayIso+' <!-- wb:id=tree-grand-1 -->',
+   '    - [x] 孙任务二 ✅ 2026-10-08 <!-- wb:id=tree-grand-2 -->',
+   '  - [ ] 子任务乙 <!-- wb:id=tree-step-2 -->',
+   '    - [ ] 孙任务三 <!-- wb:id=tree-grand-3 -->',
+   '      - [ ] 第四层条目 📅 '+todayIso+' <!-- wb:id=tree-limit -->',
+   '- [/] 状态未知目标 <!-- wb:id=tree-unknown -->',
+   '  - [ ] 锁定的子任务 ⏫ <!-- wb:id=tree-locked-child -->',
+   ''].join('\n'));
+  await write(widePath,['## 工作台','### 学习',
+   '- [ ] 四空格目标 <!-- wb:id=wide-root -->',
+   '    - [ ] 四空格子任务 <!-- wb:id=wide-step -->',
+   '        - [ ] 四空格孙任务 📅 2020-01-01 <!-- wb:id=wide-grand -->',
+   ''].join('\n'));
+  p.data.invalidate();p.workbench.resetIndex();
+  const parsed=await p.workbench.snapshot(true);
+  const flat=id=>parsed.byId.get(id);
+  assert(flat('tree-limit')?.depth===4&&flat('tree-limit')?.ancestors.join('>')==='tree-root>tree-step-2>tree-grand-3','第 4 层条目挂在三层链上（depth=4）');
+  assert(flat('tree-limit')?.problem?.includes('超出三层上限'),'第 4 层标为超出三层上限');
+  assert(flat('tree-grand-3')?.depth===3&&!flat('tree-grand-3')?.problem,'第 3 层正常入树（问题不连带锁祖先）');
+  assert(flat('wide-grand')?.depth===3&&flat('wide-grand')?.ancestors.join('>')==='wide-root>wide-step','四空格步长的日记解析成三层');
+  const leaf=app.workspace.getLeaf('tab');const handFile=app.vault.getAbstractFileByPath(handPath)||await app.vault.create(handPath,'');
+  await leaf.openFile(handFile);const editor=leaf.view.editor;if(!editor)throw Error('Markdown editor unavailable');
+  editor.setValue('## 工作台\n### 工作\n- [ ] 手写一层\n  - [ ] 手写二层\n    - [ ] 手写三层\n      - [ ] 手写四层\n');
+  await wait(()=>[...editor.getValue().matchAll(/<!-- wb:id=/g)].length===3,'automatic IDs on handwritten tree');
+  assert([...editor.getValue().matchAll(/<!-- wb:id=/g)].length===3,'补 ID 覆盖手写第 1–3 层');
+  assert(editor.getValue().includes('- [ ] 手写四层\n')&&!/wb:id/.test(editor.getValue().split('\n').at(-2)),'第 4 层不补 ID');
+  const handText=editor.getValue();await wait(async()=>await app.vault.adapter.read(handPath)===handText,'handwritten tree persisted');p.data.invalidate(handPath);p.workbench.markDirty(handPath);
+  let viewLeaf=app.workspace.getLeavesOfType('obsidian-home')[0];if(!viewLeaf){viewLeaf=app.workspace.getLeaf('tab');await viewLeaf.setViewState({type:'obsidian-home',active:false});}
+  app.workspace.setActiveLeaf?.(viewLeaf,{focus:false});
+  const view=app.workspace.getLeavesOfType('obsidian-home')[0].view;
+  view.module='tasks';view.taskScope={scope:'list',list:'工作'};p.settings.taskViews={};view.taskViews.clear();view.taskView('list:工作').limit=40;view.filtersOpen={};view.searchOpen={};view.collapsedSteps=new Set();view.stepAdd=undefined;view.selecting=undefined;view.echo=undefined;view.gate=undefined;view.undoAction=undefined;view.message='';view.rowError=undefined;await view.render();
+  const body=()=>view.contentEl.querySelector('.wb-pane[data-wb-mod="tasks"] .wb-pane-body');
+  const item=id=>body().querySelector('.wb-item[data-wb-id="'+id+'"]');
+  const sub=id=>body().querySelector('.wb-subtask[data-wb-id="'+id+'"]');
+  const press=(id,key,options={})=>{const row=item(id)||sub(id);const title=row?.querySelector('.wb-item-title, .wb-subtask-title');if(!title)throw Error('Missing title '+id);title.focus();title.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true,...options}));};
+  await wait(()=>item('tree-root'),'tree rows rendered');
+  const treeRows=()=>[...item('tree-root').querySelectorAll('.wb-subtask')].map(el=>el.dataset.wbId);
+  assert(treeRows().join('|')==='tree-step-1|tree-grand-1|tree-grand-2|tree-step-2|tree-grand-3|tree-limit','先序渲染整棵三层树（含第 4 层原位一行）');
+  assert(['tree-step-1','tree-grand-1','tree-grand-2','tree-step-2','tree-grand-3'].every(id=>sub(id)?.dataset.wbDepth===String(flat(id).depth)),'每行 data-wb-depth 与解析深度一致');
+  assert(body().querySelector('.wb-list')?.getAttribute('role')==='group'&&body().querySelector('.wb-list')?.getAttribute('aria-label')==='任务列表','任务列表容器声明为具名分组');
+  const groups=[...body().querySelectorAll('.wb-subtasks')];report.groups=groups.map(group=>({parentId:group.parentElement?.dataset.wbId,role:group.getAttribute('role'),label:group.getAttribute('aria-label')}));
+  const handRoot=handText.match(/<!-- wb:id=([^\s>]+) -->/)?.[1];assert(!!handRoot,'手写根任务有已落盘的 ID');
+  const fixtureGroups=['tree-root','tree-unknown',handRoot].map(id=>{const root=item(id);return root?[...root.querySelectorAll(':scope > .wb-subtasks')]:[];});
+  assert(fixtureGroups.every(groups=>groups.length===1)&&fixtureGroups.flat().length===3&&fixtureGroups.flat().every(group=>group.getAttribute('role')==='group'&&group.getAttribute('aria-label')==='子任务'),'本旅程三棵树各有一个直属具名子任务组，合计严格三组');
+  assert(groups.every(group=>group.getAttribute('role')==='group'&&group.getAttribute('aria-label')==='子任务'),'所有已渲染子树容器均声明为具名分组（实测 '+groups.length+' 组）');
+  const rows=[...body().querySelectorAll('.wb-item, .wb-subtask')];
+  assert(rows.every(row=>!row.hasAttribute('role')&&!row.hasAttribute('aria-level')&&!row.hasAttribute('aria-posinset')&&!row.hasAttribute('aria-setsize')),'任务行不再冒充 treeitem：无 role/aria-level/posinset/setsize');
+  assert(rows.every(row=>!row.hasAttribute('aria-expanded')),'任务行不带 aria-expanded（展开态由折叠控件的按钮表达）');
+  const titleNested=item('tree-root').querySelector('.wb-item-title');
+  assert(titleNested&&!titleNested.querySelector('a,button,.tag,[role=link]'),'纯文本任务标题不产生意外嵌套链接、标签或按钮');
+  const rowOf=id=>id.endsWith('-root')?item(id):sub(id);
+  const indentX=async id=>{await wait(()=>rowOf(id)?.querySelector('.wb-check-hit'),'indent row '+id);return Math.round(rowOf(id).querySelector('.wb-check-hit').getBoundingClientRect().left);};
+  const lefts=[await indentX('tree-root'),await indentX('tree-step-1'),await indentX('tree-grand-1')];
+  assert(lefts[0]<lefts[1]&&lefts[1]<lefts[2],'深度驱动的缩进轨逐级右移（'+lefts.join('<')+'）');
+  const titleX=async id=>{await wait(()=>rowOf(id)?.querySelector('.wb-subtask-title'),'title row '+id);return Math.round(rowOf(id).querySelector('.wb-subtask-title').getBoundingClientRect().left);};
+  assert(await titleX('tree-grand-1')===await titleX('tree-grand-2'),'同层标题左边缘对齐');
+  const foldOf=id=>(item(id)||sub(id))?.querySelector('.wb-fold-slot');
+  assert(foldOf('tree-root')?.nextElementSibling?.classList.contains('wb-check-hit'),'第 1 层：折叠箭头排在复选框之前');
+  assert(foldOf('tree-step-1')?.nextElementSibling?.classList.contains('wb-check-hit'),'第 2 层：折叠箭头同样排在复选框之前');
+  assert(await titleX('tree-grand-1')===await titleX('tree-grand-3'),'有子级与没有子级的同层标题左边缘对齐（折叠槽不占宽）');
+  const rootToggle=item('tree-root').querySelector('.wb-fold-slot .wb-step-toggle');
+  assert(rootToggle?.getAttribute('aria-expanded')==='true'&&!item('tree-root').hasAttribute('aria-expanded'),'有后代的节点在折叠控件上声明 aria-expanded，行本身不重复');
+  const hitToggle=sub('tree-step-1').querySelector('.wb-fold-slot .wb-step-toggle');assert(hitToggle&&getComputedStyle(hitToggle,'::after').left==='-4px'&&document.elementFromPoint(hitToggle.getBoundingClientRect().left-2,hitToggle.getBoundingClientRect().top+hitToggle.getBoundingClientRect().height/2)===hitToggle,'面板内折叠开关命中区扩到 24px 宽（视觉不变）');
+  assert(!sub('tree-grand-1').querySelector('.wb-step-toggle')&&sub('tree-grand-1').querySelector('.wb-fold-slot'),'没有后代的节点留空折叠槽（标题左边缘跨行对齐）');
+  assert(sub('tree-step-1').querySelector('.wb-task-priority')?.classList.contains('wb-priority-high'),'子任务独立显示高优先级');
+  assert((sub('tree-step-1').querySelector('.wb-task-priority')?.getAttribute('aria-label')||'').includes('高优先级'),'优先级入口的读屏名称写明精确级别（颜色不单独表意）');
+  assert(sub('tree-step-1').querySelector('.wb-step-entry'),'未锁定子树的第 2 层有行内「＋」入口');
+  const lockedChild=sub('tree-locked-child');
+  assert(lockedChild?.querySelector('.wb-task-priority')?.classList.contains('wb-priority-high')&&!lockedChild.querySelector('.wb-checkbox').disabled,'祖先状态未知不再冻结后代字段：复选框仍可点，独立优先级照常');
+  assert(!lockedChild.querySelector('.wb-step-entry'),'结构仍冻结：祖先未重新打开时后代不渲染行内「＋」入口');
+  const limit=sub('tree-limit');
+  assert(limit&&limit.classList.contains('wb-limit-row')&&!limit.querySelector('.wb-checkbox')&&!limit.querySelector('.wb-step-menu'),'第 4 层只读：没有复选框与行菜单');
+  assert(limit.textContent.includes('超出三层上限')&&limit.getAttribute('aria-disabled')==='true','第 4 层行内说明原因并标 aria-disabled');
+  view.taskScope={scope:'list',list:'学习'};await view.render();await wait(()=>item('wide-root'),'wide rows rendered');
+  const wideLefts=[await indentX('wide-root'),await indentX('wide-step'),await indentX('wide-grand')];
+  assert(sub('wide-step')?.dataset.wbDepth==='2'&&sub('wide-grand')?.dataset.wbDepth==='3','四空格步长的日记在界面上渲染成三层');
+  assert(wideLefts[0]<wideLefts[1]&&wideLefts[1]<wideLefts[2],'四空格步长的三层缩进轨逐级右移（'+wideLefts.join('<')+'）');
+  assert(item('wide-root').querySelector('.wb-fold-slot .wb-step-toggle')&&sub('wide-step').querySelector('.wb-fold-slot .wb-step-toggle')&&!sub('wide-grand').querySelector('.wb-step-toggle'),'四空格步长：有后代的层有折叠槽，孙任务留空槽');
+  view.taskScope={scope:'list',list:'工作'};await view.render();await wait(()=>item('tree-root'),'back to work list');
+  const countText=id=>body().querySelector('[data-wb-id="'+id+'"] .wb-step-count')?.textContent.trim()||'';
+  assert(countText('tree-root')==='子任务 1/5','根任务的进度读数是整棵子树（子任务 1/5，不含第 4 层）');
+  assert(countText('tree-step-1')==='子任务 1/2'&&countText('tree-step-2')==='子任务 0/1','孙任务层各自给出自己的进度，前缀与第 1 层一致');
+  sub('tree-grand-3').querySelector('.wb-checkbox').click();
+  await wait(async()=>{p.data.invalidate(treePath);const row=(await p.workbench.snapshot()).byId.get('tree-grand-3');return row?.state==='done'&&countText('tree-root')==='子任务 2/5';},'subtree progress follows deep completion');
+  assert(countText('tree-root')==='子任务 2/5'&&countText('tree-step-2')==='子任务 1/1','勾选孙任务后祖先进度按整棵子树推进');
+  assert((await p.data.read(treePath)).includes('- [x] 孙任务三 ✅'),'孙任务完成写回原日记');
+  sub('tree-grand-3').querySelector('.wb-checkbox').click();
+  await wait(async()=>{p.data.invalidate(treePath);const row=(await p.workbench.snapshot()).byId.get('tree-grand-3');return row?.state==='pending'&&countText('tree-root')==='子任务 1/5';},'subtree progress restored');
+  await shot('tree-expanded');
+  item('tree-root').querySelector('.wb-fold-slot .wb-step-toggle').click();
+  await wait(()=>treeRows().length===0,'root collapsed');
+  assert(item('tree-root').querySelector('.wb-fold-slot .wb-step-toggle').getAttribute('aria-expanded')==='false'&&!item('tree-root').hasAttribute('aria-expanded'),'折叠后折叠控件声明 aria-expanded=false，行本身仍不重复');
+  assert(item('tree-root').querySelector('.wb-item-title')&&item('tree-root').querySelector('.wb-row-metadata').textContent.includes('1/5'),'折叠只隐藏后代：本行标题与进度读数照常渲染');
+  assert(item('tree-root').querySelectorAll('.wb-subtasks').length===0,'折叠后不渲染子树容器');
+  await shot('tree-collapsed');
+  item('tree-root').querySelector('.wb-fold-slot .wb-step-toggle').click();
+  await wait(()=>treeRows().length===6,'root expanded');
+  sub('tree-step-2').querySelector('.wb-fold-slot .wb-step-toggle').click();
+  await wait(()=>!sub('tree-grand-3')&&!sub('tree-limit'),'middle node collapsed');
+  assert(treeRows().join('|')==='tree-step-1|tree-grand-1|tree-grand-2|tree-step-2','折叠中间层只隐藏它的后代，兄弟不受影响');
+  assert(sub('tree-step-2').querySelector('.wb-fold-slot .wb-step-toggle').getAttribute('aria-expanded')==='false'&&!sub('tree-step-2').hasAttribute('aria-expanded'),'中间层折叠后只在折叠控件上声明展开态');
+  sub('tree-step-2').querySelector('.wb-fold-slot .wb-step-toggle').click();
+  await wait(()=>treeRows().length===6,'middle node expanded');
+  press('tree-root','[');
+  await wait(()=>treeRows().length===0,'[ collapses root');
+  assert(treeRows().length===0&&item('tree-root').querySelector('.wb-fold-slot .wb-step-toggle').getAttribute('aria-expanded')==='false'&&!item('tree-root').hasAttribute('aria-expanded'),'按 [ 折叠当前节点：可见行集合收起，折叠控件同步为 aria-expanded=false');
+  await wait(()=>document.activeElement?.dataset?.wbFocus==='steps-toggle-tree-root','focus lands on fold control');
+  assert(document.activeElement?.dataset?.wbFocus==='steps-toggle-tree-root','折叠后焦点落在这一行的折叠控件上');
+  press('tree-root',']');
+  await wait(()=>treeRows().length===6,'] expands root');
+  assert(treeRows().join('|')==='tree-step-1|tree-grand-1|tree-grand-2|tree-step-2|tree-grand-3|tree-limit','按 ] 展开当前节点：整棵子树重新可见');
+  press('tree-step-1','[');
+  await wait(()=>!sub('tree-grand-1')&&!sub('tree-grand-2'),'[ collapses first child');
+  assert(treeRows().join('|')==='tree-step-1|tree-step-2|tree-grand-3|tree-limit','按 [ 只收起当前节点的后代：兄弟子树照常渲染');
+  press('tree-step-1',']');
+  await wait(()=>treeRows().length===6,'] expands first child');
+  press('tree-grand-1','ArrowUp',{ctrlKey:true});
+  await wait(()=>document.activeElement?.dataset?.wbFocus==='title-tree-step-1','Ctrl+up jumps to parent');
+  assert(document.activeElement?.dataset?.wbFocus==='title-tree-step-1','Ctrl+↑ 把焦点交给父节点标题');
+  press('tree-step-1','ArrowDown',{ctrlKey:true});
+  await wait(()=>document.activeElement?.dataset?.wbFocus==='title-tree-grand-1','Ctrl+down jumps to first child');
+  assert(document.activeElement?.dataset?.wbFocus==='title-tree-grand-1','Ctrl+↓ 把焦点交给第一个子节点标题');
+  press('tree-step-2','[');
+  await wait(()=>!sub('tree-grand-3')&&!sub('tree-limit'),'collapse for jump');
+  press('tree-step-2','ArrowDown',{ctrlKey:true});
+  await wait(()=>document.activeElement?.dataset?.wbFocus==='title-tree-grand-3','Ctrl+down expands then jumps');
+  assert(sub('tree-grand-3')&&document.activeElement?.dataset?.wbFocus==='title-tree-grand-3','折叠状态下 Ctrl+↓ 先展开再落到第一个子节点');
+  press('tree-root','ArrowUp',{ctrlKey:true});
+  await sleep(150);
+  assert(document.activeElement?.dataset?.wbFocus==='title-tree-root'&&treeRows().length===6,'根任务按 Ctrl+↑ 没有父节点：焦点原地不动、正文不动');
+  view.searchOpen['list:工作']=true;await view.render();
+  await wait(()=>{const box=body().querySelector('[data-wb-focus="search"]');return box instanceof HTMLInputElement&&box.getClientRects().length>0;},'search box open');
+  const dispatchKey=async(el,key,options={})=>{el.focus();const event=new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true,...options});el.dispatchEvent(event);await sleep(120);return event;};
+  const rowsBefore=treeRows().join('|');
+  const searchBox=()=>body().querySelector('[data-wb-focus="search"]');
+  searchBox().focus();
+  assert(document.activeElement===searchBox(),'任务屏搜索框可获得焦点（前置条件）');
+  for(const [key,options] of [['[',{}],[']',{}],['ArrowUp',{ctrlKey:true}],['ArrowDown',{ctrlKey:true}]]){
+   const event=await dispatchKey(searchBox(),key,options);
+   assert(!event.defaultPrevented,'搜索框内按 '+(options.ctrlKey?'Ctrl+':'')+key+' 不被工作台接管');
+  }
+  assert(document.activeElement===searchBox()&&treeRows().join('|')===rowsBefore,'搜索框里按层级键不折叠、不跳焦点');
+  item('tree-root').querySelector('.wb-step-entry').click();
+  await wait(()=>item('tree-root').querySelector('.wb-step-input'),'inline step input');
+  const stepInput=()=>item('tree-root').querySelector('.wb-step-input');
+  const bracketEvent=await dispatchKey(stepInput(),'[',{});
+  const jumpEvent=await dispatchKey(stepInput(),'ArrowUp',{ctrlKey:true});
+  assert(!bracketEvent.defaultPrevented&&!jumpEvent.defaultPrevented,'行内「＋」输入框里 [ 与 Ctrl+↑ 不被接管');
+  assert(document.activeElement===stepInput()&&treeRows().join('|')===rowsBefore,'行内输入框里按层级键不折叠、不跳焦点');
+  await dispatchKey(stepInput(),'Escape',{});
+  await wait(()=>!item('tree-root').querySelector('.wb-step-input'),'inline step input closed');
+  const structText=['## 工作台','### 工作',
+   '- [ ] 结构甲 <!-- wb:id=st-a -->',
+   '  - [ ] 结构乙 <!-- wb:id=st-b -->',
+   '    - [ ] 结构丙 <!-- wb:id=st-c -->',
+   '  - [ ] 结构丁 <!-- wb:id=st-d -->',
+   '- [ ] 结构戊 <!-- wb:id=st-e -->',
+   '### 阅读',
+   '- [ ] 结构己 <!-- wb:id=st-f -->',
+   ''].join('\n');
+  await write(structPath,structText);p.data.invalidate();p.workbench.resetIndex();
+  view.taskScope={scope:'list',list:'工作'};await view.render();await wait(()=>item('st-a')&&sub('st-d'),'structure fixture rendered');
+  const readStruct=()=>p.data.read(structPath);
+  const structShape=async()=>[...(await readStruct()).matchAll(/^( *)- \[[ x-]\] .*?<!-- wb:id=([a-z-]+) -->/gm)].map(m=>m[1].length+':'+m[2]).join(' ');
+  const structTokens=(text,ids)=>[...text.matchAll(/^( *)- \[[ x-]\] .*?<!-- wb:id=([a-z-]+) -->/gm)].filter(m=>ids.has(m[2])).map(m=>m[1].length+':'+m[2]).join(' ');
+  const snapshotTokens=async ids=>{const snap=await p.workbench.snapshot();const out=[];const walkNode=(row,indent)=>{out.push(indent+':'+row.id);for(const child of row.children)walkNode(child,indent+2);};for(const item of snap.items)walkNode(item,0);return out.filter(t=>ids.has(t.split(':')[1])).join(' ');};
+  const viewSynced=async expected=>{const ids=new Set([...expected.matchAll(/wb:id=([a-z-]+)/g)].map(m=>m[1]));const tokens=structTokens(expected,ids);if(structTokens(await readStruct(),ids)!==tokens)return false;return await snapshotTokens(ids)===tokens;};
+  const pressWrite=async(id,key,options,shape)=>{const pre=await readStruct();const ids=new Set([...shape.matchAll(/:([a-z-]+)/g)].map(m=>m[1]));const preTokens=structTokens(pre,ids);await wait(async()=>{if(structTokens(await readStruct(),ids)===preTokens&&await snapshotTokens(ids)!==shape){press(id,key,options);await sleep(250);}return (await structShape())===shape;},(options.ctrlKey?'ctrl+':options.altKey?'alt+':'')+key+' 写入 '+id);};
+  const undoEcho=async()=>{await wait(()=>[...body().querySelectorAll('.wb-status button')].some(b=>b.textContent.trim()==='撤销'),'undo entry');[...body().querySelectorAll('.wb-status button')].find(b=>b.textContent.trim()==='撤销').click();};
+  const openRowMenu=async id=>{const row=item(id)||sub(id);const btn=row?.querySelector('[data-wb-focus="source-'+id+'"]');if(!btn)throw Error('Missing menu button '+id);btn.click();await wait(()=>document.querySelector('.menu-item'),'row menu '+id);};
+  const menuItem=async label=>{await wait(()=>[...document.querySelectorAll('.menu-item')].some(item=>item.textContent.trim().startsWith(label)),'menu '+label);[...document.querySelectorAll('.menu-item')].find(item=>item.textContent.trim().startsWith(label)).click();};
+  const menuEntry=label=>[...document.querySelectorAll('.menu-item')].find(item=>item.textContent.trim().startsWith(label));
+  const original=await readStruct();
+  await pressWrite('st-d',']',{ctrlKey:true},'0:st-a 2:st-b 4:st-c 4:st-d 0:st-e 0:st-f');
+  assert((await structShape())==='0:st-a 2:st-b 4:st-c 4:st-d 0:st-e 0:st-f','Ctrl+] 把整块降为上一个兄弟的子任务（到孙任务层）');
+  assert(document.activeElement?.dataset?.wbFocus==='title-st-d','结构操作后焦点跟随被操作的节点');
+  await wait(()=>body().querySelector('.wb-echo')?.textContent.includes('已降为子任务：结构丁'),'echo strip for subtask demote');
+  assert(body().querySelector('.wb-echo')?.textContent.includes('已降为子任务：结构丁'),'子树操作也在原位留回声条（不再只给根任务）');
+  await undoEcho();
+  await wait(async()=>(await readStruct())===original&&await viewSynced(original),'undo demote');
+  assert((await readStruct())===original,'撤销降级后日记逐字节回到操作前');
+  await pressWrite('st-c','[',{ctrlKey:true},'0:st-a 2:st-b 2:st-c 2:st-d 0:st-e 0:st-f');
+  assert((await structShape())==='0:st-a 2:st-b 2:st-c 2:st-d 0:st-e 0:st-f','Ctrl+[ 把孙任务提升成原父的下一个兄弟');
+  await undoEcho();await wait(async()=>(await readStruct())===original&&await viewSynced(original),'undo promote');
+  assert((await readStruct())===original,'撤销提升一级后日记逐字节回到操作前');
+  await pressWrite('st-a','ArrowDown',{altKey:true},'0:st-e 0:st-a 2:st-b 4:st-c 2:st-d 0:st-f');
+  assert((await structShape())==='0:st-e 0:st-a 2:st-b 4:st-c 2:st-d 0:st-f','Alt+↓ 整块（含备注与整棵子树）与下一个根任务交换');
+  await undoEcho();await wait(async()=>(await readStruct())===original&&await viewSynced(original),'undo alt down');
+  assert((await readStruct())===original,'撤销同层下移（Alt+↓）后日记逐字节回到操作前');
+  press('st-c',']',{ctrlKey:true});
+  await wait(()=>sub('st-c')?.textContent.includes('孙任务不能再降级'),'depth limit reason inline');
+  assert(sub('st-c').textContent.includes('孙任务不能再降级'),'孙任务降级被拒时在行内说明原因');
+  assert((await readStruct())===original,'越界拒绝时不写正文');
+  await openRowMenu('st-d');await menuItem('剪切');
+  await wait(()=>body().querySelector('.wb-status .wb-clipboard')?.textContent.includes('已剪切：结构丁'),'clipboard status line');
+  assert(body().querySelector('.wb-status .wb-clipboard').textContent==='已剪切：结构丁','状态行显示「已剪切：<名称>」');
+  await openRowMenu('st-b');
+  assert(menuEntry('粘贴为子任务')&&menuEntry('粘贴为兄弟'),'剪贴板非空时行菜单出现「粘贴为子任务 / 粘贴为兄弟」');
+  await menuItem('粘贴为子任务');
+  await wait(async()=>(await structShape())==='0:st-a 2:st-b 4:st-c 4:st-d 0:st-e 0:st-f','paste as child written');
+  await wait(()=>!body().querySelector('.wb-status .wb-clipboard'),'clipboard chip cleared');
+  assert(!body().querySelector('.wb-status .wb-clipboard'),'粘贴落地后清空剪贴板');
+  assert(document.activeElement?.dataset?.wbFocus==='title-st-d','粘贴后焦点跟随被移动的节点');
+  await undoEcho();await wait(async()=>(await readStruct())===original&&await viewSynced(original),'undo paste as child');
+  assert((await readStruct())===original,'撤销粘贴后日记逐字节回到操作前');
+  await openRowMenu('st-b');await menuItem('剪切');
+  await wait(()=>body().querySelector('.wb-status .wb-clipboard')?.textContent==='已剪切：结构乙','clipboard chip before blocked paste menu');
+  await openRowMenu('st-d');
+  const blockedPaste=menuEntry('粘贴为子任务');
+  assert(blockedPaste?.textContent.includes('粘贴后会有第四层')&&blockedPaste.classList.contains('is-disabled'),'粘贴会出现第四层时菜单项禁用并写明原因 [诊断 blocked:'+String(!!blockedPaste)+' text:'+(blockedPaste?blockedPaste.textContent.slice(0,40):'none')+']');
+  document.body.click();await sleep(150);
+  assert((await readStruct())===original,'被禁用的粘贴不写正文');
+  assert(body().querySelector('.wb-status .wb-clipboard')?.textContent==='已剪切：结构乙','被拒后剪贴板仍保留，可改粘到别处');
+  [...body().querySelectorAll('.wb-status button')].find(b=>b.textContent.trim()==='取消剪切').click();
+  await wait(()=>!body().querySelector('.wb-status .wb-clipboard'),'cancel clipboard');
+  await openRowMenu('st-c');await menuItem('剪切');
+  await openRowMenu('st-d');await menuItem('粘贴为兄弟');
+  await wait(async()=>(await structShape())==='0:st-a 2:st-b 2:st-d 2:st-c 0:st-e 0:st-f','paste as sibling written');
+  assert((await structShape())==='0:st-a 2:st-b 2:st-d 2:st-c 0:st-e 0:st-f','「粘贴为兄弟」把整块插到目标的下一个兄弟位置');
+  await undoEcho();await wait(async()=>(await readStruct())===original&&await viewSynced(original),'undo paste as sibling');
+  assert((await readStruct())===original,'撤销「粘贴为兄弟」后日记逐字节回到操作前');
+  const movedToList=await boundedRetry(async()=>{await openRowMenu('st-b');await menuItem('移动到清单');await menuItem('移到 阅读');},()=>wait(async()=>{p.data.invalidate(structPath);const row=(await p.workbench.snapshot()).byId.get('st-b');return row?.list==='阅读'&&row?.depth===1;},3000));
+  assert(movedToList,'subtask moved to another list');
+  assert((await structShape())==='0:st-a 2:st-d 0:st-e 0:st-f 0:st-b 2:st-c','第 2 层任务连子树移到目标清单末尾成为根任务');
+  await undoEcho();await wait(async()=>(await readStruct())===original&&await viewSynced(original),'undo list move');
+  assert((await readStruct())===original,'撤销移动到清单后日记逐字节回到操作前');
+  const scopedNodes=async()=>{const snapshot=await p.workbench.snapshot();const nodes=[];const push=node=>{nodes.push(node);for(const child of node.children)if(child.depth<=3)push(child);};for(const item of snapshot.items)push(item);return nodes;};
+  const smartCount=kind=>Number(body().querySelector('[data-wb-focus="smart-'+kind+'"] .wb-count')?.textContent??-1);
+  view.taskScope={scope:'smart',smart:'all'};view.taskView('smart:all').limit=400;await view.render();
+  await wait(()=>item('tree-root')&&sub('tree-step-2')&&sub('tree-grand-3'),'all tasks tree rows');
+  assert(!item('tree-limit')&&sub('tree-limit')?.getAttribute('aria-disabled')==='true','全部任务保留第 4 层原位只读提示，不当成可操作任务');
+  assert(smartCount('all')===(await scopedNodes()).filter(node=>node.state!=='done'&&node.state!=='abandoned').length,'「全部任务」页签数字＝第 1–3 层的未完成节点数（实测 '+smartCount('all')+'）');
+  const states=['active','done','abandoned','paused'];
+  const stateCounts=()=>states.map(state=>Number(body().querySelector('[data-wb-focus="state-'+state+'"] .wb-state-count').textContent));
+  const initialCounts=stateCounts();
+  assert(initialCounts[1]===(await scopedNodes()).filter(node=>node.state==='done'&&!node.problem).length,'树形视图的已完成菜单计数包含第 2、3 层');
+  const chooseState=async state=>{body().querySelector('[data-wb-focus="state-picker"]').click();body().querySelector('[data-wb-focus="state-'+state+'"]').click();await wait(()=>body().querySelector('[data-wb-focus="state-'+state+'"]')?.getAttribute('aria-pressed')==='true','state '+state);};
+  await chooseState('done');await wait(()=>item('tree-grand-2'),'completed grandchild shown');
+  assert(stateCounts().every((count,i)=>count===initialCounts[i]),'切换到已完成后，四个状态的计数与切换前一致');
+  assert(body().querySelector('[data-wb-focus="task-view-summary"]').innerText.includes('项未完成'),'查看已完成列表时摘要仍说明未完成数');
+  await chooseState('active');
+  view.taskScope={scope:'smart',smart:'today'};view.taskView('smart:today').limit=400;await view.render();
+  await wait(()=>item('tree-grand-1'),'smart today rows');
+  assert(item('tree-grand-1')&&!item('tree-limit'),'第 3 层的今天到期各自成行；第 4 层同样带今天日期却不成行');
+  assert(smartCount('today')===(await scopedNodes()).filter(node=>node.due===todayIso&&node.state!=='done'&&node.state!=='abandoned').length,'「今天到期」页签数字＝第 1–3 层里自身日期命中的未完成节点数（实测 '+smartCount('today')+'）');
+  view.taskScope={scope:'list',list:'工作'};await view.render();await wait(()=>item('tree-root'),'back to work list for due note');
+  const dueNote=item('tree-root').querySelector('.wb-subtask-due-note');
+  assert(dueNote?.textContent==='1 项子任务今天到期'&&(dueNote?.getAttribute('title')||'').includes('孙任务一'),'父行到期提示只数第 1–3 层：第 3 层计入（'+dueNote?.textContent+'）');
+  assert(!(dueNote?.getAttribute('title')||'').includes('第四层条目'),'父行到期提示不列第 4 层只读行');
+  const pending=[];const soft=async(name,body)=>{try{await body();results.push(name);}catch(error){pending.push(name+' ← '+String(error?.message||error));}};
+  await soft('第 2 层行渲染子树到期提示（折叠后仍在）',async()=>{
+   view.taskScope={scope:'list',list:'工作'};await view.render();await wait(()=>item('tree-root')&&sub('tree-step-1'),'tree rows for level-2 due note');
+   const noteOf=id=>body().querySelector('[data-wb-id="'+id+'"] .wb-subtask-due-note');
+   const stepNote=()=>noteOf('tree-step-1');
+   assert(stepNote()?.textContent==='1 项子任务今天到期','第 2 层行提示子树今天到期（实测 '+(stepNote()?.textContent??'没有这个提示')+'）');
+   assert((stepNote()?.getAttribute('title')||'').includes('孙任务一'),'第 2 层提示的 title 列出到期节点（与第 1 层同一口径）');
+   assert(stepNote()?.className===noteOf('tree-root')?.className,'第 1、2 层的子树到期提示是同一套类名');
+   sub('tree-step-1').querySelector('.wb-fold-slot .wb-step-toggle').click();
+   await wait(()=>!sub('tree-grand-1'),'collapse level 2');
+   assert(stepNote()?.textContent==='1 项子任务今天到期','折叠只隐藏后代行：第 2 层本行的子树到期提示仍在');
+   sub('tree-step-1').querySelector('.wb-fold-slot .wb-step-toggle').click();
+   await wait(()=>sub('tree-grand-1'),'expand level 2 again');
+   view.taskScope={scope:'list',list:'学习'};await view.render();await wait(()=>item('wide-root')&&sub('wide-step'),'wide fixture for overdue note');
+   assert(sub('wide-step').querySelector('.wb-subtask-due-note.is-overdue')?.textContent==='1 项子任务已逾期','第 2 层的已逾期提示与第 1 层同口径');
+   view.taskScope={scope:'list',list:'工作'};await view.render();await wait(()=>item('tree-root'),'back to work list after due notes');
+  });
+  await soft('清单页签数字不计第 4 层只读行',async()=>{
+   const listCount=()=>Number(body().querySelector('[data-wb-focus="list-工作"] .wb-count')?.textContent??-1);
+   const snapshot=await p.workbench.snapshot();
+   const nodesOf=scoped=>{const out=[];const push=node=>{out.push(node);for(const child of node.children)if(!scoped||child.depth<=3)push(child);};for(const root of snapshot.items)if(root.list==='工作')push(root);return out;};
+   const active=nodes=>nodes.filter(node=>node.problem||(node.state!=='done'&&node.state!=='abandoned')).length;
+   const scoped=active(nodesOf(true)),everyDepth=active(nodesOf(false));
+   assert(listCount()===scoped,'清单页签「工作」＝第 1–3 层未完成节点数（实测 '+listCount()+'，应为 '+scoped+'）');
+   assert(everyDepth===scoped+1,'夹具里第 4 层那 1 条待办只读行是全深度与三层口径的唯一差量（全深度 '+everyDepth+'）');
+  });
+  await soft('第 2 层行内「＋」开输入框并按第 3 层缩进写回',async()=>{
+   const host=()=>sub('tree-step-1');
+   assert(host()?.querySelector('.wb-step-entry'),'第 2 层有行内「＋」入口');
+   assert(!sub('tree-grand-3').querySelector('.wb-step-entry'),'第 3 层没有行内「＋」入口（spec 4.1）');
+   host().querySelector('.wb-step-entry').click();
+   await wait(()=>host()?.querySelector('.wb-step-input'),'第 2 层行内「＋」展开输入框');
+   const input=host().querySelector('.wb-step-input');
+   input.value='行内新增孙任务';
+   input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
+   await wait(()=>[...body().querySelectorAll('.wb-subtask-title')].some(el=>el.textContent.includes('行内新增孙任务')),'第 2 层新增的子任务行出现');
+   const text=await app.vault.adapter.read(treePath);
+   assert(/^ {4}- \[ \] 行内新增孙任务 ➕ \d{4}-\d{2}-\d{2} <!-- wb:created=\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z --> <!-- wb:id=[a-zA-Z0-9_-]+ -->$/m.test(text),'新行写成第 3 层（父缩进 ＋ 2 个空格，带创建日期 ➕ 与创建时间）');
+   const saved=await p.workbench.snapshot();const added=[...saved.byId.values()].find(row=>row.title==='行内新增孙任务');
+   assert(added?.depth===3&&added.ancestors.join('>')==='tree-root>tree-step-1','日记里的新节点就是「子任务甲」的第 3 层子级');
+   await wait(()=>{const el=host()?.querySelector('.wb-step-input');return el&&document.activeElement===el;},'提交后输入框保持展开与焦点');
+   const reopened=host()?.querySelector('.wb-step-input');
+   assert(reopened&&document.activeElement===reopened,'提交后输入框保持展开与焦点（连续录入），第 2 层的展开态没被收拾掉');
+   reopened.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
+   await wait(()=>!host()?.querySelector('.wb-step-input'),'Esc 收起第 2 层输入框');
+  });
+  assert(pending.length===0,pending.length?'收尾整改三项契约未全绿：'+pending.join(' ｜ '):'收尾整改三项契约全绿');
+  const listPickerOf=()=>body().querySelector('.wb-list-picker');
+  await wait(()=>listPickerOf(),'list picker rendered');
+  const listPicker=listPickerOf();
+  assert(listPicker?.tagName==='DETAILS'&&listPicker.querySelector('summary')?.dataset.wbFocus==='list-summary','清单选择器是可聚焦的 details/summary 结构');
+  listPicker.open=true;const listSummary=listPicker.querySelector('summary');listSummary.focus();
+  listSummary.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
+  const liveListPicker=listPickerOf();
+  await wait(()=>!liveListPicker.open&&document.activeElement===liveListPicker.querySelector('summary'),'Esc 收起清单选择器并归还焦点');
+  assert(!liveListPicker.open&&document.activeElement===liveListPicker.querySelector('summary'),'Esc 收起清单选择器并把焦点还给摘要按钮（open='+liveListPicker?.open+'，焦点='+(document.activeElement?.dataset?.wbFocus||document.activeElement?.tagName||'无')+'）');
+  liveListPicker.open=true;document.body.dispatchEvent(new MouseEvent('mousedown',{bubbles:true}));await wait(()=>!listPickerOf().open,'list picker closed by outside click');
+  assert(!listPickerOf().open,'点击选择器外部时收起清单选择器');
+  await wait(()=>body().querySelector('.wb-state-picker'),'state picker rendered');
+  const statePicker=body().querySelector('.wb-state-picker');
+  assert(statePicker?.tagName==='DETAILS','完成状态选择器使用同一套 details 折叠器');
+  statePicker.open=true;const stateSummary=statePicker.querySelector('summary');stateSummary.focus();
+  stateSummary.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
+  const liveStatePicker=body().querySelector('.wb-state-picker');
+  await wait(()=>!liveStatePicker.open&&document.activeElement===liveStatePicker.querySelector('summary'),'状态选择器 Esc 收起并归还焦点');
+  assert(!liveStatePicker.open&&document.activeElement===liveStatePicker.querySelector('summary'),'状态选择器 Esc 收起并归还焦点');
+  await sleep(150);
+  const seam=view.contentEl.querySelector('.wb-handle');
+  assert(seam?.getAttribute('role')==='separator'&&seam.getAttribute('aria-orientation'),'分隔条声明 separator 角色与方向');
+  const seamVertical=seam.getAttribute('aria-orientation')==='vertical';const growKey=seamVertical?'ArrowRight':'ArrowDown';const sideLabel=seamVertical?'左侧':'上方';
+  assert(Number(seam.getAttribute('aria-valuemin'))>0&&Number(seam.getAttribute('aria-valuemax'))>Number(seam.getAttribute('aria-valuenow')),'分隔条带合理的 min/now/max');
+  await wait(()=>(seam.getAttribute('aria-valuetext')||'').includes('像素'),'seam valuetext measured');
+  assert((seam.getAttribute('aria-valuetext')||'').includes('像素'),'分隔条读法包含两侧像素（'+(seam.getAttribute('aria-valuetext')||'')+'）');
+  const seamBefore=Number(seam.getAttribute('aria-valuenow'));
+  seam.focus();seam.dispatchEvent(new KeyboardEvent('keydown',{key:growKey,bubbles:true,cancelable:true}));await wait(()=>Number(seam.getAttribute('aria-valuenow'))>seamBefore,growKey+' grows first pane');
+  const seamAfter=Number(seam.getAttribute('aria-valuenow'));
+  assert(seamAfter>seamBefore,growKey+' 键把首栏调大（'+seamBefore+' → '+seamAfter+'）');
+  assert((seam.getAttribute('aria-valuetext')||'').includes(sideLabel+' '+seamAfter+' 像素'),'方向键调整后 valuetext 同步实际像素');
+  const seamSplit=seam.closest('.wb-split');const half=Math.round((seamVertical?(seamSplit?.getBoundingClientRect().width||0):(seamSplit?.getBoundingClientRect().height||0))/2);
+  seam.dispatchEvent(new KeyboardEvent('keydown',{key:'Home',bubbles:true,cancelable:true}));await wait(()=>Math.abs(Number(seam.getAttribute('aria-valuenow'))-half)<=20,'Home restores even split');
+  assert(Math.abs(Number(seam.getAttribute('aria-valuenow'))-half)<=20,'Home 恢复均分并同步读数（均分约 '+half+'px）');
+  await shot('tree-structure');
+  const setTaskWidth=async target=>{const layout=p.settings.layout||p.ensureLayout?.();const tree=layout.tree;const canvas=view.contentEl.querySelector('.wb-canvas');const total=canvas.clientWidth||canvas.getBoundingClientRect().width;const aWidth=tree.a?.mod==='tasks'?target:total-target-6;tree.size=Math.round(Math.max(0,aWidth)/total*100)+'%';layout.preset=undefined;await view.render();await sleep(520);};
+  const overflow=el=>el.scrollWidth-el.clientWidth;
+  report.widths=[];
+  for(const target of [587,384]){
+   await setTaskWidth(target);await wait(()=>item('tree-root')&&sub('tree-grand-3'),'tree rows at '+target);
+   await wait(()=>Math.abs(Math.round(view.contentEl.querySelector('.wb-pane[data-wb-mod="tasks"]').getBoundingClientRect().width)-target)<=8,'tasks pane at '+target);
+   const pane=view.contentEl.querySelector('.wb-pane[data-wb-mod="tasks"]');const list=body().querySelector('.wb-list');
+   const rowOverflow=Math.max(0,...[...list.querySelectorAll('.wb-subtask')].map(el=>el.scrollWidth-el.clientWidth));
+   const paneWidth=Math.round(pane.getBoundingClientRect().width);
+   report.widths.push({target,paneMod:pane.dataset.wbMod,pane:paneWidth,paneOverflow:overflow(pane),bodyOverflow:overflow(body()),rowOverflow,panes:[...view.contentEl.querySelectorAll('.wb-pane')].map(el=>el.dataset.wbMod+':'+Math.round(el.getBoundingClientRect().width))});
+   assert(Math.abs(paneWidth-target)<=8,'任务屏宽度收敛到 '+target+'px（实际 '+paneWidth+'）');
+   assert(overflow(pane)<=1&&overflow(body())<=1&&rowOverflow<=1,'宽度 '+target+'px 下三层树不横向溢出');
+   if(target===384)await shot('tree-384');
+  }
+  view.contentEl.querySelector('[data-wb-focus="preset-write"]')?.click();await sleep(520);
+  const access=window.qaHomeAccess?.summary();report.access=access;
+  if(access)assert(access.blocked===0&&access.broadEnumeration===0,'三层树旅程未触及禁止来源或全库枚举');
+  await cleanup();
+  report.passed=results.length;report.results=results;
+  save(output+'/tree.json',Buffer.from(JSON.stringify(report,null,1)));
+  window.qaTreeResult=report;return report;
+ }catch(error){
+  report.error=String(error?.message||error);report.stack=String(error?.stack||'');report.results=results;
+  try{await cleanup();}catch{}
+  try{save(output+'/tree.json',Buffer.from(JSON.stringify(report,null,1)));}catch{}
+  return report;
+ }finally{win.webContents.setBackgroundThrottling(throttled);}
+ function save(target,buffer){for(let attempt=0;;attempt++){try{fs.writeFileSync(target,buffer);return;}catch(error){if(attempt>=4)throw error;}}}
+})();

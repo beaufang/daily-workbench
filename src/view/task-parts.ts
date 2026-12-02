@@ -1,0 +1,205 @@
+import { AbstractInputSuggest, Menu, Platform, prepareFuzzySearch, type App, type TFile } from 'obsidian';
+import type HomePlugin from '../main';
+import { calendarDate, calendarShiftParts, localCalendar } from '../capture-service';
+import { dueDisplay, priorities, shortDate, type TaskDetails } from '../workbench/metadata';
+import type { Priority } from '../task-view-settings';
+import type { WorkbenchRecord } from '../workbench/parse';
+import { recordCompletion, type RecordCompletion } from '../record-completion';
+import { linkCandidates, type LinkCandidateHost, type LinkSuggestion } from '../link-candidates';
+import { button, icon, node, showMenuAt } from './dom';
+import { DueDateModal, NotePickerModal } from './modals/pickers';
+import { refreshAfterComposition } from './input-suggest';
+import { fetchLinkTitle } from '../page-title';
+import { markdownLink, plainUrlText } from '../link-title';
+import { EDITOR_FORMATS, effectiveFormatKeys, matchesHotkey } from '../format-keys';
+import { formatText } from '../format-text';
+export async function openSource(plugin:HomePlugin,row:{path:string;line:number}){const target='id' in row?await plugin.workbench.source(row as WorkbenchRecord):{kind:'note' as const,path:row.path,line:row.line};return plugin.openTarget(target);}
+export function attachTaskFormatKeys(app:App,input:HTMLInputElement|HTMLTextAreaElement,reference?:HTMLInputElement){
+ const doc=input.ownerDocument,win=doc.defaultView;
+ let composing=false;
+ const stop=()=>{composing=false;win?.removeEventListener('keydown',keydown,true);};
+ const keydown=(event:KeyboardEvent)=>{
+  if(!input.isConnected){stop();return;}
+  if(event.target!==input||composing||event.isComposing||input.disabled||input.readOnly)return;
+  if(['Enter','Escape','Tab','ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End'].includes(event.key))return;
+  if((event.ctrlKey||event.metaKey)&&['z','y'].includes(event.key.toLowerCase()))return;
+  const command=EDITOR_FORMATS.find(item=>effectiveFormatKeys(app,item.id,item.defaults).some(binding=>matchesHotkey(event,binding,Platform.isMacOS)));
+  const start=input.selectionStart,end=input.selectionEnd;
+  if(!command||start===null||end===null)return;
+  event.preventDefault();event.stopImmediatePropagation();
+  if(command.format.kind==='link'&&reference?.value.trim()){reference.focus();reference.select();return;}
+  const backward=input.selectionDirection==='backward';
+  const result=formatText(input.value,backward?{anchor:end,head:start}:{anchor:start,head:end},command.format);
+  if(result.text!==input.value){
+   input.select();
+   if(!doc.execCommand('insertText',false,result.text)){
+    input.setRangeText(result.text,0,input.value.length);
+    input.dispatchEvent(new Event('input',{bubbles:true}));
+   }
+  }
+  const {anchor,head}=result.selection;
+  input.setSelectionRange(Math.min(anchor,head),Math.max(anchor,head),anchor>head?'backward':'forward');
+ };
+ input.addEventListener('focus',()=>win?.addEventListener('keydown',keydown,true));
+ input.addEventListener('blur',stop);
+ input.addEventListener('compositionstart',()=>{composing=true;});
+ input.addEventListener('compositionend',()=>{composing=false;});
+}
+export function attachLinkTitlePaste(input:HTMLInputElement|HTMLTextAreaElement){
+ let plainPasteAt=0;
+ input.addEventListener('keydown',event=>{const press=event as KeyboardEvent;if((press.ctrlKey||press.metaKey)&&!press.altKey&&press.key.toLowerCase()==='v')plainPasteAt=press.shiftKey?Date.now():0;});
+ input.addEventListener('paste',event=>{
+  const paste=event as ClipboardEvent;
+  const text=paste.clipboardData?.getData('text/plain');if(!text)return;
+  const plain=plainPasteAt>0&&Date.now()-plainPasteAt<800;plainPasteAt=0;
+  if(plain)return;
+  const url=plainUrlText(text);if(!url)return;
+  const start=input.selectionStart??input.value.length;const end=input.selectionEnd??start;
+  if(input.value.slice(0,start).endsWith('](')&&input.value.slice(end).startsWith(')'))return;
+  const selected=end>start?input.value.slice(start,end).trim():'';
+  if(selected&&!plainUrlText(selected)){
+   event.preventDefault();
+   input.setRangeText(markdownLink(selected,url),start,end,'end');
+   input.dispatchEvent(new Event('input',{bubbles:true}));
+   return;
+  }
+  event.preventDefault();
+  input.setRangeText(url,start,end,'end');
+  input.dispatchEvent(new Event('input',{bubbles:true}));
+  void fetchLinkTitle(url).then(title=>{
+   if(!title||!input.isConnected)return;
+   const end0=start+url.length;
+   if(input.value.slice(start,end0)!==url)return;
+   const selStart=input.selectionStart??-1;const selEnd=input.selectionEnd??-1;
+   if(selStart>start&&selStart<end0)return;
+   if(selEnd>start&&selEnd<end0)return;
+   const link=markdownLink(title,url);
+   if(input.ownerDocument.activeElement===input)input.setRangeText(link,start,end0,'preserve');
+   else input.value=input.value.slice(0,start)+link+input.value.slice(end0);
+   input.dispatchEvent(new Event('input',{bubbles:true}));
+  });
+ });
+}
+export function detailFields(parent:HTMLElement,app:App,today:string,initial:Pick<TaskDetails,'priority'|'due'|'note'>={priority:'normal',due:'',note:''}){
+ const grid=node('div',parent,'wb-field-grid');const priorityLabel=node('label',grid,'wb-field','优先级');const priority=node('select',priorityLabel);priority.setAttribute('aria-label','优先级');for(const [value,info] of Object.entries(priorities)){const option=node('option',priority,'',value==='normal'?'无优先级':info.label);option.value=value;}priority.value=initial.priority;
+ const dateLabel=node('label',grid,'wb-field','截止日期');const due=node('input',dateLabel);due.type='date';due.setAttribute('aria-label','截止日期');due.value=initial.due;const hint=node('p',dateLabel,'wb-due-hint');
+ const syncHint=()=>{hint.textContent='';hint.className='wb-due-hint';if(!due.value)return;const info=dueDisplay(due.value,today,false);hint.textContent=info.phrase;hint.classList.add('is-'+info.level);};
+ due.addEventListener('input',syncHint);syncHint();
+ const noteLabel=node('label',parent,'wb-field','备注');const note=node('textarea',noteLabel);note.setAttribute('aria-label','备注');note.rows=4;note.value=initial.note;note.placeholder='补充背景、操作说明或相关信息';
+ attachLinkTitlePaste(note);
+ attachTaskFormatKeys(app,note);
+ return {priority,due,note};
+}
+class LinkSuggest extends AbstractInputSuggest<LinkSuggestion> {
+ private cleanups:(()=>void)[]=[];
+ private completion?:{token:RecordCompletion;text:string};
+ private composing=false;
+ private request=0;
+ private selectedAt=0;
+ justSelected(){return Date.now()-this.selectedAt<120;}
+ constructor(app:App,private input:HTMLInputElement|HTMLTextAreaElement,private host:LinkCandidateHost){
+  super(app,input as HTMLInputElement|HTMLDivElement);
+  input.setAttribute('aria-autocomplete','list');
+  const listen=(target:EventTarget,name:string,listener:EventListener,capture=false)=>{target.addEventListener(name,listener,capture);this.cleanups.push(()=>target.removeEventListener(name,listener,capture));};
+  listen(input,'compositionstart',()=>{this.composing=true;this.dismiss();});
+  listen(input,'compositionend',()=>{this.composing=false;refreshAfterComposition(input,()=>!this.composing);});
+  listen(input,'mouseup',()=>this.dismiss());
+  listen(input,'keydown',event=>{const key=(event as KeyboardEvent).key;if(['ArrowLeft','ArrowRight','Home','End'].includes(key))this.dismiss();});
+  listen(document,'keydown',event=>{
+   if(!this.input.isConnected){this.teardown();return;}
+   const keys=event as KeyboardEvent;
+   if(keys.target!==this.input||keys.isComposing)return;
+   if(keys.key==='Escape'&&this.completion){keys.preventDefault();keys.stopPropagation();this.dismiss();}
+  },true);
+  listen(window,'keydown',event=>{
+   const keys=event as KeyboardEvent;
+   if(keys.target!==this.input||keys.isComposing||!this.completion)return;
+   if(keys.key==='Enter'&&(keys.ctrlKey||keys.metaKey)){
+    keys.preventDefault();keys.stopImmediatePropagation();
+    const submit=this.input.closest('.wb-modal')?.querySelector<HTMLButtonElement>('.wb-primary');
+    if(submit&&!submit.disabled)submit.click();
+   }
+  },true);
+ }
+ private dismiss(){this.request++;this.completion=undefined;this.close();}
+ private teardown(){for(const cleanup of this.cleanups.splice(0))cleanup();this.dismiss();}
+ protected override async getSuggestions(_query:string):Promise<LinkSuggestion[]>{
+  const request=++this.request;const text=this.input.value;
+  const token=recordCompletion(text,this.input.selectionStart??-1,this.input.selectionEnd??-1);this.completion=undefined;
+  if(this.composing||token?.kind!=='link'||!this.input.isConnected)return [];
+  try{
+   const items=await linkCandidates(this.host,token.query,this.limit);
+   if(request!==this.request||this.composing||this.input.value!==text||!this.input.isConnected)return [];
+   if(items.length)this.completion={token,text};
+   return items;
+  }catch{return [];}
+ }
+ override renderSuggestion(value:LinkSuggestion,el:HTMLElement){
+  if(!this.host.allowed(value.path)){el.textContent='来源不可用';return;}
+  const title=el.ownerDocument.createElement('div');title.textContent=value.label;el.appendChild(title);
+  const path=el.ownerDocument.createElement('small');path.textContent=value.path;el.appendChild(path);
+ }
+ override selectSuggestion(value:LinkSuggestion,event:MouseEvent|KeyboardEvent){
+  const completion=this.completion;
+  this.dismiss();
+  this.selectedAt=Date.now();
+  if(event instanceof KeyboardEvent&&(event.ctrlKey||event.metaKey))return;
+  if(!completion||completion.text!==this.input.value||!this.host.allowed(value.path)||this.composing)return;
+  this.input.focus();
+  this.input.setRangeText(value.value,completion.token.start,completion.token.end,'end');
+  this.input.dispatchEvent(new Event('input',{bubbles:true}));
+ }
+}
+export function attachLinkSuggest(plugin:HomePlugin,input:HTMLInputElement|HTMLTextAreaElement){
+ const host:LinkCandidateHost={
+  list:()=>plugin.data.list(),
+  allowed:path=>plugin.data.allowed(path),
+  sanitize:(text,path)=>plugin.data.sanitize(text,path),
+  file:path=>plugin.app.vault.getFileByPath(path),
+  cache:file=>plugin.app.metadataCache.getFileCache(file as TFile),
+  fuzzySearch:query=>prepareFuzzySearch(query)
+ };
+ return new LinkSuggest(plugin.app,input,host);
+}
+export function linkField(parent:HTMLElement,plugin:HomePlugin,label:string,initial:string){
+ const group=node('label',parent,'wb-field',label);const row=node('div',group,'wb-field-row');const input=node('input',row);input.type='text';input.setAttribute('aria-label',label);input.value=initial;input.placeholder='https://… 或 [[笔记]]';
+ attachLinkSuggest(plugin,input);
+ const pick=button(row,'',()=>{void new NotePickerModal(plugin,path=>{void plugin.data.shortestLinkPath(path).then(link=>{input.value='[['+link+']]';input.dispatchEvent(new Event('input',{bubbles:true}));});}).load();},'wb-pick');icon(pick,'file-search');pick.setAttribute('aria-label','选择笔记');
+ return input;
+}
+export function showMoveMenu(anchor:HTMLElement,options:string[],pick:(name:string)=>void){
+ const menu=new Menu();
+ for(const name of options)menu.addItem(item=>item.setTitle('移到 '+name).onClick(()=>pick(name)));
+ if(!options.length)menu.addItem(item=>item.setTitle('没有其他清单').setDisabled(true));
+ showMenuAt(anchor,menu);
+}
+export function showTaskDueMenu(anchor:HTMLElement,app:App,current:string|undefined,now:Date,context:'draft'|'task'|'batch',select:(due:string,label:string)=>void){
+ const menu=new Menu();const today=calendarDate(localCalendar(now));
+ const shift=(days:number)=>calendarDate(calendarShiftParts(now,days));
+ const choice=(label:string,due:string)=>menu.addItem(item=>item.setTitle(label).setChecked(current===due).onClick(()=>select(due,label)));
+ choice('今天',today);choice('明天',shift(1));
+ if(context!=='draft')choice('后天',shift(2));
+ choice('一周后',shift(7));
+ if(context!=='draft'){
+  const weekday=new Date(today+'T00:00:00Z').getUTCDay();
+  choice('下周一',shift((8-weekday)%7||7));
+ }
+ menu.addSeparator();
+ menu.addItem(item=>item.setTitle('选日期…').setIcon('calendar-days').onClick(()=>new DueDateModal(app,current??'',due=>select(due,shortDate(due,today))).open()));
+ if(current||context==='batch')menu.addItem(item=>item.setTitle(context==='task'?'清除截止日期':'清除日期').setIcon('x').onClick(()=>select('','')));
+ showMenuAt(anchor,menu);
+}
+const PRIORITY_ICONS:Record<Priority,string>={highest:'chevrons-up',high:'chevron-up',medium:'equal',normal:'minus',low:'chevron-down',lowest:'chevrons-down'};
+export function showTaskPriorityMenu(anchor:HTMLElement,current:Priority,select:(priority:Priority)=>void){
+ const menu=new Menu();
+ for(const [value,info] of Object.entries(priorities) as [Priority,{label:string;mark:string}][]){
+  const label=value==='normal'?'无优先级':info.label;
+  menu.addItem(item=>{
+   item.setTitle(label).setIcon(PRIORITY_ICONS[value]).setChecked(current===value).onClick(()=>select(value));
+   (item as unknown as {dom?:HTMLElement}).dom?.classList.add('wb-prio-item','is-'+value);
+  });
+ }
+ showMenuAt(anchor,menu);
+}
+export function canHostChildren(row?:WorkbenchRecord){return !!row&&row.depth<3&&!row.problem&&!row.blockedBy;}
+export function structureReason(row:WorkbenchRecord){return row.blockedBy?'先重新打开上层的 '+row.blockedBy:'';}

@@ -1,0 +1,116 @@
+import { describe, expect, it } from 'vitest';
+import { CaptureService } from '../src/capture-service';
+import { HomeDataService } from '../src/data-service';
+import { DistillService } from '../src/distill-service';
+import { RecordService } from '../src/record-service';
+import { defaultSettings } from '../src/settings';
+import type { SafeStore } from '../src/source';
+
+function fixture(initial:Record<string,string>={}) {
+ const files={...initial};
+ const folders=new Set(['Daily','Notes']);
+ const store:SafeStore={
+  async children(path){
+   if(!path){
+    const roots=new Set<string>();
+    for(const f of folders)roots.add(f.split('/')[0]);
+    for(const p of Object.keys(files))roots.add(p.split('/')[0]);
+    return [...roots].map(name=>({path:name,folder:folders.has(name)||Object.keys(files).some(p=>p.startsWith(name+'/'))}));
+   }
+   const prefix=path+'/';
+   const kids=new Map<string,boolean>();
+   for(const p of Object.keys(files)){
+    if(!p.startsWith(prefix))continue;
+    const rest=p.slice(prefix.length);
+    const slash=rest.indexOf('/');
+    if(slash<0)kids.set(p,false);
+    else kids.set(prefix+rest.slice(0,slash),true);
+   }
+   return [...kids.entries()].map(([p,folder])=>({path:p,folder}));
+  },
+  async stat(path){
+   if(folders.has(path))return {path,folder:true};
+   if(path in files)return {path,folder:false,mtime:100};
+   return null;
+  },
+  async metadata(){return {};},
+  async read(path){if(!(path in files))throw Error('missing');return files[path];},
+  async process(path,transform){if(!(path in files))throw Error('missing');return files[path]=transform(files[path]);},
+  async create(path,text){if(path in files)throw Error('exists');files[path]=text;},
+  async trash(path){if(!(path in files))throw Error('missing');delete files[path];},
+  async mkdir(path){folders.add(path);},
+ };
+ const settings=defaultSettings();
+ const data=new HomeDataService(store,settings);
+ const now=new Date('2026-12-01T08:30:00Z');
+ const capture=new CaptureService(data,{
+  now:()=>now,
+  format:(p)=>`${p.year}-${p.month}-${p.day}`,
+  daily:()=>({folder:{kind:'folder',path:'Daily'},format:'YYYY-MM-DD'}),
+ });
+ const records=new RecordService(data,capture,{
+  isDaily:rel=>/^\d{4}-\d{2}-\d{2}\.md$/.test(rel),
+  date:rel=>rel.match(/^(\d{4}-\d{2}-\d{2})\.md$/)?.[1]??null,
+ });
+ const distill=new DistillService(data,records,capture);
+ return {files,settings,data,records,distill};
+}
+
+describe('沉淀到笔记服务',()=>{
+ it('自动推荐记录中提及的笔记并追加至指定章节，同时标记原记录且支持完整撤销',async()=>{
+  const f=fixture({
+   'Daily/2026-12-01.md':'## 记录\n### 09:00:00\n[[思考]]：系统终将成为黑盒。\n',
+   'Notes/思考.md':'# 思考\n\n## 摘录\n已有内容\n',
+  });
+  const snap=await f.records.snapshot();
+  const [row]=snap.items;
+  const suggests=await f.distill.suggestNotes([row]);
+  expect(suggests).toEqual([{path:'Notes/思考.md',name:'思考',count:1}]);
+  const headings=await f.distill.listHeadings('Notes/思考.md');
+  expect(headings).toEqual(['思考','摘录']);
+  const res=await f.distill.appendToNote([row],{targetPath:'Notes/思考.md',heading:'摘录',includeSourceLink:true,markOriginal:true});
+  expect(res.path).toBe('Notes/思考.md');
+  expect(f.files['Notes/思考.md']).toContain('系统终将成为黑盒。');
+  expect(f.files['Notes/思考.md']).toContain('[[2026-12-01#09:00:00|2026-12-01 09:00]]');
+  expect(f.files['Daily/2026-12-01.md']).toContain('<!-- wb:distilled=[[思考]] -->');
+  const afterSnap=await f.records.snapshot(true);
+  expect(afterSnap.items[0].distilled).toEqual(['思考']);
+  await res.undo();
+  expect(f.files['Notes/思考.md']).toBe('# 思考\n\n## 摘录\n已有内容\n');
+  expect(f.files['Daily/2026-12-01.md']).not.toContain('wb:distilled');
+ });
+
+ it('多条记录合成新笔记并支持撤销删除，同名文件与私密目录被拒绝',async()=>{
+  const f=fixture({
+   'Daily/2026-12-01.md':'## 记录\n### 09:00:00\n第一段观点\n### 10:00:00\n第二段观点\n',
+  });
+  const rows=(await f.records.snapshot()).items;
+  const res=await f.distill.createNote(rows,{folder:'Notes',title:'系统思考',includeSourceLink:true,markOriginal:true});
+  expect(res.path).toBe('Notes/系统思考.md');
+  expect(f.files['Notes/系统思考.md']).toContain('created: 2026-12-01');
+  expect(f.files['Notes/系统思考.md']).toContain('第一段观点');
+  expect(f.files['Notes/系统思考.md']).toContain('第二段观点');
+  expect(f.files['Notes/系统思考.md']).toContain('---');
+  await expect(f.distill.createNote(rows,{folder:'Notes',title:'系统思考'})).rejects.toThrow('已存在同名笔记');
+  await expect(f.distill.createNote(rows,{folder:'Private',title:'机密'})).rejects.toMatchObject({code:'forbidden'});
+  await res.undo();
+  expect(f.files['Notes/系统思考.md']).toBeUndefined();
+  expect(f.files['Daily/2026-12-01.md']).not.toContain('wb:distilled');
+ });
+
+ it('记录星标读写与正文编辑互不干扰，且支持撤销',async()=>{
+  const f=fixture({'Daily/2026-12-01.md':'## 记录\n### 09:00:00\n值得回看的想法\n'});
+  const [row]=(await f.records.snapshot()).items;
+  const starred=await f.records.setStarred(row,true);
+  expect(starred.row.starred).toBe(true);
+  expect(starred.row.text).toBe('值得回看的想法');
+  expect(f.files['Daily/2026-12-01.md']).toContain('<!-- wb:star -->');
+  const edited=await f.records.edit(starred.row,{text:'修订后的想法'});
+  expect(edited.starred).toBe(true);
+  expect(edited.text).toBe('修订后的想法');
+  const unstarred=await f.records.setStarred(edited,false);
+  expect(unstarred.row.starred).toBeUndefined();
+  await unstarred.undo();
+  expect((await f.records.snapshot(true)).items[0].starred).toBe(true);
+ });
+});

@@ -1,0 +1,20 @@
+#!/bin/sh
+set -eu
+
+touched="$(git diff --cached --name-only --diff-filter=ACDMRTUXB -- \
+  src tests styles scripts qa styles.css package.json package-lock.json \
+  tsconfig.json vitest.config.ts esbuild.config.mjs .githooks/commit-msg)"
+[ -n "$touched" ] || exit 0
+
+if ! command -v node >/dev/null 2>&1; then
+  echo "[commit-msg] 缺少 node，插件代码提交已阻止。" >&2
+  exit 1
+fi
+
+cd "$(git rev-parse --show-toplevel)"
+if [ ! -f node_modules/typescript/bin/tsc ] || [ ! -f node_modules/vitest/vitest.mjs ]; then
+  echo "[commit-msg] 依赖未安装，请先运行 npm ci。" >&2
+  exit 1
+fi
+
+node scripts/check.mjs

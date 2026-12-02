@@ -1,0 +1,101 @@
+(async()=>{
+ const expected=globalThis.qaExpectedVault;
+ if(app.vault.adapter.basePath.replaceAll('\\','/')!==expected)throw Error('Refusing non-QA vault');
+ const p=app.plugins.plugins['obsidian-home'];const original=structuredClone(p.settings);const results=[];
+ const assert=(value,name)=>{if(!value)throw Error(name);results.push(name);};
+ const wait=async(predicate,name)=>{for(let i=0;i<100;i++){if(await predicate())return;await new Promise(resolve=>setTimeout(resolve,50));}throw Error('Timeout: '+name);};
+ const suffix=Date.now().toString(36);const label='QS-'+suffix;const alias='唯一别名'+suffix;const folder='Notes/Workbench/Suggest-'+suffix;
+ const paths=[folder+'/'+label+'.md',folder+'/Other/'+label+'.md',folder+'/Excluded.md'];const made=[];const madeFolders=[];const screenshots=[];
+ const win=require('@electron/remote').getCurrentWindow();const originalSize=win.getSize();const maximized=win.isMaximized();
+ const shot=async name=>{require('fs').mkdirSync(globalThis.qaCaptureRoot,{recursive:true});const path=globalThis.qaCaptureRoot+'/'+name+'.png';require('fs').writeFileSync(path,(await win.webContents.capturePage()).toPNG());screenshots.push(path);};
+ const originalGetCache=app.metadataCache.getFileCache;let forbiddenAccess=0;
+ let view;let todayPath;let todayOriginal;let todayExisted=false;let currentInput;
+ const write=async(path,text)=>{const parts=path.split('/');for(let i=1;i<parts.length;i++){const parent=parts.slice(0,i).join('/');if(!app.vault.getAbstractFileByPath(parent)){await app.vault.createFolder(parent);madeFolders.push(parent);}}const file=app.vault.getAbstractFileByPath(path);if(file)await app.vault.modify(file,text);else{await app.vault.create(path,text);made.push(path);}};
+ const caret=(el,start,end=start)=>{const locate=offset=>{const walker=document.createTreeWalker(el,NodeFilter.SHOW_TEXT);let node;let last=el;while((node=walker.nextNode())){last=node;if(offset<=(node.textContent||'').length)return [node,offset];offset-=(node.textContent||'').length;}return [last,last===el?0:last.textContent.length];};const a=locate(start),b=locate(end);document.getSelection().setBaseAndExtent(a[0],a[1],b[0],b[1]);};
+ const input=(el,text,position=text.length)=>{el.focus();el.textContent=text;caret(el,position);el.dispatchEvent(new Event('input',{bubbles:true}));};
+ const press=(el,key,extra={})=>el.dispatchEvent(new KeyboardEvent('keydown',{key,code:key,bubbles:true,cancelable:true,...extra}));
+ const suggestions=()=>[...document.querySelectorAll('.wb-record-suggestion')];
+ const menuClick=label=>[...document.querySelectorAll('.menu-item')].find(el=>el.textContent.trim()===label)?.click();
+ try{
+  if(app.vault.getAbstractFileByPath(paths[2]))throw Error('Excluded QA fixture already exists');
+  await write(paths[0],'---\naliases: ["'+alias+'"]\ntags: [qa-suggest/front]\n---\n# 合成笔记\n#qa-suggest/body\n');
+  await write(paths[1],'# 同名合成笔记\n');await write(paths[2],'---\naliases: [禁止候选'+suffix+']\n---\n#qa-suggest/forbidden\n');
+  p.settings.policy.excludePaths=[...new Set([...p.settings.policy.excludePaths,paths[2]])];await p.save();
+  await wait(()=>app.metadataCache.getFileCache(app.vault.getAbstractFileByPath(paths[0]))?.tags?.length,'合成元数据就绪');
+  app.metadataCache.getFileCache=function(file){const direct=(new Error()).stack?.split('\n')[2]||'';if(file?.path===paths[2]&&/plugin:obsidian-home|\/obsidian-home\/main\.js/.test(direct)){forbiddenAccess++;throw Error('Excluded metadata accessed');}return originalGetCache.apply(this,arguments);};
+  const target=await p.capture.preview('daily');todayPath=target.path;const today=app.vault.getAbstractFileByPath(todayPath);todayExisted=!!today;if(today)todayOriginal=await app.vault.read(today);
+  if(maximized)win.unmaximize();win.setSize(1440,900);
+  let leaf=app.workspace.getLeavesOfType('obsidian-home')[0];if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:'obsidian-home',active:false});}app.workspace.setActiveLeaf(leaf,{focus:false});view=leaf.view;
+  view.contentEl.querySelector('[data-wb-focus="preset-write"]')?.click();view.recordText='';view.recordRange='all';await view.render();
+  const root=()=>view.contentEl;const field=()=>root().querySelector('[data-wb-focus="capture-input"]');currentInput=field();
+  assert(currentInput?.tagName==='DIV'&&currentInput.contentEditable==='plaintext-only','记录框使用受支持的纯文本 contenteditable div');
+  assert(currentInput.getAttribute('role')==='textbox'&&currentInput.getAttribute('aria-multiline')==='true','记录框保留多行文本可访问语义');
+  const accessStart=window.qaHomeAccess?.summary();
+  input(currentInput,'前文 [['+label+']] 后文',('前文 [['+label).length);
+  await wait(()=>suggestions().filter(el=>el.textContent.includes(label)).length===2,'同名笔记建议');
+  assert(suggestions().every(el=>!el.textContent.includes('禁止候选')),'排除来源不进入链接候选');
+  assert(suggestions().some(el=>el.textContent.includes('/Other/')),'同名候选显示完整路径以消除歧义');
+  await shot('record-suggestions-wide');
+  press(currentInput,'ArrowDown');press(currentInput,'Enter');
+  await wait(()=>currentInput.textContent.includes('[[Notes/Workbench/'),'键盘选择链接');
+  assert(currentInput.textContent.startsWith('前文 [[')&&currentInput.textContent.endsWith(']] 后文')&&!currentInput.textContent.endsWith(']]]] 后文'),'键盘补全仅替换当前片段，保留前后文与已有闭合括号');
+  await wait(()=>view.searchTimer===undefined&&p.metaRefreshTimer===undefined,'补全夹具刷新完成');input(currentInput,'[['+alias);await view.render();currentInput=field();if(!document.hasFocus())currentInput.dispatchEvent(new FocusEvent('focus'));await wait(()=>suggestions().some(el=>el.firstElementChild?.textContent===alias),'重绘后别名建议');
+  assert(document.activeElement===currentInput&&document.getSelection().focusOffset===currentInput.textContent.length,'重绘恢复光标后重新展示别名建议');
+  suggestions().find(el=>el.firstElementChild?.textContent===alias).click();
+  assert(currentInput.textContent==='[['+paths[0].replace(/\.md$/,'')+'|'+alias+']]','按别名检索并插入带显示文字的完整双链');
+  assert(document.activeElement===currentInput,'鼠标选择后焦点留在记录框');
+  input(currentInput,'[['+label);await wait(()=>suggestions().length===2,'排除前建议');const staleSuggestion=suggestions()[0];const exclusions=[...p.settings.policy.excludePaths];p.settings.policy.excludePaths.push(paths[0],paths[1]);p.data.updateSettings(p.settings);staleSuggestion.click();assert(currentInput.textContent==='[['+label,'候选展示后加入排除范围，旧候选不能插入');p.settings.policy.excludePaths=exclusions;p.data.updateSettings(p.settings);
+  input(currentInput,'#qa-suggest/');await wait(()=>suggestions().length>=2,'标签建议');
+  assert(suggestions().some(el=>el.textContent==='#qa-suggest/front')&&suggestions().some(el=>el.textContent==='#qa-suggest/body'),'标签候选覆盖允许文件的 frontmatter 与正文');
+  assert(suggestions().every(el=>!el.textContent.includes('forbidden')),'排除来源的标签不会进入建议');
+  suggestions().find(el=>el.textContent==='#qa-suggest/body').click();assert(currentInput.textContent==='#qa-suggest/body','鼠标选择标签');
+  input(currentInput,'[['+label);await wait(()=>suggestions().length===2,'Esc 前建议');press(currentInput,'Escape');
+  await wait(()=>suggestions().length===0,'Esc 关闭建议');assert(currentInput.textContent==='[['+label,'Esc 只关闭建议，保留输入');
+  input(currentInput,'前文 [[无匹配'+suffix);await wait(()=>suggestions().length===0,'无匹配建议关闭');assert(currentInput.textContent.includes('无匹配'),'无候选时保留原始输入');
+  input(currentInput,'`[['+label);await wait(()=>suggestions().length===0,'行内代码不建议');assert(suggestions().length===0,'行内代码不触发补全');
+  input(currentInput,'```\n[['+label);await wait(()=>suggestions().length===0,'代码围栏不建议');assert(suggestions().length===0,'围栏代码不触发补全');
+  input(currentInput,'第一行');currentInput.dispatchEvent(new InputEvent('beforeinput',{inputType:'insertParagraph',bubbles:true,cancelable:true}));document.execCommand('insertText',false,'第二行');
+  assert(currentInput.textContent==='第一行\n第二行','Enter 换行保持 LF 与正确光标位置');
+  const transfer=new DataTransfer();transfer.setData('text/plain','<b>纯文本</b>\n第三行');transfer.setData('text/html','<b>富文本</b>');currentInput.dispatchEvent(new ClipboardEvent('paste',{clipboardData:transfer,bubbles:true,cancelable:true}));
+  assert(currentInput.textContent==='第一行\n第二行<b>纯文本</b>\n第三行'&&!currentInput.querySelector('b'),'粘贴只接收纯文本并保留多行');
+  const noText=new DataTransfer();noText.setData('text/html','<b>只有富文本</b>');caret(currentInput,0,3);currentInput.dispatchEvent(new ClipboardEvent('paste',{clipboardData:noText,bubbles:true,cancelable:true}));assert(currentInput.textContent==='第一行\n第二行<b>纯文本</b>\n第三行'&&document.getSelection().toString()==='第一行','没有纯文本的剪贴板不会删除所选正文');window.dispatchEvent(new KeyboardEvent('keydown',{key:'z',ctrlKey:true,cancelable:true}));assert(currentInput.textContent==='第一行\n第二行<b>纯文本</b>\n第三行','窗口级非输入事件不会触发记录撤销');
+  press(currentInput,'z',{ctrlKey:true});press(currentInput,'z',{ctrlKey:true});assert(currentInput.textContent==='第一行\n','撤销到行末换行仍保留空白行');document.execCommand('insertText',false,'重写第二行');assert(currentInput.textContent==='第一行\n重写第二行','撤销后继续输入保持正确换行位置');
+  input(currentInput,'刷新保留');document.execCommand('insertHTML',false,'撤销标记');press(currentInput,'z',{ctrlKey:true});assert(currentInput.textContent==='刷新保留','刷新前快捷键撤销可用');press(currentInput,'z',{ctrlKey:true,shiftKey:true});assert(currentInput.textContent==='刷新保留撤销标记','快捷键重做可用');const beforeRefresh=currentInput;const selectionBefore=document.getSelection().focusOffset;
+  await view.render();currentInput=field();
+  assert(currentInput===beforeRefresh&&currentInput.textContent==='刷新保留撤销标记','刷新复用同一输入节点并保留草稿');
+  assert(document.activeElement===currentInput&&document.getSelection().focusOffset===selectionBefore,'刷新恢复输入焦点与光标');
+  press(currentInput,'z',{ctrlKey:true});assert(currentInput.textContent==='刷新保留','刷新后输入撤销历史仍可用');
+  input(currentInput,'中文组合');currentInput.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true}));
+  let rendered=false;const pending=view.render().then(()=>rendered=true);await new Promise(resolve=>setTimeout(resolve,80));
+  assert(!rendered&&currentInput.isConnected,'中文组合输入期间推迟工作台 DOM 刷新');
+  press(currentInput,'Enter',{ctrlKey:true,isComposing:true});assert(currentInput.textContent==='中文组合','中文确认键不提交记录');
+  currentInput.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true,data:'中文组合'}));await pending;currentInput=field();assert(currentInput.textContent==='中文组合','组合结束后刷新保留输入');
+  const savedText='QA 补全写回 '+suffix+' [['+paths[0].replace(/\.md$/,'')+'|'+alias+']] #qa-suggest/body\n第二行';input(currentInput,savedText);press(currentInput,'Enter',{ctrlKey:true});
+  await wait(async()=>{const f=app.vault.getAbstractFileByPath(todayPath);return f&&(await app.vault.read(f)).includes('QA 补全写回 '+suffix);},'记录写回日记');
+  const stored=await app.vault.read(app.vault.getAbstractFileByPath(todayPath));assert(stored.includes(savedText)&&/### \d{2}:\d{2}:\d{2}\nQA 补全写回 /.test(stored),'双链、标签和多行正文按标题化格式写回（秒级时间标题）');
+  await wait(()=>field()?.textContent===''&&[...root().querySelectorAll('.wb-record')].some(el=>el.textContent.includes('QA 补全写回 '+suffix)),'写回后记录流刷新');assert(field().textContent==='','提交成功后清空记录框');
+  const row=[...root().querySelectorAll('.wb-record')].find(el=>el.textContent.includes('QA 补全写回 '+suffix));row.querySelector('.wb-record-menu').click();await wait(()=>document.querySelector('.menu-item'),'编辑菜单');await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));menuClick('弹窗长文编辑');
+  await wait(()=>document.querySelector('.wb-modal .wb-record-input'),'记录编辑弹窗');const edit=document.querySelector('.wb-modal .wb-record-input');
+  assert(edit.textContent===savedText,'编辑弹窗复用同一组件并预填完整记录');
+  input(edit,'编辑 [['+alias);await wait(()=>suggestions().some(el=>el.firstElementChild?.textContent===alias),'编辑弹窗别名建议');await shot('record-suggestions-modal');suggestions().find(el=>el.firstElementChild?.textContent===alias).click();
+  assert(edit.textContent==='编辑 [['+paths[0].replace(/\.md$/,'')+'|'+alias+']]','编辑弹窗也支持光标处补全');
+  assert(document.querySelector('.wb-modal .wb-dirty')?.textContent.includes('未保存'),'补全后编辑弹窗正确标记未保存');
+  press(edit,'Enter',{ctrlKey:true});await wait(()=>!document.querySelector('.wb-modal'),'编辑保存关闭');
+  assert((await app.vault.read(app.vault.getAbstractFileByPath(todayPath))).includes('编辑 [['+paths[0].replace(/\.md$/,'')+'|'+alias+']]'),'编辑补全通过原有冲突检查写回日记');
+  win.setSize(440,900);await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));await view.render();input(field(),'[['+label);await wait(()=>suggestions().length===2,'窄窗建议');await shot('record-suggestions-narrow');assert(document.documentElement.scrollWidth<=document.documentElement.clientWidth+1,'窄窗没有文档横向溢出');const popup=suggestions()[0].closest('.suggestion-container').getBoundingClientRect();assert(popup.left>=0&&popup.right<=window.innerWidth+1,'窄窗补全弹层保持在窗口内');
+  leaf.detach();await wait(()=>!field()?.isConnected,'工作台关闭');await wait(()=>suggestions().length===0,'关闭后建议销毁');assert(!document.querySelector('.wb-record-suggestion'),'关闭工作台不遗留建议弹层');
+  const accessEnd=window.qaHomeAccess?.summary();if(accessStart&&accessEnd)assert(accessEnd.blocked===accessStart.blocked&&accessEnd.broadEnumeration===accessStart.broadEnumeration,'候选获取没有禁止访问或全库枚举');
+  assert(forbiddenAccess===0,'补全过程从未读取排除文件的元数据');
+  return {passed:results.length,results,screenshots,manual:['系统焦点与真实输入法需手工体验；后台旅程使用 DOM 焦点和组合事件']};
+ }catch(error){return {error:String(error?.message||error),stack:error?.stack,passed:results.length,results};}
+ finally{
+  app.metadataCache.getFileCache=originalGetCache;
+  for(const button of document.querySelectorAll('.modal-container .modal-close-button'))button.click();
+  if(currentInput?.isConnected)currentInput.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true}));
+  if(todayPath){const file=app.vault.getAbstractFileByPath(todayPath);if(file){if(todayExisted)await app.vault.modify(file,todayOriginal);else await app.vault.delete(file);}}
+  for(const path of made.reverse()){const file=app.vault.getAbstractFileByPath(path);if(file)await app.vault.delete(file);}
+  for(const path of madeFolders.reverse()){const absolute=expected+'/'+path;if(require('fs').existsSync(absolute)&&require('fs').readdirSync(absolute).length===0)require('fs').rmdirSync(absolute);}
+  p.settings=original;await p.save();p.data.invalidate();p.records.resetIndex();
+  win.setSize(originalSize[0],originalSize[1]);if(maximized)win.maximize();
+ }
+})()

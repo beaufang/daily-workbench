@@ -1,0 +1,70 @@
+import { describe, it, expect } from 'vitest';
+import { HomeDataService } from '../src/data-service';
+import type { SafeStore } from '../src/source';
+import { defaultSettings } from '../src/settings';
+
+function fixture() {
+ const visits:string[]=[];
+ const files:Record<string,string>={'Notes/A.md':'hello [[Private/marker|secret]] ![[Notes/key.pem]] [[Notes/B]]','Notes/B.md':'world','Notes/secret.md':'FORBIDDEN','Notes/Private/marker.md':'FORBIDDEN'};
+ const dirs=['Notes','Notes/Private'];
+ const store:SafeStore={
+  async children(path){visits.push('children:'+path);return path?direct(path):roots();},
+  async stat(path){visits.push('stat:'+path);if(dirs.includes(path))return {path,folder:true};return Object.hasOwn(files,path)?{path,folder:false,mtime:1}:null;},
+  async metadata(){return {aliases:[]};},
+  async read(path){visits.push('read:'+path);return files[path];},
+  async process(path,transform){files[path]=transform(files[path]);return files[path];},
+  async create(path,text){files[path]=text;},async mkdir(){}
+ };
+ function direct(path:string){return [...dirs.map(dir=>({path:dir,folder:true})),...Object.keys(files).map(file=>({path:file,folder:false}))].filter(entry=>entry.path.startsWith(path+'/')&&!entry.path.slice(path.length+1).includes('/'));}
+ function roots(){return [...dirs.map(dir=>({path:dir,folder:true})),...Object.keys(files).map(file=>({path:file,folder:false}))].filter(entry=>!entry.path.includes('/'));}
+ return {visits,store,files,dirs};
+}
+
+function tree(files:Record<string,string>,dirs:string[],visits?:string[]):SafeStore{
+ function direct(path:string){return [...dirs.map(dir=>({path:dir,folder:true})),...Object.keys(files).map(file=>({path:file,folder:false}))].filter(entry=>entry.path.startsWith(path+'/')&&!entry.path.slice(path.length+1).includes('/'));}
+ function roots(){return [...dirs.map(dir=>({path:dir,folder:true})),...Object.keys(files).map(file=>({path:file,folder:false}))].filter(entry=>!entry.path.includes('/'));}
+ return {
+  async children(path){visits?.push('children:'+path);return path?direct(path):roots();},
+  async stat(path){visits?.push('stat:'+path);if(dirs.includes(path))return {path,folder:true};return Object.hasOwn(files,path)?{path,folder:false,mtime:1}:null;},
+  async metadata(){return {};},
+  async read(path){visits?.push('read:'+path);return files[path];},
+  async process(path,transform){files[path]=transform(files[path]);return files[path];},
+  async create(path,text){files[path]=text;},async mkdir(){}
+ };
+}
+
+describe('安全来源公共契约',()=>{
+ it('新建同名文件后，短链接候选立即重新检查歧义',async()=>{const files:Record<string,string>={'Home.md':'[[Course|课程]]','Notes/Course.md':'课程原文'};const data=new HomeDataService(tree(files,['Notes','Notes/Other']),defaultSettings());expect((await data.preview('Home.md')).text).toBe('课程');await data.create('Notes/Other/Course.md','另一课程');const next=await data.preview('Home.md');expect(next.text).toBe('');expect(next.links).toEqual([]);});
+ it('摘要中的裸凭据文件名也遵循禁止来源规则',()=>{const {store,visits}=fixture();const data=new HomeDataService(store,defaultSettings());expect(data.sanitize('.env .env.local id_rsa id_ed25519 credentials.json token.json secret.key', 'Notes/A.md')).toEqual({text:'      ',links:[]});expect(visits).toEqual([]);});
+ it('完整排除路径不能改按相对路径解析，链接标签和整个子文件引用均被清除',()=>{const {store,visits}=fixture();const settings=defaultSettings();settings.policy.excludePaths=['Notes/Blocked'];const data=new HomeDataService(store,settings);expect(data.sanitize('[[Notes/Blocked/A|禁止标签]] Notes/Blocked/A.md', 'Notes/Home.md')).toEqual({text:' ',links:[]});expect(visits).toEqual([]);});
+ it('删除文件夹事件后，其已缓存子文件不能返回删除前正文',async()=>{const {store,visits}=fixture();const data=new HomeDataService(store,defaultSettings());expect(await data.read('Notes/B.md')).toBe('world');store.read=async path=>{visits.push('read:'+path);throw Error('missing');};data.onDelete('Notes');await expect(data.read('Notes/B.md')).rejects.toThrow('来源不可用');expect(visits).toEqual(['read:Notes/B.md','read:Notes/B.md']);});
+ it('持久路径与两种事件分隔符统一规范化后跟随文件夹重命名和删除',()=>{const {store,visits}=fixture();const settings=defaultSettings();settings.policy.excludePaths=['Notes\\Folder\\blocked.md'];settings.cards[0].path='Notes\\Folder\\A.md';settings.history=[{path:'Notes\\Folder\\A.md',openedAt:1}];settings.recordLinks=[{name:'A',path:'Notes/Folder/A.md'}];settings.featureSettings.learning={record:{kind:'note',path:'Notes\\Folder\\A.md'}};const data=new HomeDataService(store,settings);data.onRename('Notes/Folder','Notes\\Renamed');expect(settings.policy).toEqual({excludePaths:['Notes/Renamed/blocked.md']});expect(settings.cards[0].path).toBe('Notes/Renamed/A.md');expect(settings.recordLinks[0].path).toBe('Notes/Renamed/A.md');expect(settings.history[0].path).toBe('Notes/Renamed/A.md');expect((settings.featureSettings.learning as any).record.path).toBe('Notes/Renamed/A.md');data.onDelete('Notes\\Renamed');expect(settings.history).toEqual([]);expect(visits).toEqual([]);});
+ it('短链接只在候选中唯一解析，歧义不返回链接；失效目录链接按文件名恢复',async()=>{const visits:string[]=[];const files:Record<string,string>={'Home.md':'[[Course#Next|课程入口]] [[Old/Note]]','Notes/Course.md':'一','Notes/Other/Course.md':'二','Notes/Note.md':'三','Old/占位.md':'旧'};const data=new HomeDataService(tree(files,['Notes','Notes/Other','Old'],visits),defaultSettings());const preview=await data.preview('Home.md');expect(preview.links).toEqual([{kind:'note',path:'Notes/Note.md'}]);expect(preview.text).toBe(' Old/Note');expect(visits.filter(x=>x==='children:')).toHaveLength(1);expect(visits.some(x=>x.startsWith('metadata:')||x.startsWith('read:Notes/Course')||x.startsWith('read:Notes/Note'))).toBe(false);});
+ it('章节预览只认正文标题，忽略 YAML、注释、缩进代码和较短围栏',async()=>{const {store}=fixture();store.read=async()=> '---\n# Next\nYAML\n---\n<!--\n# Next\n注释\n-->\n    # Next\n    代码\n````md\n# Next\n围栏\n```\n# Next\n仍在围栏\n````\n# Next\n真实内容\n# End\n结束';const data=new HomeDataService(store,defaultSettings());expect(await data.preview('Notes/A.md','Next')).toEqual({text:'真实内容\n',links:[],heading:'Next'});store.read=async()=> '# Next\n第一\n# Next\n第二';data.invalidate();await expect(data.preview('Notes/A.md','Next')).rejects.toMatchObject({code:'conflict'});});
+ it('摘要中被排除的文件名和加密、密钥文件名不进入公开输出',()=>{const {store,visits}=fixture();const settings=defaultSettings();settings.policy.excludePaths=['Notes/blocked.md'];const data=new HomeDataService(store,settings);expect(data.sanitize('blocked.mdenc Notes/blocked.md Notes/key.pem Notes/B.md B.md', 'Notes/A.md')).toEqual({text:'   Notes/B.md B.md',links:[]});expect(visits).toEqual([]);});
+ it('空库枚举返回空结果且不读取正文',async()=>{const visits:string[]=[];const data=new HomeDataService(tree({},[],visits),defaultSettings());expect(await data.list()).toEqual([]);expect(visits.some(x=>x.startsWith('read:')||x.startsWith('metadata:'))).toBe(false);});
+ it('遍历全库并在元数据和读取前排除禁止来源',async()=>{const {store,visits}=fixture();const settings=defaultSettings();settings.policy.excludePaths=['Notes/secret.md'];const data=new HomeDataService(store,settings);expect((await data.list()).map(x=>x.path)).toEqual(['Notes/A.md','Notes/B.md']);expect(visits.some(x=>/secret|Private/.test(x))).toBe(false);});
+ it('预览清除被排除的链接和嵌入，范围外请求没有存储访问',async()=>{const {store,visits}=fixture();const data=new HomeDataService(store,defaultSettings());const p=await data.preview('Notes/A.md');expect(p.text).toBe('hello   Notes/B');expect(p.links.map(x=>x.path)).toEqual(['Notes/B.md']);await expect(data.read('Notes/../Private/marker.md')).rejects.toThrow('来源不可用');expect(visits.filter(x=>x.startsWith('read:'))).toEqual(['read:Notes/A.md']);});
+ it('目录等待期间变更排除规则后不进入目录',async()=>{const {store,visits}=fixture();let release!:(value:{path:string;folder:boolean})=>void;store.stat=()=>new Promise(resolve=>{release=resolve;});const settings=defaultSettings();const data=new HomeDataService(store,settings);const pending=data.list();await new Promise(resolve=>setTimeout(resolve,0));settings.policy.excludePaths=['Notes'];data.updateSettings(settings);release({path:'Notes',folder:true});expect(await pending).toEqual([]);expect(visits).toEqual(['children:']);});
+ it('历史、记录双链和功能来源跟随重命名，进入排除范围后清除',()=>{const {store}=fixture();const settings=defaultSettings();settings.featureSettings.reading={queue:{kind:'note',path:'Notes/A.md'},filter:'video'};settings.recordLinks=[{name:'A',path:'Notes/A.md'}];const data=new HomeDataService(store,settings);data.recordOpen('Notes/A.md',10);data.onRename('Notes/A.md','Notes/C.md');expect((settings.featureSettings.reading as any).queue.path).toBe('Notes/C.md');expect(settings.recordLinks[0].path).toBe('Notes/C.md');settings.policy.excludePaths=['Notes/C.md'];data.updateSettings(settings);expect(settings.history).toEqual([]);expect(settings.featureSettings.reading).toEqual({filter:'video'});});
+ it('最近打开最多五十个不同文件，重复访问更新位置，禁止事件不进入历史',()=>{const {store,visits}=fixture();const data=new HomeDataService(store,defaultSettings());for(let i=0;i<51;i++)data.recordOpen('Notes/'+i+'.md',i);data.recordOpen('Notes/Private/marker.md',100);data.recordOpen('Notes/25.md',101);const paths=data.settings.history.map(x=>x.path);expect(paths).toHaveLength(50);expect(paths[0]).toBe('Notes/25.md');expect(paths).not.toContain('Notes/0.md');expect(paths).not.toContain('Notes/Private/marker.md');expect(visits).toEqual([]);});
+ it('待完成正文读取在范围取消后不能进入缓存或输出',async()=>{const {store,visits}=fixture();let release!:(value:string)=>void;store.read=()=>new Promise(resolve=>{release=resolve;});const settings=defaultSettings();const data=new HomeDataService(store,settings);const pending=data.read('Notes/A.md');settings.policy.excludePaths=['Notes/A.md'];data.updateSettings(settings);release('合成禁止标记');await expect(pending).rejects.toThrow('来源不可用');await expect(data.preview('Notes/A.md')).rejects.toThrow('来源不可用');expect(visits).toEqual([]);});
+ it('禁止来源路径覆盖加密、凭据、密钥及隐藏目录的边界',async()=>{const {store,visits}=fixture();const data=new HomeDataService(store,defaultSettings());for(const path of ['Notes/.env','Notes/credentials.json','Notes/id_rsa','Notes/a.mdenc','Notes/key.pem','Notes/Private/a.md','Notes/../Outside.md']){await expect(data.read(path)).rejects.toThrow('来源不可用');}expect(visits).toEqual([]);expect(data.allowed('Notes/A.md')).toBe(true);});
+ it('就地改写排除策略立即生效，不依赖对象或数组替换',()=>{const {store}=fixture();const settings=defaultSettings();const data=new HomeDataService(store,settings);
+  expect(data.allowed('Notes/A.md')).toBe(true);expect(data.allowed('Notes/Blocked/A.md')).toBe(true);
+  settings.policy.excludePaths.push('Notes/Blocked');
+  expect(data.allowed('Notes/Blocked/A.md')).toBe(false);expect(data.allowed('Notes/A.md')).toBe(true);
+  settings.policy.excludePaths.length=0;
+  expect(data.allowed('Notes/Blocked/A.md')).toBe(true);});
+ it('同一次修订内复用一次枚举，来源变化后重新遍历并返回当次副本',async()=>{const stats:string[]=[];const files:Record<string,string>={'Notes/A.md':'a','Notes/B.md':'b'};
+  const data=new HomeDataService(tree(files,['Notes'],stats),defaultSettings());
+  const first=await data.list();const walked=stats.length;const shared=await data.list();
+  expect(shared.map(x=>x.path)).toEqual(first.map(x=>x.path));expect(stats.length).toBe(walked);
+  shared.length=0;expect((await data.list()).map(x=>x.path)).toEqual(first.map(x=>x.path));
+  await data.create('Notes/C.md','c');
+  expect((await data.list()).map(x=>x.path)).toEqual(['Notes/A.md','Notes/B.md','Notes/C.md']);
+  expect(stats.length).toBeGreaterThan(walked);});
+ it('隐藏目录与 node_modules 不进入来源枚举',async()=>{const visits:string[]=[];const files:Record<string,string>={'Notes/A.md':'a','.zcode/tool.md':'t','Plugins/obsidian-home/node_modules/pkg/readme.md':'r'};const data=new HomeDataService(tree(files,['Notes','Plugins','Plugins/obsidian-home','Plugins/obsidian-home/node_modules','.zcode'],visits),defaultSettings());expect((await data.list()).map(x=>x.path)).toEqual(['Notes/A.md']);expect(visits.some(x=>x.includes('node_modules')||x.startsWith('stat:.zcode'))).toBe(false);});
+ it('失效路径按唯一文件名恢复打开位置，歧义与排除范围返回空',async()=>{const files:Record<string,string>={'Notes/Note.md':'x','Notes/Other/Note.md':'y','Notes/Only.md':'z'};const data=new HomeDataService(tree(files,['Notes','Notes/Other']),defaultSettings());expect(await data.reopenPath('Old/Note.md')).toBeNull();expect(await data.reopenPath('Old/Only.md')).toBe('Notes/Only.md');const settings=defaultSettings();settings.policy.excludePaths=['Notes/Only.md'];const blocked=new HomeDataService(tree(files,['Notes','Notes/Other']),defaultSettings());await blocked.ensureLinkCandidates();blocked.updateSettings(settings);expect(await blocked.reopenPath('Old/Only.md')).toBeNull();});
+ it('shortestLink 在候选内唯一时返回短链接，歧义返回完整路径',async()=>{const files:Record<string,string>={'Notes/Course.md':'一','Notes/Only.md':'z'};const data=new HomeDataService(tree(files,['Notes','Notes/Other']),defaultSettings());expect(data.shortestLink('Notes/Course.md')).toBe('Notes/Course');await data.ensureLinkCandidates();expect(data.shortestLink('Notes/Course.md')).toBe('Course');expect(await data.shortestLinkPath('Notes/Only.md')).toBe('Only');await data.create('Notes/Other/Course.md','二');expect(await data.shortestLinkPath('Notes/Course.md')).toBe('Notes/Course');});
+});
