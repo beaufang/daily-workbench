@@ -1,0 +1,70 @@
+import type { WorkbenchRecord } from './parse';
+import { scopedDescendants } from './tree';
+import { priorities } from './metadata';
+import { hasTag, markdownTags, normalizeTag } from '../markdown-tokens';
+import type { CompletedRange, WorkbenchQuery } from '../task-view-settings';
+export type SmartKind='focus'|'all'|'due'|'today'|'overdue'|'board';
+export type TaskScope={scope:'smart';smart:SmartKind;list?:string}|{scope:'list';list:string};
+export const viewKey=(scope:TaskScope):string=>scope.scope==='smart'?'smart:'+scope.smart+(scope.list?'|list:'+scope.list:''):'list:'+scope.list;
+const isOpen=(row:WorkbenchRecord)=>row.state==='pending'||row.state==='doing';
+const dueHit=(due:string,kind:'today'|'overdue',today:string)=>kind==='today'?due===today:due<today;
+const dueNode=(row:WorkbenchRecord,kind:'today'|'overdue',today:string)=>!!row.due&&row.state!=='done'&&row.state!=='abandoned'&&row.state!=='paused'&&dueHit(row.due,kind,today);
+export function subtreeDue(node:WorkbenchRecord,kind:'today'|'overdue',today:string):WorkbenchRecord[]{
+ return scopedDescendants(node).filter(child=>dueNode(child,kind,today));
+}
+export function smartRows(items:WorkbenchRecord[],kind:SmartKind,today:string):WorkbenchRecord[] {
+ const nodes=items.flatMap(item=>[item,...scopedDescendants(item)]);
+ if(kind==='all'||kind==='board')return nodes;
+ if(kind==='focus')return nodes.filter(row=>row.focused||(isOpen(row)&&(row.state==='doing'||(!!row.due&&row.due<=today))));
+ if(kind==='due')return nodes.filter(row=>!!row.due).sort((a,b)=>a.due.localeCompare(b.due)||sourceOrder(a,b));
+ return nodes.filter(row=>dueNode(row,kind,today));
+}
+export function dailyTaskSummary(items:WorkbenchRecord[],today:string){
+ const nodes=smartRows(items,'all',today).filter(row=>!row.problem);
+ const completed=nodes.filter(row=>row.state==='done'&&row.completed===today);
+ const doing=nodes.filter(row=>row.state==='doing').length;
+ const focus=smartRows(items,'focus',today).filter(row=>!row.problem&&isOpen(row));
+ return {completed,doing,focus};
+}
+export function ancestorTrail(row:WorkbenchRecord,resolve:(id:string)=>WorkbenchRecord|undefined){
+ const names=row.ancestors.map(id=>(resolve(id)?.title||'').trim()||'未命名任务');
+ return {text:names.length>2?'… › '+names.slice(-2).join(' › '):names.join(' › '),full:[row.list,...names].filter(Boolean).join(' › ')};
+}
+export const sourceOrder=(a:WorkbenchRecord,b:WorkbenchRecord)=>b.path.localeCompare(a.path)||a.line-b.line;
+const recordedOrder=(a:WorkbenchRecord,b:WorkbenchRecord)=>b.path.localeCompare(a.path)||(b.recordedAt||'').localeCompare(a.recordedAt||'')||a.line-b.line;
+export function weekStartOf(today:string){
+ const base=Date.parse(today+'T00:00:00Z');if(Number.isNaN(base))return today;const offset=(new Date(base).getUTCDay()+6)%7;
+ return new Date(base-offset*86400000).toISOString().slice(0,10);
+}
+export function splitCompleted(rows:WorkbenchRecord[],range:CompletedRange,today:string,weekStart:string){
+ const dated:WorkbenchRecord[]=[];const undated:WorkbenchRecord[]=[];
+ for(const row of rows)(row.completed?dated:undated).push(row);
+ return {dated:range==='all'?dated:dated.filter(row=>range==='today'?row.completed===today:row.completed>=weekStart),undated};
+}
+export function splitStates(rows:WorkbenchRecord[]){
+ const active:WorkbenchRecord[]=[];const doing:WorkbenchRecord[]=[];const done:WorkbenchRecord[]=[];const abandoned:WorkbenchRecord[]=[];const paused:WorkbenchRecord[]=[];
+ for(const row of rows){
+  if(row.problem){active.push(row);continue;}
+  if(row.state==='done')done.push(row);
+  else if(row.state==='abandoned')abandoned.push(row);
+  else if(row.state==='paused')paused.push(row);
+  else{active.push(row);if(row.state==='doing')doing.push(row);}
+ }
+ return {active,doing,done,abandoned,paused};
+}
+export function taskHasTag(row:WorkbenchRecord,tag:string){
+ return hasTag(markdownTags(row.title+'\n'+row.note),tag);
+}
+export function queryRecords(rows:WorkbenchRecord[],query:WorkbenchQuery,today:string,searchable:(row:WorkbenchRecord)=>string,tagged=taskHasTag){
+ const text=query.text.trim().toLocaleLowerCase();
+ const textTag=text.startsWith('#')?normalizeTag(text):'';
+ const found=rows.filter(row=>{
+  if(query.tag&&!tagged(row,query.tag))return false;
+  if(textTag?!tagged(row,textTag):text&&!searchable(row).toLocaleLowerCase().includes(text))return false;
+  if(query.priority!=='all'&&row.priority!==query.priority)return false;
+  if(query.date==='undated'&&row.due)return false;if(query.date==='dated'&&!row.due)return false;if(query.date==='overdue'&&(!row.due||row.due>=today||row.state==='done'||row.state==='abandoned'||row.state==='paused'))return false;return true;
+ });
+ const due=(a:WorkbenchRecord,b:WorkbenchRecord)=>(a.due||'9999-99-99').localeCompare(b.due||'9999-99-99');
+ const completed=(a:WorkbenchRecord,b:WorkbenchRecord)=>(b.completed||'').localeCompare(a.completed||'')||sourceOrder(a,b);
+ return found.sort((a,b)=>query.sort==='due'?due(a,b)||sourceOrder(a,b):query.sort==='priority'?priorities[a.priority].rank-priorities[b.priority].rank||due(a,b)||sourceOrder(a,b):query.sort==='title'?a.title.localeCompare(b.title,'zh-CN')||sourceOrder(a,b):query.sort==='completed'?completed(a,b):query.sort==='manual'?sourceOrder(a,b):recordedOrder(a,b));
+}

@@ -1,0 +1,96 @@
+import { it, expect } from 'vitest';
+import { applyViewState, defaultSettings, legacyViewSnapshot, normalizeHistory, restoreSettings, sharedSettingsSnapshot, viewStateSnapshot, type HomeSettings } from '../src/settings';
+import { normalizeLayout } from '../src/workbench/layout';
+it('旧配置归一化：保留工作页签设置，清除总览隐藏标记，截断过大的卡片条数',()=>{const input=defaultSettings();input.tabs[0].hidden=true;input.tabs[1].name='项目';input.tabs[1].hidden=true;input.cards[0].limit=99;const restored=restoreSettings(JSON.parse(JSON.stringify(input)));expect(restored.tabs[0].hidden).toBe(false);expect(restored.tabs[1]).toEqual({id:'work',name:'项目',hidden:true});expect(restored.cards[0].limit).toBe(6);expect(defaultSettings().openOnStartup).toBe(false);});
+it('旧设置的待读清单目标在加载时清除，其余阅读配置保留',()=>{const raw=defaultSettings();raw.featureSettings.reading={filter:'article',types:{article:['web-clip']},queue:{kind:'heading',path:'Notes/Queue.md',heading:'队列'}};const restored=restoreSettings(JSON.parse(JSON.stringify(raw)));expect(restored.featureSettings.reading).toEqual({filter:'article',types:{article:['web-clip']}});});
+it('工作台主题以共享设置保存，旧版和无效设置默认使用内置主题',()=>{
+ expect(restoreSettings({}).theme).toBe('builtin');
+ expect(restoreSettings({theme:'unknown' as never}).theme).toBe('builtin');
+ const settings=restoreSettings({theme:'obsidian'});
+ expect(sharedSettingsSnapshot(settings).theme).toBe('obsidian');
+});
+it('视图偏好随设置恢复：合法字段保留，损坏条目丢弃',()=>{
+ expect(defaultSettings().taskViews).toEqual({});
+ const raw:Partial<HomeSettings>={...defaultSettings(),taskViews:{'list:工作':{query:{text:'并发',priority:'high',date:'all',sort:'due'},state:'done',range:'week',limit:24},broken:null as never,junk:7 as never}};
+ const restored=restoreSettings(raw);
+ expect(restored.taskViews['list:工作']).toEqual({query:{text:'并发',priority:'high',date:'all',sort:'due'},state:'done',range:'week',limit:24});
+ expect(Object.keys(restored.taskViews)).toEqual(['list:工作']);
+ expect(restoreSettings({...defaultSettings(),taskViews:'nope' as never}).taskViews).toEqual({});
+});
+it('记录偏好随设置恢复：合法字段保留，缺省与损坏值回到默认',()=>{
+ expect(defaultSettings().recordView).toEqual({text:'',range:'all',limit:20});
+ const raw:Partial<HomeSettings>={...defaultSettings(),recordView:{text:'并发',range:'week',limit:40}};
+ expect(restoreSettings(raw).recordView).toEqual({text:'并发',range:'week',limit:40});
+ for(const broken of [undefined,null,7,'nope',[]] as unknown[])expect(restoreSettings({...defaultSettings(),recordView:broken as never}).recordView).toEqual({text:'',range:'all',limit:20});
+});
+it('记录偏好逐字段校验：范围非法回全部时间，条数非正整数回默认、超上限截到上限',()=>{
+ expect(restoreSettings({...defaultSettings(),recordView:{text:7,range:'季度',limit:'99'} as never}).recordView).toEqual({text:'',range:'all',limit:20});
+ expect(restoreSettings({...defaultSettings(),recordView:{text:'x',range:'month',limit:0} as never}).recordView).toEqual({text:'x',range:'month',limit:20});
+ expect(restoreSettings({...defaultSettings(),recordView:{text:'x',range:'today',limit:10000} as never}).recordView).toEqual({text:'x',range:'today',limit:400});
+});
+it('打开历史解析：非数组回空，非法条目与重复路径丢弃，按时间倒序且上限五十条',()=>{
+ expect(normalizeHistory('nope')).toEqual([]);
+ expect(normalizeHistory([{path:'Notes/感悟.md',openedAt:200},{path:'Notes/感悟.md ',openedAt:100},{path:7},null,{openedAt:5},{path:'Notes/x.md',openedAt:'late'}])).toEqual([{path:'Notes/感悟.md',openedAt:200},{path:'Notes/x.md',openedAt:0}]);
+ const many=Array.from({length:60},(_,index)=>({path:`Notes/n${index}.md`,openedAt:index}));
+ expect(normalizeHistory(many)).toHaveLength(50);
+ expect(normalizeHistory(many)[0]).toEqual({path:'Notes/n59.md',openedAt:59});
+});
+it('打开历史随设置恢复：损坏条目丢弃，旧 data.json 的 history 仍是迁移来源，缺省为空',()=>{
+ expect(restoreSettings({...defaultSettings(),history:[{path:'Notes/a.md',openedAt:7},{path:7},{openedAt:5},{path:'Notes/a.md',openedAt:9}] as never}).history).toEqual([{path:'Notes/a.md',openedAt:7}]);
+ expect(restoreSettings({...defaultSettings(),history:[{path:'Notes/a.md',openedAt:7}]}).history).toEqual([{path:'Notes/a.md',openedAt:7}]);
+ expect(restoreSettings(null).history).toEqual([]);
+});
+it('易变视图状态快照只含布局、任务与记录视图及记录隐私四件，深拷贝与设置脱钩',()=>{
+ const settings=defaultSettings();settings.recordView={text:'并发',range:'week',limit:40};settings.recordPrivacy=true;
+ const snapshot=viewStateSnapshot(settings);
+ expect(Object.keys(snapshot).sort()).toEqual(['layout','recordPrivacy','recordView','taskViews']);
+ expect(snapshot.recordPrivacy).toBe(true);
+ snapshot.recordView.text='已改';
+ expect(settings.recordView.text).toBe('并发');
+});
+it('共享设置快照与设备状态互斥，绝不含 recordPrivacy，并保留其他设置',()=>{
+ const settings=defaultSettings();settings.history=[{path:'Notes/a.md',openedAt:7}];settings.policy.excludePaths=['Notes/Excluded'];settings.recordPrivacy=true;
+ const shared=sharedSettingsSnapshot(settings);
+ expect(Object.keys(shared).filter(key=>Object.hasOwn(viewStateSnapshot(settings),key))).toEqual([]);
+ expect(shared).not.toHaveProperty('history');
+ expect(shared).not.toHaveProperty('recordPrivacy');
+ expect(shared.policy?.excludePaths).toEqual(['Notes/Excluded']);
+ shared.policy?.excludePaths.push('Notes/Extra');
+ expect(settings.policy.excludePaths).toEqual(['Notes/Excluded']);
+});
+it('易变视图状态回填：字段按键归一化，无四件时不动设置',()=>{
+ const settings=defaultSettings();
+ expect(applyViewState(settings,null)).toBe(false);
+ expect(applyViewState(settings,'nope')).toBe(false);
+ expect(applyViewState(settings,{other:1})).toBe(false);
+ expect(applyViewState(settings,{layout:'坏值',taskViews:{'list:工作':{query:{text:'并发',priority:'high',date:'all',sort:'due'},state:'done',range:'week',limit:24}},recordView:{text:'并发',range:'month',limit:99},recordPrivacy:1})).toBe(true);
+ expect(settings.layout).toEqual(normalizeLayout('坏值'));
+ expect(settings.taskViews['list:工作']).toEqual({query:{text:'并发',priority:'high',date:'all',sort:'due'},state:'done',range:'week',limit:24});
+ expect(settings.recordView).toEqual({text:'并发',range:'month',limit:99});
+ expect(settings.recordPrivacy).toBe(true);
+ expect(applyViewState(settings,{recordPrivacy:false})).toBe(true);
+ expect(settings.recordPrivacy).toBe(false);
+});
+it('暂存旧偏好仅复制已存在的原始字段，保留未识别形状',()=>{
+ const layout={tree:{t:'pane',mod:'tasks'},unknown:true};
+ const snapshot=legacyViewSnapshot({layout,recordView:null,openOnStartup:true});
+ expect(snapshot).toEqual({layout,recordView:null});
+ layout.unknown=false;
+ expect(snapshot?.layout).toMatchObject({unknown:true});
+ expect(legacyViewSnapshot({})).toBeNull();
+ expect(legacyViewSnapshot(null)).toBeNull();
+ expect(legacyViewSnapshot('nope')).toBeNull();
+});
+
+it('静置提醒暂缓日期只保存在设备视图偏好中',()=>{
+ const settings=restoreSettings({staleDismissedDate:'2026-02-28'});
+ expect(sharedSettingsSnapshot(settings)).not.toHaveProperty('staleDismissedDate');
+ const local=viewStateSnapshot(settings);
+ expect(local.staleDismissedDate).toBe('2026-02-28');
+ const clean=defaultSettings();
+ expect(applyViewState(clean,local)).toBe(true);
+ expect(clean.staleDismissedDate).toBe('2026-02-28');
+ applyViewState(clean,{staleDismissedDate:'2026-02-30'});
+ expect(viewStateSnapshot(clean)).not.toHaveProperty('staleDismissedDate');
+ expect(restoreSettings({staleDismissedDate:'bad'}).staleDismissedDate).toBeUndefined();
+});

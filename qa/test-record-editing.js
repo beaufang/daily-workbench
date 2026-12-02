@@ -1,0 +1,84 @@
+(async()=>{
+ const p=app.plugins.plugins['obsidian-home'],results=[],type='obsidian-home-record-editor',path='Daily/Workbench/2026-10-04.md',fs=require('fs');
+ const settings=structuredClone(p.settings),layout=structuredClone(app.workspace.getLayout()),reveal=app.workspace.revealLeaf;
+ const backup=await app.vault.adapter.exists(path)?await app.vault.adapter.read(path):null;
+ const assert=(ok,name)=>{if(!ok)throw Error(name);results.push(name);};
+ const wait=async(test,name)=>{for(let n=0;n<160;n++){if(await test())return;await new Promise(r=>setTimeout(r,50));}throw Error('Timeout: '+name);};
+ const input=(el,text)=>{el.focus();el.textContent=text;const node=el.firstChild||el;document.getSelection().setBaseAndExtent(node,text.length,node,text.length);el.dispatchEvent(new Event('input',{bubbles:true}));};
+ const press=(el,key,extra={})=>el.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true,...extra}));
+ const click=(root,text)=>{const button=[...root.querySelectorAll('button')].find(el=>el.textContent.trim()===text);if(!button)throw Error('Missing button '+text);button.click();};
+ const editor=()=>home.view.contentEl.querySelector('.wb-record-editor'),field=root=>root.querySelector('[aria-label="记录内容"]');
+ const row=text=>[...home.view.contentEl.querySelectorAll('.wb-record')].find(el=>el.querySelector('.wb-record-text')?.textContent.includes(text));
+ const menu=async(text,label)=>{await wait(()=>row(text)?.querySelector('.wb-record-menu'),'记录行菜单就绪');row(text).querySelector('.wb-record-menu').click();await wait(()=>[...document.querySelectorAll('.menu-item')].some(el=>el.textContent.trim()===label),'记录菜单');[...document.querySelectorAll('.menu-item')].find(el=>el.textContent.trim()===label).click();};
+ let home,side,composer;app.workspace.revealLeaf=async()=>{};
+ try{
+  const source='## 记录\n### 09:20\nQA历史原文\n第二行\n\n### 08:30\nQA相邻旧记录\n\n## 其他\n保留正文\n';
+  const file=app.vault.getAbstractFileByPath(path);if(file)await app.vault.modify(file,source);else await app.vault.create(path,source);
+  p.data.invalidate(path);p.records.markDirty(path);p.settings.recordView={text:'',range:'all',limit:200};await p.save();
+  home=app.workspace.getLeavesOfType('obsidian-home')[0];if(!home){home=app.workspace.getLeaf('tab');await home.setViewState({type:'obsidian-home',active:false});}await home.loadIfDeferred();app.workspace.setActiveLeaf(home,{focus:false});home.view.recordText='';home.view.recordRange='all';home.view.recordLimit=200;await home.view.render();
+  await wait(()=>row('QA历史原文'),'历史记录可见');
+  const historyRow=()=>row('QA历史原文');
+  const selectToggle=()=>home.view.contentEl.querySelector('[data-wb-focus="records-select"]');
+  const checkbox=record=>record?.querySelector(':scope > input[type="checkbox"]');
+  const content=record=>record.querySelector('.wb-record-text');
+  const rect=el=>el?.getBoundingClientRect();
+  const near=(a,b)=>Math.abs(a-b)<=1;
+  const rowEnd=record=>{
+   const style=getComputedStyle(record);
+   return rect(record).right-parseFloat(style.paddingRight)-parseFloat(style.borderRightWidth);
+  };
+  const columns=(record,body)=>[checkbox(record),record.querySelector(':scope > .wb-record-time'),record.querySelector(':scope > [aria-hidden="true"]'),body].map(rect);
+  const normal=historyRow(),normalBody=rect(content(normal)),normalLeft=rect(normal).left;
+  selectToggle().click();
+  await wait(()=>selectToggle()?.getAttribute('aria-pressed')==='true'&&checkbox(historyRow()),'进入记录多选');
+  const selecting=historyRow(),selectedText=content(selecting),selectedLeft=rect(selecting).left;
+  const selectedColumns=columns(selecting,selectedText);
+  const sameRow=selectedColumns.every(box=>box?.width>0&&box.height>0)&&Math.max(...selectedColumns.map(box=>box.top))<Math.min(...selectedColumns.map(box=>box.bottom));
+  const ordered=sameRow&&selectedColumns.every((box,index)=>index===0||box.left>=selectedColumns[index-1].right-1);
+  assert(ordered,'多选复选框、时间、时间轴和正文依次位于同一行');
+  const selectedBody=selectedColumns.at(-1);
+  assert(selectedBody.width>normalBody.width/2&&near(selectedBody.right,rowEnd(selecting)),'多选正文占据行内余宽');
+  selectedText.dispatchEvent(new MouseEvent('dblclick',{bubbles:true,cancelable:true}));
+  await wait(()=>editor()?.closest('.wb-record')?.dataset.wbRecord===selecting.dataset.wbRecord,'多选中的同一记录进入原位编辑');
+  const editing=editor().closest('.wb-record'),editingLeft=rect(editing).left;
+  const editingColumns=columns(editing,editor());
+  assert(editingColumns.every((box,index)=>box&&near(box.left-editingLeft,selectedColumns[index].left-selectedLeft))&&near(editingColumns.at(-1).right,rowEnd(editing)),'原位编辑沿用多选行的列对齐和余宽');
+  press(field(editor()),'Escape');
+  await wait(()=>!editor()&&checkbox(historyRow()),'干净退出原位编辑');
+  selectToggle().click();
+  await wait(()=>selectToggle()?.getAttribute('aria-pressed')==='false'&&historyRow()&&!checkbox(historyRow()),'退出多选后移除记录复选框');
+  const restored=historyRow(),restoredBody=rect(content(restored));
+  assert(near(restoredBody.left-rect(restored).left,normalBody.left-normalLeft)&&near(restoredBody.right,rowEnd(restored)),'退出多选恢复正常正文列');
+  await menu('QA历史原文','弹窗长文编辑');await wait(()=>document.querySelector('.wb-modal .wb-record-editor'),'弹窗打开');
+  await wait(()=>document.activeElement===document.querySelector('.wb-modal [aria-label="记录内容"]'),'弹窗正文默认焦点');assert(document.activeElement.getAttribute('aria-label')==='记录内容','弹窗默认聚焦正文');assert(!document.querySelector('.wb-modal [aria-label="记录时间"]'),'编辑弹窗不再提供时间字段（标题时间冻结）');click(document.querySelector('.wb-modal'),'取消');
+  row('QA历史原文').dispatchEvent(new MouseEvent('dblclick',{bubbles:true,cancelable:true}));await wait(()=>editor(),'原位编辑');
+  assert(!document.querySelector('.wb-modal'),'双击原位编辑不打开弹窗');assert(document.activeElement===field(editor()),'原位编辑默认聚焦正文');
+  assert(getComputedStyle(editor().querySelector('button[hidden]')).display==='none','无冲突时不显示重新读取按钮');
+  assert(!editor().querySelector('[aria-label="记录时间"]'),'原位编辑同样没有时间字段');input(field(editor()),'QA原位改写\n新增一行');
+  press(field(editor()),'Escape');assert(!!editor().querySelector('.wb-gate'),'Esc 对未保存内容显示保护闸门');press(field(editor()),'Escape');assert(!editor().querySelector('.wb-gate')&&field(editor()).textContent.includes('QA原位改写'),'再次 Esc 继续编辑且保留草稿');
+  const kept=field(editor());await home.view.render();assert(field(editor())===kept&&field(editor()).textContent.includes('QA原位改写'),'工作台刷新复用输入节点并保留草稿');
+  const search=home.view.contentEl.querySelector('[data-wb-focus="records-search"]');search.value='不会匹配的条件';search.dispatchEvent(new Event('input',{bubbles:true}));await wait(()=>home.view.contentEl.querySelector('.wb-records>.wb-record-editor'),'筛选后的编辑草稿');assert(field(editor()).textContent.includes('QA原位改写'),'记录被筛选隐藏时草稿仍可见');
+  home.view.recordText='';await home.view.render();press(field(editor()),'Enter',{ctrlKey:true});await wait(()=>!editor(),'原位保存');
+  let text=await p.data.read(path);assert(text.includes('### 09:20\nQA原位改写\n新增一行'),'原位保存只替换标题以下正文，标题保持冻结');assert(text.includes('QA相邻旧记录')&&text.includes('## 其他\n保留正文'),'原位保存保留相邻记录及其他章节');
+  await wait(()=>row('QA原位改写'),'保存后记录流');row('QA原位改写').dispatchEvent(new MouseEvent('dblclick',{bubbles:true,cancelable:true}));input(field(editor()),'QA未保存草稿');row('QA相邻旧记录').dispatchEvent(new MouseEvent('dblclick',{bubbles:true,cancelable:true}));assert(!!editor().querySelector('.wb-gate')&&field(editor()).textContent==='QA未保存草稿','切换编辑记录先保护已有草稿');click(editor(),'继续编辑');click(editor(),'取消');click(editor(),'放弃修改');await wait(()=>!editor(),'放弃原位草稿');assert(!(await p.data.read(path)).includes('QA未保存草稿'),'放弃草稿不写入日记');
+  await p.openRecordSidebar();composer=app.workspace.getLeavesOfType('obsidian-home-record')[0];await composer.loadIfDeferred();input(composer.view.contentEl.querySelector('.wb-record-input'),'QA独立新增草稿');
+  await home.view.render();await wait(()=>row('QA原位改写'),'侧栏打开后记录行就绪');
+  const dragRow=row('QA原位改写'),transfer=new DataTransfer();dragRow.dispatchEvent(new DragEvent('dragstart',{dataTransfer:transfer,bubbles:true,cancelable:true}));
+  const dock=document.querySelector('.workspace-split.mod-right-split');assert(!!dock&&transfer.types.includes('application/x-obsidian-home-record'),'历史记录提供专用拖拽类型');dock.dispatchEvent(new DragEvent('dragover',{dataTransfer:transfer,bubbles:true,cancelable:true}));assert(dock.classList.contains('wb-record-drop-target'),'右侧栏给出拖入反馈');dock.dispatchEvent(new DragEvent('drop',{dataTransfer:transfer,bubbles:true,cancelable:true}));
+  await wait(()=>app.workspace.getLeavesOfType(type).length,'历史编辑侧栏');side=app.workspace.getLeavesOfType(type)[0];await side.loadIfDeferred();const root=()=>side.view.contentEl;
+  assert(side.getRoot()===app.workspace.rightSplit,'历史记录拖入后在原生右侧栏编辑');assert(field(root()).textContent.includes('QA原位改写'),'侧栏加载完整多行原文');assert([...root().querySelectorAll('button')].find(el=>el.textContent.trim()==='保存修改').disabled,'侧栏内容未变时禁止重复保存');assert(composer.view.contentEl.querySelector('.wb-record-input').textContent==='QA独立新增草稿','打开历史编辑不覆盖新增记录草稿');
+  input(field(root()),'QA侧栏第一版');click(root(),'保存修改');await wait(()=>side.view.getState().row.text==='QA侧栏第一版','侧栏首次保存');assert(!!field(root())&&field(root()).textContent==='QA侧栏第一版','侧栏保存后保留编辑界面');
+  input(field(root()),'QA侧栏第二版\n持续追加');press(field(root()),'Enter',{ctrlKey:true});await wait(()=>side.view.getState().row.text.includes('QA侧栏第二版'),'侧栏连续保存');text=await p.data.read(path);
+  assert(text.includes('### 09:20\nQA侧栏第二版\n持续追加'),'侧栏连续保存使用新版本写回原记录');assert((await p.records.snapshot()).items.filter(entry=>entry.path===path).length===2,'历史侧栏编辑不创建记录副本');assert(!text.includes('QA侧栏第一版')&&!text.includes('QA原位改写'),'多次保存始终替换同一条记录');
+  input(field(root()),'QA侧栏未保存');const state=structuredClone(side.view.getState());app.workspace.requestSaveLayout();await app.workspace.requestSaveLayout.run();const disk=JSON.parse(await app.vault.adapter.read(app.vault.configDir+'/workspace.json'));assert(JSON.stringify(disk).includes('QA侧栏未保存'),'侧栏未保存草稿实际写入原生工作区状态');
+  const clone=app.workspace.createLeafBySplit(side,'vertical');await clone.setViewState({type,state,active:false});await clone.loadIfDeferred();assert(field(clone.view.contentEl).textContent==='QA侧栏未保存','从工作区状态恢复历史记录草稿');input(field(clone.view.contentEl),'QA克隆独立草稿');assert(field(root()).textContent==='QA侧栏未保存','历史记录分屏后的草稿独立');clone.detach();
+  await home.view.render();await menu('QA侧栏第二版','在侧边栏编辑');assert(app.workspace.getLeavesOfType(type).length===1&&field(root()).textContent==='QA侧栏未保存','重复菜单入口复用记录页签并保留草稿');
+  const external=(await app.vault.adapter.read(path)).replace('QA侧栏第二版','QA外部改写');await app.vault.modify(app.vault.getAbstractFileByPath(path),external);click(root(),'保存修改');await wait(()=>root().querySelector('.wb-form-status')?.textContent.includes('正本已变化'),'并发冲突');assert(field(root()).textContent==='QA侧栏未保存','并发冲突保留侧栏草稿');assert((await p.data.read(path)).includes('QA外部改写'),'并发冲突不覆盖原日记');click(root(),'重新读取');await wait(()=>root().querySelector('.wb-form-status').textContent.includes('改动或删除'),'冲突重新读取');assert(field(root()).textContent==='QA侧栏未保存','重新读取无法定位时保留输入');
+  click(root(),'结束编辑');assert(!!root().querySelector('.wb-gate'),'侧栏结束编辑保护未保存修改');click(root(),'继续编辑');assert(!!field(root()),'侧栏可继续编辑草稿');
+  if(globalThis.qaCaptureRoot){fs.mkdirSync(globalThis.qaCaptureRoot,{recursive:true});fs.writeFileSync(globalThis.qaCaptureRoot+'/record-editing.png',(await require('@electron/remote').getCurrentWindow().webContents.capturePage()).toPNG());}
+  return {passed:results.length,results,manual:['操作系统真实鼠标拖拽手感需手动体验；旅程使用真实 DOM 拖放事件','未重启整个 Obsidian；已核对原生工作区落盘和状态恢复']};
+ }finally{
+  app.workspace.revealLeaf=reveal;for(const leaf of app.workspace.getLeavesOfType(type))leaf.detach();composer?.detach();p.settings=settings;await p.save();
+  const file=app.vault.getAbstractFileByPath(path);if(backup===null){if(file)await app.vault.delete(file);}else if(file)await app.vault.modify(file,backup);p.data.invalidate(path);p.records.markDirty(path);await app.workspace.changeLayout(layout);
+ }
+})().catch(error=>({error:error.message,stack:error.stack}))

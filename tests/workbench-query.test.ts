@@ -1,0 +1,130 @@
+import { describe, it, expect } from 'vitest';
+import { ancestorTrail, queryRecords, smartRows, splitStates, subtreeDue } from '../src/workbench/query';
+import { emptyQuery, emptyTaskView, normalizeTaskViews, TASK_PAGE } from '../src/task-view-settings';
+import type { WorkbenchRecord } from '../src/workbench/parse';
+
+const row=(over:Partial<WorkbenchRecord>):WorkbenchRecord=>({path:'Daily/Workbench/2026-10-16.md',line:0,raw:'- [ ] x',text:'x',mark:' ',state:'pending',heading:'工作台',sections:['工作台','工作'],before:'',after:'',id:'x',list:'工作',depth:1,ancestors:[],children:[],version:'',title:'x',reference:'',priority:'normal',due:'',note:'',noteLines:[],invalidDate:false,completed:'',cancelled:'',paused:'',...over});
+const tree=()=>{
+ const goal=row({id:'goal',line:10,title:'目标'});
+ const mid=row({id:'mid',line:11,title:'阶段',parentId:'goal',ancestors:['goal'],depth:2});
+ const leaf=row({id:'leaf',line:12,title:'细项',parentId:'mid',ancestors:['goal','mid'],depth:3});
+ goal.children=[mid];mid.children=[leaf];
+ return {goal,mid,leaf};
+};
+const ids=(rows:WorkbenchRecord[])=>rows.map(item=>item.id);
+
+describe('视图偏好落盘',()=>{
+ it('原日记顺序作为显式排序保存，创建时间不会覆盖其他排序',()=>{
+  const rows=[row({id:'old',line:1,title:'甲',due:'2026-10-15',priority:'high'}),row({id:'new',line:2,title:'乙',recordedAt:'2026-10-16T04:00:00.000Z'})];
+  const sort=(sort:'source'|'manual'|'due'|'priority'|'title')=>ids(queryRecords(rows,{...emptyQuery(),sort},'2026-10-16',row=>row.title));
+  expect(sort('source')).toEqual(['new','old']);for(const kind of ['manual','due','priority','title'] as const)expect(sort(kind)).toEqual(['old','new']);
+  expect(normalizeTaskViews({k:{query:{sort:'manual'}}}).k.query.sort).toBe('manual');
+ });
+ it('默认视图：搜索、筛选、三态与首批条数',()=>{
+  expect(emptyTaskView()).toEqual({query:{text:'',priority:'all',date:'all',sort:'source'},state:'active',range:'all',limit:TASK_PAGE});
+  expect(TASK_PAGE).toBe(8);
+ });
+ it('空值与损坏结构回落到空表',()=>{
+  expect(normalizeTaskViews(undefined)).toEqual({});
+  expect(normalizeTaskViews('x')).toEqual({});
+  expect(normalizeTaskViews({a:null,b:3,c:[]})).toEqual({});
+ });
+ it('已知取值原样保留',()=>{
+  const views=normalizeTaskViews({'list:阅读':{query:{text:'并发',priority:'high',date:'overdue',sort:'due'},state:'done',range:'week',limit:24}});
+  expect(views['list:阅读']).toEqual({query:{text:'并发',priority:'high',date:'overdue',sort:'due'},state:'done',range:'week',limit:24});
+ });
+ it('未知枚举值逐字段回落，条数收敛到 [8, 400]',()=>{
+  const views=normalizeTaskViews({'smart:today':{query:{text:7,priority:'urgent',date:'yesterday',sort:'random'},state:'nope',range:'month',limit:-3}});
+  expect(views['smart:today']).toEqual({query:{text:'',priority:'all',date:'all',sort:'source'},state:'active',range:'all',limit:TASK_PAGE});
+  expect(normalizeTaskViews({k:{limit:9999}}).k.limit).toBe(400);
+  expect(normalizeTaskViews({k:{limit:3}}).k.limit).toBe(TASK_PAGE);
+ });
+});
+
+describe('智能清单的成员是节点（D7）',()=>{
+ const today='2026-10-16';
+ it('全部任务＝当前范围内每个节点各自成行，父行在子行之前',()=>{
+  const {goal,mid,leaf}=tree();
+  expect(ids(smartRows([goal],'all',today))).toEqual(['goal','mid','leaf']);
+  expect(ids(smartRows([goal],'today',today))).toEqual([]);
+  expect(leaf.parentId).toBe('mid');
+ });
+ it('今天到期 / 已逾期只看自身日期，且不含已完成与已取消的节点',()=>{
+  const {goal,mid,leaf}=tree();
+  leaf.due=today;mid.due='2026-10-01';goal.state='done';goal.due=today;
+  goal.children[0].state='abandoned';
+  expect(ids(smartRows([goal],'today',today))).toEqual(['leaf']);
+  expect(ids(smartRows([goal],'overdue',today))).toEqual([]);
+ });
+ it('页签数字＝未完成节点数（父节点不因后代到期而入榜，也不重复计数）',()=>{
+  const {goal,mid,leaf}=tree();
+  leaf.due=today;
+  const all=smartRows([goal],'all',today);
+  expect(splitStates(all).active.length).toBe(3);
+  expect(splitStates(smartRows([goal],'today',today)).active.length).toBe(1);
+  goal.state='done';
+  expect(splitStates(smartRows([goal],'all',today)).active.length).toBe(2);
+ });
+ it('跨日记仍按记录日期倒序、同日内按行号升序（父行天然排在子行之前）',()=>{
+  const {goal,mid,leaf}=tree();
+  const older=row({id:'old',line:3,path:'Daily/Workbench/2026-10-15.md',title:'更早'});
+  const sorted=queryRecords(smartRows([older,goal],'all',today),emptyQuery(),today,item=>item.title);
+  expect(ids(sorted)).toEqual(['goal','mid','leaf','old']);
+ });
+ it('未来日期不进今天到期，也不进已逾期；无日期节点只出现在全部任务',()=>{
+  const {goal,mid,leaf}=tree();
+  leaf.due='2026-10-20';mid.due='';
+  expect(ids(smartRows([goal],'today',today))).toEqual([]);
+  expect(ids(smartRows([goal],'overdue',today))).toEqual([]);
+  expect(ids(smartRows([goal],'all',today))).toEqual(['goal','mid','leaf']);
+ });
+});
+
+describe('子树到期提示',()=>{
+ const today='2026-10-16';
+ it('只数子树内命中且未完成的后代，不含自身',()=>{
+  const {goal,mid,leaf}=tree();
+  goal.due=today;leaf.due=today;
+  expect(ids(subtreeDue(goal,'today',today))).toEqual(['leaf']);
+  expect(ids(subtreeDue(mid,'today',today))).toEqual(['leaf']);
+  expect(ids(subtreeDue(leaf,'today',today))).toEqual([]);
+ });
+ it('已完成 / 已取消的后代不再贡献，未来日期与另一类都不混入',()=>{
+  const {goal,mid,leaf}=tree();
+  mid.due='2026-10-01';leaf.due='2026-10-20';leaf.state='done';
+  expect(subtreeDue(goal,'today',today)).toEqual([]);
+  expect(ids(subtreeDue(goal,'overdue',today))).toEqual(['mid']);
+ });
+});
+
+describe('面包屑取祖先名（D7）',()=>{
+ const lookup=(rows:WorkbenchRecord[])=>(id:string)=>rows.find(item=>item.id===id);
+ it('两层祖先按从外到内拼接，完整路径含来源清单',()=>{
+  const {goal,mid,leaf}=tree();
+  expect(ancestorTrail(leaf,lookup([goal,mid,leaf]))).toEqual({text:'目标 › 阶段',full:'工作 › 目标 › 阶段'});
+  expect(ancestorTrail(mid,lookup([goal,mid,leaf]))).toEqual({text:'目标',full:'工作 › 目标'});
+ });
+ it('根节点没有祖先名，调用方据此不渲染面包屑',()=>{
+  const {goal,mid,leaf}=tree();
+  expect(ancestorTrail(goal,lookup([goal,mid,leaf]))).toEqual({text:'',full:'工作'});
+ });
+});
+
+describe('今日聚焦与进行中筛选',()=>{
+ const today='2026-10-16';
+ it('今日聚焦自动包含手动关注、进行中、今天到期与已逾期未完成任务',()=>{
+  const items=[
+   row({id:'star',title:'星标',focused:true}),
+   row({id:'doing',title:'进行中',state:'doing'}),
+   row({id:'today',title:'今日截止',due:today}),
+   row({id:'overdue',title:'逾期',due:'2026-10-14'}),
+   row({id:'later',title:'以后',due:'2026-10-20'}),
+   row({id:'done-today',title:'已完成今日',state:'done',due:today})
+  ];
+  expect(ids(smartRows(items,'focus',today))).toEqual(['star','doing','today','overdue']);
+  const split=splitStates(items);
+  expect(ids(split.doing)).toEqual(['doing']);
+  expect(ids(split.active)).toContain('doing');
+  expect(ids(smartRows(items,'board',today))).toEqual(ids(items));
+ });
+});

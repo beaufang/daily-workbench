@@ -1,0 +1,111 @@
+(async()=>{
+ const expected=(globalThis.qaExpectedVault||'D:/notes/codex-home-qa');
+ if(app.vault.adapter.basePath.replaceAll('\\','/')!==expected)throw Error('Refusing non-QA vault');
+ const p=app.plugins.plugins['obsidian-home'];if(!p?.workbench||!p?.records)throw Error('Workbench build not loaded');
+ const win=require('@electron/remote').getCurrentWindow();const size=win.getSize(),maximized=win.isMaximized();
+ const results=[];const assert=(value,name)=>{if(!value)throw Error(name);results.push(name);};
+ const wait=async(predicate,name)=>{for(let i=0;i<120;i++){if(predicate())return;await new Promise(r=>setTimeout(r,50));}throw Error('Timeout: '+name);};
+ const until=async(predicate,name)=>{for(let i=0;i<120;i++){if(await predicate())return;await new Promise(r=>setTimeout(r,50));}throw Error('Timeout: '+name);};
+ const delay=(ms=300)=>new Promise(r=>setTimeout(r,ms));
+ const day=(text,delta)=>{const d=new Date(text+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+delta);return d.toISOString().slice(0,10);};
+ const modal=()=>document.querySelector('.modal-container .modal-content.wb-modal')||document.querySelector('.modal-content.wb-modal,.wb-detail-editor');
+ const mbutton=text=>[...document.querySelectorAll('.modal-content.wb-modal button,.wb-detail-editor button')].find(b=>b.textContent.trim()===text);
+ const statusText=()=>modal()?modal().querySelector('.wb-form-status')?.textContent||'':'';
+ const demoFiles=[];const demoRecord='QA 冲突验证记录';let view;
+ try{
+  if(maximized)win.unmaximize();win.setSize(1440,900);
+  for(const el of document.querySelectorAll('.modal-container .modal-close-button, .modal-container .modal-header-button'))el.click();await delay();
+const qaHome=async()=>{let leaf=app.workspace.getLeavesOfType('obsidian-home')[0];if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:'obsidian-home',active:false});}app.workspace.setActiveLeaf?.(leaf,{focus:false});};
+  await qaHome();view=app.workspace.getLeavesOfType('obsidian-home')[0].view;
+  p.data.invalidate();p.workbench.resetIndex();
+  for(const row of (await p.workbench.snapshot()).items.filter(r=>/QA (冲突|撤销条)/.test(r.title)))await p.workbench.remove(row);
+  for(const row of (await p.records.snapshot()).items.filter(r=>/QA (冲突|撤销条)/.test(r.text)))await p.records.remove(row);
+  view.module='tasks';view.taskScope={scope:'list',list:'工作'};p.settings.taskViews={};view.taskViews.clear();view.filtersOpen={};view.pendingFocus=undefined;view.rowError=undefined;view.message='';
+  await view.render();await delay(400);
+  app.commands.executeCommandById('obsidian-home:add-task');await wait(()=>modal(),'add modal');
+  const nameField=[...document.querySelectorAll('.modal-content.wb-modal input')].find(i=>i.getAttribute('aria-label')==='名称');
+  nameField.value='QA 冲突验证';nameField.dispatchEvent(new Event('input',{bubbles:true}));
+  await until(()=>{const b=mbutton('添加任务');return b&&!b.disabled;},'add ready');
+  let added=false;for(let attempt=0;attempt<3&&!added;attempt++){mbutton('添加任务')?.click();await delay(700);added=!!(await p.workbench.snapshot()).items.find(r=>r.title==='QA 冲突验证');if(!added)await delay(300);}
+  assert(added,'冲突用例任务已创建');
+  await wait(()=>!modal(),'add closed');await view.render();await delay(300);
+  const created=(await p.workbench.snapshot()).items.find(r=>r.title==='QA 冲突验证');
+  await wait(()=>view.contentEl.querySelector('.wb-item[data-wb-id="'+created.id+'"]'),'created row');
+  view.contentEl.querySelector('[data-wb-id="'+created.id+'"] .wb-item-title').click();await wait(()=>modal(),'detail modal');
+  const draftName=modal().querySelector('[aria-label="名称"]');draftName.value='QA 冲突草稿';draftName.dispatchEvent(new Event('input',{bubbles:true}));
+  const file=app.vault.getAbstractFileByPath(created.path);
+  await app.vault.process(file,text=>text.replace('QA 冲突验证','QA 外部改名'));p.data.invalidate(created.path);
+  await until(()=>{const b=mbutton('保存修改');return b&&!b.disabled;},'save ready');
+  mbutton('保存修改').click();
+  await until(()=>statusText().includes('正本已变化'),'stale status');
+  assert(statusText().includes('草稿已保留'),'保存冲突时提示输入已保留');
+  const reload=mbutton('重新读取');assert(reload&&!reload.hidden,'冲突后出现重新读取按钮');
+  reload.click();
+  await until(()=>statusText().includes('已重新读取'),'reload status');
+  assert(statusText().includes('这些字段已变化：名称'),'重新读取列出被外部改动的字段');
+  assert(statusText().includes('用你的输入覆盖'),'重新读取提示再次保存会用输入覆盖');
+  assert(modal().querySelector(':is(input,textarea)[aria-label="名称"]').value==='QA 冲突草稿','重新读取不重建表单，输入保留');
+  const nameInput=modal().querySelector(':is(input,textarea)[aria-label="名称"]');nameInput.value='QA 冲突后保存';nameInput.dispatchEvent(new Event('input',{bubbles:true}));
+  let saved=false;for(let attempt=0;attempt<3&&!saved;attempt++){mbutton('保存修改')?.click();await delay(700);saved=(await app.vault.read(file)).includes('QA 冲突后保存');if(!saved)await delay(300);}
+  await wait(()=>!modal(),'detail closed');
+  assert(saved,'重新读取后可覆盖保存');
+  const finished=(await p.workbench.snapshot()).items.find(r=>r.title==='QA 冲突后保存');if(finished)await p.workbench.remove(finished);await view.render();await delay(300);
+  view.module='records';await view.render();await delay(400);
+  const input=view.contentEl.querySelector('.wb-capture-input');input.textContent=demoRecord;input.dispatchEvent(new Event('input',{bubbles:true}));
+  await until(()=>{const b=view.contentEl.querySelector('[data-wb-focus="capture-submit"]');return b&&!b.disabled;},'capture ready');
+  view.contentEl.querySelector('[data-wb-focus="capture-submit"]').click();
+  await until(()=>view.contentEl.querySelector('.wb-capture-status')?.textContent.includes('已记录'),'record captured');await delay(400);
+  const recordRow=[...view.contentEl.querySelectorAll('.wb-record')].find(el=>el.textContent.includes(demoRecord));assert(recordRow,'冲突用例记录已创建');
+  recordRow.querySelector('.wb-record-menu').click();await wait(()=>document.querySelector('.menu-item'),'record menu');
+  [...document.querySelectorAll('.menu-item')].find(item=>item.textContent.trim()==='编辑内容')?.click();await wait(()=>modal(),'record edit modal');
+  const entry=(await p.records.snapshot()).items.find(r=>r.text.includes(demoRecord));assert(entry,'记录条目可定位');
+  const recordBody=modal().querySelector('[aria-label="记录内容"]');recordBody.textContent=demoRecord+'（编辑草稿）';recordBody.dispatchEvent(new Event('input',{bubbles:true}));assert(!mbutton('保存修改').disabled,'正文修改后允许提交并发校验');
+  const recordFile=app.vault.getAbstractFileByPath(entry.path);
+  await app.vault.process(recordFile,text=>text.replace(demoRecord,demoRecord+'（外部改动）'));p.data.invalidate(entry.path);
+  await delay(60);
+  mbutton('保存修改').click();
+  await until(()=>statusText().includes('正本已变化'),'record stale status');
+  const recordReload=mbutton('重新读取');assert(recordReload&&!recordReload.hidden,'记录冲突后出现重新读取按钮');
+  recordReload.click();
+  await until(()=>statusText().includes('被改动或删除'),'record reload classification');
+  assert(statusText().includes('被改动或删除'),'记录被外部改动时给出分类原因');
+  assert(recordBody.textContent===demoRecord+'（编辑草稿）','冲突重新读取保留未保存正文');mbutton('取消').click();await wait(()=>mbutton('放弃修改'),'record discard gate');mbutton('放弃修改').click();await wait(()=>!modal(),'record modal closed');
+  const victim=(await p.records.snapshot()).items.find(r=>r.text.includes(demoRecord));if(victim)await p.records.remove(victim);await view.render();await delay(300);
+  const today=await p.workbench.preview();const todayDate=today.path.split('/').pop().replace(/\.md$/,'');
+  let target=null;for(let i=3;i<40;i++){const path='Daily/Workbench/'+day(todayDate,-i)+'.md';if(!app.vault.getAbstractFileByPath(path)){target=path;break;}}
+  assert(target,'找到空闲合成日期');
+  const lines=['## 记录',''];for(let i=0;i<56;i++)lines.push('### '+(String(8+Math.floor(i/4)).padStart(2,'0')+':'+String((i%4)*15).padStart(2,'0')),'长列表验证第 '+i+' 条 #验证','');lines.push('');
+  await app.vault.create(target,lines.join('\n'));demoFiles.push(target);
+  p.data.invalidate();view.recordText='';view.recordRange='all';view.recordLimit=20;await view.render();await delay(600);
+  const rows=[...view.contentEl.querySelectorAll('.wb-record')].filter(el=>el.textContent.includes('长列表验证'));assert(rows.length>0,'长列表已渲染');
+  const row=rows[rows.length-1];const marker=row.textContent.match(/长列表验证第 \d+ 条/)[0];
+  const recordsBody=view.contentEl.querySelector('.wb-pane[data-wb-mod="records"] .wb-pane-body');
+  recordsBody.scrollTop=recordsBody.scrollHeight-recordsBody.clientHeight;await delay(300);
+  assert(recordsBody.scrollTop>0,'列表处于滚动状态');
+  row.querySelector('.wb-record-menu').click();await wait(()=>document.querySelector('.menu-item'),'sticky record menu');
+  [...document.querySelectorAll('.menu-item')].find(item=>item.textContent.trim()==='删除')?.click();await wait(()=>modal(),'delete modal');
+  const confirm=mbutton('确认删除');await until(()=>confirm&&!confirm.disabled,'confirm enabled');confirm.click();
+  await wait(()=>!modal(),'deleted');await delay(400);
+  const bar=view.contentEl.querySelector('.wb-status-undo');assert(bar,'删除后状态条出现');
+  assert(getComputedStyle(bar).position==='sticky','撤销条使用吸附样式');
+  const freshBody=view.contentEl.querySelector('.wb-pane[data-wb-mod="records"] .wb-pane-body');
+  assert(freshBody.scrollTop>0,'重渲染后滚动位置保持');
+  const rect=bar.getBoundingClientRect();const host=freshBody.getBoundingClientRect();
+  assert(rect.top>=host.top-1&&rect.top<=host.top+8,'滚动后撤销条仍在视口顶部');
+  bar.querySelector('button')?.click();
+  await until(async()=>(await p.data.read(target)).includes(marker),'undo restored');
+  assert((await p.data.read(target)).includes(marker),'撤销恢复被删除记录');
+  const access=window.qaHomeAccess?.summary();if(access){assert(access.blocked===0,'没有禁止访问');assert(access.broadEnumeration===0,'没有全库枚举');}
+  window.qaConflictResults={passed:results.length,results,access};
+  return window.qaConflictResults;
+ }finally{
+  for(const el of document.querySelectorAll('.modal-container .modal-header-button, .modal-container .modal-close-button'))el.click();
+  p.data.invalidate();p.workbench.resetIndex();
+  for(const row of (await p.workbench.snapshot()).items.filter(r=>/QA (冲突|撤销条)/.test(r.title)))await p.workbench.remove(row);
+  for(const row of (await p.records.snapshot()).items.filter(r=>/QA (冲突|撤销条)/.test(r.text)))await p.records.remove(row);
+  for(const path of demoFiles){const file=app.vault.getAbstractFileByPath(path);if(file)await app.vault.delete(file);}
+  const current=app.workspace.getLeavesOfType('obsidian-home')[0]?.view;
+  if(current){current.recordText='';current.recordRange='all';current.recordLimit=20;current.recordMessage='';current.recordUndo=undefined;current.module='records';current.taskScope={scope:'list',list:'工作'};current.taskViews.clear();current.filtersOpen={};current.pendingFocus=undefined;current.rowError=undefined;current.message='';current.deletion=undefined;await current.render();}
+  win.setSize(...size);if(maximized)win.maximize();
+ }
+})().catch(error=>({error:error.message,stack:error.stack}));

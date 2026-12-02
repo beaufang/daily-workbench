@@ -1,0 +1,60 @@
+# 工作台桌面验收
+
+执行入口是 [verify-obsidian-home](../.agents/skills/verify-obsidian-home/SKILL.md)。先 check、build、部署到独立合成库、doctor，再跑套件。在独立源码仓库开发，在合成测试库验收。一个测试库只有一个驱动者，窗口保持后台。
+
+## 运行
+
+使用 `pwsh` 7.3 或以上版本。先固定验收提交并构建、部署，再运行套件；验收期间不修改该工作树。入口拒绝旧 PowerShell，原生 CLI 参数使用 Standard 模式和 UTF-8。
+
+```powershell
+# 在插件目录执行，测试库路径从本机注册表解析
+. qa/track-lib.ps1
+$vault = Resolve-QaVaultPath -State (Read-TrackState) -Name codex-home-qa
+& qa/Run-QaSuite.ps1 -VaultName codex-home-qa -VaultPath $vault -Profile full -Track verification
+& qa/Run-QaSuite.ps1 -VaultName codex-home-qa -VaultPath $vault -Profile records -DryRun
+# 单脚本保留独立诊断入口
+& qa/Run-QaScript.ps1 -Script test-workbench-records.js -VaultName codex-home-qa -VaultPath $vault -StrictBuild
+```
+
+套件自动分配库外唯一证据目录；也可显式传 `-OutputDirectory`。需要截图比较时选择 `-Profile visual`，会改变窗口尺寸的 capture 要求测试库窗口可见但无需激活。不要为通过前置而抢焦点或取消最小化。
+
+## 唯一真源
+
+| 文件 | 职责 |
+| --- | --- |
+| `journeys.json` | 脚本的 journey / capture / helper / retired 状态、功能归属、前置依赖、断言下限、窗口要求 |
+| `contract.json` | 现役脚本与视图共享的名字；缺席断言逐脚本登记 |
+| `session-lib.ps1` | 规范化路径与主检出保护、进程文件锁、token 租约、三件套哈希、eval 超时与失败协议 |
+| `qa-runtime.js` | 每次 CLI 会话的后台绘制保活与节流恢复；正常或异常收尾均释放定时器 |
+| `suite-lib.ps1` | 无副作用的计划生成与结果核对 |
+| `Run-QaSuite.ps1` | 整批持租约、依序运行、逐旅程错误与访问核对、汇总证据 |
+| `Run-QaScript.ps1` | 守卫 → reset → 目标 → close-tabs → 恢复窗口；每阶段限时和留证 |
+| `Deploy-Plugin.ps1` | 同一租约下复制三件套、写构建来源并重载，核对 enabled / version / command |
+
+完整套件包含所有现役 `test-*.js`，`visual` 覆盖全部现役 capture，依赖自动补齐。主旅程每轮重建合成日记，整批跑完重跑仍可重复执行。0.45.0 起不再保留退役脚本与归档脚本：休眠功能（ADR 0004）与旧版维护的历史用例已删除，需要时从 git 历史取回，不要把它们当现行基线。
+
+任务专项截图共用 `capture-task-scenario.js` 的隔离夹具、DOM 操作、正本读回与收尾；各入口选择自己的场景。运行器注入 `qaScriptRoot` 定位共享实现，所有证据写入本轮 `CaptureRoot`。这些检查覆盖复选框优先级、改期、连续添加、筛选与三态、批量动作和撤销、三层任务详情，以及宽窄屏与深浅色。
+
+## 结果协议
+
+旅程返回 `{passed,results}`，capture 可返回 `checks`。异常对象、失败检查、非 JSON、作业错误、超时、归零与收尾失败均使命令失败。构建生成 `build-info.json`，绑定构建时源码摘要和三件套哈希。部署前核对该文件，部署指纹保存同一源码摘要。重载后等待 Obsidian 的 deferred leaf 加载完成，归零也先通过公开 `loadIfDeferred()` 取得真实视图。源码、提交、库内三件套和部署指纹在验收开始、单脚本结束及套件收尾后必须一致。任何变化都会使当前证据失效。每个目标结束后由运行器在收尾阶段独立读取访问插桩并写出 `.access.json`，套件独立读取错误缓冲，都不依赖脚本自愿报告。
+
+后台会话每 100ms 请求一次绘制，保持宿主文件 I/O 推进；它不激活窗口。仅关闭后台节流时，关闭宿主设置窗口后的记录写回可能停在文件读取阶段。保活由运行器统一安装和释放，旅程无需自行保活或重载窗口；收尾恢复进入会话前的节流状态。
+
+输出保留原始 `.result.txt`、验证后的 `.result.json`、阶段 `.session.json`、失败 `.failure.json`，套件另存 `.access.json`、`.errors.txt` 与 `suite.json`。只有完整计划通过、错误缓冲为空、写回与收尾成立、无跳过项且指纹未变时，结果才为 `passed` 且 `releaseReady=true`。有跳过项时为 `passed_with_skips`、`releaseReady=false`，默认命令失败；仅调查时可加 `-AllowSkipped`，该参数不会改变证据状态。修复循环批量定位失败可加 `-ContinueOnError`：跑完计划内全部旅程后汇总失败并以失败退出，`suite.json` 的 `error` 列出各失败旅程，证据状态与严格模式同构；默认仍是首个失败即中止。
+
+reset-state 是全部旅程共享的基线：除按设计跳过（skipped）外，任何意外错误都使命令失败，不再带病放行后续旅程。它在首轮留存 hotkeyManager / keymap / EventTarget 原生方法的 realm 指纹并逐轮比对，探针补丁泄漏会以 `realm-hygiene` 失败暴露；此时重启测试库 Obsidian 即可清除。
+
+## 环境与诊断
+
+新机器可用 `Attach-QaVault.ps1 -TasksPluginPath <Tasks 构建目录>`；第二个驱动者用 `New-QaVault.ps1` 分配另一库；开发轨道遵守 [AGENTS.md](../AGENTS.md)。只向测试库写合成夹具，`Create-Fixtures.ps1` 只用于新库初始化，不用于清理现有会话。
+
+后台节流、宿主设置独立窗口、失焦伪类、超时脚本仍在应用内运行、租约占用与窗口恢复、剪贴板卡死处置，统一见 [operations.md](../.agents/skills/verify-obsidian-home/references/operations.md)。界面句柄与新驱动写法见 [ui-contract.md](../.agents/skills/verify-obsidian-home/references/ui-contract.md)；各功能的可观察完成标准见 [功能地图](../.agents/skills/verify-obsidian-home/features/README.md)。
+
+诊断性探针（运行期补丁）必须用 finally 恢复，并以 delete 移除自有属性；Scope 绑定的 modifiers 可能是字符串而不是数组，拼接键名前用 String()。探针崩溃后先重启测试库 Obsidian 再继续套件，避免污染共享 realm。探针不得落在 qa/ 参与提交。
+
+## 批量代码转换
+
+`npm run check:comments` 覆盖 src、tests、styles、scripts、qa 及其归档目录。编译器与工具指令保留。转换工具与独立检查都使用当前文件内容，PowerShell 注释由其正式解析器识别。
+
+先运行 `node scripts/comments.mjs --plan <库外计划.json>`，检查路径及编辑清单。再运行 `node scripts/comments.mjs --apply <同一计划.json>`。应用前会重新核对全部文件的 SHA256 与编辑范围，过期或篡改的计划在写入前被拒绝。CSS 移除方案须与 esbuild 的规范化结果一致，防止改变复合选择器。应用后重新解析并检查残留；再次应用新计划应为零变化。随后运行 `npm run check` 验证语法与行为。

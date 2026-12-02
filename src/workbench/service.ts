@@ -1,0 +1,419 @@
+import { calendarDate, localCalendar, calendarDay, dailyConfig, type CaptureService } from '../capture-service';
+import type { HomeDataService } from '../data-service';
+import { IndexedSource, type IndexedReader } from '../indexed-source';
+import { markdownLines } from '../markdown';
+import { SourceError, normalizePath } from '../source';
+import type { Target } from '../settings';
+import { cleanListName } from './lists';
+import { composeTask, FOCUS_MARK, missingIdInsertions, priorities, taskSpan, type TaskDetails } from './metadata';
+import { nextRecurrenceDate } from './recurrence';
+import { sameChain, scanWorkbench, type WorkbenchRecord, type WorkbenchSnapshot } from './parse';
+import { assertSubtree, maxRelativeDepth, moveSubtree, removeSubtree, reorderSiblingBlock, siblingsOf, type StructurePlan } from './structure';
+import { appendEntry, assertSpanCovers, replaceLine, subtreeSpan } from './text';
+import { descendants, walk } from './tree';
+
+export class WorkbenchError extends SourceError {constructor(message:string,code:'conflict'|'stale'='conflict'){super(code);this.message=message;}}
+function cleanInput(input:string):string {
+ const text=input.trim();if(!text||text.length>1000||/[\r\n\x00-\x1f]|<!--|-->/u.test(text))throw new WorkbenchError('请输入 1–1000 字的单行内容');return text;
+}
+const CHECKBOX_PATTERN=/^(\s*(?:[-+*]|\d+[.)])\s+\[)[^\]](\])/;
+const COMPLETION_PATTERN=/\s*[✅❌⏸]\uFE0F?\s*\d{4}-\d{2}-\d{2}/g;
+function validListName(list:string):string{
+ const name=cleanListName(list);if(!name)throw new WorkbenchError('请选择一个清单');return name;
+}
+function parseStepOutline(lines:string[]):{text:string;depth:number}[]{
+ const rows:{text:string;depth:number}[]=[];let previous=-1;
+ for(const raw of lines){
+  if(!raw.trim())continue;
+  const text=cleanInput(raw);const indentation=(raw.match(/^[ \t]*/)?.[0]||'').replace(/\t/g,'  ').length;
+  if(indentation%2)throw new WorkbenchError('子任务缩进请用每级两个空格');
+  const level=indentation/2;
+  if(level>1)throw new WorkbenchError('子任务最多三层，缩进不能超过两个空格');
+  if(level>previous+1)throw new WorkbenchError('子任务缩进跳跃，每级缩进两个空格');
+  rows.push({text,depth:level+2});previous=level;
+ }
+ return rows;
+}
+interface WorkbenchEnvironment {isDaily(relative:string,format:string):boolean;id():string}
+interface DetailChildDraft {id:string;state:'pending'|'doing'|'done'|'abandoned'|'paused'|'unknown';removed?:boolean}
+export interface TaskDetailDraft extends TaskDetails {list:string;children:DetailChildDraft[]}
+export interface TaskCreationInput {
+ title:string;reference?:string;steps?:string[];priority?:TaskDetails['priority'];due?:string;note?:string;focused?:boolean;state?:'pending'|'doing';
+}
+interface WorkbenchFile {items:WorkbenchRecord[];allIds:string[];sections:string[]}
+ export class WorkbenchService {
+ private readonly index:IndexedSource<WorkbenchFile>;
+ constructor(readonly data:HomeDataService,readonly capture:CaptureService,readonly environment:WorkbenchEnvironment){
+  this.index=new IndexedSource<WorkbenchFile>(data,()=>dailyConfig(data,capture),{
+   isDaily:(relative,format)=>environment.isDaily(relative,format),
+   parse:(text,path)=>{const parsed=scanWorkbench(text,path,this.sectionHeading());return {items:parsed.items,allIds:parsed.allIds,sections:parsed.sections};}
+  });
+ }
+ sectionHeading(){return this.capture.sections().workbench;}
+ private run<T>(action:(snapshot:()=>Promise<WorkbenchSnapshot>)=>Promise<T>):Promise<T>{return this.index.run(reader=>action(()=>this.snapshotFrom(reader)));}
+ isDaily(path:string){return this.index.isDaily(path);}
+ private inDaily(path:string){return this.index.inDaily(path);}
+ markDirty(path:string){this.index.markDirty(path);}
+ dropPath(path:string){this.index.dropPath(path);}
+ resetIndex(){this.index.resetIndex();}
+ async snapshot(force=false):Promise<WorkbenchSnapshot>{return this.snapshotFrom(this.index,force);}
+ private async snapshotFrom(reader:IndexedReader<WorkbenchFile>,force=false):Promise<WorkbenchSnapshot>{
+  const {files,failures}=await reader.collect(force);
+  const result:WorkbenchSnapshot={items:[],failures,ids:[],lists:[],byId:new Map()};const counts=new Map<string,number>();const sections=new Set<string>();
+  for(const entry of files){
+   if(!entry.ok)continue;
+   result.items.push(...structuredClone(entry.items.items));for(const id of entry.items.allIds)counts.set(id,(counts.get(id)||0)+1);for(const name of entry.items.sections)sections.add(name);
+  }
+  result.items=result.items.filter(r=>this.data.allowed(r.path));
+  for(const row of result.items)for(const record of walk(row))if(counts.get(record.id)!==1)record.problem='任务 ID 重复，请在原日记中处理';
+  for(const row of result.items)for(const record of walk(row))if(!result.byId.has(record.id))result.byId.set(record.id,record);
+  result.ids=[...counts.keys()];result.lists=[...sections];
+  result.items.sort((a,b)=>b.path.localeCompare(a.path)||a.line-b.line);
+  return result;
+ }
+ private async fresh(original:WorkbenchRecord,snapshot:()=>Promise<WorkbenchSnapshot>){
+  if(!this.inDaily(original.path)||!this.data.allowed(original.path))throw new SourceError('forbidden');
+  this.index.invalidate(original.path);
+  const current=await snapshot();if(current.failures)throw new WorkbenchError('部分日记读取失败，暂不写入；请刷新后重试','stale');
+  const matches=current.items.flatMap(r=>[...walk(r)]).filter(r=>r.id===original.id);const row=matches[0];
+  if(matches.length!==1||!row||row.path!==original.path||row.version!==original.version||row.list!==original.list||!sameChain(row.ancestors,original.ancestors))throw new SourceError('stale');
+  if(row.problem)throw new WorkbenchError(row.problem);return row;
+ }
+ private locate(text:string,original:WorkbenchRecord,structure=false){
+  if(!this.inDaily(original.path))throw new SourceError('conflict');
+  const parsed=scanWorkbench(text,original.path,this.sectionHeading());const found=parsed.items.flatMap(r=>[...walk(r)]).filter(r=>r.id===original.id);
+  const row=found[0];if(found.length!==1||parsed.allIds.filter(id=>id===original.id).length!==1||!row||row.problem||row.version!==original.version||row.list!==original.list||!sameChain(row.ancestors,original.ancestors))throw new SourceError('conflict');
+  if(structure&&row.blockedBy)throw new WorkbenchError('先重新打开上层的 '+row.blockedBy);
+  return row;
+ }
+ private async newIds(count:number,snapshot:WorkbenchSnapshot){
+  const used=new Set(snapshot.ids);const result:string[]=[];
+  for(let i=0;i<count;i++){let id='';for(let attempt=0;attempt<5;attempt++){id=this.environment.id();if(/^[a-zA-Z0-9_-]{1,100}$/.test(id)&&!used.has(id))break;id='';}if(!id)throw new SourceError('conflict');used.add(id);result.push(id);}return result;
+ }
+ async preview(){return this.capture.preview('daily');}
+ private creationMark(snapshot:WorkbenchSnapshot,path:string){
+  const now=this.capture.environment.now().getTime();const latest=[...snapshot.byId.values()].reduce((max,row)=>row.path===path&&row.recordedAt?Math.max(max,Date.parse(row.recordedAt)):max,0);
+  return ` <!-- wb:created=${new Date(Math.max(now,latest+1)).toISOString()} -->`;
+ }
+ async missingIds(path:string,text:string){
+  if(!this.data.allowed(path)||!this.inDaily(path))return [];
+  const heading=this.sectionHeading();
+  const candidates=missingIdInsertions(text,this.environment.id,[],heading);if(!candidates.length)return [];
+  const snapshot=await this.snapshot();if(snapshot.failures)throw new WorkbenchError('日记读取失败，暂不补充 ID');
+  if(snapshot.items.some(row=>row.path===path&&row.problem?.includes('ID 重复')))return [];
+  return candidates.some(edit=>snapshot.ids.some(id=>edit.text.includes('wb:id='+id+' ')))?missingIdInsertions(text,this.environment.id,snapshot.ids,heading):candidates;
+ }
+ private async reference(input:string,title:string):Promise<string>{
+  if(!input.trim())return cleanInput(title);
+  const raw=cleanInput(input);if(/^https?:\/\//i.test(raw)){
+   let url:URL;try{url=new URL(raw);}catch{throw new WorkbenchError('请输入有效网址');}if(url.username||url.password)throw new WorkbenchError('网址不能包含登录凭据');
+   const label=title?cleanInput(title):url.hostname;return `[${label.replace(/[\[\]\\]/g,'')}](<${url.href.replace(/[<>]/g,c=>encodeURIComponent(c))}>)`;
+  }
+  const match=raw.match(/^\[\[([^\]|#]+)(?:#([^\]|]+))?(?:\|([^\]]+))?\]\]$/);if(!match)throw new WorkbenchError('请输入 http(s) 网址，或 [[笔记路径]]');
+  let path=normalizePath(match[1]);if(!path)throw new SourceError('forbidden');if(!/\.md$/i.test(path))path+='.md';
+  if(!path.includes('/')){const files=(await this.data.list()).filter(f=>f.path.split('/').pop()===path);if(files.length!==1)throw new WorkbenchError('笔记不存在或重名，请填写完整路径');path=files[0].path;}
+  if(!this.data.allowed(path))throw new SourceError('forbidden');const entry=await this.data.stat(path);if(!entry||entry.folder)throw new WorkbenchError('笔记不存在，请选择已有笔记');
+  const link=await this.data.shortestLinkPath(path);
+  const label=title?cleanInput(title):match[3]||path.split('/').pop()!.replace(/\.md$/i,'');if(/[|\[\]#]/.test(label))throw new WorkbenchError('显示标题不能包含 |、# 或方括号');
+  return `[[${link}${match[2]?'#'+match[2]:''}|${label}]]`;
+ }
+ async add(list:string,input:TaskCreationInput,expected?:Target):Promise<Target&{id:string;undo:()=>Promise<void>}>{
+  const batch=await this.addMany([{list,input}],expected);
+  return {...batch.target,id:batch.ids[0],undo:batch.undo};
+ }
+ async addMany(requests:readonly {list:string;input:TaskCreationInput}[],expected?:Target,expectedContents?:string|null){
+  return this.run(async readSnapshot=>{
+   if(!requests.length||requests.length>30)throw new WorkbenchError('每次可添加 1 到 30 项任务');
+   const prepared=[];
+   for(const {list,input} of requests){
+    const name=validListName(list);
+    const details=this.validateDetails({
+     title:input.title,reference:input.reference||'',priority:input.priority||'normal',
+     due:input.due||'',note:input.note||'',focused:input.focused,
+    },!!input.reference?.trim());
+    const content=details.reference?await this.reference(details.reference,details.title):cleanInput(details.title);
+    const steps=parseStepOutline(input.steps||[]);
+    if(steps.length>100)throw new WorkbenchError('每项最多添加 100 个子任务');
+    prepared.push({name,details,content,steps,mark:input.state==='doing'?'/':' '});
+   }
+   const destination=expected||await this.preview();
+   this.index.invalidate(destination.path);
+   const snapshot=await readSnapshot();
+   if(snapshot.failures)throw new WorkbenchError('部分日记读取失败，暂不写入');
+   const ids=await this.newIds(prepared.reduce((total,task)=>total+task.steps.length+1,0),snapshot);
+   const created=' ➕ '+calendarDate(localCalendar(this.capture.environment.now()));
+   const recorded=this.creationMark(snapshot,destination.path);
+   let head=0;
+   const inserts=prepared.map(task=>{
+    const {name,details,content,steps,mark}=task;
+    const root=ids[head++];
+    const children=ids.slice(head,head+steps.length);
+    head+=steps.length;
+    const metadata=created+(details.priority!=='normal'?' '+priorities[details.priority].mark:'')+
+     (details.due?' 📅 '+details.due:'')+(details.focused?' '+FOCUS_MARK:'');
+    const title=`- [${mark}] ${content}${metadata}${recorded} <!-- wb:id=${root} -->`;
+    const outline=steps.map((step,index)=>'\n'+'  '.repeat(step.depth-1)+
+     `- [ ] ${step.text}${created}${recorded} <!-- wb:id=${children[index]} -->`).join('');
+    return {name,root,steps,children,markdown:title+this.noteBlock(details.note,'  ')+outline};
+   });
+   const newIds=new Set(ids);
+   const heading=this.sectionHeading();
+   const written=await this.capture.writeDaily(text=>{
+    if(scanWorkbench(text,destination.path,heading).allIds.some(id=>newIds.has(id)))throw new SourceError('conflict');
+    const output=inserts.reduce((body,task)=>appendEntry(body,task.name,task.markdown,heading),text);
+    const parsed=scanWorkbench(output,destination.path,heading);
+    for(const task of inserts){
+     const row=parsed.byId.get(task.root);
+     if(!row||row.parentId||row.problem||row.list!==task.name)throw new SourceError('conflict');
+     const nested=descendants(row);
+     if(nested.length!==task.steps.length||nested.some((node,index)=>node.id!==task.children[index]||node.depth!==task.steps[index].depth))throw new SourceError('conflict');
+    }
+    return output;
+   },destination,expectedContents);
+   this.index.invalidate(written.path);
+   const undo=()=>this.run(async()=>{
+    if(!this.inDaily(written.path))throw new SourceError('conflict');
+    await written.undo();
+    this.index.invalidate(written.path);
+   });
+   const target:Target={kind:written.kind,path:written.path};
+   return {target,ids:inserts.map(task=>task.root),undo};
+  });
+ }
+ async referenceTarget(row:WorkbenchRecord):Promise<Target|null> {
+  const wiki=row.reference.match(/^\[\[([^|\]]+)/);if(wiki){await this.data.ensureLinkCandidates();return this.data.resolveLink(wiki[1],row.path);}
+  if(!/^https?:\/\//i.test(row.reference))return null;
+  try{const url=new URL(row.reference);return !url.username&&!url.password?{kind:'url',path:url.href}:null;}catch{return null;}
+ }
+ display(row:WorkbenchRecord){return this.data.sanitize(row.title,row.path).text;}
+ details(row:WorkbenchRecord):TaskDetails{return {title:row.title,reference:row.reference,priority:row.priority,due:row.due,note:row.note,focused:!!row.focused};}
+ private validateDetails(input:TaskDetails,optionalTitle=false):TaskDetails{
+  const title=optionalTitle&&!input.title.trim()?'':cleanInput(input.title);const reference=input.reference.trim();
+  if(!Object.hasOwn(priorities,input.priority))throw new WorkbenchError('优先级无效');
+  if(input.due&&!calendarDay(input.due))throw new WorkbenchError('请输入有效的截止日期');
+  const note=input.note.replace(/\r\n/g,'\n').trim();if(note.length>10000||/[\x00-\x08\x0b-\x1f]|<!--|-->/u.test(note))throw new WorkbenchError('备注最多 10000 字，不能含隐藏标记');
+  return {title,reference,priority:input.priority,due:input.due,note,focused:input.focused};
+ }
+ private noteBlock(note:string,indentation:string){return note?'\n'+note.split('\n').map(line=>indentation+'> '+line).join('\n'):'';}
+ async edit(original:WorkbenchRecord,input:TaskDetails):Promise<{undo:()=>Promise<void>}>{return this.run(async readSnapshot=>{
+  const row=await this.fresh(original,readSnapshot);const details=this.validateDetails(input,!!input.reference.trim());
+  const content=details.reference?await this.reference(details.reference,details.title):cleanInput(details.title);
+  let before='';let after='';
+  const heading=this.sectionHeading();
+  await this.data.process(row.path,text=>{const current=this.locate(text,row);before=text;const lines=markdownLines(text);const first=lines[current.line];const last=lines[current.noteLines.at(-1)??current.line];const nl=text.includes('\r\n')?'\r\n':'\n';const end=text.slice(last.start,last.end).match(/\r?\n$/)?.[0]||'';const indentation=(current.raw.match(/^\s*/)?.[0]||'')+'  ';
+   const replacement=composeTask(current,details,content)+this.noteBlock(details.note,indentation).replace(/\n/g,nl)+end;
+   const result=text.slice(0,first.start)+replacement+text.slice(last.end);const updated=scanWorkbench(result,row.path,heading).items.flatMap(item=>[...walk(item)]).find(item=>item.id===row.id);if(!updated||updated.problem||updated.list!==row.list||!sameChain(updated.ancestors,row.ancestors))throw new SourceError('conflict');after=result;return result;
+  });this.index.invalidate(row.path);return this.undoWrite(row.path,before,after);
+ });}
+ async saveDetail(original:WorkbenchRecord,input:TaskDetailDraft):Promise<{undo:()=>Promise<void>}>{return this.run(async readSnapshot=>{
+  const row=await this.fresh(original,readSnapshot);const details=this.validateDetails(input,!!input.reference.trim());
+  const name=validListName(input.list);
+  const ids=input.children.map(child=>child.id);if(ids.length!==row.children.length||new Set(ids).size!==ids.length||row.children.some(child=>!ids.includes(child.id)))throw new SourceError('conflict');
+  const structural=name!==row.list||input.children.some((child,index)=>child.removed||child.id!==row.children[index].id);
+  const content=details.reference?await this.reference(details.reference,details.title):cleanInput(details.title);
+  const date=calendarDate(localCalendar(this.capture.environment.now()));const heading=this.sectionHeading();let before='';let after='';
+  await this.data.process(row.path,text=>{
+   const current=this.locate(text,row,structural);const lines=markdownLines(text);const first=lines[current.line];const last=lines[current.noteLines.at(-1)??current.line];const nl=text.includes('\r\n')?'\r\n':'\n';const ending=text.slice(last.start,last.end).match(/\r?\n$/)?.[0]||'';
+   const replacement=composeTask(current,details,content)+this.noteBlock(details.note,(current.raw.match(/^\s*/)?.[0]||'')+'  ').replace(/\n/g,nl)+ending;
+   before=text;let result=text.slice(0,first.start)+replacement+text.slice(last.end);
+   let parsed=scanWorkbench(result,row.path,heading);
+   for(const child of input.children){
+    const old=current.children.find(node=>node.id===child.id)!;
+    const moved=input.children.findIndex(node=>node.id===child.id)!==current.children.findIndex(node=>node.id===child.id);
+    if((child.removed||moved)&&old.blockedBy)throw new WorkbenchError('先重新打开上层的 '+old.blockedBy);
+    if(old.problem&&(child.removed||moved||child.state!==old.state))throw new WorkbenchError('子任务需要先在原日记处理：'+(old.title||old.id));
+    if(!['pending','doing','done','abandoned','paused','unknown'].includes(child.state))throw new SourceError('conflict');
+    if(child.removed||child.state!==old.state){
+     if(old.problem)throw new WorkbenchError('子任务需要先在原日记处理：'+(old.title||old.id));
+     const node=parsed.byId.get(child.id);if(!node)throw new SourceError('conflict');
+     if(child.removed){result=removeSubtree(result,node);parsed=scanWorkbench(result,row.path,heading);continue;}
+     if(child.state==='unknown')throw new SourceError('conflict');
+     let raw=node.raw.replace(CHECKBOX_PATTERN,'$1'+(child.state==='done'?'x':child.state==='doing'?'/':child.state==='abandoned'?'-':child.state==='paused'?'=':' ')+'$2').replace(COMPLETION_PATTERN,'');
+     if(child.state!=='pending'&&child.state!=='doing')raw=raw.replace(/\s*(<!--\s*wb:id=)/,(child.state==='done'?' ✅ ':child.state==='paused'?' ⏸ ':' ❌ ')+date+' $1');
+     result=replaceLine(result,node.line,raw);parsed=scanWorkbench(result,row.path,heading);
+    }
+   }
+   const kept=input.children.filter(child=>!child.removed);
+   for(const [index,child] of kept.entries()){
+    let parent=parsed.byId.get(row.id);let position=parent?.children.findIndex(node=>node.id===child.id)??-1;
+    if(position<0)throw new SourceError('conflict');
+    while(position>index){result=reorderSiblingBlock(result,parent!.children[position],-1,heading);parsed=scanWorkbench(result,row.path,heading);parent=parsed.byId.get(row.id);position--;}
+   }
+   let updated=parsed.byId.get(row.id);if(!updated||updated.problem)throw new SourceError('conflict');
+   if(name!==row.list){result=moveSubtree(result,updated,{kind:'list',name},undefined,heading);parsed=scanWorkbench(result,row.path,heading);updated=parsed.byId.get(row.id);}
+   if(!updated||updated.problem||updated.list!==name||!sameChain(updated.ancestors,name===row.list?row.ancestors:[])||updated.children.map(child=>child.id).join('|')!==kept.map(child=>child.id).join('|'))throw new SourceError('conflict');
+   const removed=new Set(input.children.filter(child=>child.removed).flatMap(child=>[...walk(current.children.find(node=>node.id===child.id)!)].map(node=>node.id)));
+   const expected=[...walk(current)].filter(node=>!removed.has(node.id)).map(node=>node.id).sort();
+   if([...walk(updated)].map(node=>node.id).sort().join('|')!==expected.join('|'))throw new SourceError('conflict');
+   after=result;return result;
+  });this.index.invalidate(row.path);return this.undoWrite(row.path,before,after);
+ });}
+ async setFocused(original:WorkbenchRecord,focused:boolean):Promise<{undo:()=>Promise<void>}>{return this.run(async readSnapshot=>{
+  const row=await this.fresh(original,readSnapshot);let before='';let after='';
+  await this.data.process(row.path,text=>{const current=this.locate(text,row);before=text;let raw=current.raw.replace(/\s*<!--\s*wb:focus\s*-->/g,'');if(focused)raw=raw.replace(/\s*(<!--\s*wb:id=)/,' '+FOCUS_MARK+' $1');after=replaceLine(text,current.line,raw);return after;});
+  this.index.invalidate(row.path);return this.undoWrite(row.path,before,after);
+ });}
+ private undoWrite(path:string,before:string,after:string){let restored=false;return {undo:()=>this.run(async()=>{if(restored)throw new WorkbenchError('该操作已撤销');if(!this.inDaily(path))throw new SourceError('conflict');await this.data.process(path,text=>{if(text!==after)throw new WorkbenchError('原日记已继续编辑，无法自动撤销，请从日记历史恢复');return before;});this.index.invalidate(path);restored=true;})};}
+ async remove(original:WorkbenchRecord):Promise<{undo:()=>Promise<void>}>{return this.run(async readSnapshot=>{
+  const row=await this.fresh(original,readSnapshot);let before='';let after='';
+  await this.data.process(row.path,text=>{const current=this.locate(text,row,true);const span=subtreeSpan(text,current);assertSpanCovers(current,span);before=text;after=text.slice(0,span.start)+text.slice(span.end);return after;});this.index.invalidate(row.path);
+  let restored=false;return {undo:()=>this.run(async readSnapshot=>{if(restored)throw new WorkbenchError('该删除已撤销');if(!this.inDaily(row.path))throw new SourceError('conflict');const snapshot=await readSnapshot();if(snapshot.failures||snapshot.ids.includes(row.id)||descendants(row).some(node=>snapshot.ids.includes(node.id)))throw new SourceError('conflict');await this.data.process(row.path,text=>{if(text!==after)throw new WorkbenchError('原日记已继续编辑，无法自动撤销，请从日记历史恢复');return before;});this.index.invalidate(row.path);restored=true;})};
+ });}
+ async addSteps(original:WorkbenchRecord,inputs:string[]):Promise<{undo:()=>Promise<void>}>{return this.run(async readSnapshot=>{
+  const steps=inputs.filter(s=>s.trim()).map(cleanInput);if(!steps.length||steps.length>100)throw new WorkbenchError('请输入 1–100 个子任务，每行一个');
+  const row=await this.fresh(original,readSnapshot);if(row.depth>=3)throw new WorkbenchError('孙任务不能再添加子任务');
+  const snapshot=await readSnapshot();if(snapshot.failures)throw new WorkbenchError('部分日记读取失败，暂不写入');const newIds=await this.newIds(steps.length,snapshot);
+  const recorded=this.creationMark(snapshot,row.path);
+  const heading=this.sectionHeading();
+  let before='',after='';
+  await this.data.process(row.path,text=>{const current=this.locate(text,row,true);
+   const offset=taskSpan(text,current).end;const nl=text.includes('\r\n')?'\r\n':'\n';
+   const indentation=(current.raw.match(/^\s*/)?.[0]||'')+'  ';
+   const created=' ➕ '+calendarDate(localCalendar(this.capture.environment.now()));
+   const output=text.slice(0,offset)+(text.slice(0,offset).endsWith('\n')?'':nl)+steps.map((s,i)=>`${indentation}- [ ] ${s}${created}${recorded} <!-- wb:id=${newIds[i]} -->`).join(nl)+nl+text.slice(offset);
+   const target=scanWorkbench(output,row.path,heading).byId.get(row.id);if(!target||target.problem||target.children.length!==row.children.length+steps.length)throw new SourceError('conflict');
+   if(target.children.slice(row.children.length).map(child=>child.id).join('|')!==newIds.join('|'))throw new SourceError('conflict');
+   before=text;after=output;return output;
+  });this.index.invalidate(row.path);
+  return this.undoWrite(row.path,before,after);
+ });}
+ private async structureWrite(original:WorkbenchRecord,plan:(row:WorkbenchRecord,text:string)=>StructurePlan,readSnapshot:()=>Promise<WorkbenchSnapshot>):Promise<{undo:()=>Promise<void>}>{
+  const row=await this.fresh(original,readSnapshot);const heading=this.sectionHeading();let before='';let after='';
+  await this.data.process(row.path,text=>{
+   const current=this.locate(text,row,true);const {apply,expected}=plan(current,text);before=text;
+   const output=apply(text,current);
+   assertSubtree(output,row.path,{id:row.id,ancestors:expected.ancestors,list:expected.list,ids:[...walk(current)].map(node=>node.id)},heading);
+   after=output;return output;
+  });this.index.invalidate(row.path);
+  return this.undoWrite(row.path,before,after);
+ }
+ async promote(original:WorkbenchRecord){return this.run(readSnapshot=>this.structureWrite(original,(row,text)=>{
+  if(!row.parentId)throw new WorkbenchError('根任务已经在最外层了，不能提升');
+  const heading=this.sectionHeading();
+  const parsed=scanWorkbench(text,row.path,heading);const parent=parsed.byId.get(row.parentId);if(!parent)throw new SourceError('conflict');
+  const grand=parent.parentId?parsed.byId.get(parent.parentId):undefined;
+  const siblings=grand?grand.children:parsed.items.filter(item=>item.list===parent.list&&!item.parentId);
+  const index=siblings.findIndex(sibling=>sibling.id===parent.id)+1;if(index<=0)throw new SourceError('conflict');
+  return {apply:(text,current)=>moveSubtree(text,current,grand?{kind:'node',row:grand}:{kind:'list',name:parent.list},index,heading),expected:{ancestors:grand?[...grand.ancestors,grand.id]:[],list:parent.list}};
+ },readSnapshot));}
+ async demote(original:WorkbenchRecord){return this.run(readSnapshot=>this.structureWrite(original,(row,text)=>{
+  if(row.depth>=3)throw new WorkbenchError('孙任务不能再降级，三层已是上限');
+  const heading=this.sectionHeading();
+  const siblings=siblingsOf(text,row,heading);const index=siblings.findIndex(sibling=>sibling.id===row.id);
+  if(index<=0)throw new WorkbenchError('没有上一个兄弟，不能降为子任务');
+  const previous=siblings[index-1];if(previous.depth+1+maxRelativeDepth(row)>3)throw new WorkbenchError('降级后会有第四层');
+  return {apply:(text,current)=>moveSubtree(text,current,{kind:'node',row:previous},undefined,heading),expected:{ancestors:[...previous.ancestors,previous.id],list:previous.list}};
+ },readSnapshot));}
+ async reorderSibling(original:WorkbenchRecord,delta:1|-1){return this.run(readSnapshot=>this.structureWrite(original,(row,text)=>{
+  const heading=this.sectionHeading();
+  const siblings=siblingsOf(text,row,heading);const index=siblings.findIndex(sibling=>sibling.id===row.id);const target=index+delta;
+  if(index<0||target<0||target>=siblings.length)throw new SourceError('conflict');
+  return {apply:(text,current)=>reorderSiblingBlock(text,current,delta,heading),expected:{ancestors:row.ancestors,list:row.list}};
+ },readSnapshot));}
+ async paste(original:WorkbenchRecord,target:WorkbenchRecord,mode:'child'|'sibling'){return this.run(readSnapshot=>this.structureWrite(original,(row,text)=>{
+  if(row.path!==target.path)throw new WorkbenchError('剪切的任务在另一篇日记里，暂不支持跨日记粘贴');
+  if(row.id===target.id)throw new WorkbenchError('不能把任务粘贴到它自己下面');
+  const heading=this.sectionHeading();
+  const parsed=scanWorkbench(text,row.path,heading);const host=parsed.byId.get(target.id);if(!host)throw new SourceError('conflict');
+  for(const node of walk(row))if(node.id===host.id)throw new WorkbenchError('不能粘贴到它自己的子任务里');
+  if(mode==='child'){
+   if(host.depth>=3)throw new WorkbenchError('孙任务不能再添加子任务');
+   if(host.blockedBy)throw new WorkbenchError('先重新打开上层的 '+host.blockedBy);
+   if(host.depth+1+maxRelativeDepth(row)>3)throw new WorkbenchError('粘贴后会有第四层');
+   return {apply:(text,current)=>moveSubtree(text,current,{kind:'node',row:host},undefined,heading),expected:{ancestors:[...host.ancestors,host.id],list:host.list}};
+  }
+  const parent=host.parentId?parsed.byId.get(host.parentId):undefined;if(host.parentId&&!parent)throw new SourceError('conflict');
+  if(parent?.blockedBy)throw new WorkbenchError('先重新打开上层的 '+parent.blockedBy);
+  const depth=parent?parent.depth+1:1;if(depth+maxRelativeDepth(row)>3)throw new WorkbenchError('粘贴后会有第四层');
+  const siblings=(parent?parent.children:parsed.items.filter(item=>item.list===host.list&&!item.parentId)).filter(sibling=>sibling.id!==row.id);
+  const index=siblings.findIndex(sibling=>sibling.id===host.id)+1;
+  return {apply:(text,current)=>moveSubtree(text,current,parent?{kind:'node',row:parent}:{kind:'list',name:host.list},index,heading),expected:{ancestors:parent?[...parent.ancestors,parent.id]:[],list:host.list}};
+ },readSnapshot));}
+ private async writeState(row:WorkbenchRecord,state:'pending'|'doing'|'done'|'abandoned'|'paused',nextId?:string,recordedMark=''):Promise<{undo:()=>Promise<void>}>{
+  let before='';let after='';
+  await this.data.process(row.path,text=>{const current=this.locate(text,row);before=text;
+   const date=calendarDate(localCalendar(this.capture.environment.now()));
+   const check={pending:' ',doing:'/',done:'x',abandoned:'-',paused:'='}[state];
+   const mark=state==='pending'||state==='doing'?'':{done:' ✅ ',abandoned:' ❌ ',paused:' ⏸ '}[state];
+   let raw=current.raw.replace(CHECKBOX_PATTERN,'$1'+check+'$2').replace(COMPLETION_PATTERN,'');
+   if(mark)raw=raw.replace(/\s*(<!--\s*wb:id=)/,mark+date+' $1');
+   if(state==='done'&&current.recurrenceRule&&nextId){
+    const nextDue=nextRecurrenceDate(current.recurrenceRule,current.due,date);
+    const nl=text.includes('\r\n')?'\r\n':'\n';
+    let nextLine=current.raw.replace(CHECKBOX_PATTERN,'$1 $2').replace(COMPLETION_PATTERN,'').replace(/\s*<!--\s*wb:focus\s*-->/g,'').replace(/\s*<!--\s*wb:created=[^\s>]+?\s*-->/g,'').replace(/\s*➕\uFE0F?\s*\d{4}-\d{2}-\d{2}/gu,'');
+    if(/📅\uFE0F?\s*\d{4}-\d{2}-\d{2}/u.test(nextLine))nextLine=nextLine.replace(/📅\uFE0F?\s*\d{4}-\d{2}-\d{2}/u,'📅 '+nextDue);
+    else nextLine=nextLine.replace(/\s*(<!--\s*wb:id=)/,' 📅 '+nextDue+' $1');
+    nextLine=nextLine.replace(/<!--\s*wb:id=[a-zA-Z0-9_-]{1,100}\s*-->/,'➕ '+date+recordedMark+' <!-- wb:id='+nextId+' -->');
+    after=replaceLine(text,current.line,nextLine+nl+raw);
+   }else{
+    after=replaceLine(text,current.line,raw);
+   }
+   return after;
+  });this.index.invalidate(row.path);return this.undoWrite(row.path,before,after);
+ }
+ async setStage(original:WorkbenchRecord,target:'pending'|'doing'|'done'|'paused'|'abandoned'):Promise<{undo:()=>Promise<void>}>{return this.run(async readSnapshot=>{
+  const row=await this.fresh(original,readSnapshot);
+  if(row.state===target)throw new SourceError('conflict');
+  if(target==='done'&&row.recurrenceRule){
+   const snapshot=await readSnapshot();
+   if(snapshot.failures)throw new WorkbenchError('部分日记读取失败，暂不写入');
+   const [nextId]=await this.newIds(1,snapshot);
+   return this.writeState(row,target,nextId,this.creationMark(snapshot,row.path));
+  }
+  return this.writeState(row,target);
+ });}
+ async postpone(original:WorkbenchRecord,due:string):Promise<{undo:()=>Promise<void>}>{return this.run(async readSnapshot=>{
+  const row=await this.fresh(original,readSnapshot);
+  const details=this.validateDetails({...this.details(row),due,focused:false},!!row.reference.trim());
+  const content=details.reference?await this.reference(details.reference,details.title):cleanInput(details.title);
+  const heading=this.sectionHeading();
+  let before='';let after='';
+  await this.data.process(row.path,text=>{
+   const current=this.locate(text,row);before=text;
+   const lines=markdownLines(text);const first=lines[current.line];const last=lines[current.noteLines.at(-1)??current.line];
+   const nl=text.includes('\r\n')?'\r\n':'\n';const end=text.slice(last.start,last.end).match(/\r?\n$/)?.[0]||'';
+   const indentation=(current.raw.match(/^\s*/)?.[0]||'')+'  ';
+   let head=composeTask(current,details,content);
+   if(current.state==='doing')head=head.replace(CHECKBOX_PATTERN,'$1 $2');
+   const replacement=head+this.noteBlock(details.note,indentation).replace(/\n/g,nl)+end;
+   const result=text.slice(0,first.start)+replacement+text.slice(last.end);
+   const updated=scanWorkbench(result,row.path,heading).items.flatMap(item=>[...walk(item)]).find(item=>item.id===row.id);
+   if(!updated||updated.problem||updated.list!==row.list||!sameChain(updated.ancestors,row.ancestors))throw new SourceError('conflict');
+   after=result;return result;
+  });this.index.invalidate(row.path);return this.undoWrite(row.path,before,after);
+ });}
+ async setDoing(original:WorkbenchRecord,doing:boolean):Promise<{undo:()=>Promise<void>}>{return this.setStage(original,doing?'doing':'pending');}
+ async setCompleted(original:WorkbenchRecord,done:boolean):Promise<{undo:()=>Promise<void>}>{return this.setStage(original,done?'done':'pending');}
+ async setAbandoned(original:WorkbenchRecord,abandoned:boolean):Promise<{undo:()=>Promise<void>}>{return this.run(async readSnapshot=>{
+  const row=await this.fresh(original,readSnapshot);
+  if(abandoned){if(row.state!=='pending'&&row.state!=='doing')throw new WorkbenchError(row.state==='done'?'已完成的任务需先重新打开，再取消':row.state==='paused'?'已暂停的任务需先恢复，再取消':'这条任务已经取消，请刷新后重试');}
+  else if(row.state!=='abandoned')throw new SourceError('conflict');
+  return this.writeState(row,abandoned?'abandoned':'pending');
+ });}
+ async setPaused(original:WorkbenchRecord,paused:boolean):Promise<{undo:()=>Promise<void>}>{return this.run(async readSnapshot=>{
+  const row=await this.fresh(original,readSnapshot);
+  if(paused){if(row.state!=='pending'&&row.state!=='doing')throw new WorkbenchError(row.state==='done'?'已完成的任务需先重新打开，再暂停':row.state==='abandoned'?'已取消的任务不能暂停':'这条任务已经暂停，请刷新后重试');}
+  else if(row.state!=='paused')throw new SourceError('conflict');
+  return this.writeState(row,paused?'paused':'pending');
+ });}
+ async move(original:WorkbenchRecord,list:string){const name=validListName(list);
+  return this.run(readSnapshot=>this.structureWrite(original,(row)=>{
+   if(row.list===name&&!row.parentId)throw new WorkbenchError('任务已在这个清单中');
+   return {apply:(text,current)=>moveSubtree(text,current,{kind:'list',name},undefined,this.sectionHeading()),expected:{ancestors:[],list:name}};
+  },readSnapshot));
+ }
+ async source(original:WorkbenchRecord):Promise<Target>{
+  if(!this.inDaily(original.path)||!this.data.allowed(original.path))throw new SourceError('forbidden');this.index.invalidate(original.path);
+  const heading=this.sectionHeading();
+  const parsed=scanWorkbench(await this.data.read(original.path),original.path,heading);const matches=parsed.items.flatMap(r=>[...walk(r)]).filter(r=>r.id===original.id);
+  return matches.length===1?{kind:'note',path:original.path,line:matches[0].line}:{kind:'heading',path:original.path,heading};
+ }
+ async reload(original:WorkbenchRecord):Promise<WorkbenchRecord>{
+  if(!this.inDaily(original.path)||!this.data.allowed(original.path))throw new SourceError('forbidden');
+  this.index.invalidate(original.path);
+  const snapshot=await this.snapshot();if(snapshot.failures)throw new WorkbenchError('部分日记读取失败，请稍后重试');
+  const matches=snapshot.items.flatMap(r=>[...walk(r)]).filter(r=>r.id===original.id);const row=matches[0];
+  if(matches.length!==1||!row||row.list!==original.list||!sameChain(row.ancestors,original.ancestors))throw new WorkbenchError('这条任务已在日记中被删除或移动，无法重新读取');
+  return row;
+ }
+}

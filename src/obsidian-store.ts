@@ -1,0 +1,16 @@
+import { App, TFile, TFolder } from 'obsidian';
+import { type SafeStore, SourceError } from './source';
+export function obsidianStore(app:App):SafeStore {
+ const file=(path:string)=>{const value=app.vault.getAbstractFileByPath(path);if(!(value instanceof TFile))throw new SourceError('missing');return value;};
+ return {
+  async children(path){const folder=path?app.vault.getAbstractFileByPath(path):app.vault.getRoot();return folder instanceof TFolder?folder.children.map(f=>({path:f.path,folder:f instanceof TFolder})):[];},
+  async stat(path){const value=app.vault.getAbstractFileByPath(path);if(!value)return null;if(!(value instanceof TFile))return {path:value.path,folder:true};const end=app.metadataCache.getFileCache(value)?.frontmatterPosition?.end.offset;return {path:value.path,folder:false,mtime:value.stat.mtime,size:value.stat.size,frontmatterEnd:typeof end==='number'?end:undefined};},
+  async metadata(path){return app.metadataCache.getFileCache(file(path))?.frontmatter||{};},
+  async read(path){return app.vault.cachedRead(file(path));},
+  async process(path,transform){let output='';await app.vault.process(file(path),text=>output=transform(text));return output;},
+  async create(path,text){await app.vault.create(path,text);},
+  async createBinary(path,data){await app.vault.createBinary(path,data);},
+  async trash(path){await app.vault.trash(file(path),true);},
+  async mkdir(path){if(!app.vault.getAbstractFileByPath(path))await app.vault.createFolder(path);}
+ };
+}

@@ -1,0 +1,376 @@
+import { Menu, Modal } from 'obsidian';
+import type HomePlugin from '../../main';
+import type { RecordEntry } from '../../record-service';
+import { SourceError } from '../../source';
+import type { TaskState, WorkbenchRecord } from '../../workbench/parse';
+import { calendarDate, localCalendar } from '../../capture-service';
+import { dueDisplay, priorities } from '../../workbench/metadata';
+import { descendants, scopedDescendants } from '../../workbench/tree';
+import type { Priority } from '../../task-view-settings';
+import { button, errorText, icon, node, showMenuAt } from '../dom';
+import { attachLinkSuggest, attachLinkTitlePaste, attachTaskFormatKeys, canHostChildren, openSource, showMoveMenu, showTaskDueMenu, showTaskPriorityMenu, structureReason } from '../task-parts';
+import type { UndoDeletion } from '../session';
+import { DeleteModal, ProposalModal } from './confirm';
+import { NotePickerModal } from './pickers';
+
+interface DetailHost {
+ closed?:()=>void;
+ mutated?:(message:string,undo?:UndoDeletion)=>void;
+ openChild?:(row:WorkbenchRecord)=>void;
+ logProgress?:(row:WorkbenchRecord)=>void;
+ renderRelatedRecords?:(host:HTMLElement,row:WorkbenchRecord,open:(record:RecordEntry)=>void)=>void;
+ revealRecord?:(row:RecordEntry)=>void;
+ undo?:()=>void;
+}
+const STAGE_LABELS:Record<'pending'|'doing'|'done'|'paused'|'abandoned',string>={pending:'待开始',doing:'进行中',done:'已完成',paused:'已暂停',abandoned:'已取消'};
+
+export class DetailModal extends Modal {
+ private host?:HTMLElement;
+ private related?:HTMLElement;
+ private built=false;
+ private busy=false;
+ private rebuilding=false;
+ private finished=false;
+ private syncState:'saved'|'saving'|'error'='saved';
+ private flushAfterWrite=false;
+ private error='';
+ private conflict=false;
+ private draftTitle:string;
+ private draftReference:string;
+ private draftNote:string;
+ private draftChild='';
+ constructor(readonly plugin:HomePlugin,public row:WorkbenchRecord,readonly lists:string[],readonly deleted:(undo:UndoDeletion)=>void,readonly options:DetailHost={}){
+  super(plugin.app);
+  this.draftTitle=row.title;this.draftReference=row.reference;this.draftNote=row.note;
+ }
+ private get textDirty(){return this.draftTitle.trim()!==this.row.title||this.draftReference.trim()!==this.row.reference||this.draftNote.replace(/\r\n/g,'\n').trim()!==this.row.note;}
+ mount(host:HTMLElement){this.host=host;this.contentEl.classList.remove('modal-content');host.append(this.contentEl);if(!this.built)this.onOpen();else this.paintRelated();}
+ onOpen(){this.built=true;this.contentEl.addEventListener('keydown',this.keys);this.contentEl.ownerDocument.defaultView?.addEventListener('keydown',this.submitKeys,true);this.build();}
+ onClose(){this.contentEl.removeEventListener('keydown',this.keys);this.contentEl.ownerDocument.defaultView?.removeEventListener('keydown',this.submitKeys,true);this.options.closed?.();}
+ private submitKeys=(event:KeyboardEvent)=>{
+  if(event.key!=='Enter'||!(event.ctrlKey||event.metaKey)||event.isComposing)return;
+  const target=event.target;
+  if(!(target instanceof Node)||!this.contentEl.contains(target))return;
+  event.preventDefault();event.stopImmediatePropagation();void this.flushText();
+ };
+ close(){this.requestClose();}
+ requestClose(after?:()=>void):boolean{
+  if(this.busy)return false;
+  if(this.textDirty){
+   void this.flushText().then(ok=>{if(ok&&!this.busy&&!this.textDirty&&!this.finished){this.finish();after?.();}});
+   return false;
+  }
+  this.finish();after?.();return true;
+ }
+ dispose(){this.options.closed=undefined;this.finish();}
+ private finish(){if(this.finished)return;this.finished=true;if(this.host){this.contentEl.remove();this.onClose();}else super.close();}
+ private keys=(event:KeyboardEvent)=>{
+  if(event.isComposing)return;
+  const target=event.target;
+  if(!this.busy&&this.options.undo&&(event.ctrlKey||event.metaKey)&&!event.shiftKey&&!event.altKey&&event.key.toLowerCase()==='z'&&target instanceof HTMLElement&&!target.closest('input,textarea,select,[contenteditable]')){
+   event.preventDefault();event.stopPropagation();this.options.undo();return;
+  }
+  if(event.key==='Escape'){event.preventDefault();event.stopPropagation();this.requestClose();}
+ };
+ syncRow(next:WorkbenchRecord){
+  if(this.busy)return;
+  const keepTitle=this.draftTitle.trim()!==this.row.title;
+  const keepRef=this.draftReference.trim()!==this.row.reference;
+  const keepNote=this.draftNote.replace(/\r\n/g,'\n').trim()!==this.row.note;
+  this.row=next;
+  if(!keepTitle)this.draftTitle=next.title;
+  if(!keepRef)this.draftReference=next.reference;
+  if(!keepNote)this.draftNote=next.note;
+  if(this.built&&!this.finished)this.build();
+ }
+ private paintSync(){
+  const badge=this.contentEl.querySelector<HTMLElement>('.wb-insp-sync');if(!badge)return;
+  badge.classList.toggle('is-saved',this.syncState==='saved');
+  badge.classList.toggle('is-error',this.syncState==='error');
+  badge.replaceChildren();
+  icon(badge,this.syncState==='saving'?'loader':this.syncState==='error'?'alert-circle':'check');
+  node('span',badge,'',this.syncState==='saving'?'正在同步…':this.syncState==='error'?'同步受阻':'已即时同步至日记');
+ }
+ private async refreshSelf(before:{title:string;reference:string;note:string}){
+  const latest=(await this.plugin.workbench.snapshot()).byId.get(this.row.id);
+  if(!latest)return;
+  this.row=latest;
+  if(this.draftTitle===before.title)this.draftTitle=latest.title;
+  if(this.draftReference===before.reference)this.draftReference=latest.reference;
+  if(this.draftNote===before.note)this.draftNote=latest.note;
+ }
+ private async runInstant(message:string,action:()=>Promise<UndoDeletion|void>,savingText=false){
+  if(this.busy||this.row.problem)return false;
+  const before=savingText?{title:this.draftTitle,reference:this.draftReference,note:this.draftNote}:this.row;
+  this.busy=true;this.syncState='saving';this.error='';this.conflict=false;this.paintSync();
+  try{
+   const undo=await action();
+   await this.refreshSelf(before);
+   this.syncState='saved';
+   this.options.mutated?.(message,undo||undefined);
+   return true;
+  }catch(caught){
+   this.syncState='error';
+   this.error=caught instanceof SourceError&&caught.code==='stale'?'正本已变化，请重新读取后重试。':errorText(caught);
+   this.conflict=caught instanceof SourceError&&(caught.code==='stale'||caught.code==='conflict');
+   return false;
+  }finally{
+   this.busy=false;
+   const pending=this.flushAfterWrite;this.flushAfterWrite=false;
+   if(!this.finished){this.build();if(pending&&this.syncState==='saved')void this.flushText();}
+  }
+ }
+ private async flushText():Promise<boolean>{
+  if(this.rebuilding)return false;
+  if(this.busy){this.flushAfterWrite=true;return false;}
+  if(!this.textDirty||this.row.problem)return true;
+  const title=this.draftTitle.replace(/\s*[\r\n]+\s*/g,' ').trim();
+  const reference=this.draftReference.trim();
+  if(!title&&!reference){this.error='任务名称不能为空';this.syncState='error';this.build();return false;}
+  const note=this.draftNote.replace(/\r\n/g,'\n').trim();
+  return this.runInstant('已保存任务内容',()=>this.plugin.workbench.edit(this.row,{...this.plugin.workbench.details(this.row),title,reference,note}),true);
+ }
+ private async reload(){
+  if(this.busy)return;this.busy=true;this.paintSync();
+  try{
+   const current=await this.plugin.workbench.reload(this.row);
+   this.row=current;this.draftTitle=current.title;this.draftReference=current.reference;this.draftNote=current.note;
+   this.error='';this.conflict=false;this.syncState='saved';
+  }catch(caught){this.error=errorText(caught);this.syncState='error';}
+  finally{this.busy=false;this.flushAfterWrite=false;if(!this.finished)this.build();}
+ }
+ private isOverlay(){
+  if(!this.host)return true;
+  const layout=this.host.closest<HTMLElement>('.wb-task-layout');
+  return !!layout&&getComputedStyle(layout).getPropertyValue('--wb-detail-overlay').trim()==='1';
+ }
+ private runAfterFlush(after:()=>void,closeIfOverlay=true){
+  if(closeIfOverlay&&this.isOverlay()){this.requestClose(after);return;}
+  if(this.busy)return;
+  if(this.textDirty){void this.flushText().then(ok=>{if(ok&&!this.finished)after();});return;}
+  after();
+ }
+ private completeRowWithGate(target:WorkbenchRecord,label:string){
+  const next:TaskState=target.state==='done'?'pending':'done';
+  if(next==='done'){
+   const openSubs=scopedDescendants(target).filter(item=>item.state==='pending'||item.state==='doing');
+   if(openSubs.length){
+    new ProposalModal(this.plugin,{
+     title:'还有未完成子任务',
+     body:'「'+(this.plugin.workbench.display(target)||label)+'」下还有 '+openSubs.length+' 项未完成子任务，确认仍然直接完成吗？',
+     hint:'仅标记当前'+label+'为已完成，下属子任务状态保持不变。',
+     confirm:'仍然完成',
+     onConfirm:async()=>{await this.runInstant('已完成'+label,()=>this.plugin.workbench.setStage(target,'done'));}
+    }).open();
+    return;
+   }
+  }
+  void this.runInstant(next==='done'?'已完成'+label:'已重新打开'+label,()=>this.plugin.workbench.setStage(target,next));
+ }
+ private stageMenu(anchor:HTMLElement){
+  const menu=new Menu();
+  for(const [value,label] of Object.entries(STAGE_LABELS) as ['pending'|'doing'|'done'|'paused'|'abandoned',string][]){
+   menu.addItem(item=>item.setTitle(label).setChecked(this.row.state===value).onClick(()=>{
+    if(this.row.state===value)return;
+    if(value==='done'){this.completeRowWithGate(this.row,'任务');return;}
+    void this.runInstant('状态已切换为「'+label+'」',()=>this.plugin.workbench.setStage(this.row,value));
+   }));
+  }
+  showMenuAt(anchor,menu);
+ }
+ private priorityMenu(anchor:HTMLElement){
+  showTaskPriorityMenu(anchor,this.row.priority,value=>{
+   if(this.row.priority===value)return;
+   void this.runInstant(value==='normal'?'已清除优先级':'优先级已设为「'+priorities[value].label+'」',()=>this.plugin.workbench.edit(this.row,{...this.plugin.workbench.details(this.row),priority:value}));
+  });
+ }
+ private dueMenu(anchor:HTMLElement){
+  showTaskDueMenu(anchor,this.app,this.row.due,this.plugin.workbench.capture.environment.now(),'task',(due,label)=>{
+   void this.runInstant(due?'截止日期已设为 '+label:'已清除截止日期',()=>this.plugin.workbench.edit(this.row,{...this.plugin.workbench.details(this.row),due}));
+  });
+ }
+ private paintRelated(){
+  if(!this.related)return;
+  const expanded=this.related.querySelector('details')?.open;
+  this.related.replaceChildren();
+  this.options.renderRelatedRecords?.(this.related,this.row,record=>this.runAfterFlush(()=>this.options.revealRecord?.(record)));
+  this.related.hidden=!this.related.childElementCount;
+  const details=this.related.querySelector('details');
+  if(expanded&&details)details.open=true;
+ }
+ private build(){
+  const el=this.contentEl;
+  const prevScroll=el.querySelector<HTMLElement>('.wb-detail-body')?.scrollTop??0;
+  const focused=el.ownerDocument.activeElement;
+  const active=focused instanceof HTMLElement&&el.contains(focused)?focused.dataset.wbFocus:undefined;
+  const selection=active&&(focused instanceof HTMLInputElement||focused instanceof HTMLTextAreaElement)
+   ? [focused.selectionStart,focused.selectionEnd,focused.selectionDirection] as const
+   : undefined;
+  this.rebuilding=true;
+  el.replaceChildren();
+  this.rebuilding=false;
+  el.classList.add('wb-modal');el.classList.toggle('wb-detail-editor',!!this.host);
+  this.titleEl.textContent='任务详情';this.titleEl.classList.add('wb-modal-title');
+  if(this.host){
+   const head=node('header',el,'wb-detail-head');
+   const syncEl=node('span',head,'wb-insp-sync');
+   syncEl.setAttribute('role','status');syncEl.setAttribute('aria-live','polite');
+   this.paintSync();
+   const close=button(head,'',()=>this.requestClose(),'wb-icon-button');icon(close,'x');close.setAttribute('aria-label','关闭任务详情');close.dataset.wbFocus='detail-close';
+  }
+  const body=node('div',el,'wb-detail-body');
+  const titleRow=node('div',body,'wb-insp-title-row');
+  const check=button(titleRow,'',()=>this.completeRowWithGate(this.row,'任务'),'wb-checkbox-btn'+(this.row.state==='done'?' is-done':this.row.state==='doing'?' is-doing':this.row.state==='paused'?' is-paused':this.row.state==='abandoned'?' is-abandoned':''));
+  check.disabled=!!this.row.problem||this.busy;
+  check.setAttribute('role','checkbox');
+  check.setAttribute('aria-checked',String(this.row.state==='done'));
+  check.setAttribute('aria-label',this.row.state==='done'?'重新打开任务':'完成任务');
+  if(this.row.state==='done')icon(check,'check');else if(this.row.state==='paused')icon(check,'pause');else if(this.row.state==='abandoned')icon(check,'x');
+  const name=node('textarea',titleRow,'wb-insp-title wb-detail-title');name.rows=1;name.setAttribute('aria-label','名称');name.value=this.draftTitle;name.dataset.wbFocus='detail-name';name.disabled=!!this.row.problem||this.busy;
+  attachLinkSuggest(this.plugin,name);
+  const grow=()=>{name.style.height='auto';const h=Math.min((name.scrollHeight||0)+2,160);name.style.height=h+'px';name.style.overflowY=(name.scrollHeight||0)+2>160?'auto':'hidden';};
+  name.addEventListener('input',()=>{this.draftTitle=name.value;grow();});
+  name.addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.ctrlKey&&!event.metaKey&&!event.isComposing){event.preventDefault();name.blur();}});
+  name.addEventListener('paste',event=>{const text=event.clipboardData?.getData('text/plain');if(!text||!/\r?\n/.test(text))return;event.preventDefault();name.setRangeText(text.replace(/\s*[\r\n]+\s*/g,' '),name.selectionStart??name.value.length,name.selectionEnd??name.selectionStart??name.value.length,'end');name.dispatchEvent(new Event('input',{bubbles:true}));});
+  name.addEventListener('blur',()=>{void this.flushText();});
+  grow();
+
+  if(this.options.logProgress&&(this.row.state==='pending'||this.row.state==='doing')){
+   const progress=button(body,'',()=>this.runAfterFlush(()=>this.options.logProgress?.(this.row)),'wb-insp-chip wb-log-progress');
+   icon(progress,'notebook-pen');node('span',progress,'','记一条进展');
+   progress.dataset.wbFocus='detail-progress';progress.disabled=!!this.row.problem||this.busy;
+  }
+
+  const props=node('div',body,'wb-insp-props');
+  const addProp=(id:string,label:string)=>{
+   const labelEl=node('span',props,'wb-insp-prop-label',label);labelEl.id='wb-insp-lbl-'+id;
+   return {slot:node('div',props,'wb-insp-prop-val'),labelId:labelEl.id};
+  };
+
+  const stageProp=addProp('stage','阶段');
+  const stageLabel=this.row.state in STAGE_LABELS?STAGE_LABELS[this.row.state as keyof typeof STAGE_LABELS]:'其他';
+  const stageChip=button(stageProp.slot,'',()=>this.stageMenu(stageChip),'wb-insp-chip'+(this.row.state==='doing'?' is-active':''));
+  icon(stageChip,this.row.state==='done'?'check':this.row.state==='doing'?'play':this.row.state==='paused'?'pause':this.row.state==='abandoned'?'ban':'circle');
+  node('span',stageChip,'',stageLabel);stageChip.disabled=!!this.row.problem||this.busy;stageChip.dataset.wbFocus='detail-stage';
+  stageChip.setAttribute('aria-haspopup','menu');stageChip.setAttribute('aria-label','阶段：'+stageLabel);
+
+  const listProp=addProp('list','清单');
+  const listChip=button(listProp.slot,'',()=>showMoveMenu(listChip,this.lists.filter(item=>item!==this.row.list),target=>void this.runInstant('已移动到「'+target+'」',()=>this.plugin.workbench.move(this.row,target))),'wb-insp-chip');
+  icon(listChip,'folder');node('span',listChip,'',this.row.list);const listReason=structureReason(this.row);listChip.disabled=!!this.row.problem||!!listReason||this.busy;if(listReason)listChip.setAttribute('aria-label',this.row.list+'，'+listReason);listChip.dataset.wbFocus='detail-list';
+  listChip.setAttribute('aria-haspopup','menu');listChip.setAttribute('aria-label','清单：'+this.row.list);
+
+  const focusProp=addProp('focus','聚焦');
+  const focusChip=button(focusProp.slot,'',()=>void this.runInstant(this.row.focused?'已取消关注':'已加入今日聚焦',()=>this.plugin.workbench.setFocused(this.row,!this.row.focused)),'wb-insp-chip'+(this.row.focused?' is-starred':''));
+  icon(focusChip,'star');node('span',focusChip,'',this.row.focused?'已加入今日聚焦':'加入今日聚焦');focusChip.disabled=!!this.row.problem||this.busy;focusChip.dataset.wbFocus='detail-focus';
+  focusChip.setAttribute('aria-pressed',String(!!this.row.focused));focusChip.setAttribute('aria-label','聚焦：'+(this.row.focused?'已加入今日聚焦':'未加入今日聚焦'));
+
+  const today=calendarDate(localCalendar(this.plugin.workbench.capture.environment.now()));
+  const dueProp=addProp('due','截止日期');
+  const dueInfo=this.row.due?dueDisplay(this.row.due,today,this.row.state==='done'):undefined;
+  const dueText=dueInfo?dueInfo.text:'设置日期';
+  const dueChip=button(dueProp.slot,'',()=>this.dueMenu(dueChip),'wb-insp-chip'+(dueInfo?dueInfo.level==='overdue'?' is-high':dueInfo.level==='today'?' is-starred':' is-active':''));
+  icon(dueChip,'calendar');node('span',dueChip,'',dueText);dueChip.disabled=!!this.row.problem||this.busy;dueChip.dataset.wbFocus='detail-due';
+  dueChip.setAttribute('aria-haspopup','menu');dueChip.setAttribute('aria-label','截止日期：'+dueText);
+
+  const prioProp=addProp('priority','优先级');
+  const prioHigh=this.row.priority==='highest'||this.row.priority==='high';
+  const prioText=this.row.priority==='normal'?'未设置':priorities[this.row.priority].label+'优先级';
+  const prioChip=button(prioProp.slot,'',()=>this.priorityMenu(prioChip),'wb-insp-chip'+(prioHigh?' is-high':this.row.priority==='medium'?' is-starred':this.row.priority!=='normal'?' is-active':''));
+  icon(prioChip,'flag');node('span',prioChip,'',prioText);prioChip.disabled=!!this.row.problem||this.busy;prioChip.dataset.wbFocus='detail-priority';
+  prioChip.setAttribute('aria-haspopup','menu');prioChip.setAttribute('aria-label','优先级：'+prioText);
+
+  const linkWrap=node('div',body,'wb-insp-section');
+  node('div',linkWrap,'wb-insp-section-title','链接或笔记');
+  const linkRow=node('div',linkWrap,'wb-field-row');
+  const link=node('input',linkRow,'wb-insp-link');link.type='text';link.value=this.draftReference;link.placeholder='https://… 或 [[笔记]]';link.setAttribute('aria-label','链接或笔记');link.dataset.wbFocus='detail-link';link.disabled=!!this.row.problem||this.busy;
+  attachLinkSuggest(this.plugin,link);attachTaskFormatKeys(this.app,link);attachTaskFormatKeys(this.app,name,link);
+  link.addEventListener('input',()=>{this.draftReference=link.value;});
+  link.addEventListener('blur',()=>{void this.flushText();});
+  const pick=button(linkRow,'',()=>{void new NotePickerModal(this.plugin,path=>{void this.plugin.data.shortestLinkPath(path).then(target=>{this.draftReference='[['+target+']]';link.value=this.draftReference;void this.flushText();});}).load();},'wb-icon-button wb-pick');
+  icon(pick,'file-search');pick.setAttribute('aria-label','选择笔记');pick.disabled=!!this.row.problem||this.busy;
+
+  const noteWrap=node('div',body,'wb-insp-section');
+  node('div',noteWrap,'wb-insp-section-title','备注');
+  const note=node('textarea',noteWrap,'wb-insp-note');note.value=this.draftNote;note.placeholder='补充背景、链接或上下文（失焦自动同步）…';note.setAttribute('aria-label','备注');note.dataset.wbFocus='detail-note';note.disabled=!!this.row.problem||this.busy;
+  attachLinkTitlePaste(note);attachTaskFormatKeys(this.app,note);
+  note.addEventListener('input',()=>{this.draftNote=note.value;});
+  note.addEventListener('blur',()=>{void this.flushText();});
+
+  this.related=node('div',body,'wb-related-host');
+  this.paintRelated();
+
+  if(this.row.problem)node('p',body,'wb-warning',this.row.problem);
+  if(this.error){
+   const err=node('p',body,'wb-form-status',this.error);err.setAttribute('role','status');
+   if(this.conflict)button(body,'重新读取',()=>void this.reload(),'wb-text-button');
+  }
+
+  if(this.row.depth<3){
+   const childTerm=this.row.depth===2?'孙任务':'子任务';
+   const subWrap=node('section',body,'wb-insp-section wb-subtask-section');
+   const subHead=node('div',subWrap,'wb-insp-section-title');
+   node('span',subHead,'wb-subtask-heading',childTerm);
+   const doneCount=this.row.children.filter(child=>child.state==='done').length;
+   node('span',subHead,'wb-subtask-count',doneCount+' / '+this.row.children.length);
+   const listNode=node('div',subWrap,'wb-subtask-list');
+   for(const [index,child] of this.row.children.entries()){
+    const childName=this.plugin.workbench.display(child)||'未命名'+childTerm;
+    const line=node('div',listNode,'wb-insp-sub-row'+(child.state==='done'?' is-done':''));line.dataset.wbId=child.id;
+    const box=button(line,'',()=>this.completeRowWithGate(child,childTerm),'wb-checkbox-btn is-sm'+(child.state==='done'?' is-done':child.state==='doing'?' is-doing':child.state==='paused'?' is-paused':child.state==='abandoned'?' is-abandoned':''));
+    box.disabled=!!child.problem||this.busy;
+    box.setAttribute('role','checkbox');
+    box.setAttribute('aria-checked',String(child.state==='done'));
+    box.setAttribute('aria-label',(child.state==='done'?'重新打开':'完成')+childTerm+'：'+childName);
+    if(child.state==='done')icon(box,'check');else if(child.state==='paused')icon(box,'pause');else if(child.state==='abandoned')icon(box,'x');
+    const title=button(line,childName,()=>{
+     if(this.options.openChild)this.requestClose(()=>this.options.openChild!(child));
+    },'wb-insp-sub-title');title.disabled=!!child.problem;
+    const reason=structureReason(this.row)||structureReason(child);
+    if(!reason&&!child.problem){
+     const acts=node('span',line,'wb-insp-sub-acts');
+     if(index>0){const up=button(acts,'',()=>void this.runInstant('已上移'+childTerm,()=>this.plugin.workbench.reorderSibling(child,-1)),'wb-icon-button');icon(up,'arrow-up');up.setAttribute('aria-label','上移'+childTerm+'：'+childName);}
+     if(index<this.row.children.length-1){const down=button(acts,'',()=>void this.runInstant('已下移'+childTerm,()=>this.plugin.workbench.reorderSibling(child,1)),'wb-icon-button');icon(down,'arrow-down');down.setAttribute('aria-label','下移'+childTerm+'：'+childName);}
+     const del=button(acts,'',()=>new DeleteModal(this.plugin,{
+      title:'删除'+childTerm,target:childName,
+      hint:child.children.length?['下属任务与备注也会从原日记移除。']:[],
+      remove:()=>this.plugin.workbench.remove(child),
+      deleted:undo=>{
+       this.options.mutated?.('已删除'+childTerm,undo);
+       void this.refreshSelf(this.row).then(()=>{if(!this.finished)this.build();});
+      },
+     }).open(),'wb-icon-button');icon(del,'x');del.setAttribute('aria-label','删除'+childTerm+'：'+childName);
+    }
+   }
+   if(canHostChildren(this.row)){
+    const addInput=node('input',subWrap,'wb-insp-sub-add');addInput.type='text';addInput.placeholder='添加'+childTerm+'，回车即时写入…';addInput.setAttribute('aria-label','添加'+childTerm);addInput.dataset.wbFocus='detail-add-sub';addInput.disabled=this.busy;
+    addInput.value=this.draftChild;
+    addInput.addEventListener('input',()=>{this.draftChild=addInput.value;});
+    addInput.addEventListener('keydown',event=>{
+     if(event.key!=='Enter'||event.isComposing)return;
+     const text=addInput.value.trim();if(!text)return;
+     event.preventDefault();this.draftChild=addInput.value;
+     void this.runInstant('已添加'+childTerm,async()=>{
+      const change=await this.plugin.workbench.addSteps(this.row,[text]);
+      if(this.draftChild.trim()===text)this.draftChild='';
+      return change;
+     });
+    });
+   }
+  }
+
+  const foot=node('footer',el,'wb-insp-foot');
+  const source=button(foot,'',()=>this.requestClose(()=>void openSource(this.plugin,this.row)),'wb-text-button wb-modal-source');
+  icon(source,'book-open');node('span',source,'',this.row.path);source.setAttribute('aria-label','打开原日记 '+this.row.path);
+  const remove=button(foot,'',()=>new DeleteModal(this.plugin,{title:'删除任务',target:this.plugin.workbench.display(this.row),hint:[descendants(this.row).length?'任务与它下面的 '+descendants(this.row).length+' 条子任务将一起从原日记移除。':'该任务及其备注将从原日记移除。','可在当前工作台撤销最近一次操作。'],remove:()=>this.plugin.workbench.remove(this.row),deleted:undo=>{this.deleted(undo);this.finish();}}).open(),'wb-text-button wb-danger');
+  icon(remove,'trash-2');node('span',remove,'','删除');remove.disabled=!!this.row.problem||!!this.row.blockedBy||this.busy;
+
+  if(prevScroll)body.scrollTop=prevScroll;
+  if(active){
+   const control=Array.from(el.querySelectorAll<HTMLElement>('[data-wb-focus]')).find(control=>control.dataset.wbFocus===active);
+   control?.focus({preventScroll:true});
+   if(selection&&selection[0]!==null&&selection[1]!==null&&(control instanceof HTMLInputElement||control instanceof HTMLTextAreaElement)){
+    control.setSelectionRange(selection[0],selection[1],selection[2]??undefined);
+   }
+  }
+ }
+}
