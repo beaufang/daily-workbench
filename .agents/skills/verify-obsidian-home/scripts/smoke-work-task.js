@@ -1,11 +1,12 @@
 // 冒烟：清单任务 —— 从工作台“添加任务”表单新增（写入「工作」清单），勾选完成，核对日记写回与已完成历史，
-// 结束后移除合成条目（保留其他内容）。仅在独立测试库 codex-home-qa 内执行；
-// 证据（两张截图）写入 %TEMP%/obsidian-home-verify，运行产物不入库。
+// 结束后移除合成条目（保留其他内容）。用 Run-QaScript.ps1 在指定的独立合成测试库执行；
+// 证据（两张截图）写入运行器提供的库外证据目录。
 (async()=>{
- const expected=(globalThis.qaExpectedVault||'D:/notes/codex-home-qa');
- if(app.vault.adapter.basePath.replaceAll('\\','/')!==expected)throw Error('Refusing non-QA vault');
- const fs=require('fs'),os=require('os');
- const evidence=(os.tmpdir()+'/obsidian-home-verify').replaceAll('\\','/');fs.mkdirSync(evidence,{recursive:true});
+ const expected=globalThis.qaExpectedVault;
+ if(!expected||app.vault.adapter.basePath.replaceAll('\\','/')!==expected)throw Error('Refusing non-QA vault');
+ const evidence=globalThis.qaCaptureRoot;
+ if(!evidence)throw Error('QA evidence path is required');
+ const fs=require('fs');fs.mkdirSync(evidence,{recursive:true});
  const win=require('@electron/remote').getCurrentWindow();const throttled=win.webContents.getBackgroundThrottling();win.webContents.setBackgroundThrottling(false);
  const results=[];const assert=(value,name)=>{if(!value)throw Error(name);results.push(name);};
  const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
