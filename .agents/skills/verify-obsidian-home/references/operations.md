@@ -6,7 +6,7 @@ QA 使用 PowerShell 7.3 或以上版本，通过 `pwsh -NoProfile -File <脚本
 
 `qa/track-lib.ps1` 是本机路径解析入口。CLI 按 `OBSIDIAN_CLI`、常见安装位置、PATH 探测；测试库从本机轨道注册表解析。工作台登记默认位于源码仓库上级的 `.wb-tree/obsidian-home/tracks.json`。不要从主库复制正文或配置。
 
-新机器没有测试库时运行 `qa/Attach-QaVault.ps1 -Name codex-home-qa`。可用 `-Path` 指定库外目录，或 `-ExistingDir` 附加已有合成库；脚本负责注册、受限模式与插件部署。`qa/New-QaVault.ps1 -Name codex-home-qa-2 -Register` 用于第二个独立驱动者。遵守 `AGENTS.md` 的轨道规则。
+从仓库根用 `qa/Attach-QaVault.ps1 -Name codex-home-qa` 准备合成库。用 `-Path` 指定库外目录，或用 `-ExistingDir` 登记已经建立的合成库。需要 Tasks 参与验收时，用 `-TasksPluginPath` 指定 Tasks 的独立构建产物目录。登记后用 `qa/New-Track.ps1 -Slug <轨道名> -QaVault codex-home-qa` 创建带合成库的轨道，并在该工作树运行 [验收步骤](../SKILL.md#执行)。
 
 构建需要 `package.json` 指定的 Node 版本；首次或依赖改变后 `npm ci`。`npm run build` 先类型检查，再拼接样式和打包。部署仅复制 `main.js`、`manifest.json`、`styles.css` 到测试库，并明确重载插件。
 

@@ -7,13 +7,9 @@
 使用 `pwsh` 7.3 或以上版本。先固定验收提交并构建、部署，再运行套件；验收期间不修改该工作树。入口拒绝旧 PowerShell，原生 CLI 参数使用 Standard 模式和 UTF-8。
 
 ```powershell
-# 在插件目录执行，测试库路径从本机注册表解析
-. qa/track-lib.ps1
-$vault = Resolve-QaVaultPath -State (Read-TrackState) -Name codex-home-qa
-& qa/Run-QaSuite.ps1 -VaultName codex-home-qa -VaultPath $vault -Profile full -Track verification
-& qa/Run-QaSuite.ps1 -VaultName codex-home-qa -VaultPath $vault -Profile records -DryRun
-# 单脚本保留独立诊断入口
-& qa/Run-QaScript.ps1 -Script test-workbench-records.js -VaultName codex-home-qa -VaultPath $vault -StrictBuild
+# 沿用验收技能中从当前轨道读取的 $vaultName、$vault 和 $track
+& ./qa/Run-QaSuite.ps1 -VaultName $vaultName -VaultPath $vault -Track $track -Profile records -DryRun
+& ./qa/Run-QaScript.ps1 -Script test-workbench-records.js -VaultName $vaultName -VaultPath $vault -Track $track -StrictBuild
 ```
 
 套件自动分配库外唯一证据目录；也可显式传 `-OutputDirectory`。需要截图比较时选择 `-Profile visual`，会改变窗口尺寸的 capture 要求测试库窗口可见但无需激活。不要为通过前置而抢焦点或取消最小化。
