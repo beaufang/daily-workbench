@@ -44,4 +44,4 @@
 - 模板排除按文件名 `Template` 子串，与 Base 的 `file.basename.contains("Template")` 一致。
 - `状态` 只接受 40 字以内、以字母或数字开头的单行普通文字（允许 ·（）()【】、._+- 与空格）；含冒号、方括号、换行等或超长时拒绝写回，要求到原笔记处理。
 - 新建迭代的目标目录由既有迭代笔记的多数派目录推导（并列取名称靠前），不是设置项；创建后先轮询 `app.metadataCache`（至多 3 秒）等 frontmatter 可读再渲染，索引侧走 `markDirty` 增量扫描。创建目录不在允许范围、同名笔记已存在、名称非法都在模态内报错且不落盘。
-- 测试库 `Work/需求迭代` 有一套常驻演示迭代（7 篇「示例·」笔记，覆盖三态 + 灰度中 + 未设置 + 归档口径「进行中但上线日已过」），由 helper `seed-demo-iterations.js` 幂等写入，供人工查看看板；helper 不进任何套件 profile。需求旅程、`test-requirements-board-ops.js` 与 `capture-iterations.js` 结束时会**整目录删除** `Work/需求迭代`（夹具与演示数据一起清掉），且跑这三类脚本时演示数据若还在，精确成员断言会失败——所以跑前删演示、跑完重跑 helper 恢复：`qa/Run-QaScript.ps1 -Script seed-demo-iterations.js -VaultName codex-home-qa -VaultPath D:/notes/codex-home-qa`。
+- 测试库 `Work/需求迭代` 有一套常驻演示迭代（7 篇「示例·」笔记，覆盖三态 + 灰度中 + 未设置 + 归档口径「进行中但上线日已过」），由 helper `seed-demo-iterations.js` 幂等写入，供人工查看看板；helper 不进任何套件 profile。需求旅程、`test-requirements-board-ops.js` 与 `capture-iterations.js` 结束时会**整目录删除** `Work/需求迭代`（夹具与演示数据一起清掉），且跑这三类脚本时演示数据若还在，精确成员断言会失败——当时的流程是在旧版合成库先清除演示，跑完再用 `seed-demo-iterations.js` 恢复。

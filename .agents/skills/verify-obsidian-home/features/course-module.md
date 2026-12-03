@@ -14,7 +14,7 @@
 
 ## How to get to it (user POV)
 
-- 打开工作台 → 任一屏屏头点「课程」（或顶栏「布局」→「全景」）。数据来自允许范围内带 `course` frontmatter 的笔记；课程所在目录（主库为 `Notes/Learning`）不能在设置的排除目录里。
+- 打开工作台 → 任一屏屏头点「课程」（或顶栏「布局」→「全景」）。数据来自允许范围内带 `course` frontmatter 的笔记；旧版课程所在的合成目录必须在来源允许范围内。
 
 ## Driving it with Obsidian CLI
 

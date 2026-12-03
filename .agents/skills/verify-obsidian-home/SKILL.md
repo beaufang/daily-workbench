@@ -10,22 +10,33 @@ description: 在独立合成测试库中驱动真实 Obsidian，验证 obsidian-
 ## 隔离与窗口
 
 - 在独立 obsidian-home 源码仓库构建，使用该轨道登记的独立合成测试库验收。默认库名为 `codex-home-qa`。
-- 所有命令显式传 `-VaultName` 和 `-VaultPath`。`session-lib.ps1` 在写租约或证据前核对绝对路径，拒绝主检出、其他 Git worktree 及路径别名。CLI 包装再核对实际库路径。
+- 所有命令显式传 `-VaultName` 和 `-VaultPath`。`session-lib.ps1` 在写租约或证据前核对绝对路径，解析路径别名并拒绝 Git 检出及其子目录。CLI 包装再核对实际打开的库。
 - 一个测试库只有一个驱动者。套件整批持有租约，单脚本与部署共用同一租约；不要用 `-NoLease` 抢其他驱动者的锁。
 - 测试库保持后台。打开视图用旅程内的 `qaHome()`。运行器注入窗口守卫并记录违规调用。计划含窗口尺寸或悬停旅程时，测试窗口须可见、未最小化。共享夹具需要工作台内容区超过 920px，同时显示记录与任务两栏。窗口调整与清理见 [环境准备与后台窗口](references/operations.md)。
 - 不读、列举、搜索或导出 `Private/`、`*.mdenc` 与凭据文件。测试只能使用合成正文。
 
 ## 执行
 
-使用 `pwsh` 7.3 或以上版本。验收前固定提交并构建，套件期间工作树保持不变。在被测构建的 worktree 根执行以下命令。使用分配给当前轨道的合成库和轨道名。缺少测试库时先读 [环境准备](references/operations.md#环境准备)。
+使用 `pwsh` 7.3 或以上版本。验收前固定提交并构建，套件期间工作树保持不变。在当前轨道工作树根目录执行以下命令，将 `$track` 换成登记的轨道名。工作树和合成库均由独立仓库的轨道登记核对。缺少测试库或轨道时先读 [环境准备](references/operations.md#环境准备)。
 
 ```powershell
 $plugin = $PWD.Path
-$skill = Join-Path $PWD '.agents/skills/verify-obsidian-home'
+$skill = Join-Path $plugin '.agents/skills/verify-obsidian-home'
 . "$plugin/qa/track-lib.ps1"
-$vaultName = 'codex-home-qa' # 改为当前轨道分配的合成库
+. "$plugin/qa/session-lib.ps1"
 $track = 'verification' # 改为当前轨道名
-$vault = Resolve-QaVaultPath -State (Read-TrackState) -Name $vaultName
+$state = Read-TrackState
+$entry = Get-TrackEntry -State $state -Slug $track
+if ($entry.status -ne 'active' -or -not $entry.qaVault) { throw '该轨道尚未分配合成测试库' }
+if ((Resolve-QaFullPath -Path $entry.path) -ne (Resolve-QaFullPath -Path $plugin)) {
+    throw '请在该轨道的工作树根目录执行'
+}
+$vaultName = $entry.qaVault
+$assignment = Get-QaVaultEntry -State $state -Name $vaultName
+if (-not $assignment.path -or -not (Test-Path -LiteralPath $assignment.path -PathType Container)) {
+    throw '合成测试库未登记或目录不可用'
+}
+$vault = Assert-QaVaultPath -VaultPath $assignment.path
 $evidence = Join-Path (Get-EvidenceRootDefault) ('verify-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
 
 Push-Location $plugin
@@ -60,7 +71,7 @@ New-Item -ItemType Directory -Path $single | Out-Null
 
 - 迭代：`Run-QaScript.ps1` 只重跑失败旅程（秒级到分钟级），修完立即重跑该旅程，不等整批。
 - 汇总：`Run-QaSuite.ps1 -ContinueOnError` 跑完计划内全部旅程后一次性报告所有失败并失败退出，证据与严格模式同构。租约不变：一个测试库仍只有一个驱动者，诊断跑不与其它套件并发。
-- 等待：全套运行后台启动、完成通知回流，等待期间修下一个已知失败；`Start-Sleep` 轮询是禁止项（见 `AGENTS.md` 执行节奏）。
+- 等待套件时查看库外证据或调查失败原因，保持本轮验收的工作树不变。
 - 分工：期望值、夹具、字面拼写这类机械断言修改派给子代理并行处理，主会话只收 diff 与单跑结果；产品行为判断留在主会话。
 
 ## 新增或调整验收

@@ -1,5 +1,5 @@
 # 只读健康检查：确认指定的合成测试库（默认 codex-home-qa）处于可驱动状态。
-# 用法：& '...\doctor.ps1' [-VaultName codex-home-qa-2] [-VaultPath D:/notes/codex-home-qa-2]
+# 在工作树根执行：& ./.agents/skills/verify-obsidian-home/scripts/doctor.ps1 -VaultName $vaultName -VaultPath $vault
 # 多测试库并行时，每个库各跑一次自己的体检。
 # 批量跑旅程前加 -RequireBaseline，要求默认双栏和足够的工作台内容区宽度。
 # 退出码：0 = 可以驱动；1 = 需要按输出处理后重试。本脚本不写入任何状态。
