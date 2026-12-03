@@ -68,6 +68,9 @@ describe('重复任务解析与推进',()=>{
   expect(next?.state).toBe('pending');
   expect(next?.due).toBe('2026-12-08');
   expect(next?.recurrence).toBe('every week');
+  expect(next?.raw).toMatch(/wb:id=[^ ]+ --> 🔁 every week 📅 2026-12-08 ➕ 2026-12-01$/u);
+  expect((await service.snapshot()).byId.get('rec-1')?.raw).toMatch(/wb:id=rec-1 --> 🔁 every week 📅 2026-12-01 ✅ 2026-12-01$/u);
+
   await done.undo();
   expect(files['Daily/2026-12-01.md']).toBe(before);
  });

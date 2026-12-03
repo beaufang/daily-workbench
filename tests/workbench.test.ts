@@ -29,6 +29,24 @@ function fixture(initial:Record<string,string>={}){
 }
 
 describe('关注与详情草稿写回',()=>{
+ it('新增、关注和改状态都把 Tasks 字段留在行尾',async()=>{
+  const f=fixture();
+  const added=await f.service.add('工作',{title:'联查 Tasks #项目',priority:'high',due:'2026-10-20',focused:true,steps:['子任务']});
+  const row=await f.row(added.id);
+  expect(row.raw).toMatch(/wb:focus -->.*wb:id=new-1 --> ➕ 2026-10-14 ⏫ 📅 2026-10-20$/u);
+  expect(row.children[0].raw).toMatch(/wb:id=new-2 --> ➕ 2026-10-14$/u);
+  await f.service.setFocused(row,false);
+  await f.service.setPaused(await f.row(added.id),true);
+  expect((await f.row(added.id)).raw).toMatch(/⏸ 2026-10-14 ➕ 2026-10-14 ⏫ 📅 2026-10-20$/u);
+  await f.service.setCompleted(await f.row(added.id),true);
+  expect((await f.row(added.id)).raw).toMatch(/➕ 2026-10-14 ⏫ 📅 2026-10-20 ✅ 2026-10-14$/u);
+ });
+ it('补 ID 时保留 Tasks 字段和末尾块引用',()=>{
+  const line='- [ ] 手写任务 ⏫ 📅 2026-10-20 ^preserved';
+  const [edit]=missingIdInsertions(root+'### 工作\n'+line+'\n',()=> 'backfill');
+  expect(line.slice(0,edit.ch)+edit.text+line.slice(edit.ch)).toBe('- [ ] 手写任务 <!-- wb:id=backfill --> ⏫ 📅 2026-10-20 ^preserved');
+ });
+
  it('同日跨清单连续新增后，默认排序按创建先后倒序，刷新索引后保持',async()=>{
   const path='Daily/2026-10-14.md';const f=fixture({[path]:root+'### 工作\n'+work('已有工作','old-work')+'### 阅读\n'+work('已有阅读','old-read')});
   const first=await f.service.add('工作',{title:'先添加',steps:['子任务']});f.setNow(new Date('2026-10-14T04:01:00Z'));
@@ -135,12 +153,12 @@ describe('清单化日记与状态契约',()=>{
  it('完成后子任务仍可勾选；只有结构操作被祖先挡住，重开即解锁',async()=>{
   const f=fixture({'Daily/2026-01-01.md':withSteps()});await f.service.setCompleted(await f.row('goal-1'),true);
   await expect(f.service.addSteps(await f.row('step-1'),['实践'])).rejects.toThrow('先重新打开上层的 理解并发');
-  await f.service.setCompleted(await f.row('step-1'),true);expect(f.files['Daily/2026-01-01.md']).toContain('  - [x] 阅读材料 ✅ 2026-10-14');
+  await f.service.setCompleted(await f.row('step-1'),true);expect(f.files['Daily/2026-01-01.md']).toContain('  - [x] 阅读材料 <!-- wb:id=step-1 --> ✅ 2026-10-14');
   await f.service.setCompleted(await f.row('goal-1'),false);await f.service.addSteps(await f.row('goal-1'),['实践']);
   expect((await f.row('goal-1')).children.map(s=>s.state)).toEqual(['done','pending','pending']);expect((await f.row('grand-1')).state).toBe('pending');expect(Object.keys(f.files)).toHaveLength(1);
  });
  it('子任务可取消与重新打开，取消写 [-] 与 ❌',async()=>{
-  const f=fixture({'Daily/2026-01-01.md':withSteps()});await f.service.setAbandoned(await f.row('step-2'),true);expect((await f.row('goal-1')).children.map(s=>s.state)).toEqual(['pending','abandoned']);expect(f.files['Daily/2026-01-01.md']).toContain('- [-] 完成实验 ❌');await f.service.setAbandoned(await f.row('step-2'),false);expect((await f.row('step-2')).state).toBe('pending');
+  const f=fixture({'Daily/2026-01-01.md':withSteps()});await f.service.setAbandoned(await f.row('step-2'),true);expect((await f.row('goal-1')).children.map(s=>s.state)).toEqual(['pending','abandoned']);expect(f.files['Daily/2026-01-01.md']).toContain('- [-] 完成实验 <!-- wb:id=step-2 --> ❌');await f.service.setAbandoned(await f.row('step-2'),false);expect((await f.row('step-2')).state).toBe('pending');
  });
  it('相同标题按 ID 区分，行号变化不影响定位，修改标题后拒绝旧操作',async()=>{
   const path='Daily/2026-10-14.md';const f=fixture({[path]:root+'### 工作\n'+work('同名','one')+work('同名','two')});const one=await f.row('one');f.files[path]='## 记录\n并发内容\n'+f.files[path];await f.service.setCompleted(one,true);expect((await f.row('two')).state).toBe('pending');const two=await f.row('two');f.files[path]=f.files[path].replace('- [ ] 同名','- [ ] 已修改');await expect(f.service.setCompleted(two,true)).rejects.toMatchObject({code:'stale'});expect(f.files[path]).toContain('- [ ] 已修改');
@@ -158,7 +176,7 @@ describe('清单化日记与状态契约',()=>{
   expect((await f.row('grand-1')).problem).toContain('ID 重复');delete f.files[duplicate];f.data.invalidate(duplicate);f.service.dropPath(duplicate);f.visits.length=0;
   const snapshot=await f.service.snapshot();const grand=snapshot.byId.get('grand-1')!;
   expect(grand.problem).toBeUndefined();expect(snapshot.items[0].children[0].children[0]).toBe(grand);expect(f.visits).toEqual([]);
-  await f.service.setCompleted(grand,true);expect(f.files[path]).toContain('- [x] 第一章 ✅');expect(f.visits.some(visit=>visit.startsWith('children:'))).toBe(false);
+  await f.service.setCompleted(grand,true);expect(f.files[path]).toContain('- [x] 第一章 <!-- wb:id=grand-1 --> ✅');expect(f.visits.some(visit=>visit.startsWith('children:'))).toBe(false);
  });
  it('快照拥有独立的节点，byId 与子树引用保持一致',async()=>{
   const path='Daily/2026-10-14.md';const f=fixture({[path]:withSteps()});
@@ -257,21 +275,21 @@ describe('任意层级的状态、字段与结构锁定（D6 矩阵）',()=>{
   await f.service.setAbandoned(await f.row('grand-1'),true);
   await f.service.setAbandoned(await f.row('grand-1'),false);
   await f.service.setCompleted(await f.row('step-2'),true);
-  expect(f.files[path]).toBe(root+'### 学习\n- [x] 理解并发 ✅ 2026-10-14 <!-- wb:id=goal-1 -->\n  - [x] 阅读材料 ✅ 2026-10-14 <!-- wb:id=step-1 -->\n    - [ ] 第一章 <!-- wb:id=grand-1 -->\n  - [x] 完成实验 ✅ 2026-10-14 <!-- wb:id=step-2 -->\n');
+  expect(f.files[path]).toBe(root+'### 学习\n- [x] 理解并发 <!-- wb:id=goal-1 --> ✅ 2026-10-14\n  - [x] 阅读材料 <!-- wb:id=step-1 --> ✅ 2026-10-14\n    - [ ] 第一章 <!-- wb:id=grand-1 -->\n  - [x] 完成实验 <!-- wb:id=step-2 --> ✅ 2026-10-14\n');
  });
  it('祖先已完成仍可编辑字段：第 3 层改名与改期写回自己的缩进行',async()=>{
   const path='Daily/2026-10-14.md';const f=fixture({[path]:withSteps()});
   await f.service.setCompleted(await f.row('goal-1'),true);
   const grand=await f.row('grand-1');
   await f.service.edit(grand,{...f.service.details(grand),title:'第一章（改）',due:'2026-11-01',priority:'high'});
-  expect(f.files[path]).toContain('    - [ ] 第一章（改） ⏫ 📅 2026-11-01 <!-- wb:id=grand-1 -->');
-  expect(f.files[path]).toContain('- [x] 理解并发 ✅ 2026-10-14 <!-- wb:id=goal-1 -->');
+  expect(f.files[path]).toContain('    - [ ] 第一章（改） <!-- wb:id=grand-1 --> ⏫ 📅 2026-11-01');
+  expect(f.files[path]).toContain('- [x] 理解并发 <!-- wb:id=goal-1 --> ✅ 2026-10-14');
  });
  it('自身状态不挡结构：已完成的第 2 层仍可新增子级，新节点插在它自己的子树块末尾',async()=>{
   const path='Daily/2026-10-14.md';const f=fixture({[path]:withSteps()});
   await f.service.setCompleted(await f.row('step-1'),true);
   await f.service.addSteps(await f.row('step-1'),['实践']);
-  expect(f.files[path]).toBe(root+'### 学习\n- [ ] 理解并发 <!-- wb:id=goal-1 -->\n  - [x] 阅读材料 ✅ 2026-10-14 <!-- wb:id=step-1 -->\n    - [ ] 第一章 <!-- wb:id=grand-1 -->\n    - [ ] 实践 ➕ 2026-10-14 <!-- wb:created=2026-10-14T04:00:00.000Z --> <!-- wb:id=new-1 -->\n  - [ ] 完成实验 <!-- wb:id=step-2 -->\n');
+  expect(f.files[path]).toBe(root+'### 学习\n- [ ] 理解并发 <!-- wb:id=goal-1 -->\n  - [x] 阅读材料 <!-- wb:id=step-1 --> ✅ 2026-10-14\n    - [ ] 第一章 <!-- wb:id=grand-1 -->\n    - [ ] 实践 <!-- wb:created=2026-10-14T04:00:00.000Z --> <!-- wb:id=new-1 --> ➕ 2026-10-14\n  - [ ] 完成实验 <!-- wb:id=step-2 -->\n');
   expect((await f.row('step-1')).children.map(r=>r.id)).toEqual(['grand-1','new-1']);expect((await f.row('grand-1')).parentId).toBe('step-1');
  });
  it('结构操作被祖先状态拒绝时统一提示「先重新打开上层的 <名称>」',async()=>{
@@ -298,19 +316,19 @@ describe('任意层级的状态、字段与结构锁定（D6 矩阵）',()=>{
   expect((await f.row('goal')).problem).toBeTruthy();
   await f.service.setCompleted(await f.row('step'),true);
   await f.service.addSteps(await f.row('step'),['孙']);
-  expect(f.files[path]).toBe(root+'### 学习\n- [ ] 目标 📅 2026-02-30 <!-- wb:id=goal -->\n  - [x] 步骤 ✅ 2026-10-14 <!-- wb:id=step -->\n    - [ ] 孙 ➕ 2026-10-14 <!-- wb:created=2026-10-14T04:00:00.000Z --> <!-- wb:id=new-1 -->\n');
+  expect(f.files[path]).toBe(root+'### 学习\n- [ ] 目标 📅 2026-02-30 <!-- wb:id=goal -->\n  - [x] 步骤 <!-- wb:id=step --> ✅ 2026-10-14\n    - [ ] 孙 <!-- wb:created=2026-10-14T04:00:00.000Z --> <!-- wb:id=new-1 --> ➕ 2026-10-14\n');
  });
  it('新增子级插到父的子树块末尾：最后一个子级自带子级时，孙任务不会被误挂到新节点下',async()=>{
   const path='Daily/2026-10-14.md';const f=fixture({[path]:root+'### 工作\n- [ ] 父 <!-- wb:id=p -->\n  - [ ] 甲 <!-- wb:id=c1 -->\n    - [ ] 孙 <!-- wb:id=g1 -->\n'});
   await f.service.addSteps(await f.row('p'),['乙']);
-  expect(f.files[path]).toBe(root+'### 工作\n- [ ] 父 <!-- wb:id=p -->\n  - [ ] 甲 <!-- wb:id=c1 -->\n    - [ ] 孙 <!-- wb:id=g1 -->\n  - [ ] 乙 ➕ 2026-10-14 <!-- wb:created=2026-10-14T04:00:00.000Z --> <!-- wb:id=new-1 -->\n');
+  expect(f.files[path]).toBe(root+'### 工作\n- [ ] 父 <!-- wb:id=p -->\n  - [ ] 甲 <!-- wb:id=c1 -->\n    - [ ] 孙 <!-- wb:id=g1 -->\n  - [ ] 乙 <!-- wb:created=2026-10-14T04:00:00.000Z --> <!-- wb:id=new-1 --> ➕ 2026-10-14\n');
   const parent=await f.row('p');expect(parent.children.map(r=>r.id)).toEqual(['c1','new-1']);
   expect((await f.row('c1')).children.map(r=>r.id)).toEqual(['g1']);expect((await f.row('g1')).parentId).toBe('c1');
  });
  it('添加表单按缩进一次写出三层：每级两个空格',async()=>{
   const path='Daily/2026-10-14.md';const f=fixture();
   await f.service.add('学习',{title:'三层目标',steps:['子任务甲','  孙任务一','  孙任务二','子任务乙']});
-  expect(f.files[path]).toBe(root+'\n### 学习\n- [ ] 三层目标 ➕ 2026-10-14 <!-- wb:created=2026-10-14T04:00:00.000Z --> <!-- wb:id=new-1 -->\n  - [ ] 子任务甲 ➕ 2026-10-14 <!-- wb:created=2026-10-14T04:00:00.000Z --> <!-- wb:id=new-2 -->\n    - [ ] 孙任务一 ➕ 2026-10-14 <!-- wb:created=2026-10-14T04:00:00.000Z --> <!-- wb:id=new-3 -->\n    - [ ] 孙任务二 ➕ 2026-10-14 <!-- wb:created=2026-10-14T04:00:00.000Z --> <!-- wb:id=new-4 -->\n  - [ ] 子任务乙 ➕ 2026-10-14 <!-- wb:created=2026-10-14T04:00:00.000Z --> <!-- wb:id=new-5 -->\n');
+  expect(f.files[path]).toBe(root+'\n### 学习\n- [ ] 三层目标 <!-- wb:created=2026-10-14T04:00:00.000Z --> <!-- wb:id=new-1 --> ➕ 2026-10-14\n  - [ ] 子任务甲 <!-- wb:created=2026-10-14T04:00:00.000Z --> <!-- wb:id=new-2 --> ➕ 2026-10-14\n    - [ ] 孙任务一 <!-- wb:created=2026-10-14T04:00:00.000Z --> <!-- wb:id=new-3 --> ➕ 2026-10-14\n    - [ ] 孙任务二 <!-- wb:created=2026-10-14T04:00:00.000Z --> <!-- wb:id=new-4 --> ➕ 2026-10-14\n  - [ ] 子任务乙 <!-- wb:created=2026-10-14T04:00:00.000Z --> <!-- wb:id=new-5 --> ➕ 2026-10-14\n');
   const goal=await f.row('new-1');expect(goal.title).toBe('三层目标');expect(goal.children.map(r=>r.id)).toEqual(['new-2','new-5']);
   expect((await f.row('new-2')).children.map(r=>r.id)).toEqual(['new-3','new-4']);expect((await f.row('new-3')).depth).toBe(3);
  });
@@ -432,16 +450,16 @@ describe('取消与重开写回契约',()=>{
   const path='Daily/2026-10-14.md';const f=fixture({[path]:root+'### 工作\n- [ ] 评审接口 ⏫ 📅 2026-10-20 <!-- wb:id=work-1 -->\n  > 保留备注\n## 记录\n保留正文\n'});
   await f.service.setAbandoned(await f.row('work-1'),true);
   const row=await f.row('work-1');expect(row.state).toBe('abandoned');expect(row.cancelled).toBe('2026-10-14');expect(row.priority).toBe('high');expect(row.due).toBe('2026-10-20');expect(row.note).toBe('保留备注');
-  expect(f.files[path]).toContain('- [-] 评审接口 ⏫ 📅 2026-10-20 ❌ 2026-10-14 <!-- wb:id=work-1 -->');
+  expect(f.files[path]).toContain('- [-] 评审接口 <!-- wb:id=work-1 --> ⏫ 📅 2026-10-20 ❌ 2026-10-14');
   expect(f.files[path]).toContain('  > 保留备注');expect(f.files[path]).toContain('## 记录\n保留正文');
   await f.service.setAbandoned(await f.row('work-1'),false);
   const reopened=await f.row('work-1');expect(reopened.state).toBe('pending');expect(reopened.cancelled).toBe('');
-  expect(f.files[path]).toContain('- [ ] 评审接口 ⏫ 📅 2026-10-20 <!-- wb:id=work-1 -->');
+  expect(f.files[path]).toContain('- [ ] 评审接口 <!-- wb:id=work-1 --> ⏫ 📅 2026-10-20');
  });
  it('已取消任务可直接完成：清除 ❌ 写 ✅；已完成需先重开再取消',async()=>{
   const path='Daily/2026-10-14.md';const f=fixture({[path]:root+'### 工作\n- [-] 甲 ❌ 2026-10-13 <!-- wb:id=a -->\n- [x] 乙 ✅ 2026-10-13 <!-- wb:id=b -->\n'});
   await f.service.setCompleted(await f.row('a'),true);
-  expect(f.files[path]).toContain('- [x] 甲 ✅ 2026-10-14 <!-- wb:id=a -->');expect(f.files[path]).not.toContain('❌ 2026-10-13 <!-- wb:id=a -->');
+  expect(f.files[path]).toContain('- [x] 甲 <!-- wb:id=a --> ✅ 2026-10-14');expect(f.files[path]).not.toContain('<!-- wb:id=a --> ❌ 2026-10-13');
   await expect(f.service.setAbandoned(await f.row('a'),true)).rejects.toThrow('重新打开');
   await expect(f.service.setAbandoned(await f.row('b'),true)).rejects.toThrow('重新打开');
   await expect(f.service.setAbandoned(await f.row('b'),false)).rejects.toThrow();
@@ -479,16 +497,16 @@ describe('暂停与恢复写回契约',()=>{
   const path='Daily/2026-10-14.md';const f=fixture({[path]:root+'### 工作\n- [ ] 评审接口 ⏫ 📅 2026-10-20 <!-- wb:id=work-1 -->\n  > 保留备注\n## 记录\n保留正文\n'});
   await f.service.setPaused(await f.row('work-1'),true);
   const row=await f.row('work-1');expect(row.state).toBe('paused');expect(row.paused).toBe('2026-10-14');expect(row.priority).toBe('high');expect(row.due).toBe('2026-10-20');expect(row.note).toBe('保留备注');
-  expect(f.files[path]).toContain('- [=] 评审接口 ⏫ 📅 2026-10-20 ⏸ 2026-10-14 <!-- wb:id=work-1 -->');
+  expect(f.files[path]).toContain('- [=] 评审接口 <!-- wb:id=work-1 --> ⏸ 2026-10-14 ⏫ 📅 2026-10-20');
   expect(f.files[path]).toContain('  > 保留备注');expect(f.files[path]).toContain('## 记录\n保留正文');
   await f.service.setPaused(await f.row('work-1'),false);
   const resumed=await f.row('work-1');expect(resumed.state).toBe('pending');expect(resumed.paused).toBe('');
-  expect(f.files[path]).toContain('- [ ] 评审接口 ⏫ 📅 2026-10-20 <!-- wb:id=work-1 -->');
+  expect(f.files[path]).toContain('- [ ] 评审接口 <!-- wb:id=work-1 --> ⏫ 📅 2026-10-20');
  });
  it('已暂停任务可直接完成：清除 ⏸ 写 ✅；取消仍需先恢复',async()=>{
   const path='Daily/2026-10-14.md';const f=fixture({[path]:root+'### 工作\n- [=] 甲 ⏸ 2026-10-13 <!-- wb:id=a -->\n- [=] 乙 ⏸ 2026-10-13 <!-- wb:id=b -->\n'});
   await f.service.setCompleted(await f.row('a'),true);
-  expect(f.files[path]).toContain('- [x] 甲 ✅ 2026-10-14 <!-- wb:id=a -->');expect(f.files[path]).not.toContain('⏸ 2026-10-13 <!-- wb:id=a -->');
+  expect(f.files[path]).toContain('- [x] 甲 <!-- wb:id=a --> ✅ 2026-10-14');expect(f.files[path]).not.toContain('<!-- wb:id=a --> ⏸ 2026-10-13');
   await expect(f.service.setAbandoned(await f.row('b'),true)).rejects.toThrow('已暂停的任务需先恢复，再取消');
  });
  it('暂停守卫：仅未完成任务可暂停，取消已暂停任务需先恢复',async()=>{
@@ -499,12 +517,12 @@ describe('暂停与恢复写回契约',()=>{
   await expect(f.service.setPaused(await f.row('d'),false)).rejects.toThrow();
   await expect(f.service.setAbandoned(await f.row('a'),true)).rejects.toThrow('已暂停的任务需先恢复，再取消');
   await f.service.setPaused(await f.row('a'),false);await f.service.setAbandoned(await f.row('a'),true);
-  expect(f.files['Daily/2026-10-14.md']).toContain('- [-] 已暂停 ❌');
+  expect(f.files['Daily/2026-10-14.md']).toContain('- [-] 已暂停 <!-- wb:id=a --> ❌');
  });
  it('详情保存可把子任务置为暂停，写 [=] 与 ⏸；恢复子任务写回 [ ]',async()=>{
   const path='Daily/2026-10-14.md';const f=fixture({[path]:withSteps()});const row=await f.row('goal-1');
   await f.service.saveDetail(row,{...f.service.details(row),list:row.list,children:[{id:'step-1',state:'pending'},{id:'step-2',state:'paused'}]});
-  expect(f.files[path]).toContain('  - [=] 完成实验 ⏸ 2026-10-14');expect((await f.row('step-2')).state).toBe('paused');
+  expect(f.files[path]).toContain('  - [=] 完成实验 <!-- wb:id=step-2 --> ⏸ 2026-10-14');expect((await f.row('step-2')).state).toBe('paused');
   await f.service.saveDetail(await f.row('goal-1'),{...f.service.details(row),list:row.list,children:[{id:'step-1',state:'pending'},{id:'step-2',state:'pending'}]});
   expect(f.files[path]).toContain('  - [ ] 完成实验 ');expect((await f.row('step-2')).state).toBe('pending');
  });
@@ -574,11 +592,11 @@ describe('进行中状态 [/] 与看板阶段写回',()=>{
   expect(row.state).toBe('doing');
   expect((await f.row('sub-1')).blockedBy).toBeUndefined();
   const toDone=await f.service.setStage(row,'done');
-  expect(f.files[path]).toContain('- [x] 推进工作台改版 ⏫ 📅 2026-10-20 ✅ 2026-10-14 <!-- wb:id=doing-1 -->');
+  expect(f.files[path]).toContain('- [x] 推进工作台改版 <!-- wb:id=doing-1 --> ⏫ 📅 2026-10-20 ✅ 2026-10-14');
   await toDone.undo();
   expect((await f.row('doing-1')).state).toBe('doing');
   const toPending=await f.service.setDoing(await f.row('doing-1'),false);
-  expect(f.files[path]).toContain('- [ ] 推进工作台改版 ⏫ 📅 2026-10-20 <!-- wb:id=doing-1 -->');
+  expect(f.files[path]).toContain('- [ ] 推进工作台改版 <!-- wb:id=doing-1 --> ⏫ 📅 2026-10-20');
   await toPending.undo();
   expect((await f.row('doing-1')).state).toBe('doing');
  });
@@ -602,7 +620,7 @@ describe('进行中状态 [/] 与看板阶段写回',()=>{
   expect(f.visits.filter(v=>v==='process:'+path)).toHaveLength(1);
   const updated=await f.row('post-1');
   expect(updated).toMatchObject({state:'pending',due:'2026-10-15',focused:false,priority:'high',note:'保留备注'});
-  expect(f.files[path]).toContain('- [ ] 收口方案 ⏫ 📅 2026-10-15 <!-- wb:id=post-1 -->');
+  expect(f.files[path]).toContain('- [ ] 收口方案 <!-- wb:id=post-1 --> ⏫ 📅 2026-10-15');
   expect(f.files[path]).not.toContain('wb:focus');
   await token.undo();
   expect(f.files[path]).toBe(original);
