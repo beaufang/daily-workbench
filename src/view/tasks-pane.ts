@@ -27,6 +27,7 @@ import { DeleteModal, ProposalModal } from './modals/confirm';
 import { DetailModal } from './modals/task-detail';
 import { AddModal, type TaskDraft } from './modals/task-add';
 import { GoalNameModal } from './modals/goal-name';
+import { GoalFolderPickerModal } from './modals/pickers';
 import type { ViewSession } from './session';
 import type { FlashTone } from './flash';
 import { attachLinkSuggest, attachLinkTitlePaste, attachTaskFormatKeys, canHostChildren, openSource, showMoveMenu, showTaskDueMenu, showTaskPriorityMenu, structureReason } from './task-parts';
@@ -172,13 +173,13 @@ export class TasksPane {
   this.detail?.dispose();this.detail=undefined;this.clearSourceSession();
   this.goalSelection=next;this.goalSource=this.plugin.goalTasks(next);
  }
- private selectGoal(goal?:string,archived=this.archivedGoals){
+ private selectGoal(goal?:string,archived=this.archivedGoals,focus=goal?'goal-back':'long-term-goals'){
   if(this.session.batchBusy||this.session.quickAdding||this.session.busy.size)return;
   const apply=()=>{
    this.goalsOpen=true;this.goalSelection=goal;this.archivedGoals=archived;
    this.activeGoal=undefined;this.goalSource=goal?this.plugin.goalTasks(goal):undefined;
    this.clearSourceSession();
-   this.session.pendingFocus=goal?'goal-back':'long-term-goals';
+   this.session.pendingFocus=focus;
    void this.shell.render();
   };
   if(this.detail)this.detail.requestClose(apply);else apply();
@@ -186,8 +187,10 @@ export class TasksPane {
  private async setGoalStatus(goal:LongTermGoal,status:GoalStatus){
   const apply=async()=>{
    await this.plugin.goals.setStatus(goal,status);
-   this.archivedGoals=status!=='active';
+   if(this.goalSelection===goal.path)this.archivedGoals=status!=='active';
+   else if(!this.goalSelection)this.session.pendingFocus=this.archivedGoals?'goals-active':'goals-archive';
    this.dropSelection();
+   this.shell.notify(status==='active'?'已重新开启目标':status==='completed'?'已完成目标':'已废弃目标');
    void this.shell.render();
   };
   if(this.detail)this.detail.requestClose(()=>void apply().catch(error=>this.shell.notify(errorText(error),'error')));
@@ -196,17 +199,26 @@ export class TasksPane {
  private renderGoalList(panel:HTMLElement,goals:LongTermGoal[],error:string){
   const folder=this.plugin.goals.folder;
   if(error){recoveryNotice(panel,error,{retry:()=>this.shell.render(),settings:()=>this.plugin.openSettings()});return;}
-  if(!folder||!this.plugin.data.allowed(folder)){
-   const empty=node('div',panel,'wb-empty');node('p',empty,'','请先在设置中指定长期目标目录。');
-   button(empty,'打开设置',()=>this.plugin.openSettings(),'wb-text-button');return;
+  const chooseFolder=()=>void new GoalFolderPickerModal(this.plugin,path=>{
+   void this.plugin.setGoalFolder(path).catch(error=>this.shell.notify(errorText(error),'error'));
+  }).load();
+  if(!this.plugin.data.allowed(folder)){
+   const empty=node('div',panel,'wb-empty');node('p',empty,'','当前目标目录不可用。');
+   const choose=button(empty,'选择目录',chooseFolder,'wb-primary');choose.dataset.wbFocus='goal-folder';
+   choose.setAttribute('aria-haspopup','dialog');
+   return;
   }
   const tools=node('div',panel,'wb-goal-heading');
   node('h3',tools,'',this.archivedGoals?'归档目标':'长期目标');
   const actions=node('div',tools,'wb-goal-actions');
+  const choose=button(actions,'',chooseFolder,'wb-icon-button');
+  icon(choose,'folder-open');choose.dataset.wbFocus='goal-folder';
+  choose.setAttribute('aria-label','选择目标目录');setTooltip(choose,'选择目标目录');
+  choose.setAttribute('aria-haspopup','dialog');
   const archive=button(actions,this.archivedGoals?'进行中':'归档',()=>this.selectGoal(undefined,!this.archivedGoals),'wb-pill-trigger');
   archive.dataset.wbFocus=this.archivedGoals?'goals-active':'goals-archive';
   const create=button(actions,'新建目标',()=>new GoalNameModal(this.plugin.app,async title=>{
-   this.selectGoal(await this.plugin.goals.create(title),false);
+   this.selectGoal(await this.plugin.goals.create(title),false,'quick-add');
   }).open(),'wb-primary');
   create.dataset.wbFocus='goal-create';
   const rows=goals.filter(goal=>this.archivedGoals?goal.status==='completed'||goal.status==='abandoned':goal.status==='active'||goal.status==='invalid');
@@ -214,12 +226,13 @@ export class TasksPane {
   if(!rows.length){node('p',panel,'wb-empty',this.archivedGoals?'暂无归档目标。':'暂无进行中的目标。');return;}
   const list=node('ul',panel,'wb-goal-list');
   for(const goal of rows){
-   const row=node('li',list);
+   const row=node('li',list,'wb-goal-row');
    const pick=button(row,'',()=>this.selectGoal(goal.path),'wb-goal-pick');
    pick.dataset.wbGoalPath=goal.path;
    node('span',pick,'wb-goal-title',goal.title);
    const state=goal.status==='active'?goal.pending+' 项待办':goal.status==='invalid'?'状态无效':(goal.status==='completed'?'已完成':'已废弃')+(goal.closedOn?' · '+goal.closedOn:'');
    node('span',pick,'wb-goal-count',state);
+   this.renderGoalMenu(row,goal,true);
   }
  }
  private renderGoalHeading(panel:HTMLElement,goal:LongTermGoal){
@@ -233,16 +246,24 @@ export class TasksPane {
   head.dataset.wbGoalStatus=goal.status;
   const actions=node('div',head,'wb-goal-actions');
   if(this.goalReadOnly)node('span',actions,'wb-goal-count',goal.status==='invalid'?'状态无效':goal.status==='completed'?'已完成':'已废弃');
-  const menu=button(actions,'',()=>{
+  this.renderGoalMenu(actions,goal);
+ }
+ private renderGoalMenu(parent:HTMLElement,goal:LongTermGoal,inList=false){
+  const menu=button(parent,'',()=>{
+   const change=(status:GoalStatus)=>void this.setGoalStatus(goal,status).catch(error=>this.shell.notify(errorText(error),'error'));
    const items=new Menu();
    items.addItem(item=>item.setTitle('打开原笔记').setIcon('file-text').onClick(()=>this.plugin.openTarget({kind:'note',path:goal.path})));
    if(goal.status==='active'){
-    items.addItem(item=>item.setTitle('完成目标').setIcon('check').onClick(()=>void this.setGoalStatus(goal,'completed').catch(error=>this.shell.notify(errorText(error),'error'))));
-    items.addItem(item=>item.setTitle('废弃目标').setIcon('archive').onClick(()=>void this.setGoalStatus(goal,'abandoned').catch(error=>this.shell.notify(errorText(error),'error'))));
-   }else if(goal.status!=='invalid')items.addItem(item=>item.setTitle('重新开启目标').setIcon('rotate-ccw').onClick(()=>void this.setGoalStatus(goal,'active').catch(error=>this.shell.notify(errorText(error),'error'))));
+    items.addItem(item=>item.setTitle('完成目标').setIcon('check').onClick(()=>change('completed')));
+    items.addItem(item=>item.setTitle('废弃目标').setIcon('archive').onClick(()=>change('abandoned')));
+   }else if(goal.status!=='invalid')items.addItem(item=>item.setTitle('重新开启目标').setIcon('rotate-ccw').onClick(()=>change('active')));
    showMenuAt(menu,items);
   },'wb-icon-button');
-  icon(menu,'ellipsis');menu.dataset.wbFocus='goal-menu';menu.setAttribute('aria-label','目标操作');menu.setAttribute('aria-haspopup','menu');
+  icon(menu,'ellipsis');
+  menu.dataset.wbFocus=inList?'goal-menu-'+encodeURIComponent(goal.path):'goal-menu';
+  const label=inList?goal.title+'的目标操作':'目标操作';
+  menu.setAttribute('aria-label',label);setTooltip(menu,label);
+  menu.setAttribute('aria-haspopup','menu');
  }
  private clearDetailScope(){if(this.detailScope){this.plugin.app.keymap.popScope(this.detailScope);this.detailScope=undefined;}}
  dispose(){

@@ -7,6 +7,7 @@ import type { GoalTaskFile } from './service';
 import { walk } from './tree';
 
 const GOAL_TYPE='long-term-goal';
+export const DEFAULT_GOAL_FOLDER='Notes/长期目标';
 export type GoalStatus='active'|'completed'|'abandoned';
 export interface LongTermGoal {
  path:string;
@@ -32,10 +33,10 @@ function goalTitle(input:string){
 }
 export class LongTermGoals {
  constructor(private readonly data:HomeDataService,private readonly yaml:YamlCodec,private readonly isDaily:(path:string)=>boolean){}
- get folder(){return this.data.settings.longTermGoalsFolder;}
+ get folder(){return this.data.settings.longTermGoalsFolder||DEFAULT_GOAL_FOLDER;}
  owns(path:string){
   const normalized=normalizePath(path);
-  return !!(normalized&&this.folder&&normalized.startsWith(this.folder+'/')&&/\.md$/i.test(normalized)
+  return !!(normalized&&normalized.startsWith(this.folder+'/')&&/\.md$/i.test(normalized)
    &&this.data.allowed(normalized)&&!this.isDaily(normalized));
  }
  private header(text:string):GoalHeader|null{
@@ -63,7 +64,7 @@ export class LongTermGoals {
  }
  async list():Promise<LongTermGoal[]>{
   const folder=this.folder;
-  if(!folder||!this.data.allowed(folder))return [];
+  if(!this.data.allowed(folder))return [];
   const files=await this.data.list(folder);
   const goals:LongTermGoal[]=[];
   for(const file of files){
@@ -86,7 +87,7 @@ export class LongTermGoals {
   const title=goalTitle(input);
   const folder=this.folder;
   const path=folder+'/'+title+'.md';
-  if(!this.owns(path))throw Error('请先在设置中指定可用的长期目标目录');
+  if(!this.owns(path))throw Error('当前目标目录不可用，请选择其他目录');
   const parts=folder.split('/');
   for(let i=0;i<parts.length;i++){
    if(!this.owns(path))throw new SourceError('forbidden');

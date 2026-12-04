@@ -30,16 +30,17 @@ export class HomeDataService {
   this.listed={key,revision,promise};
   try{return [...await promise];}catch(error){if(this.listed?.promise===promise)this.listed=undefined;throw error;}
  }
- private async walk(roots:string[]):Promise<StoreEntry[]> {
+ async folders():Promise<string[]>{return (await this.walk([''],true)).map(entry=>entry.path);}
+ private async walk(roots:string[],foldersOnly=false):Promise<StoreEntry[]> {
   const found=new Map<string,StoreEntry>(); const visited=new Set<string>();
   const step=async(input:string)=>{const path=normalizePath(input);if(!path||!this.allowed(path)||visited.has(path))return;visited.add(path);
    const entry=await this.store.stat(path);if(!entry||!this.allowed(path))return;
-   if(entry.folder){const children=await this.store.children(path);if(!this.allowed(path))return;for(const child of children){const p=normalizePath(child.path);if(p&&within(p,path)&&p!==path&&this.allowed(p))await step(p);}}
-   else if(/\.(md|base)$/i.test(path))found.set(path,{...entry,path});
+   if(entry.folder){if(foldersOnly)found.set(path,{...entry,path});const children=await this.store.children(path);if(!this.allowed(path))return;for(const child of children){if(foldersOnly&&!child.folder)continue;const p=normalizePath(child.path);if(p&&within(p,path)&&p!==path&&this.allowed(p))await step(p);}}
+   else if(!foldersOnly&&/\.(md|base)$/i.test(path))found.set(path,{...entry,path});
   };
   try{
    for(const root of roots){
-    if(!root){const children=await this.store.children('');for(const child of children){const p=normalizePath(child.path);if(p&&this.allowed(p))await step(p);}continue;}
+    if(!root){const children=await this.store.children('');for(const child of children){if(foldersOnly&&!child.folder)continue;const p=normalizePath(child.path);if(p&&this.allowed(p))await step(p);}continue;}
     await step(root);
    }
   }catch{throw new SourceError();}return [...found.values()].filter(x=>this.allowed(x.path)).sort((a,b)=>a.path.localeCompare(b.path));

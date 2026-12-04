@@ -25,7 +25,7 @@ import type { RecordSelection } from './view/record-input';
 import { RecordDrag } from './view/record-drag';
 import { recordEditState } from './record-edit-state';
 import { WorkbenchAgentGateway, type WorkbenchAgentApi } from './agent-gateway';
-import { LongTermGoals } from './workbench/long-term-goals';
+import { DEFAULT_GOAL_FOLDER, LongTermGoals } from './workbench/long-term-goals';
 
 const FOLLOW_OBSIDIAN_THEME='wb-follow-obsidian';
 
@@ -144,6 +144,15 @@ export default class HomePlugin extends Plugin implements FeatureHost {
   await this.openHome();
   (await this.agentHome()).openLongTermGoals();
  }
+ async setGoalFolder(path:string){
+  const folder=normalizePath(path);
+  if(!folder||!this.data.allowed(folder))throw Error('请选择可用的库内文件夹');
+  const entry=await this.data.stat(folder);
+  const available=entry?entry.folder:folder===DEFAULT_GOAL_FOLDER;
+  if(!available)throw Error('这个文件夹已不可用，请重新选择');
+  await this.persistSettings(false,{longTermGoalsFolder:folder===DEFAULT_GOAL_FOLDER?'':folder});
+  this.refresh();
+ }
  goalTasks(path:string){return new WorkbenchService(this.data,this.capture,this.workbench.environment,this.goals.taskFile(path));}
  private async agentHome(){
   let leaf=this.app.workspace.getLeavesOfType(HOME_VIEW)[0];
@@ -222,21 +231,23 @@ export default class HomePlugin extends Plugin implements FeatureHost {
  private persistHistory(){const snapshot=structuredClone(this.settings.history);const write=this.historyWriteTail.catch(()=>{}).then(()=>this.app.vault.adapter.write(this.historyFile(),JSON.stringify(snapshot)));this.historyWriteTail=write;return write;}
  private viewStateFile(){return this.app.vault.configDir+'/plugins/'+this.manifest.id+'/view-state.json';}
  private async readViewState(){try{const file=this.viewStateFile();if(!await this.app.vault.adapter.exists(file))return null;return JSON.parse(await this.app.vault.adapter.read(file));}catch{return null;}}
- private persistSettings(cleanupOnly=false,theme?:WorkbenchTheme){
+ private persistSettings(cleanupOnly=false,overrides:Partial<Pick<HomeSettings,'theme'|'longTermGoalsFolder'>>={}){
   const snapshot=sharedSettingsSnapshot(this.settings);
   const write=this.settingsWriteTail.catch(()=>{}).then(async()=>{
    const pending=this.pendingLegacyViews;
    if(cleanupOnly&&pending!=='copied')return;
    const data=pending==='copied'?snapshot:{...snapshot,...pending};
-   data.theme=theme??this.settings.theme;
+   data.theme=overrides.theme??this.settings.theme;
+   data.longTermGoalsFolder=overrides.longTermGoalsFolder??this.settings.longTermGoalsFolder;
    await this.saveData(data);
-   if(theme!==undefined){this.settings.theme=theme;this.syncTheme();}
+   if(overrides.theme!==undefined){this.settings.theme=overrides.theme;this.syncTheme();}
+   if(overrides.longTermGoalsFolder!==undefined)this.settings.longTermGoalsFolder=overrides.longTermGoalsFolder;
    if(pending==='copied')this.pendingLegacyViews=null;
   });
   this.settingsWriteTail=write;
   return write;
  }
- setTheme(theme:WorkbenchTheme){return this.persistSettings(false,theme);}
+ setTheme(theme:WorkbenchTheme){return this.persistSettings(false,{theme});}
  async save(){const policyChanged=this.data.updateSettings(this.settings);const nextIndex=this.currentIndexFingerprint();const indexChanged=nextIndex!==this.indexFingerprint;if(policyChanged||indexChanged){this.indexFingerprint=nextIndex;this.workbench.resetIndex();this.records.resetIndex();}await this.persistSettings();void this.persistHistory();this.refresh();}
  onunload(){this.recordDrag?.end();this.app.workspace.detachLeavesOfType(RECORD_SIDEBAR_VIEW);this.app.workspace.detachLeavesOfType(RECORD_EDITOR_VIEW);}
  async savePrefs(){

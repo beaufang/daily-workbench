@@ -16,7 +16,7 @@
  const disk=async()=>JSON.parse(await app.vault.adapter.read('.obsidian/plugins/obsidian-home/data.json'));
  const message=()=>root().querySelector('.wb-settings-feedback').textContent;
  try{
-  app.setting.close();p.settings.recordLinks=[];p.settings.policy.excludePaths=['Notes/qa-excluded.md'];await p.save();
+  app.setting.close();p.settings.recordLinks=[];p.settings.longTermGoalsFolder='';p.settings.policy.excludePaths=['Notes/qa-excluded.md'];await p.save();
   await open('general');
   await tabTo('access');
   await tabTo('general');
@@ -24,6 +24,17 @@
   assert([...root().querySelectorAll('.wb-settings-tab')].map(el=>el.textContent).join('/')==='常规/清单/记录双链/排除目录/帮助','设置按使用任务分为五个页签');
   assert(control('tab-general').getAttribute('aria-selected')==='true','默认停在常规页签');
   assert(!!control('startup')&&!!control('daily-settings'),'常规页签承载启动与日记来源');
+  const folderSetting=()=>control('long-term-goals-folder')?.closest('.setting-item');
+  assert(control('long-term-goals-folder').tagName==='BUTTON'&&folderSetting().textContent.includes('Notes/长期目标'),'目标设置展示默认目录和选择按钮');
+  await click('long-term-goals-folder');
+  const folderPrompt=()=>[root()?.ownerDocument,document].map(doc=>doc?.querySelector('.prompt:has(input[placeholder="搜索目标文件夹"])')).find(Boolean);
+  await wait(()=>folderPrompt()?.querySelector('.suggestion-item'),'打开目录选择');
+  const folderChoices=()=>[...folderPrompt().querySelectorAll('.suggestion-item')];
+  assert(folderChoices().some(item=>item.textContent.trim()==='Notes/长期目标')&&!folderChoices().some(item=>/^Private(?:\/|$)/i.test(item.textContent.trim())),'目录候选包含默认位置并排除私密范围');
+  folderChoices().find(item=>item.textContent.trim()==='Notes/Workbench')?.click();
+  await wait(()=>p.settings.longTermGoalsFolder==='Notes/Workbench','选择已有目录');
+  await settled();
+  assert((await disk()).longTermGoalsFolder==='Notes/Workbench'&&folderSetting().textContent.includes('Notes/Workbench'),'设定目录落盘并回显');
   const legacyLanguageOptions=['自动（跟随 Obsidian）','中文','English'];
   const generalOptions=[...root().querySelectorAll('option')].map(option=>option.textContent.trim());
   assert(!control('locale')&&!root().textContent.includes('界面语言')&&!root().textContent.includes('手动指定中文或英文')&&!generalOptions.some(option=>legacyLanguageOptions.includes(option)),'常规页移除独立语言选项和旧文案');

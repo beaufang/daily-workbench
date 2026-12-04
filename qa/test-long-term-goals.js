@@ -1,7 +1,7 @@
 (async()=>{
  const qa=eval(require('fs').readFileSync(globalThis.qaScriptRoot+'/evolution-qa.js','utf8'));
  const {plugin,assert,results,read,wait,click,home,type,key,menu}=qa;
- const directory='QA-Long-Term-Goals';
+ const directory='Notes/长期目标';
  const goal=directory+'/副业验证.md';
  const ordinary=directory+'/普通笔记.md';
  const baseline={folder:plugin.settings.longTermGoalsFolder,vaultTasks:structuredClone(plugin.settings.vaultTasks)};
@@ -36,13 +36,14 @@
  };
  if(app.vault.getAbstractFileByPath(directory))throw Error('目标测试目录已占用');
  try{
-  plugin.settings.longTermGoalsFolder=directory;
+  plugin.settings.longTermGoalsFolder='';
   plugin.settings.vaultTasks={enabled:true,folders:[directory]};
   await plugin.save();
   view=await home();
   const leafCount=app.workspace.getLeavesOfType('obsidian-home').length;
   await act('long-term-goals');
   await wait(()=>control('goal-create'),'目标列表');
+  assert(!app.vault.getAbstractFileByPath(directory)&&!control('goal-create').disabled,'未配置目录时可直接新建目标');
   assert(control('smart-all').nextElementSibling===control('long-term-goals'),'目标排在全部任务右侧');
   assert(control('long-term-goals').getAttribute('aria-selected')==='true','任务栏内显示选中的目标范围');
   assert(root().querySelector('.wb-col-records'),'目标范围沿用工作台双栏');
@@ -51,6 +52,7 @@
   type(form.querySelector('input'),'副业验证');
   await click(()=>form.querySelector('button[type="submit"]'),'提交新目标');
   await wait(()=>status()==='active','打开新建目标');
+  await wait(()=>control('quick-add')?.ownerDocument.activeElement===control('quick-add'),'新建后聚焦任务录入');
   const initial=await read(goal);
   assert(initial.includes('type: long-term-goal')&&initial.includes('status: active'),'独立目标笔记写入属性');
   assert(/^created: ['"]?\d{4}-\d{2}-\d{2}/m.test(initial),'目标笔记写入创建日期');
@@ -129,8 +131,17 @@
   await wait(()=>control('goals-archive'),'切换到进行中列表');
   assert(!goalLink(),'废弃目标从进行中移出');
   await act('goals-archive');
-  await click(goalLink,'打开归档目标');
-  await changeStatus('重新开启目标','active');
+  await click(()=>goalLink()?.parentElement.querySelector('[aria-label="副业验证的目标操作"]'),'打开列表里的目标操作');
+  await menu('重新开启目标');
+  await wait(()=>!goalLink()&&control('goals-active'),'重新开启后留在归档列表');
+  await wait(()=>control('goals-active')?.ownerDocument.activeElement===control('goals-active'),'来源行移出后焦点回到进行中入口');
+  const reopened=await read(goal);
+  assert(reopened.includes('status: active')&&!/^closed_on:/m.test(reopened),'在列表重新开启目标并清除关闭日期');
+  await act('goals-active');
+  await wait(goalLink,'重新开启的目标返回进行中列表');
+  await capture('goal-list-actions');
+  await click(goalLink,'打开重新开启的目标');
+  await wait(()=>status()==='active','查看重新开启的目标');
 
   await app.vault.create(ordinary,'- [ ] 普通笔记复选框\n');
   await act('smart-focus');
@@ -151,7 +162,7 @@
   await changeStatus('完成目标','completed');
   await app.plugins.disablePlugin('obsidian-home');
   await app.plugins.enablePlugin('obsidian-home');
-  assert(app.plugins.plugins['obsidian-home'].settings.longTermGoalsFolder===directory,'重载后恢复目标目录');
+  assert(app.plugins.plugins['obsidian-home'].goals.folder===directory,'重载后继续使用默认目标目录');
   view=await home();
   app.commands.executeCommandById('obsidian-home:long-term-goals');
   await act('goals-archive');await click(goalLink,'重载后从原笔记打开归档目标');

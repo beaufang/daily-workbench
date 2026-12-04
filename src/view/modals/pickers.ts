@@ -1,6 +1,7 @@
 import { FuzzySuggestModal, Modal, Notice, type App } from 'obsidian';
 import type HomePlugin from '../../main';
 import type { StoreEntry } from '../../source';
+import { DEFAULT_GOAL_FOLDER } from '../../workbench/long-term-goals';
 import { button, node } from '../dom';
 export class NotePickerModal extends FuzzySuggestModal<StoreEntry>{
  private items:StoreEntry[]=[];
@@ -11,6 +12,25 @@ export class NotePickerModal extends FuzzySuggestModal<StoreEntry>{
  getItems(){return this.items;}
  getItemText(entry:StoreEntry){return entry.path.replace(/\.md$/i,'');}
  onChooseItem(entry:StoreEntry){this.pick(entry.path.replace(/\.md$/i,''));}
+}
+
+export class GoalFolderPickerModal extends FuzzySuggestModal<string>{
+ private folders:string[]=[];
+ constructor(readonly plugin:HomePlugin,readonly pick:(folder:string)=>void){super(plugin.app);}
+ async load(){
+  try{
+   const folders=await this.plugin.data.folders();
+   const entry=this.plugin.data.allowed(DEFAULT_GOAL_FOLDER)?await this.plugin.data.stat(DEFAULT_GOAL_FOLDER):undefined;
+   this.folders=entry===null||entry?.folder?[DEFAULT_GOAL_FOLDER,...folders.filter(path=>path!==DEFAULT_GOAL_FOLDER)]:folders;
+  }catch{new Notice('暂时无法读取库内文件夹，请稍后重试');return;}
+  if(!this.getItems().length){new Notice('暂无可用文件夹，请在库内新建文件夹或检查排除目录');return;}
+  this.setPlaceholder('搜索目标文件夹');
+  this.setInstructions([{command:'↵',purpose:'查看所选目录中的目标'},{command:'Esc',purpose:'取消'}]);
+  this.open();
+ }
+ getItems(){return this.folders.filter(path=>this.plugin.data.allowed(path));}
+ getItemText(path:string){return path;}
+ onChooseItem(path:string){this.pick(path);}
 }
 
 export class DueDateModal extends Modal {

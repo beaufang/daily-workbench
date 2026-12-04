@@ -8,6 +8,7 @@ import { normalizePath } from './source';
 import { normalizeFolderList, normalizeSectionHeading } from './settings';
 import { SHORTCUT_GROUPS, renderShortcutList } from './shortcut-help';
 import { ringStep } from './view/dom';
+import { GoalFolderPickerModal } from './view/modals/pickers';
 import { renderRecordLinkSettings } from './record-link-settings';
 
 function chip(text:string){const el=document.createElement('span');el.className='wb-chip';el.textContent=text;return el;}
@@ -155,6 +156,16 @@ export function renderHomeSettings(el:HTMLElement,p:HomePlugin,redisplay:()=>voi
     });
    });
 
+   new Setting(common).setName('长期目标目录')
+    .setDesc(p.data.allowed(p.goals.folder)?p.goals.folder:'当前目录不可用')
+    .addButton(choice=>{
+     settingsKey(choice.buttonEl,'long-term-goals-folder','选择长期目标目录');
+     choice.buttonEl.setAttribute('aria-haspopup','dialog');
+     choice.setButtonText('选择目录').onClick(()=>void new GoalFolderPickerModal(p,folder=>{
+      void editor.save(()=>p.setGoalFolder(folder),'long-term-goals-folder');
+     }).load());
+    });
+
    section(parent,'日记来源与章节');
    const dailyGroup=rows(parent);
    new Setting(dailyGroup).setName('日记来源与模板').setDesc(dailyDescription(p,editor)).addButton(x=>{settingsKey(x.buttonEl,'daily-settings');x.setButtonText('打开日记设置').onClick(()=>openSettings(p.app,'daily-notes'));});
@@ -221,24 +232,6 @@ export function renderHomeSettings(el:HTMLElement,p:HomePlugin,redisplay:()=>voi
      const next=normalizeFolderList(area.getValue().split(/\r?\n/));
      if(JSON.stringify(next)===JSON.stringify(p.settings.reviewVaultFolders))return;
      void editor.commit(()=>{const before=[...p.settings.reviewVaultFolders];p.settings.reviewVaultFolders=next;return()=>{p.settings.reviewVaultFolders=before;};},undefined,'review-vault-folders');
-    });
-   });
-   new Setting(kmGroup).setName('长期目标目录').setDesc('填入库内相对路径。每个目标保存在该目录的一篇 Markdown 笔记中。').addText(field=>{
-    settingsKey(field.inputEl,'long-term-goals-folder','长期目标目录');
-    field.setPlaceholder('例如 Notes/长期目标').setValue(p.settings.longTermGoalsFolder);
-    field.inputEl.addEventListener('change',()=>{
-     const raw=field.getValue().trim();
-     const next=raw?normalizePath(raw):'';
-     if(next===null||(next&&!p.data.allowed(next))){
-      field.inputEl.setAttribute('aria-invalid','true');
-      field.inputEl.setCustomValidity('请指定允许访问的库内目录');
-      field.inputEl.reportValidity();
-      return;
-     }
-     field.inputEl.removeAttribute('aria-invalid');
-     field.inputEl.setCustomValidity('');
-     if(next===p.settings.longTermGoalsFolder)return;
-     void editor.commit(()=>{const before=p.settings.longTermGoalsFolder;p.settings.longTermGoalsFolder=next;return()=>{p.settings.longTermGoalsFolder=before;};},undefined,'long-term-goals-folder');
     });
    });
    new Setting(kmGroup).setName('聚合库内其他笔记任务').setDesc('开启后在「全部任务」底部折叠展示日记以外允许目录中的未完成复选框（不向原笔记插入任何 ID）。').addToggle(toggle=>{
