@@ -26,7 +26,6 @@ import { RecordDrag } from './view/record-drag';
 import { recordEditState } from './record-edit-state';
 import { WorkbenchAgentGateway, type WorkbenchAgentApi } from './agent-gateway';
 import { LongTermGoals } from './workbench/long-term-goals';
-import { LONG_TERM_GOALS_VIEW, LongTermGoalsView } from './view/long-term-goals-view';
 
 const FOLLOW_OBSIDIAN_THEME='wb-follow-obsidian';
 
@@ -114,7 +113,6 @@ export default class HomePlugin extends Plugin implements FeatureHost {
   this.registerView(RECORD_SIDEBAR_VIEW,leaf=>new RecordSidebarView(leaf,this));
   this.registerView(RECORD_EDITOR_VIEW,leaf=>new RecordEditorView(leaf,this));
   this.registerView(RECORD_STUDIO_VIEW,leaf=>new RecordStudioView(leaf,this));this.recordDrag=new RecordDrag(this);
-  this.registerView(LONG_TERM_GOALS_VIEW,leaf=>new LongTermGoalsView(leaf,this));
   this.addCommand({id:'long-term-goals',name:'打开长期目标',callback:()=>void this.openLongTermGoals()});
   this.addCommand({id:'open-record-sidebar',name:'在右侧边栏打开记录框',callback:()=>void this.openRecordSidebar()});
   this.addCommand({id:'open-record-studio',name:this.t('recordStudioOpen'),callback:()=>void this.openRecordStudio()});
@@ -133,19 +131,20 @@ export default class HomePlugin extends Plugin implements FeatureHost {
   this.registerEvent(this.app.vault.on('modify',file=>{if(this.data.allowed(file.path)){this.data.invalidate(file.path);this.workbench.markDirty(file.path);this.records.markDirty(file.path);this.refresh(file.path);}}));
   this.registerEvent(this.app.vault.on('create',file=>{if(this.data.allowed(file.path)){this.data.invalidate(file.path);this.workbench.markDirty(file.path);this.records.markDirty(file.path);this.refresh(file.path);}}));
   registerWorkbenchIds(this);
-  this.registerEvent(this.app.vault.on('rename',(file,oldPath)=>{this.data.onRename(oldPath,file.path);this.workbench.dropPath(oldPath);this.workbench.markDirty(file.path);this.records.dropPath(oldPath);this.records.markDirty(file.path);void this.save();}));
+  this.registerEvent(this.app.vault.on('rename',(file,oldPath)=>{this.data.onRename(oldPath,file.path);this.workbench.dropPath(oldPath);this.workbench.markDirty(file.path);this.records.dropPath(oldPath);this.records.markDirty(file.path);for(const leaf of this.app.workspace.getLeavesOfType(HOME_VIEW))if(leaf.view instanceof HomeView)leaf.view.renameGoal(oldPath,file.path);void this.save();}));
   this.registerEvent(this.app.vault.on('delete',file=>{this.data.onDelete(file.path);this.workbench.dropPath(file.path);this.records.dropPath(file.path);void this.save();}));
   this.registerEvent(this.app.workspace.on('file-open',file=>{if(file&&this.data.allowed(file.path)){this.data.recordOpen(file.path);void this.persistHistory();this.refresh();}}));
-  if(this.settings.openOnStartup)this.app.workspace.onLayoutReady(()=>void this.openHome());
+  this.app.workspace.onLayoutReady(()=>{
+   this.app.workspace.detachLeavesOfType('obsidian-home-long-term-goals');
+   if(this.settings.openOnStartup)void this.openHome();
+  });
  }
  async openHome(){let leaf=this.app.workspace.getLeavesOfType(HOME_VIEW)[0];if(!leaf){leaf=this.app.workspace.getLeaf('tab');await leaf.setViewState({type:HOME_VIEW,active:true});}await this.app.workspace.revealLeaf(leaf);}
  async openLongTermGoals(){
-  let leaf=this.app.workspace.getLeavesOfType(LONG_TERM_GOALS_VIEW)[0];
-  if(!leaf){leaf=this.app.workspace.getLeaf('tab');await leaf.setViewState({type:LONG_TERM_GOALS_VIEW,active:true});}
-  await this.app.workspace.revealLeaf(leaf);
-  await leaf.loadIfDeferred();
-  if(leaf.view instanceof LongTermGoalsView)await leaf.view.refresh();
+  await this.openHome();
+  (await this.agentHome()).openLongTermGoals();
  }
+ goalTasks(path:string){return new WorkbenchService(this.data,this.capture,this.workbench.environment,this.goals.taskFile(path));}
  private async agentHome(){
   let leaf=this.app.workspace.getLeavesOfType(HOME_VIEW)[0];
   if(!leaf){await this.openHome();leaf=this.app.workspace.getLeavesOfType(HOME_VIEW)[0];}
@@ -238,9 +237,7 @@ export default class HomePlugin extends Plugin implements FeatureHost {
   return write;
  }
  setTheme(theme:WorkbenchTheme){return this.persistSettings(false,theme);}
- async save(){const policyChanged=this.data.updateSettings(this.settings);const nextIndex=this.currentIndexFingerprint();const indexChanged=nextIndex!==this.indexFingerprint;if(policyChanged||indexChanged){this.indexFingerprint=nextIndex;this.workbench.resetIndex();this.records.resetIndex();}await this.persistSettings();void this.persistHistory();this.refresh();
-  for(const leaf of this.app.workspace.getLeavesOfType(LONG_TERM_GOALS_VIEW))if(leaf.view instanceof LongTermGoalsView)void leaf.view.refresh();
- }
+ async save(){const policyChanged=this.data.updateSettings(this.settings);const nextIndex=this.currentIndexFingerprint();const indexChanged=nextIndex!==this.indexFingerprint;if(policyChanged||indexChanged){this.indexFingerprint=nextIndex;this.workbench.resetIndex();this.records.resetIndex();}await this.persistSettings();void this.persistHistory();this.refresh();}
  onunload(){this.recordDrag?.end();this.app.workspace.detachLeavesOfType(RECORD_SIDEBAR_VIEW);this.app.workspace.detachLeavesOfType(RECORD_EDITOR_VIEW);}
  async savePrefs(){
   const snapshot=viewStateSnapshot(this.settings);

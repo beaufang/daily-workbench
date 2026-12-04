@@ -1,13 +1,13 @@
 import { markdownLines } from '../markdown';
 import { SourceError } from '../source';
 import { taskSpan } from './metadata';
-import { sameChain, scanWorkbench, type WorkbenchRecord } from './parse';
+import { sameChain, scanWorkbench, type TaskSection, type WorkbenchRecord } from './parse';
 import { alignBlock, assertSpanCovers, indentString, listSection, reparse, spliceBlock, subtreeSpan } from './text';
 import { descendants, walk } from './tree';
 
 export interface StructurePlan {apply:(text:string,row:WorkbenchRecord)=>string;expected:{ancestors:string[];list:string}}
 export type SubtreeHost={kind:'node';row:WorkbenchRecord}|{kind:'list';name:string};
-export function insertSubtree(text:string,parent:SubtreeHost,block:string,index?:number,workbenchHeading='工作台'):string{
+export function insertSubtree(text:string,parent:SubtreeHost,block:string,index?:number,workbenchHeading:TaskSection='工作台'):string{
  if(parent.kind==='list'){
   const section=listSection(text,parent.name,workbenchHeading);const roots=[...reparse(section.text,workbenchHeading).values()].filter(row=>row.list===parent.name&&!row.parentId);
   if(index===undefined||index===roots.length)return spliceBlock(section.text,section.end,alignBlock(block,''));
@@ -21,17 +21,17 @@ export function insertSubtree(text:string,parent:SubtreeHost,block:string,index?
  const sibling=children[index];
  return spliceBlock(text,markdownLines(text)[sibling.line].start,alignBlock(block,indentString(sibling.raw)));
 }
-export function moveSubtree(text:string,node:WorkbenchRecord,parent:SubtreeHost,index?:number,workbenchHeading='工作台'):string{
+export function moveSubtree(text:string,node:WorkbenchRecord,parent:SubtreeHost,index?:number,workbenchHeading:TaskSection='工作台'):string{
  const span=subtreeSpan(text,node);assertSpanCovers(node,span);
  const block=text.slice(span.start,span.end);
  return insertSubtree(text.slice(0,span.start)+text.slice(span.end),parent,block,index,workbenchHeading);
 }
-export function siblingsOf(text:string,node:WorkbenchRecord,workbenchHeading='工作台'):WorkbenchRecord[]{
+export function siblingsOf(text:string,node:WorkbenchRecord,workbenchHeading:TaskSection='工作台'):WorkbenchRecord[]{
  const parsed=scanWorkbench(text,'',workbenchHeading);const row=parsed.byId.get(node.id);if(!row)throw new SourceError('conflict');
  if(row.parentId)return parsed.byId.get(row.parentId)?.children??[];
  return parsed.items.filter(item=>item.list===row.list&&!item.parentId);
 }
-export function reorderSiblingBlock(text:string,node:WorkbenchRecord,delta:1|-1,workbenchHeading='工作台'):string{
+export function reorderSiblingBlock(text:string,node:WorkbenchRecord,delta:1|-1,workbenchHeading:TaskSection='工作台'):string{
  const siblings=siblingsOf(text,node,workbenchHeading);const index=siblings.findIndex(sibling=>sibling.id===node.id);const target=index+delta;
  if(index<0||target<0||target>=siblings.length)throw new SourceError('conflict');
  const [first,second]=delta===1?[siblings[index],siblings[target]]:[siblings[target],siblings[index]];
@@ -42,7 +42,7 @@ export function removeSubtree(text:string,node:WorkbenchRecord):string{
  const span=subtreeSpan(text,node);assertSpanCovers(node,span);
  return text.slice(0,span.start)+text.slice(span.end);
 }
-export function assertSubtree(text:string,path:string,expected:{id:string;ancestors:string[];list:string;ids:string[]},workbenchHeading='工作台'):WorkbenchRecord{
+export function assertSubtree(text:string,path:string,expected:{id:string;ancestors:string[];list:string;ids:string[]},workbenchHeading:TaskSection='工作台'):WorkbenchRecord{
  const parsed=scanWorkbench(text,path,workbenchHeading);const matches=parsed.items.flatMap(item=>[...walk(item)]).filter(item=>item.id===expected.id);const row=matches[0];
  if(matches.length!==1||!row||row.problem||!sameChain(row.ancestors,expected.ancestors)||row.list!==expected.list)throw new SourceError('conflict');
  const ids=[...walk(row)].map(node=>node.id);

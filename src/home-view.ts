@@ -3,7 +3,7 @@ import type HomePlugin from './main';
 import type { Domain, RecordRange } from './settings';
 import type { BoardGroup } from './task-view-settings';
 import type { WorkbenchRecord, WorkbenchSnapshot } from './workbench/parse';
-import { dailyTaskSummary, viewKey, type TaskScope } from './workbench/query';
+import { dailyTaskSummary, type TaskScope } from './workbench/query';
 import { calendarDate, localCalendar } from './capture-service';
 import type { RecordEntry, RecordSnapshot } from './record-service';
 import { progressAlias, RelatedRecordIndex } from './related-records';
@@ -346,7 +346,7 @@ export class HomeView extends ItemView {
  }
  private searchQueryKey(target:'records'|'tasks'){
   if(target==='records')return this.records.recordText.trim().toLocaleLowerCase();
-  const key=viewKey(this.tasks.taskScope);
+  const key=this.tasks.scopeKey;
   return key+':'+this.tasks.taskView(key).query.text.trim().toLocaleLowerCase();
  }
  private scheduleSearchRender(target?:'records'|'tasks'){
@@ -366,8 +366,10 @@ export class HomeView extends ItemView {
  }
  private checkDay(){if(this.dayKey===undefined)return;const today=calendarDate(localCalendar(this.plugin.workbench.capture.environment.now()));if(today!==this.dayKey)void this.render();}
  affects(path:string):boolean{
-  return this.plugin.workbench.isDaily(path);
+  return this.plugin.workbench.isDaily(path)||(this.tasks.goalsOpen&&this.plugin.goals.owns(path));
  }
+ openLongTermGoals(){this.ensureTasksVisible();this.tasks.openGoals();void this.render(['shell','top','tasks']);}
+ renameGoal(from:string,to:string){this.tasks.renameGoal(from,to);}
  private async renderOnce(current:()=>boolean){
   if(!current())return;
   const dirty=this.dirtyTargets;this.dirtyTargets=new Set();
@@ -756,7 +758,7 @@ export class HomeView extends ItemView {
  async focusTask(kind:'search'|'today'){
   this.ensureTasksVisible();
   if(kind==='today')this.tasks.taskScope={scope:'smart',smart:'today'};
-  else this.tasks.searchOpen[viewKey(this.tasks.taskScope)]=true;
+  else this.tasks.searchOpen[this.tasks.scopeKey]=true;
   this.session.pendingFocus=kind==='search'?'search':'smart-due';
   await this.render();
  }
