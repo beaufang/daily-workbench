@@ -1,7 +1,7 @@
-import { markdownLines } from '../markdown';
+import { appendSection, markdownLines } from '../markdown';
 import { SourceError } from '../source';
 import { taskSpan, type TaskSpan } from './metadata';
-import { scanWorkbench, type WorkbenchRecord } from './parse';
+import { scanWorkbench, type TaskSection, type WorkbenchRecord } from './parse';
 import { walk } from './tree';
 
 export function subtreeSpan(text:string,row:WorkbenchRecord):TaskSpan{return taskSpan(text,row);}
@@ -25,13 +25,15 @@ export function spliceBlock(text:string,offset:number,block:string):string{
  const nl=text.includes('\r\n')?'\r\n':'\n';const before=text.slice(0,offset);const body=block.replace(/\r?\n/g,nl).replace(/\r?\n$/,'');
  return before+(before&&!before.endsWith('\n')?nl:'')+body+nl+text.slice(offset);
 }
-export function listSection(text:string,list:string,workbenchHeading='工作台'):{text:string;end:number}{
+export function listSection(text:string,list:string,scope:TaskSection='工作台'):{text:string;end:number}{
+ const workbenchHeading=typeof scope==='string'?scope:scope.heading;
  const nl=text.includes('\r\n')?'\r\n':'\n';let output=text;let lines=markdownLines(output);
  const rootHeadings=()=>lines.filter(line=>line.heading?.level===2&&line.heading.text===workbenchHeading);
  let roots=rootHeadings();
  if(!roots.length){output=(output?(output.endsWith('\n')?'':nl)+nl:'')+'## '+workbenchHeading+nl;lines=markdownLines(output);roots=rootHeadings();}
  if(roots.length!==1)throw new SourceError('conflict');
  const root=roots[0];const rootEnd=lines.find(line=>line.start>root.start&&line.heading&&line.heading.level<=2)?.start??output.length;
+ if(typeof scope!=='string'){if(list!==scope.heading)throw new SourceError('conflict');return {text:output,end:rootEnd};}
  let sections=lines.filter(line=>line.start>root.start&&line.start<rootEnd&&line.heading?.level===3&&line.heading.text===list);
  if(sections.length>1)throw new SourceError('conflict');
  if(!sections.length){const before=output.slice(0,rootEnd);output=before+(before.endsWith('\n')?'':nl)+'### '+list+nl+output.slice(rootEnd);lines=markdownLines(output);sections=lines.filter(line=>line.heading?.level===3&&line.heading.text===list);}
@@ -39,9 +41,13 @@ export function listSection(text:string,list:string,workbenchHeading='工作台'
  const end=lines.find(line=>line.start>section.start&&line.heading&&line.heading.level<=3)?.start??output.length;
  return {text:output,end};
 }
-export function reparse(text:string,workbenchHeading='工作台'){return scanWorkbench(text,'',workbenchHeading).byId;}
+export function reparse(text:string,workbenchHeading:TaskSection='工作台'){return scanWorkbench(text,'',workbenchHeading).byId;}
 export function replaceLine(text:string,line:number,raw:string){const rows=markdownLines(text);const row=rows[line];if(!row)throw new SourceError('conflict');const ending=text.slice(row.start,row.end).match(/\r?\n$/)?.[0]||'';return text.slice(0,row.start)+raw+ending+text.slice(row.end);}
-export function appendEntry(text:string,list:string,addition:string,workbenchHeading='工作台'):string {
+export function appendEntry(text:string,list:string,addition:string,workbenchHeading:TaskSection='工作台'):string {
+ if(typeof workbenchHeading!=='string'){
+  if(list!==workbenchHeading.heading)throw new SourceError('conflict');
+  return appendSection(text,workbenchHeading.heading,addition,2);
+ }
  const nl=text.includes('\r\n')?'\r\n':'\n';let lines=markdownLines(text);let roots=lines.filter(l=>l.heading?.level===2&&l.heading.text===workbenchHeading);
  if(roots.length>1)throw new SourceError('conflict');
  if(!roots.length){text+=(text?(text.endsWith('\n')?'':nl)+nl:'')+'## '+workbenchHeading+nl;lines=markdownLines(text);roots=lines.filter(l=>l.heading?.level===2&&l.heading.text===workbenchHeading);}

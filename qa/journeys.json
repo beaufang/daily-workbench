@@ -13,6 +13,7 @@
       "kind": "journey",
       "features": ["tasks"],
       "requires": ["test-workbench-fixture.js"],
+      "requiresVisible": true,
       "minimumAssertions": 20
     },
     {
