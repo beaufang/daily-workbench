@@ -132,6 +132,13 @@
   await wait(()=>Array.from(root().querySelectorAll('.wb-item-title')).some(el=>el.textContent.includes('速记短语法任务')),'速记短语法创建任务');
   const addedItem=Array.from(root().querySelectorAll('.wb-item')).find(el=>el.querySelector('.wb-item-title')?.textContent.includes('速记短语法任务'));
   assert(addedItem&&addedItem.querySelector('.wb-priority-high')&&addedItem.querySelector('.wb-due-today'),'短语法正确解析 !高 与 @今天');
+  const tasksApi=app.plugins.plugins['obsidian-tasks-plugin']?.apiV1;
+  assert(typeof tasksApi?.queryTasks==='function','合成库已加载 Tasks 查询 API');
+  const queryAddedTask=()=>tasksApi.queryTasks('due today\npriority is high\nhas created date')
+   .some(task=>task.originalMarkdown.includes('wb:id='+addedItem.dataset.wbId+' '));
+  await wait(queryAddedTask,'Tasks 读到工作台新任务的创建日、截止日和优先级');
+  assert(queryAddedTask(),'工作台写回格式可按 Tasks 原生字段过滤');
+
 
   const originalDue=(await p.workbench.snapshot()).byId.get('qa-doing').due;
   control('quick-due').click();await wait(()=>menuItem('明天'),'快速添加截止日期菜单');

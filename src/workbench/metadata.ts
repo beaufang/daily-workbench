@@ -27,8 +27,47 @@ export const focusComment=/<!--\s*wb:focus\s*-->/g;
 export const FOCUS_MARK='<!-- wb:focus -->';
 export const createdComment=/<!--\s*wb:created=([^\s>]+)\s*-->/g;
 const priorityToken=/(?:^|\s)(🔺|⏫|🔼|🔽|⏬)\uFE0F?(?=\s|$)/gu;
-const dueToken=/\s*📅\uFE0F?\s*\d{4}-\d{2}-\d{2}/gu;
-const otherDates=/\s*(?:🛫|⏳|➕|✅|❌|⏸)\uFE0F?\s*\d{4}-\d{2}-\d{2}/gu;
+const dueToken=/\s*[📅📆🗓]\uFE0F?\s*\d{4}-\d{2}-\d{2}/gu;
+const otherDates=/\s*(?:🛫|[⏳⌛]|➕|✅|❌|⏸)\uFE0F?\s*\d{4}-\d{2}-\d{2}/gu;
+
+const taskLineEnd=/(?:[ \t]+\^[a-zA-Z0-9-]+)?[ \t]*$/u;
+const nativeDate=/(?:🛫|[⏳⌛📅📆🗓➕✅❌])\uFE0F? *\d{4}-\d{2}-\d{2}/u;
+const nativeField=/(?:[🔺⏫🔼🔽⏬]\uFE0F?|🔁\uFE0F? *[a-zA-Z0-9, !]+|🏁\uFE0F? *[a-zA-Z]+|🆔\uFE0F? *[a-zA-Z0-9_-]+|⛔\uFE0F? *[a-zA-Z0-9_-]+(?: *, *[a-zA-Z0-9_-]+)*)/u;
+const workbenchField=/(?:<!--\s*wb:(?:id=[a-zA-Z0-9_-]{1,100}|created=[^\s>]+|focus)\s*-->|⏸\uFE0F? *\d{4}-\d{2}-\d{2})/u;
+const taskTag=/#[^\s!@#$%^&*(),.?":{}|<>]+/u;
+const taskFieldAtEnd=new RegExp(
+ '[ \\t]*(?:('+nativeDate.source+')|(?<=[ \\t])(?:('+nativeField.source+')|('+workbenchField.source+')|('+taskTag.source+')))$','u'
+);
+
+function taskLineFields(raw:string){
+ const end=raw.search(taskLineEnd);
+ let remaining=raw.slice(0,end);
+ const fields:{text:string;start:number;kind:'native'|'workbench'|'tag'}[]=[];
+ for(let match=remaining.match(taskFieldAtEnd);match;match=remaining.match(taskFieldAtEnd)){
+  const [,date,native,workbench,tag]=match;
+  const start=match.index!;
+  fields.unshift({text:date||native||workbench||tag,start,kind:workbench?'workbench':tag?'tag':'native'});
+  remaining=remaining.slice(0,start);
+ }
+ return {end,fields};
+}
+
+export function insertTaskField(raw:string,field:string){
+ const at=raw.search(taskLineEnd);
+ return raw.slice(0,at)+' '+field+raw.slice(at);
+}
+
+export function normalizeTaskLine(raw:string):string {
+ const {end,fields}=taskLineFields(raw);
+ const first=fields.findIndex(field=>field.kind!=='tag');
+ if(first<0)return raw;
+ const data=fields.slice(first);
+ const native=data.findIndex(field=>field.kind==='native');
+ if(native<0||!data.slice(native+1).some(field=>field.kind==='workbench'))return raw;
+ const workbench=data.filter(field=>field.kind==='workbench');
+ const tasks=data.filter(field=>field.kind!=='workbench');
+ return raw.slice(0,data[0].start)+' '+[...workbench,...tasks].map(field=>field.text).join(' ')+raw.slice(end);
+}
 export interface TaskDetails {title:string;reference:string;priority:Priority;due:string;note:string;focused?:boolean;recurrence?:string}
 export interface TaskMetadata extends TaskDetails {recordedAt?:string;noteLines:number[];invalidDate:boolean;completed:string;cancelled:string;paused:string;metadataProblem?:string;recurrenceRule?:RecurrenceRule}
 export interface TaskSpan {start:number;end:number;text:string;lastLine:number}
@@ -41,7 +80,7 @@ export function taskMetadata(text:string,row:TaskRecord):TaskMetadata {
  const stamp=[...row.text.matchAll(createdComment)][0]?.[1];const recordedAt=stamp&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(stamp)&&Number.isFinite(Date.parse(stamp))&&new Date(stamp).toISOString()===stamp?stamp:undefined;
  const focused=!!row.text.match(focusComment);const clean=row.text.replace(idComment,'').replace(focusComment,'').replace(createdComment,'').replace(/\s+\^[a-zA-Z0-9-]+\s*$/,'').trim();
  const markers=[...clean.matchAll(priorityToken)];const priority=(Object.keys(priorities) as Priority[]).find(key=>priorities[key].mark===markers[0]?.[1])||'normal';
- const date=clean.match(/📅\uFE0F?\s*(\d{4}-\d{2}-\d{2})/u)?.[1]||'';
+ const date=clean.match(/[📅📆🗓]\uFE0F?\s*(\d{4}-\d{2}-\d{2})/u)?.[1]||'';
  const completedRaw=clean.match(/✅\uFE0F?\s*(\d{4}-\d{2}-\d{2})/u)?.[1]||'';const completed=calendarDay(completedRaw)?completedRaw:'';
  const cancelledRaw=clean.match(/❌\uFE0F?\s*(\d{4}-\d{2}-\d{2})/u)?.[1]||'';const cancelled=calendarDay(cancelledRaw)?cancelledRaw:'';
  const pausedRaw=clean.match(/⏸\uFE0F?\s*(\d{4}-\d{2}-\d{2})/u)?.[1]||'';const paused=calendarDay(pausedRaw)?pausedRaw:'';
@@ -52,7 +91,7 @@ export function taskMetadata(text:string,row:TaskRecord):TaskMetadata {
  if(external){reference=external[2];title=external[1];}else if(wiki){reference='[['+wiki[1]+']]';title=wiki[2]||wiki[1].split('/').pop()!;}
  const lines=markdownLines(text);const indentation=(row.raw.match(/^\s*/)?.[0]||'')+'  ';const noteLines:number[]=[];const parts:string[]=[];
  for(let i=row.line+1;i<lines.length;i++){const line=lines[i];if(!line.active||!line.text.startsWith(indentation+'>'))break;const value=line.text.slice(indentation.length);if(!/^>(?: |$)/.test(value))break;noteLines.push(i);parts.push(value.replace(/^> ?/,''));}
- const metadataProblem=markers.length>1||[...clean.matchAll(/📅\uFE0F?\s*\d{4}-\d{2}-\d{2}/gu)].length>1?'优先级或截止日期标记重复，请在原日记中处理':undefined;
+ const metadataProblem=markers.length>1||[...clean.matchAll(/[📅📆🗓]\uFE0F?\s*\d{4}-\d{2}-\d{2}/gu)].length>1?'优先级或截止日期标记重复，请在原日记中处理':undefined;
  return {title,reference,priority,due:date,note:parts.join('\n'),noteLines,invalidDate:!!date&&!calendarDay(date),completed,cancelled,paused,metadataProblem,focused,recordedAt,...(recurrence?{recurrence}:{}),...(recurrenceRule?{recurrenceRule}:{})};
 }
 export function composeTask(row:TaskRecord,details:TaskDetails,referenceContent:string):string {
@@ -62,7 +101,7 @@ export function composeTask(row:TaskRecord,details:TaskDetails,referenceContent:
  const focused=details.focused??!!row.text.match(focusComment);
  const recText=details.recurrence!==undefined?details.recurrence.trim():extractRecurrenceRaw(row.text.replace(idComment,''));
  const recMark=recText?' 🔁 '+recText:'';
- return prefix+referenceContent+retained.join('')+(details.priority!=='normal'?' '+priorities[details.priority].mark:'')+recMark+(details.due?' 📅 '+details.due:'')+(focused?' '+FOCUS_MARK:'')+(row.text.match(createdComment)||[]).map(mark=>' '+mark).join('')+' '+marker+block;
+ return normalizeTaskLine(prefix+referenceContent+retained.join('')+(details.priority!=='normal'?' '+priorities[details.priority].mark:'')+recMark+(details.due?' 📅 '+details.due:'')+(focused?' '+FOCUS_MARK:'')+(row.text.match(createdComment)||[]).map(mark=>' '+mark).join('')+' '+marker+block);
 }
 
 export function missingIdInsertions(text:string,id:()=>string,existing:Iterable<string>=[],workbenchHeading='工作台'):{line:number;ch:number;text:string}[]{
@@ -79,6 +118,9 @@ export function missingIdInsertions(text:string,id:()=>string,existing:Iterable<
   if(/wb:id=/.test(row.text)||!task[3].trim())continue;
   if(/🔁|🔂|♻/u.test(task[3])&&!parseRecurrenceRule(extractRecurrenceRaw(task[3])))continue;
   let value='';for(let attempt=0;attempt<5;attempt++){const candidate=id();if(/^[a-zA-Z0-9_-]{1,100}$/.test(candidate)&&!used.has(candidate)){value=candidate;break;}}if(!value)throw Error('ID generation failed');used.add(value);
-  const suffix=row.text.match(/\s+\^[a-zA-Z0-9-]+\s*$/)?.[0]||row.text.match(/\s*$/)![0];edits.push({line:row.line,ch:row.text.length-suffix.length,text:` <!-- wb:id=${value} -->`});
+  const {end:tail,fields}=taskLineFields(row.text);
+  const ch=fields.find(field=>field.kind==='native')?.start??tail;
+  const separator=ch<tail&&!/\s/u.test(row.text[ch])?' ':'';
+  edits.push({line:row.line,ch,text:` <!-- wb:id=${value} -->${separator}`});
  }return edits;
 }

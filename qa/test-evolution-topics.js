@@ -117,7 +117,7 @@
   const accepted=drag('qa-evolve-schedule','undated','overdue');
   assert(!accepted&&await read(target.path)===before,'禁止拖入逾期列');
   drag('qa-evolve-schedule','undated','today');
-  await wait(async()=> (await read(target.path)).includes('QA 拖拽卡片 📅 '+today),'看板拖拽写回日期');
+  await wait(async()=> (await read(target.path)).includes('QA 拖拽卡片 <!-- wb:id=qa-evolve-schedule --> 📅 '+today),'看板拖拽写回日期');
   await wait(()=>column('today')?.querySelector('[data-wb-id="qa-evolve-schedule"]')&&view.undoAction,'看板改期后登记撤销');
   await click(()=>root.parentElement.querySelector('.wb-toast-undo'),'撤销看板改期');
   await wait(async()=>await read(target.path)===before,'撤销恢复无日期与原始正本');
