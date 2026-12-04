@@ -28,6 +28,12 @@ export function subtreeProgress(node:WorkbenchRecord){const counted=scopedDescen
 function recordLabel(row:TaskRecord){return row.text.replace(idPattern,'').replace(focusComment,'').replace(createdComment,'').replace(/\s*[✅❌⏸]\uFE0F?\s*\d{4}-\d{2}-\d{2}/g,'').trim();}
 
 export function scanWorkbench(text:string,path:string,workbenchHeading='工作台'):{items:WorkbenchRecord[];allIds:string[];sections:string[];byId:Map<string,WorkbenchRecord>} {
+ return scanTaskTree(text,path,workbenchHeading,false);
+}
+export function scanGoalTasks(text:string,path:string,heading:string){
+ return scanTaskTree(text,path,heading,true);
+}
+function scanTaskTree(text:string,path:string,workbenchHeading:string,goal:boolean):{items:WorkbenchRecord[];allIds:string[];sections:string[];byId:Map<string,WorkbenchRecord>} {
  const lines=markdownLines(text);const tasks=scanTasks(text,path,state);const roots=lines.filter(l=>l.heading?.level===2&&l.heading.text===workbenchHeading);
  const items:WorkbenchRecord[]=[];const sections:string[]=[];let owner:WorkbenchRecord|undefined;
  const headings:{level:number;text:string;line:number}[]=[];const byLine=new Map(tasks.map(t=>[t.line,t]));
@@ -38,20 +44,22 @@ export function scanWorkbench(text:string,path:string,workbenchHeading='工作�
    if(headings.at(-2)?.text===workbenchHeading&&line.heading.level===3){sectionCounts.set(line.heading.text,(sectionCounts.get(line.heading.text)||0)+1);if(isManagedSection(line.heading.text)&&!sections.includes(line.heading.text))sections.push(line.heading.text);}
   }
   const task=byLine.get(line.line);if(!task){if(owner&&line.active&&line.text.trim()&&indent(line.text)===0){owner=undefined;stack.length=0;}continue;}
-  const root=headings.find(h=>h.level===2);const section=headings.find(h=>h.level===3);
-  const managed=root?.text===workbenchHeading&&isManagedSection(section?.text)&&headings.at(-1)?.level===3;
+  const root=headings.find(h=>h.level===2);const section=goal?root:headings.find(h=>h.level===3);
+  const managed=root?.text===workbenchHeading&&(goal||(isManagedSection(section?.text)&&headings.at(-1)?.level===3));
   if(!managed){owner=undefined;stack.length=0;continue;}
   const ownIndent=indent(task.raw);
   while(stack.length&&ownIndent<=stack.at(-1)!.indent)stack.pop();
   const parent=stack.at(-1)?.node;
   const ownIds=ids(task.raw);
-  if(ownIds.length!==1){owner=undefined;continue;}
-  const row:WorkbenchRecord={...task,...taskMetadata(text,task),id:ownIds[0],list:parent?.list||section?.text||'',depth:(parent?.depth||0)+1,parentId:parent?.id,ancestors:parent?[...parent.ancestors,parent.id]:[],children:[],version:'',blockedBy:parent&&parent.state!=='pending'&&parent.state!=='doing'?parent.title||recordLabel(parent):parent?.blockedBy};
+  if(!goal&&ownIds.length!==1){owner=undefined;continue;}
+  const row:WorkbenchRecord={...task,...taskMetadata(text,task),id:ownIds[0]??'line:'+task.line,list:parent?.list||section?.text||'',depth:(parent?.depth||0)+1,parentId:parent?.id,ancestors:parent?[...parent.ancestors,parent.id]:[],children:[],version:'',blockedBy:parent&&parent.state!=='pending'&&parent.state!=='doing'?parent.title||recordLabel(parent):parent?.blockedBy};
   if(row.invalidDate)row.problem='截止日期格式无效，请在原日记中处理';
   if(row.metadataProblem)row.problem=row.metadataProblem;
   if(task.state==='unknown')row.problem='此任务状态需在原日记中处理';
   if(/🔁|🔂|♻/u.test(task.text)&&!row.recurrenceRule)row.problem='重复任务需通过原日记与 Tasks 插件处理';
-  if(roots.length!==1)row.problem='工作台章节重复，请在原日记中处理';
+  if(ownIds.length>1)row.problem='任务 ID 重复，请在原文中处理';
+  else if(goal&&!ownIds.length&&/<!--\s*wb:id=/.test(task.raw))row.problem='任务 ID 无效，请在原文中处理';
+  if(roots.length!==1)row.problem=goal?'任务章节重复，请在目标笔记中处理':'工作台章节重复，请在原日记中处理';
   if(!parent&&ownIndent>0)row.problem='任务层级无法识别，请在原日记中处理';
   if(row.depth>3)row.problem='超出三层上限，请在原日记中处理';
   if(parent)parent.children.push(row);else items.push(row);

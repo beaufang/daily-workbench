@@ -1,4 +1,4 @@
-import { Plugin, PluginSettingTab, Notice, TFile, TFolder, getLanguage, moment, type App } from 'obsidian';
+import { Plugin, PluginSettingTab, Notice, TFile, TFolder, getLanguage, moment, parseYaml, stringifyYaml, type App } from 'obsidian';
 import { HomeDataService } from './data-service';
 import { normalizePath } from './source';
 import { applyViewState, defaultSettings, legacyViewSnapshot, normalizeHistory, restoreSettings, sharedSettingsSnapshot, viewStateSnapshot, type HomeSettings, type LegacyViewSnapshot, type OpenHistory, type Target, type WorkbenchTheme } from './settings';
@@ -25,12 +25,15 @@ import type { RecordSelection } from './view/record-input';
 import { RecordDrag } from './view/record-drag';
 import { recordEditState } from './record-edit-state';
 import { WorkbenchAgentGateway, type WorkbenchAgentApi } from './agent-gateway';
+import { LongTermGoals } from './workbench/long-term-goals';
+import { LONG_TERM_GOALS_VIEW, LongTermGoalsView } from './view/long-term-goals-view';
 
 const FOLLOW_OBSIDIAN_THEME='wb-follow-obsidian';
 
 export default class HomePlugin extends Plugin implements FeatureHost {
  settings:HomeSettings=defaultSettings();data!:HomeDataService;
  workbench!:WorkbenchService;capture!:CaptureService;records!:RecordService;distill!:DistillService;
+ goals!:LongTermGoals;
  agentApi!:WorkbenchAgentApi;
  actions=new Map<string,{label:string;action:()=>unknown}>();
  private dailyAction?:(date?:string)=>Promise<void>;
@@ -97,6 +100,7 @@ export default class HomePlugin extends Plugin implements FeatureHost {
   else if(stored&&Array.isArray(raw?.history))void this.save();
   if(this.pendingLegacyViews)void this.savePrefs().catch(()=>new Notice('暂时无法完成视图偏好迁移。'));
   this.capture=captureService(this);this.workbench=new WorkbenchService(this.data,this.capture,{id:()=>`wb-${crypto.randomUUID()}`,isDaily:(relative,format)=>relative.endsWith('.md')&&moment(relative.slice(0,-3),format,true).isValid()});
+  this.goals=new LongTermGoals(this.data,{parse:parseYaml,stringify:stringifyYaml},path=>this.workbench.isDaily(path));
   this.records=new RecordService(this.data,this.capture,{isDaily:(relative,format)=>relative.endsWith('.md')&&moment(relative.slice(0,-3),format,true).isValid(),date:(relative,format)=>{const parsed=moment(relative.replace(/\.md$/i,''),format,true);return parsed.isValid()?parsed.format('YYYY-MM-DD'):null;}});
   this.distill=new DistillService(this.data,this.records,this.capture);
   const agentGateway=new WorkbenchAgentGateway(this,async drafts=>{
@@ -110,6 +114,8 @@ export default class HomePlugin extends Plugin implements FeatureHost {
   this.registerView(RECORD_SIDEBAR_VIEW,leaf=>new RecordSidebarView(leaf,this));
   this.registerView(RECORD_EDITOR_VIEW,leaf=>new RecordEditorView(leaf,this));
   this.registerView(RECORD_STUDIO_VIEW,leaf=>new RecordStudioView(leaf,this));this.recordDrag=new RecordDrag(this);
+  this.registerView(LONG_TERM_GOALS_VIEW,leaf=>new LongTermGoalsView(leaf,this));
+  this.addCommand({id:'long-term-goals',name:'打开长期目标',callback:()=>void this.openLongTermGoals()});
   this.addCommand({id:'open-record-sidebar',name:'在右侧边栏打开记录框',callback:()=>void this.openRecordSidebar()});
   this.addCommand({id:'open-record-studio',name:this.t('recordStudioOpen'),callback:()=>void this.openRecordStudio()});
   this.addCommand({id:'toggle-record-privacy',name:'切换记录隐私模式',callback:()=>this.setRecordPrivacy(!this.recordPrivacy)});
@@ -133,6 +139,13 @@ export default class HomePlugin extends Plugin implements FeatureHost {
   if(this.settings.openOnStartup)this.app.workspace.onLayoutReady(()=>void this.openHome());
  }
  async openHome(){let leaf=this.app.workspace.getLeavesOfType(HOME_VIEW)[0];if(!leaf){leaf=this.app.workspace.getLeaf('tab');await leaf.setViewState({type:HOME_VIEW,active:true});}await this.app.workspace.revealLeaf(leaf);}
+ async openLongTermGoals(){
+  let leaf=this.app.workspace.getLeavesOfType(LONG_TERM_GOALS_VIEW)[0];
+  if(!leaf){leaf=this.app.workspace.getLeaf('tab');await leaf.setViewState({type:LONG_TERM_GOALS_VIEW,active:true});}
+  await this.app.workspace.revealLeaf(leaf);
+  await leaf.loadIfDeferred();
+  if(leaf.view instanceof LongTermGoalsView)await leaf.view.refresh();
+ }
  private async agentHome(){
   let leaf=this.app.workspace.getLeavesOfType(HOME_VIEW)[0];
   if(!leaf){await this.openHome();leaf=this.app.workspace.getLeavesOfType(HOME_VIEW)[0];}
@@ -225,7 +238,9 @@ export default class HomePlugin extends Plugin implements FeatureHost {
   return write;
  }
  setTheme(theme:WorkbenchTheme){return this.persistSettings(false,theme);}
- async save(){const policyChanged=this.data.updateSettings(this.settings);const nextIndex=this.currentIndexFingerprint();const indexChanged=nextIndex!==this.indexFingerprint;if(policyChanged||indexChanged){this.indexFingerprint=nextIndex;this.workbench.resetIndex();this.records.resetIndex();}await this.persistSettings();void this.persistHistory();this.refresh();}
+ async save(){const policyChanged=this.data.updateSettings(this.settings);const nextIndex=this.currentIndexFingerprint();const indexChanged=nextIndex!==this.indexFingerprint;if(policyChanged||indexChanged){this.indexFingerprint=nextIndex;this.workbench.resetIndex();this.records.resetIndex();}await this.persistSettings();void this.persistHistory();this.refresh();
+  for(const leaf of this.app.workspace.getLeavesOfType(LONG_TERM_GOALS_VIEW))if(leaf.view instanceof LongTermGoalsView)void leaf.view.refresh();
+ }
  onunload(){this.recordDrag?.end();this.app.workspace.detachLeavesOfType(RECORD_SIDEBAR_VIEW);this.app.workspace.detachLeavesOfType(RECORD_EDITOR_VIEW);}
  async savePrefs(){
   const snapshot=viewStateSnapshot(this.settings);

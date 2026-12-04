@@ -223,6 +223,24 @@ export function renderHomeSettings(el:HTMLElement,p:HomePlugin,redisplay:()=>voi
      void editor.commit(()=>{const before=[...p.settings.reviewVaultFolders];p.settings.reviewVaultFolders=next;return()=>{p.settings.reviewVaultFolders=before;};},undefined,'review-vault-folders');
     });
    });
+   new Setting(kmGroup).setName('长期目标目录').setDesc('填入库内相对路径。每个目标保存在该目录的一篇 Markdown 笔记中。').addText(field=>{
+    settingsKey(field.inputEl,'long-term-goals-folder','长期目标目录');
+    field.setPlaceholder('例如 Notes/长期目标').setValue(p.settings.longTermGoalsFolder);
+    field.inputEl.addEventListener('change',()=>{
+     const raw=field.getValue().trim();
+     const next=raw?normalizePath(raw):'';
+     if(next===null||(next&&!p.data.allowed(next))){
+      field.inputEl.setAttribute('aria-invalid','true');
+      field.inputEl.setCustomValidity('请指定允许访问的库内目录');
+      field.inputEl.reportValidity();
+      return;
+     }
+     field.inputEl.removeAttribute('aria-invalid');
+     field.inputEl.setCustomValidity('');
+     if(next===p.settings.longTermGoalsFolder)return;
+     void editor.commit(()=>{const before=p.settings.longTermGoalsFolder;p.settings.longTermGoalsFolder=next;return()=>{p.settings.longTermGoalsFolder=before;};},undefined,'long-term-goals-folder');
+    });
+   });
    new Setting(kmGroup).setName('聚合库内其他笔记任务').setDesc('开启后在「全部任务」底部折叠展示日记以外允许目录中的未完成复选框（不向原笔记插入任何 ID）。').addToggle(toggle=>{
     settingsKey(toggle.toggleEl,'vault-tasks-enabled','聚合库内其他笔记任务');
     toggle.setValue(p.settings.vaultTasks.enabled).onChange(value=>{

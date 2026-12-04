@@ -30,11 +30,11 @@ export function fenceOpen(line:string):{mark:string;length:number}|null {
 export function fenceClose(line:string,fence:{mark:string;length:number}):boolean {
  return new RegExp('^ {0,3}'+fence.mark+'{'+fence.length+',}[ \\t]*$').test(line);
 }
-export function appendSection(text:string,heading:string,content:string):string {
+export function appendSection(text:string,heading:string,content:string,level?:number):string {
  const newline=text.includes('\r\n')?'\r\n':'\n';const addition=content.replace(/\r?\n/g,newline);
- const lines=markdownLines(text);const matches=lines.filter(x=>x.heading?.text===heading.trim());
+ const lines=markdownLines(text);const matches=lines.filter(x=>x.heading?.text===heading.trim()&&(level===undefined||x.heading.level===level));
  if(matches.length>1)throw new SourceError('conflict');
- if(!matches.length)return (text?text+(text.endsWith('\n')?'':newline)+newline:'')+'## '+heading+newline+addition+newline;
+ if(!matches.length)return (text?text+(text.endsWith('\n')?'':newline)+newline:'')+'#'.repeat(level??2)+' '+heading+newline+addition+newline;
  const matched=matches[0];const next=lines.find(x=>x.start>matched.start&&x.heading&&x.heading.level<=matched.heading!.level);const offset=next?.start??text.length;
  const before=text.slice(0,offset);return before+(before.endsWith('\n')?'':newline)+addition+newline+text.slice(offset);
 }
