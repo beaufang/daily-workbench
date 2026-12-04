@@ -113,6 +113,7 @@ export interface HomeSettings {
  sections:SectionSettings; dailySource:DailySourceOverride;
  onboardingDismissed:boolean; distill:DistillSettings;
  reviewVaultFolders:string[]; staleDays:number; staleDismissedDate?:string; vaultTasks:VaultTasksSettings; sidebarLinkActive:boolean;
+ longTermGoalsFolder:string;
  featureSettings:Record<string,unknown>; layout:WorkbenchLayout; taskViews:Record<string,TaskViewState>; recordView:RecordViewState; recordPrivacy:boolean;
 }
 export function defaultSettings():HomeSettings {return {
@@ -127,6 +128,7 @@ export function defaultSettings():HomeSettings {return {
  reviewVaultFolders:[],
  staleDays:14,
  vaultTasks:{enabled:false,folders:[]},
+ longTermGoalsFolder:'',
  sidebarLinkActive:true,
  featureSettings:{},layout:normalizeLayout(undefined),taskViews:{},recordView:{text:'',range:'all',limit:RECORD_PAGE},recordPrivacy:false
 };}
@@ -161,6 +163,7 @@ export function restoreSettings(raw:Partial<HomeSettings>|null):HomeSettings {
  value.staleDismissedDate=typeof raw.staleDismissedDate==='string'?calendarDay(raw.staleDismissedDate):undefined;
  value.staleDays=normalizeStaleDays(raw.staleDays);
  value.vaultTasks=normalizeVaultTasks(raw.vaultTasks);
+ value.longTermGoalsFolder=typeof raw.longTermGoalsFolder==='string'?normalizePath(raw.longTermGoalsFolder)??'':'';
  value.sidebarLinkActive=raw.sidebarLinkActive!==false;
  value.history=normalizeHistory(raw.history);
  const reading=value.featureSettings.reading as Record<string,unknown>|undefined;

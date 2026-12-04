@@ -9,6 +9,13 @@
       "minimumAssertions": 4
     },
     {
+      "file": "test-long-term-goals.js",
+      "kind": "journey",
+      "features": ["tasks"],
+      "requires": ["test-workbench-fixture.js"],
+      "minimumAssertions": 20
+    },
+    {
       "file": "test-workbench.js",
       "kind": "retired",
       "features": [

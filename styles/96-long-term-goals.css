@@ -1,0 +1,56 @@
+.workspace-leaf-content .view-content.wb-goals { overflow:auto; }
+.wb-goals-page {
+ display:flex;
+ flex-direction:column;
+ gap:14px;
+ max-width:820px;
+ width:100%;
+ min-width:0;
+ box-sizing:border-box;
+ margin:0 auto;
+ padding:clamp(14px, 4vw, 36px);
+}
+.wb-goals-page h2,.wb-goals-page h3,.wb-goals-page h4,.wb-goals-page p { margin:0; }
+.wb-goals-page h2 { font-size:17px; }
+.wb-goals-page h3 { font-size:16px; overflow-wrap:anywhere; }
+.wb-goals-page h4 { font-size:14px; }
+.wb-goals-header,.wb-goals-actions {
+ display:flex;
+ align-items:center;
+ flex-wrap:wrap;
+ gap:8px;
+ min-width:0;
+}
+.wb-goals-header { justify-content:space-between; }
+.wb-goals-actions [aria-pressed="true"] { background:var(--wb-wash); color:var(--wb-accent); }
+.wb-goals-card,.wb-goals-list {
+ display:grid;
+ gap:10px;
+ min-width:0;
+ padding:14px;
+ border:1px solid var(--wb-line);
+ border-radius:var(--wb-r-card);
+ background:var(--wb-card);
+}
+.wb-goals-list,.wb-goals-task-list { list-style:none; margin:0; }
+.wb-goals-task-list { padding:0; }
+.wb-goals-task-list .wb-goals-task-list { margin-inline-start:16px; }
+.wb-goals-list-row,.wb-goals-task { display:flex; align-items:baseline; gap:8px; min-width:0; }
+.wb-goals-list-row { justify-content:space-between; }
+.wb-goals-list-row + .wb-goals-list-row,.wb-goals-task { border-top:1px solid var(--wb-line); padding-top:5px; }
+.home-workbench .wb-goals-name {
+ min-width:0;
+ height:auto;
+ padding:4px 0;
+ text-align:start;
+ white-space:normal;
+ overflow-wrap:anywhere;
+ background:transparent;
+ color:var(--wb-ink);
+ box-shadow:none;
+}
+.home-workbench .wb-goals-name:hover { color:var(--wb-accent); text-decoration:underline; }
+.wb-goals-status { color:var(--wb-muted); font-size:12px; }
+.wb-goals-progress { white-space:pre-wrap; overflow-wrap:anywhere; }
+.wb-goal-field { display:grid; gap:6px; }
+.wb-goal-field textarea { min-height:7em; width:100%; resize:vertical; }
