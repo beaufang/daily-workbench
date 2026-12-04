@@ -13,7 +13,11 @@ import { fetchLinkTitle } from '../page-title';
 import { markdownLink, plainUrlText } from '../link-title';
 import { EDITOR_FORMATS, effectiveFormatKeys, matchesHotkey } from '../format-keys';
 import { formatText } from '../format-text';
-export async function openSource(plugin:HomePlugin,row:{path:string;line:number}){const target='id' in row?await plugin.workbench.source(row as WorkbenchRecord):{kind:'note' as const,path:row.path,line:row.line};return plugin.openTarget(target);}
+export async function openSource(plugin:HomePlugin,row:{path:string;line:number}){
+ const source=plugin.goals.owns(row.path)?plugin.goalTasks(row.path):plugin.workbench;
+ const target='id' in row?await source.source(row as WorkbenchRecord):{kind:'note' as const,path:row.path,line:row.line};
+ return plugin.openTarget(target);
+}
 export function attachTaskFormatKeys(app:App,input:HTMLInputElement|HTMLTextAreaElement,reference?:HTMLInputElement){
  const doc=input.ownerDocument,win=doc.defaultView;
  let composing=false;

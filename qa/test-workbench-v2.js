@@ -23,7 +23,7 @@
   assert(!root().querySelector('[data-wb-focus="quick"]')&&!root().querySelector('.wb-popover'),'顶栏已彻底移除快捷入口');
   assert(root().querySelectorAll('.wb-mode-btn').length===3,'顶栏三态模式切换：双栏/记录/任务');
   assert(!root().querySelector('.wb-pane-head'),'已移除冗余单栏头部');
-  assert(root().querySelectorAll('.wb-task-tab').length===3,'任务栏三范围视图：今日聚焦/排期/全部任务');
+  assert(root().querySelectorAll('.wb-task-tab').length===4,'任务栏四范围视图：今日聚焦/排期/全部任务/目标');
   const displays=[...root().querySelectorAll('.wb-task-tools .wb-display-switch .wb-display-btn')];
   assert(displays.length===2&&displays.every(btn=>!btn.textContent.trim()&&btn.querySelector('svg')&&btn.getAttribute('aria-label')),'工具栏内列表、看板切换均为有名称的图标按钮');
   const navBounds=root().querySelector('.wb-task-nav').getBoundingClientRect();

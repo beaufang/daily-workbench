@@ -11,7 +11,9 @@ import { dueDisplay, priorities, shortDate } from '../workbench/metadata';
 import { ancestorTrail, dailyTaskSummary, queryRecords, smartRows, splitCompleted, splitStates, subtreeDue, taskHasTag, viewKey, weekStartOf, type SmartKind, type TaskScope } from '../workbench/query';
 import { BOARD_GROUPS, emptyQuery, emptyTaskView, TASK_PAGE, type BoardGroup, type CompletedRange, type Priority, type TaskFilterState, type TaskViewState, type WorkbenchQuery } from '../task-view-settings';
 import { BOARD_GROUP_LABELS } from '../workbench/layout';
-import { subtreeProgress, type WorkbenchRecord, type WorkbenchSnapshot } from '../workbench/parse';
+import { GOAL_TASK_SECTION, subtreeProgress, type WorkbenchRecord, type WorkbenchSnapshot } from '../workbench/parse';
+import type { GoalStatus, LongTermGoal } from '../workbench/long-term-goals';
+import type { WorkbenchService } from '../workbench/service';
 import { maxRelativeDepth } from '../workbench/structure';
 import { descendants, walk } from '../workbench/tree';
 import { applyTaskBatch } from '../workbench/batch';
@@ -23,7 +25,8 @@ import { coreDailyConfig } from '../features/capture';
 import { accessibleName, button, errorText, icon, modKey, neighborKey, node, recoveryNotice, ringStep, showMenuAt, staleItems } from './dom';
 import { DeleteModal, ProposalModal } from './modals/confirm';
 import { DetailModal } from './modals/task-detail';
-import { type TaskDraft } from './modals/task-add';
+import { AddModal, type TaskDraft } from './modals/task-add';
+import { GoalNameModal } from './modals/goal-name';
 import type { ViewSession } from './session';
 import type { FlashTone } from './flash';
 import { attachLinkSuggest, attachLinkTitlePaste, attachTaskFormatKeys, canHostChildren, openSource, showMoveMenu, showTaskDueMenu, showTaskPriorityMenu, structureReason } from './task-parts';
@@ -58,6 +61,7 @@ const DATE_LABELS:Record<WorkbenchQuery['date'],string>={all:'全部日期',over
 const PRIORITY_SHORT:Record<Priority,string>={highest:'最高',high:'高',medium:'中',normal:'无',low:'低',lowest:'最低'};
 interface BatchView{list:HTMLElement;bar:HTMLElement;count:HTMLElement;selectAll:HTMLButtonElement;actions:HTMLElement;progress:HTMLElement;state:BatchState}
 interface QuickDefaults {list?:string;priority?:Priority;due?:string;focused?:boolean;state?:'pending'|'doing'}
+interface QuickDraft {title:string;due:string;priority:Priority}
 interface BoardColumn{key:string;title:string;tone:string;rows:WorkbenchRecord[];addDefaults:QuickDefaults}
 
 function insertMetaSeparators(metadata:HTMLElement){
@@ -69,10 +73,41 @@ function insertMetaSeparators(metadata:HTMLElement){
 }
 
 export class TasksPane {
- taskScope:TaskScope={scope:'smart',smart:'focus'};
+ private dailyScope:TaskScope={scope:'smart',smart:'focus'};
+ get taskScope(){return this.dailyScope;}
+ set taskScope(scope:TaskScope){
+  if(this.goalsOpen)this.leaveGoals();
+  this.dailyScope=scope;
+ }
+ goalsOpen=false;
+ private goalSelection?:string;
+ private archivedGoals=false;
+ private activeGoal?:LongTermGoal;
+ private goalSource?:WorkbenchService;
+ private goalDisplay:'list'|'board'='list';
+ get scopeKey(){return this.goalSelection?'goal:'+this.goalSelection:viewKey(this.taskScope);}
+ private get focusAction(){return this.goalsOpen?'标记关注':'加入今日聚焦';}
+ private get originLabel(){return this.goalsOpen?'原笔记':'原日记';}
+ private get goalReadOnly(){return !!this.activeGoal&&this.activeGoal.status!=='active';}
+ private sourceFor(row:WorkbenchRecord){
+  if(this.goalSource?.goal?.path===row.path)return this.goalSource;
+  return this.plugin.goals.owns(row.path)?this.plugin.goalTasks(row.path):this.plugin.workbench;
+ }
+ private get taskSource(){return this.goalSource??this.plugin.workbench;}
  detail?:DetailModal;
  private quickTarget='';
- private quickDraft={title:'',due:'',priority:'normal' as Priority};
+ private dailyDraft:QuickDraft={title:'',due:'',priority:'normal'};
+ private goalDrafts=new Map<string,QuickDraft>();
+ private get quickDraft(){
+  if(!this.goalSelection)return this.dailyDraft;
+  let draft=this.goalDrafts.get(this.goalSelection);
+  if(!draft){draft={title:'',due:'',priority:'normal'};this.goalDrafts.set(this.goalSelection,draft);}
+  return draft;
+ }
+ private set quickDraft(draft:QuickDraft){
+  if(this.goalSelection)this.goalDrafts.set(this.goalSelection,draft);
+  else this.dailyDraft=draft;
+ }
  private createdReceipt?:{id:string;list:string};
  private justAddedId?:string;
  private justAddedTimer?:number;
@@ -84,17 +119,19 @@ export class TasksPane {
  private boardAddCol?:string;
  private boardDrafts=new Map<string,string>();
  private boardDragId?:string;
- private viewDisplay:'list'|'board'='list';
+ private dailyDisplay:'list'|'board'='list';
+ private get viewDisplay(){return this.goalsOpen?this.goalDisplay:this.dailyDisplay;}
+ private set viewDisplay(value:'list'|'board'){if(this.goalsOpen)this.goalDisplay=value;else this.dailyDisplay=value;}
  applyScope(value:TaskScope){
-  if(value.scope==='smart'&&value.smart==='board'){this.viewDisplay='board';this.taskScope={scope:'smart',smart:'all'};}
-  else{this.viewDisplay='list';this.taskScope=value;}
+  if(value.scope==='smart'&&value.smart==='board'){this.taskScope={scope:'smart',smart:'all'};this.viewDisplay='board';}
+  else{this.taskScope=value;this.viewDisplay='list';}
  }
  private filterPopup?:HTMLElement;
  private filterAnchor?:HTMLElement;
  private filterClean?:()=>void;
  private readonly hoverCard:TaskHoverCard;
  get addDestination(){return this.quickTarget||this.taskScope.list||visibleLists(readLists(this.plugin.settings))[0]?.name||'工作';}
- get addingFocused(){return this.taskScope.scope==='smart'&&this.taskScope.smart==='focus';}
+ get addingFocused(){return !this.goalsOpen&&this.taskScope.scope==='smart'&&this.taskScope.smart==='focus';}
  created(id:string,list:string,title:string){this.quickDraft.title='';this.createdReceipt={id,list};this.receiptFlash.set(id);this.highlightAdded(id);this.session.message='已创建到「'+list+'」：'+title;this.session.announce(this.session.message);}
  highlightAdded(id:string){
   this.justAddedId=id;window.clearTimeout(this.justAddedTimer);
@@ -114,6 +151,98 @@ export class TasksPane {
  constructor(readonly plugin:HomePlugin,readonly session:ViewSession,readonly shell:TasksShell){
   this.hoverCard=new TaskHoverCard(this.plugin,this.shell.contentEl);
   this.receiptFlash.attach(text=>{if(!text){this.createdReceipt=undefined;this.shell.contentEl.querySelector('.wb-tasks .wb-create-receipt')?.remove();}});
+ }
+ private clearSourceSession(){
+  this.dropSelection();this.session.clipboard=undefined;this.session.gate=undefined;this.session.echo=undefined;
+  this.session.stepAdd=undefined;this.session.rowError=undefined;this.session.nowTask=undefined;this.session.crossDrag=undefined;
+  this.session.quickError=undefined;this.session.quickFocusUntil=0;this.boardAddCol=undefined;
+  this.receiptFlash.clear();this.detailReturnId=undefined;
+ }
+ private leaveGoals(){
+  this.goalsOpen=false;this.goalSelection=undefined;this.activeGoal=undefined;this.goalSource=undefined;
+  this.detail?.dispose();this.detail=undefined;this.clearSourceSession();
+ }
+ openGoals(){this.selectGoal(undefined,false);}
+ renameGoal(from:string,to:string){
+  const path=this.goalSelection;
+  if(!path||!(path===from||path.startsWith(from+'/')))return;
+  const next=to+path.slice(from.length);
+  const draft=this.goalDrafts.get(path);
+  if(draft){this.goalDrafts.delete(path);this.goalDrafts.set(next,draft);}
+  this.detail?.dispose();this.detail=undefined;this.clearSourceSession();
+  this.goalSelection=next;this.goalSource=this.plugin.goalTasks(next);
+ }
+ private selectGoal(goal?:string,archived=this.archivedGoals){
+  if(this.session.batchBusy||this.session.quickAdding||this.session.busy.size)return;
+  const apply=()=>{
+   this.goalsOpen=true;this.goalSelection=goal;this.archivedGoals=archived;
+   this.activeGoal=undefined;this.goalSource=goal?this.plugin.goalTasks(goal):undefined;
+   this.clearSourceSession();
+   this.session.pendingFocus=goal?'goal-back':'long-term-goals';
+   void this.shell.render();
+  };
+  if(this.detail)this.detail.requestClose(apply);else apply();
+ }
+ private async setGoalStatus(goal:LongTermGoal,status:GoalStatus){
+  const apply=async()=>{
+   await this.plugin.goals.setStatus(goal,status);
+   this.archivedGoals=status!=='active';
+   this.dropSelection();
+   void this.shell.render();
+  };
+  if(this.detail)this.detail.requestClose(()=>void apply().catch(error=>this.shell.notify(errorText(error),'error')));
+  else await apply();
+ }
+ private renderGoalList(panel:HTMLElement,goals:LongTermGoal[],error:string){
+  const folder=this.plugin.goals.folder;
+  if(error){recoveryNotice(panel,error,{retry:()=>this.shell.render(),settings:()=>this.plugin.openSettings()});return;}
+  if(!folder||!this.plugin.data.allowed(folder)){
+   const empty=node('div',panel,'wb-empty');node('p',empty,'','请先在设置中指定长期目标目录。');
+   button(empty,'打开设置',()=>this.plugin.openSettings(),'wb-text-button');return;
+  }
+  const tools=node('div',panel,'wb-goal-heading');
+  node('h3',tools,'',this.archivedGoals?'归档目标':'长期目标');
+  const actions=node('div',tools,'wb-goal-actions');
+  const archive=button(actions,this.archivedGoals?'进行中':'归档',()=>this.selectGoal(undefined,!this.archivedGoals),'wb-pill-trigger');
+  archive.dataset.wbFocus=this.archivedGoals?'goals-active':'goals-archive';
+  const create=button(actions,'新建目标',()=>new GoalNameModal(this.plugin.app,async title=>{
+   this.selectGoal(await this.plugin.goals.create(title),false);
+  }).open(),'wb-primary');
+  create.dataset.wbFocus='goal-create';
+  const rows=goals.filter(goal=>this.archivedGoals?goal.status==='completed'||goal.status==='abandoned':goal.status==='active'||goal.status==='invalid');
+  rows.sort((a,b)=>(this.archivedGoals?(b.closedOn??'').localeCompare(a.closedOn??''):0)||a.title.localeCompare(b.title));
+  if(!rows.length){node('p',panel,'wb-empty',this.archivedGoals?'暂无归档目标。':'暂无进行中的目标。');return;}
+  const list=node('ul',panel,'wb-goal-list');
+  for(const goal of rows){
+   const row=node('li',list);
+   const pick=button(row,'',()=>this.selectGoal(goal.path),'wb-goal-pick');
+   pick.dataset.wbGoalPath=goal.path;
+   node('span',pick,'wb-goal-title',goal.title);
+   const state=goal.status==='active'?goal.pending+' 项待办':goal.status==='invalid'?'状态无效':(goal.status==='completed'?'已完成':'已废弃')+(goal.closedOn?' · '+goal.closedOn:'');
+   node('span',pick,'wb-goal-count',state);
+  }
+ }
+ private renderGoalHeading(panel:HTMLElement,goal:LongTermGoal){
+  const head=node('div',panel,'wb-goal-heading');
+  const crumb=node('div',head,'wb-goal-crumb');
+  const back=button(crumb,'',()=>this.selectGoal(undefined),'wb-text-button wb-goal-back');
+  back.dataset.wbFocus='goal-back';
+  icon(back,'chevron-left');
+  node('span',back,'','目标');
+  node('h3',crumb,'',goal.title);
+  head.dataset.wbGoalStatus=goal.status;
+  const actions=node('div',head,'wb-goal-actions');
+  if(this.goalReadOnly)node('span',actions,'wb-goal-count',goal.status==='invalid'?'状态无效':goal.status==='completed'?'已完成':'已废弃');
+  const menu=button(actions,'',()=>{
+   const items=new Menu();
+   items.addItem(item=>item.setTitle('打开原笔记').setIcon('file-text').onClick(()=>this.plugin.openTarget({kind:'note',path:goal.path})));
+   if(goal.status==='active'){
+    items.addItem(item=>item.setTitle('完成目标').setIcon('check').onClick(()=>void this.setGoalStatus(goal,'completed').catch(error=>this.shell.notify(errorText(error),'error'))));
+    items.addItem(item=>item.setTitle('废弃目标').setIcon('archive').onClick(()=>void this.setGoalStatus(goal,'abandoned').catch(error=>this.shell.notify(errorText(error),'error'))));
+   }else if(goal.status!=='invalid')items.addItem(item=>item.setTitle('重新开启目标').setIcon('rotate-ccw').onClick(()=>void this.setGoalStatus(goal,'active').catch(error=>this.shell.notify(errorText(error),'error'))));
+   showMenuAt(menu,items);
+  },'wb-icon-button');
+  icon(menu,'ellipsis');menu.dataset.wbFocus='goal-menu';menu.setAttribute('aria-label','目标操作');menu.setAttribute('aria-haspopup','menu');
  }
  private clearDetailScope(){if(this.detailScope){this.plugin.app.keymap.popScope(this.detailScope);this.detailScope=undefined;}}
  dispose(){
@@ -139,12 +268,27 @@ export class TasksPane {
   if(snapshot)this.snapshotCache=snapshot;
   const staleView=staleItems(snapshot,this.snapshotCache,error,path=>this.plugin.data.allowed(path));
   snapshot=staleView.snapshot;
+  const daily=snapshot;const goalMode=this.goalsOpen;const requestedGoal=this.goalSelection;
+  let goals:LongTermGoal[]=[];let goalError='';let goal:LongTermGoal|undefined;
+  if(goalMode){
+   try{
+    goals=await this.plugin.goals.list();
+    goal=goals.find(item=>item.path===requestedGoal);
+    snapshot=goal?await this.goalSource?.snapshot():undefined;
+   }catch(caught){goalError=errorText(caught);snapshot=undefined;}
+   if(!current()||!this.goalsOpen||this.goalSelection!==requestedGoal)return;
+   if(this.activeGoal?.status!==goal?.status&&this.detail){this.detail.dispose();this.detail=undefined;}
+   this.activeGoal=goal;
+   if(!goal&&!goalError){this.goalSelection=undefined;this.goalSource=undefined;}
+  }
   this.pickerAbort=new AbortController();
   const layout=node('section',page,'wb-tasks wb-task-layout');layout.classList.toggle('wb-has-detail',!!this.detail);
   const panel=node('div',layout,'wb-task-main');const controlsId=paneId?'wb-pane-body-'+paneId:'wb-task-panel-'+this.shell.viewId;
-  const lists=visibleLists(readLists(this.plugin.settings));let selectedList=this.taskScope.list||'';
+  const lists=goalMode?[{name:GOAL_TASK_SECTION.heading,hidden:false}]:visibleLists(readLists(this.plugin.settings));
+  let selectedList=goalMode?GOAL_TASK_SECTION.heading:this.taskScope.list||'';
   if(selectedList&&!lists.some(list=>list.name===selectedList)){selectedList='';this.taskScope={scope:'smart',smart:'focus'};}
-  const key=viewKey(this.taskScope);const view=this.taskView(key);const scope=this.taskScope;
+  const scope:TaskScope=goalMode?{scope:'smart',smart:'all'}:this.taskScope;
+  const key=this.scopeKey;const view=this.taskView(key);
   const kind=scope.scope==='list'?'all':scope.smart;
   const isBoard=kind==='board'||this.viewDisplay==='board';
   const scopeTab:SmartKind=kind==='today'||kind==='overdue'?'due':kind==='board'?'all':kind;
@@ -180,16 +324,17 @@ export class TasksPane {
   }
   const done=view.state==='done'?splitCompleted(visibleRows,view.range,today,weekStartOf(today)):undefined;
   const listed=done?done.dated:visibleRows;const shown=listed.slice(0,Math.max(TASK_PAGE,view.limit));this.taskOrder=shown.map(row=>'source-'+row.id);
-  const activeSmart=allStates.active;
+  const dailyRows=goalMode?(daily?.items??[]).filter(row=>!this.taskScope.list||row.list===this.taskScope.list):scoped;
+  const activeSmart=goalMode?splitStates(smartRows(dailyRows,'all',today)).active:allStates.active;
   const smartCounts:Record<SmartKind,number>={
-   focus:focusStates.active.length,
+   focus:goalMode?splitStates(smartRows(dailyRows,'focus',today)).active.length:focusStates.active.length,
    all:activeSmart.length,
    due:activeSmart.filter(row=>!!row.due).length,
    today:activeSmart.filter(row=>row.due===today).length,
    overdue:activeSmart.filter(row=>!!row.due&&row.due<today).length,
    board:activeSmart.length
   };
-  const choose=(value:SmartKind,list=selectedList)=>{
+  const choose=(value:SmartKind,list=goalMode?this.taskScope.list||'':selectedList)=>{
    if(value==='board'){this.viewDisplay='board';if(scopeTab==='due'&&this.shell.getBoardGroup()!=='due')this.shell.setBoardGroup('due');this.changeScope(this.taskScope,'smart-board');return;}
    if(this.viewDisplay==='board'&&value==='due'&&this.shell.getBoardGroup()!=='due')this.shell.setBoardGroup('due');
    this.changeScope(value==='all'&&list?{scope:'list',list}:{scope:'smart',smart:value,...(list?{list}:{})},'smart-'+value);
@@ -197,7 +342,7 @@ export class TasksPane {
   const setDisplay=(next:'list'|'board')=>{
    if((next==='board')===isBoard)return;
    this.viewDisplay=next;
-   if(next==='list'&&this.taskScope.scope==='smart'&&this.taskScope.smart==='board'){
+   if(!goalMode&&next==='list'&&this.taskScope.scope==='smart'&&this.taskScope.smart==='board'){
     this.changeScope(selectedList?{scope:'list',list:selectedList}:{scope:'smart',smart:'all'},'display-list');
     return;
    }
@@ -210,7 +355,7 @@ export class TasksPane {
   const tabs=node('div',nav,'wb-task-tabs');tabs.setAttribute('role','tablist');tabs.setAttribute('aria-label','任务范围');
   const tabDefs:[SmartKind,string][]=[['focus','今日聚焦'],['due','排期'],['all','全部任务']];
   for(const [value,label] of tabDefs){
-   const active=scopeTab===value;
+   const active=!goalMode&&scopeTab===value;
    const tab=button(tabs,'',()=>choose(value),'wb-task-tab'+(active?' is-active':''));
    tab.setAttribute('role','tab');
    tab.dataset.wbFocus='smart-'+value;tab.id='wb-smart-tab-'+this.shell.viewId+'-'+value;
@@ -219,13 +364,19 @@ export class TasksPane {
    const c=smartCounts[value];if(c||value==='all')node('span',tab,'wb-tab-count',String(c));
    tab.setAttribute('aria-label',label+'：未完成 '+smartCounts[value]+' 项');
   }
+  const goalsTab=button(tabs,'目标',()=>this.openGoals(),'wb-task-tab'+(goalMode?' is-active':''));
+  goalsTab.dataset.wbFocus='long-term-goals';goalsTab.id='wb-smart-tab-'+this.shell.viewId+'-goals';
+  goalsTab.setAttribute('role','tab');goalsTab.setAttribute('aria-selected',String(goalMode));goalsTab.setAttribute('aria-controls',controlsId);
+  goalsTab.tabIndex=goalMode?0:-1;
   tabs.addEventListener('keydown',event=>{
    if(event.isComposing||event.altKey||event.ctrlKey||event.metaKey||!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;
    const items=Array.from(tabs.querySelectorAll<HTMLButtonElement>('button'));const idx=items.indexOf(event.target as HTMLButtonElement);if(idx<0)return;event.preventDefault();
    const next=event.key==='Home'?0:event.key==='End'?items.length-1:ringStep(idx,event.key==='ArrowRight',items.length);items[next].focus();
   });
 
+  if(goalMode&&!goal){this.renderGoalList(panel,goals,goalError);return;}
   const tools=node('div',head,'wb-task-tools');
+  if(!goalMode){
   const listBtn=button(tools,'',()=>{
    const menu=new Menu();
    menu.addItem(item=>item.setTitle('全部清单 · '+all.reduce((s,r)=>s+[...walk(r)].filter(x=>x.depth<=3&&isActiveRow(x)).length,0)).setChecked(!selectedList).onClick(()=>choose(scopeTab,'')));
@@ -235,6 +386,7 @@ export class TasksPane {
   },'wb-pill-trigger wb-list-trigger'+(selectedList?' is-filtered':''));
   listBtn.dataset.wbFocus='list-summary';listBtn.setAttribute('aria-haspopup','menu');listBtn.setAttribute('aria-label','清单筛选：'+(selectedList||'全部清单'));
   node('span',listBtn,'',selectedList||'全部清单');icon(listBtn,'chevron-down');
+  }
 
   if(!isBoard&&scopeTab==='all'){
    const doneOn=view.state==='done';
@@ -251,10 +403,10 @@ export class TasksPane {
    doneBtn.setAttribute('aria-label',doneOn?'返回未完成任务':'查看已完成任务（'+split.done.length+'）');
   }
 
-  const recordDate=this.shell.activeRecordDate?.();
+  const recordDate=goalMode?undefined:this.shell.activeRecordDate?.();
   if(this.session.daySlice!==recordDate)this.session.daySlice=undefined;
   const stale=staleTasks(all,today,this.plugin.settings.staleDays);
-  if(!isBoard&&view.state==='active'&&(kind==='all'||kind==='focus')&&!this.session.daySlice&&stale.length&&this.plugin.settings.staleDismissedDate!==today&&this.shell.openTriage){
+  if(!goalMode&&!isBoard&&view.state==='active'&&(kind==='all'||kind==='focus')&&!this.session.daySlice&&stale.length&&this.plugin.settings.staleDismissedDate!==today&&this.shell.openTriage){
    const message=stale.length+' 项无日期任务已静置超过 '+this.plugin.settings.staleDays+' 天';
    const label='静置任务提醒：'+stale.length+' 项';
    const btn=button(tools,'',()=>this.openTaskPopup(btn,'wb-stale-popover',label,popup=>{
@@ -290,7 +442,7 @@ export class TasksPane {
   searchWrap.addEventListener('focusout',event=>{if(event.relatedTarget instanceof Node&&!searchWrap.contains(event.relatedTarget)&&!view.query.text)setSearchOpen(false);});
 
   const filterAdjusted=(!isBoard&&view.state!=='active')||!!view.query.text.trim()||!!view.query.tag||view.query.priority!=='all'||view.query.date!=='all'||(!isBoard&&view.query.sort!==(view.state==='done'?'completed':'source'));
-  const filterBtn=button(tools,'',()=>this.toggleFilterPopover(filterBtn,key,view,split,isBoard,activeOnly,shown,stale.length),'wb-pill-trigger wb-icon-button wb-filter-trigger'+(filterAdjusted?' is-filtered':''));
+  const filterBtn=button(tools,'',()=>this.toggleFilterPopover(filterBtn,key,view,split,isBoard,activeOnly,shown,goalMode?0:stale.length),'wb-pill-trigger wb-icon-button wb-filter-trigger'+(filterAdjusted?' is-filtered':''));
   icon(filterBtn,'sliders-horizontal');filterBtn.dataset.wbFocus='filters-toggle';filterBtn.setAttribute('aria-haspopup','dialog');filterBtn.setAttribute('aria-expanded','false');setTooltip(filterBtn,'筛选、状态与排序');
 
   const display=node('div',tools,'wb-display-switch');display.setAttribute('role','group');display.setAttribute('aria-label','视图方式');
@@ -299,7 +451,9 @@ export class TasksPane {
   const boardMode=button(display,'',()=>setDisplay('board'),'wb-display-btn'+(isBoard?' is-active':''));
   icon(boardMode,'kanban');setTooltip(boardMode,'看板视图');boardMode.dataset.wbFocus='smart-board';boardMode.setAttribute('aria-pressed',String(isBoard));
 
-  if(error)recoveryNotice(panel,error,{stale:staleView.stale,retry:()=>this.retryTasks(),settings:()=>this.plugin.openSettings()});
+  if(goal)this.renderGoalHeading(panel,goal);
+  const readError=goalMode?goalError:error;
+  if(readError)recoveryNotice(panel,readError,{stale:!goalMode&&staleView.stale,retry:()=>this.retryTasks(),settings:()=>this.plugin.openSettings()});
   if(!snapshot)return;
   if(snapshot.failures)node('p',panel,'wb-warning',snapshot.failures+' 份日记暂时读取失败，当前列表可能不完整。请刷新后重试。');
   const bands=panel.ownerDocument.createElement('div');
@@ -366,8 +520,9 @@ export class TasksPane {
   if(isBoard){
    this.renderBoard(panel,scoped,all,lists,view,today,now,selectedList,wip,scopeTab);
   }else{
-   this.quickAddRow(panel,this.quickTarget||selectedList||lists[0]?.name||'',today,now);
+   if(!this.goalReadOnly)this.quickAddRow(panel,goalMode?selectedList:this.quickTarget||selectedList||lists[0]?.name||'',today,now);
    const list=node('div',panel,'wb-list');list.id='wb-task-panel-'+this.shell.viewId;list.setAttribute('role','group');accessibleName(list,'任务列表');
+   if(!goalMode){
    list.addEventListener('dragover',event=>{
     const types=Array.from(event.dataTransfer?.types??[]);
     if(!types.includes('application/x-wb-record')&&this.session.crossDrag?.kind!=='record')return;
@@ -381,12 +536,13 @@ export class TasksPane {
     event.preventDefault();this.session.crossDrag=undefined;
     void this.shell.promoteRecordDrop(recId,{list:selectedList||undefined});
    });
+   }
    const activeSlice=this.session.daySlice;
    const sliceRows=activeSlice?[...this.rowIndex.values()].filter(r=>r.depth<=3&&!r.problem&&((r.state==='done'&&r.completed===activeSlice)||taskOriginDate(r)===activeSlice)):undefined;
    const activeShown=sliceRows??shown;
    if(this.createdReceipt){
     const receipt=this.createdReceipt;const visible=activeShown.some(row=>row.id===receipt.id||(!flat&&descendants(row).some(child=>child.id===receipt.id)));
-    if(!visible){const echo=node('div',list,'wb-create-receipt');node('span',echo,'','已添加到「'+receipt.list+'」，当前筛选未显示这项任务。');button(echo,'查看任务',()=>this.showCreated(receipt.id,receipt.list),'wb-text-button');button(echo,'关闭',()=>this.receiptFlash.clear(),'wb-text-button');}
+    if(!visible){const echo=node('div',list,'wb-create-receipt');node('span',echo,'','已添加到「'+(this.activeGoal?.title??receipt.list)+'」，当前筛选未显示这项任务。');button(echo,'查看任务',()=>this.showCreated(receipt.id,receipt.list),'wb-text-button');button(echo,'关闭',()=>this.receiptFlash.clear(),'wb-text-button');}
    }
    if(sliceRows){
     if(!sliceRows.length){
@@ -438,7 +594,7 @@ export class TasksPane {
     node('span',footerInfo,'wb-list-count',listed.length?(flat?'共 '+listed.length+' 项':listed.length+' 项根任务'):'');
    }
    if(done?.undated.length){const legacy=node('details',panel,'wb-legacy wb-done-undated');node('summary',legacy,'','完成日期未知 · '+done.undated.length);let ready=false;legacy.addEventListener('toggle',()=>{if(!legacy.open||ready)return;ready=true;node('p',legacy,'wb-hint','这些任务早于完成日期记录，不补造日期，仍可在这里找到。');for(const row of done.undated)void this.renderRow(legacy,row,component,today,scope.scope==='smart',view.query.text);});}
-   if(kind==='all'&&view.state==='active'&&this.plugin.settings.vaultTasks.enabled&&!activeSlice){
+   if(!goalMode&&kind==='all'&&view.state==='active'&&this.plugin.settings.vaultTasks.enabled&&!activeSlice){
     this.renderVaultTasks(panel,current,component);
    }
   }
@@ -518,12 +674,12 @@ export class TasksPane {
    if(!isBoard){
     const sortRow=section('排序');
     for(const [value,label] of Object.entries(SORT_LABELS) as [WorkbenchQuery['sort'],string][]){
-     pill(sortRow,label,view.query.sort===value,()=>{view.query.sort=value;view.limit=TASK_PAGE;this.rememberView(key,view);void this.shell.render();});
+     pill(sortRow,this.goalsOpen&&value==='manual'?'按笔记顺序':label,view.query.sort===value,()=>{view.query.sort=value;view.limit=TASK_PAGE;this.rememberView(key,view);void this.shell.render();});
     }
    }
 
    const foot=node('div',popup,'wb-tfp-foot');
-   if(!isBoard&&!this.session.selecting&&shown.length){
+   if(!this.goalReadOnly&&!isBoard&&!this.session.selecting&&shown.length){
     const b=button(foot,'',()=>{this.closeFilterPopup(false);this.session.selecting=new Set();this.session.selectAnchor=undefined;this.session.pendingFocus='select-'+shown[0].id;void this.shell.render();},'wb-tfp-act');
     b.dataset.wbFocus='batch-toggle';icon(b,'check-square');node('span',b,'','批量选择任务');
    }
@@ -531,7 +687,7 @@ export class TasksPane {
     button(foot,'静置分拣 ('+staleCount+')',()=>{this.closeFilterPopup(true);this.shell.openTriage!();},'wb-tfp-act').dataset.wbFocus='filter-triage';
    }
    const reload=button(foot,'',()=>{this.closeFilterPopup(false);this.retryTasks();},'wb-tfp-act');
-   icon(reload,'refresh-cw');node('span',reload,'','重新读取日记');
+   icon(reload,'refresh-cw');node('span',reload,'',this.goalsOpen?'重新读取目标':'重新读取日记');
   });
  }
  private openTaskPopup(anchor:HTMLElement,className:string,label:string,fill:(popup:HTMLElement)=>void){
@@ -591,10 +747,11 @@ export class TasksPane {
   return doing>limit?'同时进行中 '+doing+' 项，建议先收口':'';
  }
  private renderBoard(panel:HTMLElement,scoped:WorkbenchRecord[],all:WorkbenchRecord[],lists:{name:string}[],view:TaskViewState,today:string,now:Date,selectedList:string,wip:string,scopeTab:SmartKind){
-  const group=this.shell.getBoardGroup();
+  const selectedGroup=this.shell.getBoardGroup();
+  const group=this.goalsOpen&&selectedGroup==='list'?'stage':selectedGroup;
   const bar=node('div',panel,'wb-board-bar');
   const seg=node('div',bar,'wb-board-group-seg');seg.setAttribute('role','group');seg.setAttribute('aria-label','看板分组方式');
-  for(const value of BOARD_GROUPS){
+  for(const value of this.goalsOpen?BOARD_GROUPS.filter(value=>value!=='list'):BOARD_GROUPS){
    const b=button(seg,BOARD_GROUP_LABELS[value],()=>{if(group!==value)this.shell.setBoardGroup(value);},'wb-board-group-btn'+(group===value?' is-active':''));
    b.setAttribute('aria-pressed',String(group===value));b.dataset.wbFocus='board-group-'+value;
   }
@@ -661,20 +818,20 @@ export class TasksPane {
    const canSchedule=group!=='due'||col.addDefaults.due!==undefined;
    colEl.addEventListener('dragover',event=>{
     const recDrag=Array.from(event.dataTransfer?.types??[]).includes('application/x-wb-record')||this.session.crossDrag?.kind==='record';
-    if((!this.boardDragId&&!recDrag)||!canSchedule)return;
+    if(this.goalReadOnly||(recDrag&&this.goalsOpen)||(!this.boardDragId&&!recDrag)||!canSchedule)return;
     event.preventDefault();if(event.dataTransfer)event.dataTransfer.dropEffect=recDrag?'copy':'move';colEl.classList.add('is-drag-over');
    });
    colEl.addEventListener('dragleave',event=>{if(event.relatedTarget instanceof Node&&colEl.contains(event.relatedTarget))return;colEl.classList.remove('is-drag-over');});
    colEl.addEventListener('drop',event=>{
     event.preventDefault();colEl.classList.remove('is-drag-over');
     const recId=event.dataTransfer?.getData('application/x-wb-record')||(this.session.crossDrag?.kind==='record'?this.session.crossDrag.key:'');
-    if(recId&&this.shell.promoteRecordDrop&&canSchedule){
+    if(recId&&!this.goalsOpen&&this.shell.promoteRecordDrop&&canSchedule){
      this.session.crossDrag=undefined;
      void this.shell.promoteRecordDrop(recId,{list:col.addDefaults.list,due:col.addDefaults.due});
      return;
     }
     const id=event.dataTransfer?.getData('text/plain')||this.boardDragId;this.boardDragId=undefined;
-    if(!id||!canSchedule)return;
+    if(!id||!canSchedule||this.goalReadOnly)return;
     const row=this.rowIndex.get(id);if(!row)return;
     void this.handleBoardDrop(row,group,col);
    });
@@ -684,11 +841,11 @@ export class TasksPane {
    }else{
     for(const row of col.rows)this.renderKanbanCard(body,row,group,today,columns);
    }
-   if(canSchedule&&col.key!=='done'&&col.key!=='paused'){
+   if(!this.goalReadOnly&&canSchedule&&col.key!=='done'&&col.key!=='paused'){
     if(this.boardAddCol===col.key){
      const form=node('div',colEl,'wb-kcol-add-form');
      const input=node('input',form,'wb-kcol-add-input');input.type='text';input.placeholder='输入任务名称…（支持 #清单 !高 @明天 *）';input.dataset.wbFocus='board-add-'+col.key;
-     const draftKey=group+':'+col.key;
+     const draftKey=this.scopeKey+':'+group+':'+col.key;
      input.value=this.boardDrafts.get(draftKey)??'';
      input.disabled=this.session.quickAdding;
      input.setAttribute('aria-label',col.title+'列添加任务');
@@ -710,8 +867,12 @@ export class TasksPane {
 
  private renderKanbanCard(parent:HTMLElement,row:WorkbenchRecord,group:BoardGroup,today:string,columns:BoardColumn[]){
   const card=node('article',parent,'wb-kcard'+(row.state==='done'?' is-done':row.state==='doing'?' is-doing':row.state==='paused'?' is-paused':'')+(this.detail?.row.id===row.id?' is-selected':'')+(this.justAddedId===row.id?' is-just-added':''));
-  card.dataset.wbId=row.id;card.draggable=!row.problem;
-  card.addEventListener('dragstart',event=>{this.boardDragId=row.id;this.session.crossDrag={kind:'task',id:row.id};card.classList.add('is-dragging');event.dataTransfer?.setData('text/plain',row.id);event.dataTransfer?.setData('application/x-wb-task',row.id);if(event.dataTransfer)event.dataTransfer.effectAllowed='move';});
+  card.dataset.wbId=row.id;card.draggable=!this.goalReadOnly&&!row.problem;
+  card.addEventListener('dragstart',event=>{
+   this.boardDragId=row.id;card.classList.add('is-dragging');event.dataTransfer?.setData('text/plain',row.id);
+   if(!this.goalsOpen){this.session.crossDrag={kind:'task',id:row.id};event.dataTransfer?.setData('application/x-wb-task',row.id);}
+   if(event.dataTransfer)event.dataTransfer.effectAllowed='move';
+  });
   card.addEventListener('dragend',()=>{this.boardDragId=undefined;if(this.session.crossDrag?.kind==='task')this.session.crossDrag=undefined;card.classList.remove('is-dragging');this.shell.contentEl.querySelectorAll('.wb-kanban-col.is-drag-over').forEach(el=>el.classList.remove('is-drag-over'));});
   const top=node('div',card,'wb-kcard-top');
   this.checkbox(top,row);
@@ -720,8 +881,9 @@ export class TasksPane {
   title.dataset.wbFocus='title-'+row.id;
   title.addEventListener('keydown',event=>this.rowKey(event,title,row));
   if(row.focused){
-   const star=node('span',top,'wb-kcard-star');icon(star,'star');setTooltip(star,'今日聚焦');
-   node('span',star,'wb-visually-hidden','今日聚焦');
+   const label=this.goalsOpen?'已关注':'今日聚焦';
+   const star=node('span',top,'wb-kcard-star');icon(star,'star');setTooltip(star,label);
+   node('span',star,'wb-visually-hidden',label);
   }
   const menu=button(top,'',()=>this.rowMenu(menu,row,{board:{group,columns}}),'wb-icon-button wb-kcard-menu');
   menu.tabIndex=-1;
@@ -732,7 +894,7 @@ export class TasksPane {
    if(trail.text){const crumb=node('span',meta,'wb-ancestor-chip',trail.text);setTooltip(crumb,trail.full);}
   }
   if(group!=='stage'&&row.state==='doing')node('span',meta,'wb-badge wb-badge-doing','进行中');
-  if(group!=='list')this.renderListBadge(meta,row);
+  if(group!=='list'&&!this.goalsOpen)this.renderListBadge(meta,row);
   if(group!=='priority'&&row.priority!=='normal')node('span',meta,'wb-badge wb-badge-prio wb-priority-'+row.priority,PRIORITY_SHORT[row.priority]);
   if(row.due){const info=dueDisplay(row.due,today,row.state==='done');node('span',meta,'wb-badge wb-badge-due wb-due-'+info.level+(info.level==='overdue'?' is-overdue':''),info.phrase||info.text);}
   const progress=subtreeProgress(row);
@@ -773,16 +935,16 @@ export class TasksPane {
   const state=col.addDefaults.state??'pending';
   this.session.quickAdding=true;input.disabled=true;
   try{
-   const added=await this.plugin.workbench.add(list,{title,due,priority,focused,state});
+   const added=await this.taskSource.add(list,{title,due,priority,focused,state});
    this.highlightAdded(added.id);this.boardAddCol=undefined;this.boardDrafts.delete(draftKey);
    this.session.undoAction={label:'撤销',run:added.undo};
-   const message='已添加到「'+list+'」：'+title;
+   const message='已添加到「'+(this.activeGoal?.title??list)+'」：'+title;
    this.session.flash(message,'ok',undefined,true);this.session.announce(message);
   }catch(error){this.shell.notify('添加失败：'+errorText(error),'error');}
   finally{this.session.quickAdding=false;await this.shell.render();}
  }
 
- private changeScope(scope:TaskScope,focus:string){const apply=()=>{this.quickTarget=scope.list||'';this.boardAddCol=undefined;this.shell.switchView(scope,focus);};if(this.detail){this.detail.requestClose(apply);return;}apply();}
+ private changeScope(scope:TaskScope,focus:string){if(this.goalsOpen&&(this.session.quickAdding||this.session.batchBusy||this.session.busy.size))return;const apply=()=>{this.quickTarget=scope.list||'';this.boardAddCol=undefined;this.shell.switchView(scope,focus);};if(this.detail){this.detail.requestClose(apply);return;}apply();}
  private clearTaskFilters(key:string,view:TaskViewState){this.filtersOpen[key]=false;view.state='active';view.query={...emptyQuery(),sort:'source'};view.range='all';view.limit=TASK_PAGE;this.dropSelection();this.rememberView(key,view);void this.shell.render();}
  private renderFilterChips(parent:HTMLElement,key:string,view:TaskViewState,isBoard:boolean){
   const chips:{text:string;clear:()=>void}[]=[];
@@ -791,7 +953,7 @@ export class TasksPane {
   if(view.query.tag)chips.push({text:'标签 '+view.query.tag,clear:()=>{delete view.query.tag;}});
   if(view.query.priority!=='all')chips.push({text:'优先级：'+priorities[view.query.priority].label,clear:()=>{view.query.priority='all';}});
   if(view.query.date!=='all')chips.push({text:'日期：'+DATE_LABELS[view.query.date],clear:()=>{view.query.date='all';}});
-  if(!isBoard&&view.query.sort!==(view.state==='done'?'completed':'source'))chips.push({text:'排序：'+SORT_LABELS[view.query.sort],clear:()=>{view.query.sort=view.state==='done'?'completed':'source';}});
+  if(!isBoard&&view.query.sort!==(view.state==='done'?'completed':'source'))chips.push({text:'排序：'+(this.goalsOpen&&view.query.sort==='manual'?'按笔记顺序':SORT_LABELS[view.query.sort]),clear:()=>{view.query.sort=view.state==='done'?'completed':'source';}});
   if(!chips.length)return;
   const row=node('div',parent,'wb-filter-chips');
   for(const chip of chips){
@@ -819,7 +981,7 @@ export class TasksPane {
   const tag=normalizeTag(value);
   if(!tag)return;
   if(shift){this.shell.openTagSearch(tag);return;}
-  const key=viewKey(this.taskScope);
+  const key=this.scopeKey;
   const view=this.taskView(key);
   if(view.query.tag===tag)delete view.query.tag;
   else view.query.tag=tag;
@@ -851,7 +1013,7 @@ export class TasksPane {
   return anchor;
  }
  private async renderRowSignals(body:HTMLElement,main:HTMLElement,row:WorkbenchRecord,today:string,name:string,needle:string,component:Component,smart=false,flat=false){
-  const locked=!!row.problem;
+  const locked=!!row.problem||this.goalReadOnly;
   const badges=node('div',main,'wb-task-badges');
   const metadata=node('div',body,'wb-row-metadata');
   if(row.state==='doing'){
@@ -859,7 +1021,7 @@ export class TasksPane {
    doingBadge.tabIndex=-1;doingBadge.disabled=locked||this.session.busy.has(row.id);doingBadge.setAttribute('aria-label','进行中，点击退出进行中');
    node('span',doingBadge,'wb-doing-dot');node('span',doingBadge,'','进行中');
   }
-  if(smart)this.renderListBadge(metadata,row);
+  if(smart&&!this.goalsOpen)this.renderListBadge(metadata,row);
   if(flat){const trail=ancestorTrail(row,id=>this.rowIndex.get(id));if(trail.text){const crumb=node('span',metadata,'wb-ancestor-chip',trail.text);setTooltip(crumb,trail.full);}}
   this.progressRow(metadata,row,needle,flat);
   if(row.recurrenceRule){
@@ -927,19 +1089,19 @@ export class TasksPane {
    const dAct=button(hoverActs,'',()=>this.showDueMenu(dAct,row),'wb-row-act-btn');icon(dAct,'calendar');dAct.tabIndex=-1;dAct.setAttribute('aria-label','设置截止日期');
   }
   if(!locked&&!row.focused){
-   const sAct=button(hoverActs,'',()=>this.toggleFocused(row),'wb-row-act-btn');icon(sAct,'star');sAct.tabIndex=-1;sAct.setAttribute('aria-label','加入今日聚焦');
+   const sAct=button(hoverActs,'',()=>this.toggleFocused(row),'wb-row-act-btn');icon(sAct,'star');sAct.tabIndex=-1;sAct.setAttribute('aria-label',this.focusAction);
   }
   const info=button(hoverActs,'',()=>this.rowMenu(info,row,{locked}),'wb-row-act-btn '+menuClass);icon(info,'ellipsis');info.tabIndex=-1;info.setAttribute('aria-label','更多操作：'+name);info.disabled=locked;info.dataset.wbFocus='source-'+row.id;
  }
  async renderRow(list:HTMLElement,row:WorkbenchRecord,component:Component,today:string,smart=false,query=''){
   if(this.taskRender!==component)return;
   const selectable=!!this.session.selecting&&!row.problem;
-  const flat=smart&&this.taskScope.scope==='smart'&&(this.taskScope.smart!=='all'||this.taskView(viewKey(this.taskScope)).state!=='active');
+  const flat=smart&&(this.goalsOpen?this.taskView(this.scopeKey).state!=='active':this.taskScope.scope==='smart'&&(this.taskScope.smart!=='all'||this.taskView(this.scopeKey).state!=='active'));
   const needle=query.trim().toLocaleLowerCase();
   const stateCls=(row.state==='done'?' is-done':'')+(row.state==='doing'?' is-doing':'')+(row.state==='abandoned'?' is-abandoned':'')+(row.state==='paused'?' is-paused':'');
   const section=node('article',list,'wb-item'+stateCls+(selectable&&this.session.selecting!.has(row.id)?' is-selected':'')+(this.justAddedId===row.id?' is-just-added':''));
   section.dataset.wbId=row.id;section.classList.toggle('is-detail-selected',this.detail?.row.id===row.id);this.depthTrack(section,flat?1:row.depth);
-  if(!row.problem&&!this.session.selecting){
+  if(!this.goalsOpen&&!row.problem&&!this.session.selecting){
    section.draggable=true;
    section.addEventListener('dragstart',event=>{
     this.session.crossDrag={kind:'task',id:row.id};
@@ -965,7 +1127,7 @@ export class TasksPane {
   title.addEventListener('keydown',event=>this.rowKey(event,title,row));
   title.dataset.wbFocus='title-'+row.id;
 
-  this.renderHoverActions(titleSlot,row,name,!!row.problem,'wb-source-button');
+  this.renderHoverActions(titleSlot,row,name,!!row.problem||this.goalReadOnly,'wb-source-button');
   await this.renderRowSignals(body,mainLine,row,today,name,needle,component,smart,flat);
   if(this.taskRender!==component)return;
 
@@ -997,7 +1159,7 @@ export class TasksPane {
  }
  bindHover(el:HTMLElement,row:WorkbenchRecord,name:string){const signal=this.pickerAbort?.signal;if(signal)this.hoverCard.bind(el,signal,row,name);}
  pendingProblems(row:WorkbenchRecord){return descendants(row).filter(child=>!!child.problem).length;}
- canAddChildren(row:WorkbenchRecord){return canHostChildren(row);}
+ canAddChildren(row:WorkbenchRecord){return !this.goalReadOnly&&canHostChildren(row);}
  foldSlot(parent:HTMLElement,row:WorkbenchRecord,needle:string){
   const slot=node('span',parent,'wb-fold-slot');
   if(!row.children.length)return;
@@ -1030,7 +1192,7 @@ export class TasksPane {
  async renderSubtask(parent:HTMLElement,row:WorkbenchRecord,component:Component,today:string,needle:string){
   if(this.taskRender!==component)return;
   if(row.depth>3){this.renderLimitRow(parent,row);return;}
-  const locked=!!row.problem;
+  const locked=!!row.problem||this.goalReadOnly;
   const stateCls=(row.state==='done'?' is-done':'')+(row.state==='doing'?' is-doing':'')+(row.state==='abandoned'?' is-abandoned':'')+(row.state==='paused'?' is-paused':'');
   const item=node('div',parent,'wb-subtask'+stateCls);
   item.dataset.wbId=row.id;this.depthTrack(item,row.depth);
@@ -1066,9 +1228,9 @@ export class TasksPane {
   item.setAttribute('aria-disabled','true');
   node('span',item,'wb-check-spacer');
   node('span',item,'wb-limit-title',this.plugin.workbench.display(row)||'未命名任务');
-  node('p',item,'wb-warning wb-row-warning',row.problem||'超出三层上限，请在原日记中处理');
+  node('p',item,'wb-warning wb-row-warning',row.problem||'超出三层上限，请在'+this.originLabel+'中处理');
   const repair=button(item,'打开原文修复',()=>this.plugin.openTarget({kind:'note',path:row.path,line:row.line}),'wb-text-button wb-format-repair');
-  setTooltip(repair,'打开原日记，调整任务缩进至三层以内');
+  setTooltip(repair,'打开'+this.originLabel+'，调整任务缩进至三层以内');
  }
  rowArrow(event:KeyboardEvent,controls:()=>HTMLElement[]){
   const key=event.key;if(key!=='ArrowLeft'&&key!=='ArrowRight')return;
@@ -1103,14 +1265,14 @@ export class TasksPane {
   if(this.session.busy.has(row.id))return;
   this.session.busy.add(row.id);this.session.rowError=undefined;input.disabled=true;
   try{
-   const change=await this.plugin.workbench.addSteps(row,[text]);
+   const change=await this.sourceFor(row).addSteps(row,[text]);
    this.afterRowChange(row,'已添加子任务',change.undo,'step-add-'+row.id);
   }
   catch(error){this.failRow(row.id,error);this.session.busy.delete(row.id);input.disabled=false;if(input.isConnected)input.focus();return;}
   this.session.busy.delete(row.id);this.session.pendingFocus='step-add-'+row.id;await this.shell.render();
  }
  private quickValues(raw:string,now:Date,today:string,defaults:QuickDefaults,selected?:{due:string;priority:Priority}){
-  const lists=visibleLists(readLists(this.plugin.settings)).map(list=>list.name);
+  const lists=this.goalsOpen?[]:visibleLists(readLists(this.plugin.settings)).map(list=>list.name);
   const parsed=parseQuickTask(raw,now,today,lists);
   const priority=parsed.priority??(selected&&selected.priority!=='normal'?selected.priority:defaults.priority??'normal');
   return {
@@ -1130,10 +1292,10 @@ export class TasksPane {
    onUpdate?.(result);
    preview.hidden=!result.show;
    if(!result.show){preview.textContent='';return;}
-   const parts=['写入 '+result.list];
+   const parts=['写入 '+(this.activeGoal?.title??result.list)];
    if(result.due)parts.push('截止 '+shortDate(result.due,today));
    if(result.priority!=='normal')parts.push(priorities[result.priority].label+'优先级');
-   if(result.focused)parts.push('聚焦');
+   if(result.focused)parts.push(this.goalsOpen?'关注':'聚焦');
    preview.textContent=parts.join(' · ');
   };
   input.addEventListener('input',update);
@@ -1143,23 +1305,24 @@ export class TasksPane {
   const wrap=node('div',parent,'wb-quick-add');
   const mark=node('span',wrap,'wb-quick-add-icon');icon(mark,'plus');mark.setAttribute('aria-hidden','true');
   const input=node('input',wrap,'wb-quick-input');input.type='text';
-  input.placeholder=target?(this.addingFocused?'添加任务到今日聚焦…（支持 #清单 !高 @明天 *）':'添加任务到「'+target+'」…（支持 #清单 !高 @明天 *）'):'请先配置日记来源';
+  input.placeholder=this.goalsOpen?'添加目标任务…（支持 !高 @明天 *）':target?(this.addingFocused?'添加任务到今日聚焦…（支持 #清单 !高 @明天 *）':'添加任务到「'+target+'」…（支持 #清单 !高 @明天 *）'):'请先配置日记来源';
   input.value=this.quickDraft.title;input.disabled=!target||this.session.quickAdding;input.dataset.wbFocus='quick-add';
   const linkSuggest=attachLinkSuggest(this.plugin,input);
   attachTaskFormatKeys(this.plugin.app,input);
   attachLinkTitlePaste(input);
-  input.setAttribute('aria-label',target?'添加任务到「'+target+'」：Enter 添加，Esc 离开':'请先设置日记来源');
+  input.setAttribute('aria-label',target?'添加任务到「'+(this.activeGoal?.title??target)+'」：Enter 添加，Esc 离开':'请先设置日记来源');
   input.addEventListener('input',()=>{this.quickDraft.title=input.value;});
   input.addEventListener('keydown',event=>{if(event.isComposing)return;if(event.key==='Enter'){if(linkSuggest.justSelected())return;event.preventDefault();void this.submitQuickAdd(input,target,now,today);}else if(event.key==='Escape'){event.preventDefault();input.blur();}});
 
   const chips=node('div',wrap,'wb-quick-chips');
   const lists=visibleLists(readLists(this.plugin.settings));
-  const listChip=button(chips,'',()=>{
+  const listChip=this.goalsOpen?undefined:button(chips,'',()=>{
    const menu=new Menu();
    for(const list of lists)menu.addItem(item=>item.setTitle(list.name).setChecked(list.name===target).onClick(()=>{this.quickTarget=list.name;void this.shell.render();}));
-   showMenuAt(listChip,menu);
+   if(listChip)showMenuAt(listChip,menu);
   },'wb-quick-chip');
-  icon(listChip,'folder');const listChipLabel=node('span',listChip,'',target||'清单');listChip.dataset.wbFocus='quick-list';listChip.disabled=this.session.quickAdding||!lists.length;listChip.setAttribute('aria-haspopup','menu');listChip.setAttribute('aria-label','目标清单：'+(target||'未选择'));
+  const listChipLabel=listChip?node('span',listChip,'',target||'清单'):undefined;
+  if(listChip){icon(listChip,'folder');listChip.prepend(listChip.lastChild!);listChip.dataset.wbFocus='quick-list';listChip.disabled=this.session.quickAdding||!lists.length;listChip.setAttribute('aria-haspopup','menu');listChip.setAttribute('aria-label','目标清单：'+(target||'未选择'));}
 
   const dueChip=button(chips,'',()=>{
    showTaskDueMenu(dueChip,this.plugin.app,this.quickDraft.due,now,'draft',due=>{
@@ -1174,12 +1337,24 @@ export class TasksPane {
   icon(prioChip,'flag');const prioChipLabel=node('span',prioChip,'',this.quickDraft.priority==='normal'?'优先级':PRIORITY_SHORT[this.quickDraft.priority]);prioChip.disabled=this.session.quickAdding;prioChip.setAttribute('aria-haspopup','menu');prioChip.setAttribute('aria-label','优先级：'+(this.quickDraft.priority==='normal'?'未设置':priorities[this.quickDraft.priority].label));
 
   const values=()=>this.quickValues(input.value,now,today,{list:target,focused:this.addingFocused},this.quickDraft);
-  const fullBtn=button(chips,'',()=>this.shell.addTask({...values(),note:'',source:'',modalTitle:'添加任务',hint:'任务写入所选清单。'}),'wb-icon-button wb-quick-full');
+  const fullBtn=button(chips,'',()=>{
+   const draft={...values(),note:'',source:'',modalTitle:'添加任务',hint:this.goalsOpen?'任务写入当前目标。':'任务写入所选清单。'};
+   const source=this.goalSource;
+   if(source)new AddModal(this.plugin,target,draft,info=>{
+    if(this.goalSource===source){this.quickDraft={title:'',due:'',priority:'normal'};this.highlightAdded(info.id);}
+    this.session.undoAction={label:'撤销',run:info.undo};
+    this.session.flash('已添加：'+info.title,'ok',undefined,true);
+    void this.shell.render();
+   },draft.focused,source).open();
+   else this.shell.addTask(draft);
+  },'wb-icon-button wb-quick-full');
   icon(fullBtn,'maximize-2');fullBtn.setAttribute('aria-label','打开完整表单');
   this.quickPreview(parent,input,today,values,result=>{
-   listChipLabel.textContent=result.list||'清单';
-   listChip.classList.toggle('is-set',!!result.list&&result.list!==target);
-   listChip.setAttribute('aria-label','目标清单：'+(result.list||'未选择'));
+   if(listChip&&listChipLabel){
+    listChipLabel.textContent=result.list||'清单';
+    listChip.classList.toggle('is-set',!!result.list&&result.list!==target);
+    listChip.setAttribute('aria-label','目标清单：'+(result.list||'未选择'));
+   }
    dueChipLabel.textContent=result.due?shortDate(result.due,today):'日期';
    dueChip.classList.toggle('is-set',!!result.due);
    dueChip.setAttribute('aria-label','截止日期：'+(result.due?shortDate(result.due,today):'未设置'));
@@ -1200,24 +1375,27 @@ export class TasksPane {
    return;
   }
   this.session.quickAdding=true;this.session.quickError=undefined;input.disabled=true;
+  const source=this.taskSource;const goalTitle=this.activeGoal?.title;
   try{
-   const added=await this.plugin.workbench.add(list,{title,due,priority,focused});
-   this.createdReceipt={id:added.id,list};this.receiptFlash.set(added.id);this.highlightAdded(added.id);
-   this.quickDraft={title:'',due:'',priority:'normal'};this.quickTarget=target;
+   const added=await source.add(list,{title,due,priority,focused});
+   if(this.taskSource===source){
+    this.createdReceipt={id:added.id,list};this.receiptFlash.set(added.id);this.highlightAdded(added.id);
+    this.quickDraft={title:'',due:'',priority:'normal'};if(!this.goalsOpen)this.quickTarget=target;
+   }
    this.session.undoAction={label:'撤销',run:added.undo};
-   this.session.flash('已创建到「'+list+'」：'+title,'ok',undefined,true);
+   this.session.flash('已创建到「'+(goalTitle??list)+'」：'+title,'ok',undefined,true);
    this.session.announce(this.session.message);
    this.session.quickFocusUntil=Date.now()+1500;
-  }catch(error){this.session.quickError='没有添加成功：'+errorText(error)+'。输入已保留。';}
-  finally{this.session.quickAdding=false;this.session.pendingFocus='quick-add';await this.shell.render();}
+  }catch(error){const text='没有添加成功：'+errorText(error)+'。输入已保留。';if(this.taskSource===source)this.session.quickError=text;else this.shell.notify(text,'error');}
+  finally{this.session.quickAdding=false;if(this.taskSource===source)this.session.pendingFocus='quick-add';await this.shell.render();}
  }
  private showCreated(id:string,list:string){
-  const show=()=>{const row=this.rowIndex.get(id);if(!row){this.session.message='任务已不在当前快照，请刷新后重试';this.session.announce(this.session.message);void this.shell.render();return;}this.taskScope={scope:'list',list};const key=viewKey(this.taskScope);this.taskViews.set(key,emptyTaskView());this.rememberView(key,this.taskView(key));this.receiptFlash.clear();this.details(row);};
+  const show=()=>{const row=this.rowIndex.get(id);if(!row){this.session.message='任务已不在当前快照，请刷新后重试';this.session.announce(this.session.message);void this.shell.render();return;}if(!this.goalsOpen)this.taskScope={scope:'list',list};const key=this.scopeKey;this.taskViews.set(key,emptyTaskView());this.rememberView(key,this.taskView(key));this.receiptFlash.clear();this.details(row);};
   if(this.detail){this.detail.requestClose(show);return;}show();
  }
  private async toggleFocused(row:WorkbenchRecord){
   if(this.session.busy.has(row.id))return;this.session.busy.add(row.id);this.session.rowError=undefined;
-  try{const token=await this.plugin.workbench.setFocused(row,!row.focused);this.afterRowChange(row,(row.focused?'已取消关注：':'已加入今日聚焦：')+(this.plugin.workbench.display(row)||'任务'),()=>token.undo());}
+  try{const token=await this.sourceFor(row).setFocused(row,!row.focused);this.afterRowChange(row,(row.focused?'已取消关注：':this.goalsOpen?'已关注：':'已加入今日聚焦：')+(this.plugin.workbench.display(row)||'任务'),()=>token.undo());}
   catch(error){this.failRow(row.id,error);}
   finally{this.session.busy.delete(row.id);await this.shell.render();}
  }
@@ -1237,13 +1415,13 @@ export class TasksPane {
   });
   box.setAttribute('role','checkbox');box.setAttribute('aria-checked',row.state==='unknown'?'mixed':String(done));
   box.tabIndex=-1;box.setAttribute('aria-label',(done?'重新打开：':row.state==='paused'?'恢复：':'完成：')+(this.plugin.workbench.display(row)||'任务'));
-  box.disabled=locked||!!row.problem||this.session.busy.has(row.id);box.dataset.wbFocus='check-'+row.id;
+  box.disabled=locked||!!row.problem||this.goalReadOnly||this.session.busy.has(row.id);box.dataset.wbFocus='check-'+row.id;
   if(done)icon(box,'check');else if(row.state==='paused')icon(box,'pause');else if(row.state==='abandoned')icon(box,'x');
  }
  async toggleCheckbox(row:WorkbenchRecord,done:boolean){
   if(this.session.busy.has(row.id))return;
   let current:WorkbenchRecord|undefined;
-  try{current=(await this.plugin.workbench.snapshot()).byId.get(row.id);}catch{await this.shell.render();return;}
+  try{current=(await this.taskSource.snapshot()).byId.get(row.id);}catch{await this.shell.render();return;}
   if(!current){await this.shell.render();return;}
   if(current.state==='paused'){await this.mutatePaused(current,false);return;}
   const progress=subtreeProgress(current);
@@ -1256,7 +1434,7 @@ export class TasksPane {
  }
 
  async proposeCompletion(parentId:string){
-  try{const parent=(await this.plugin.workbench.snapshot()).byId.get(parentId);
+  try{const parent=(await this.taskSource.snapshot()).byId.get(parentId);
    const progress=parent?subtreeProgress(parent):undefined;
    if(!parent||parent.problem||(parent.state!=='pending'&&parent.state!=='doing')||!progress!.total||progress!.done<progress!.total)return;
    const name=this.plugin.workbench.display(parent)||'任务';
@@ -1265,7 +1443,7 @@ export class TasksPane {
  }
 
  details(row:WorkbenchRecord){
-  const lists=visibleLists(readLists(this.plugin.settings)).map(list=>list.name);
+  const lists=this.goalsOpen?[]:visibleLists(readLists(this.plugin.settings)).map(list=>list.name);
   if(!lists.includes(row.list))lists.push(row.list);
   if(this.detail){if(this.detail.row.id===row.id)return;this.detail.requestClose(()=>this.details(row));return;}
   const editor=new DetailModal(this.plugin,row,lists,undo=>{this.afterRowChange(row,'已删除：'+(this.plugin.workbench.display(row)||'任务'),()=>undo.undo(),undefined,true);void this.shell.render();},{
@@ -1276,8 +1454,9 @@ export class TasksPane {
     void this.shell.render();
    },
    openChild:child=>this.details(child),
-   logProgress:task=>this.shell.logProgress(task),
-   renderRelatedRecords:(host,task,open)=>this.shell.renderRelatedRecords(host,task,open),
+   source:this.sourceFor(row),readonly:this.goalReadOnly,
+   logProgress:this.goalsOpen?undefined:task=>this.shell.logProgress(task),
+   renderRelatedRecords:this.goalsOpen?undefined:(host,task,open)=>this.shell.renderRelatedRecords(host,task,open),
    revealRecord:record=>this.shell.revealRecord(record),
    undo:()=>void this.runUndo()
   });this.detail=editor;this.detailReturnId=undefined;this.session.pendingFocus='detail-name';void this.shell.render();
@@ -1298,7 +1477,7 @@ export class TasksPane {
   this.structureItem(menu,'下移','arrow-down',row,order.index<0||order.index>=order.count-1?'已经在最后面':undefined,()=>void this.structure(row,'down'));
   menu.addSeparator();
   this.structureItem(menu,'剪切','scissors',row,undefined,()=>this.cutRow(row));
-  this.structureItem(menu,'移动到清单','folder-input',row,undefined,()=>this.showListMoveMenu(anchor,row));
+  if(!this.goalsOpen)this.structureItem(menu,'移动到清单','folder-input',row,undefined,()=>this.showListMoveMenu(anchor,row));
   showMenuAt(anchor,menu);
  }
  private showColumnMoveMenu(anchor:HTMLElement,row:WorkbenchRecord,board:{group:BoardGroup;columns:BoardColumn[]}){
@@ -1312,12 +1491,16 @@ export class TasksPane {
  }
  rowMenu(anchor:HTMLElement,row:WorkbenchRecord,options:{event?:MouseEvent;locked?:boolean;board?:{group:BoardGroup;columns:BoardColumn[]}}={}){
   const menu=new Menu();const locked=!!options.locked||!!row.problem;
+  if(this.goalReadOnly){
+   menu.addItem(item=>item.setTitle('打开原笔记').setIcon('file-text').onClick(()=>{void openSource(this.plugin,row).catch(error=>new Notice(errorText(error)));}));
+   showMenuAt(anchor,menu,options.event);return;
+  }
   menu.addItem(item=>item.setTitle('编辑详情').setIcon('pencil').onClick(()=>this.details(row)));
   if(row.state==='pending'||row.state==='doing'){
-   menu.addItem(item=>item.setTitle('记一条进展').setIcon('notebook-pen').setDisabled(locked).onClick(()=>this.shell.logProgress(row)));
+   if(!this.goalsOpen)menu.addItem(item=>item.setTitle('记一条进展').setIcon('notebook-pen').setDisabled(locked).onClick(()=>this.shell.logProgress(row)));
    menu.addItem(item=>item.setTitle(row.state==='doing'?'退出进行中':'标记为进行中').setIcon(row.state==='doing'?'pause':'play').setDisabled(locked).onClick(()=>void this.mutateStage(row,row.state==='doing'?'pending':'doing')));
   }
-  menu.addItem(item=>item.setTitle(row.focused?'取消关注':'加入今日聚焦').setIcon('star').setDisabled(locked).onClick(()=>this.toggleFocused(row)));
+  menu.addItem(item=>item.setTitle(row.focused?'取消关注':this.focusAction).setIcon('star').setDisabled(locked).onClick(()=>this.toggleFocused(row)));
   menu.addSeparator();
   menu.addItem(item=>item.setTitle(row.priority==='normal'?'设置优先级':'优先级：'+priorities[row.priority].label).setIcon('flag').setDisabled(locked).onClick(()=>this.showPriorityMenu(anchor,row)));
   menu.addItem(item=>item.setTitle(row.due?'改截止日期':'设置截止日期').setIcon('calendar').setDisabled(locked).onClick(()=>this.showDueMenu(anchor,row)));
@@ -1338,9 +1521,9 @@ export class TasksPane {
   else if(row.state==='done')menu.addItem(item=>item.setTitle('重新打开').setIcon('rotate-ccw').setDisabled(!!row.problem).onClick(()=>void this.mutate(row,false)));
   else if(row.state==='paused')menu.addItem(item=>item.setTitle('恢复').setIcon('rotate-ccw').setDisabled(!!row.problem).onClick(()=>void this.mutatePaused(row,false)));
   else{menu.addItem(item=>item.setTitle('暂停').setIcon('pause').setDisabled(!!row.problem).onClick(()=>void this.mutatePaused(row,true)));menu.addItem(item=>item.setTitle('取消').setIcon('x-circle').setDisabled(!!row.problem).onClick(()=>void this.mutateAbandoned(row,true)));}
-  menu.addItem(item=>item.setTitle('打开原日记').setIcon('file-text').onClick(()=>{void openSource(this.plugin,row).catch(error=>new Notice(errorText(error)));}));
+  menu.addItem(item=>item.setTitle('打开'+this.originLabel).setIcon('file-text').onClick(()=>{void openSource(this.plugin,row).catch(error=>new Notice(errorText(error)));}));
   menu.addSeparator();
-  menu.addItem(item=>item.setTitle(row.blockedBy?'删除 · '+structureReason(row):'删除').setIcon('trash-2').setDisabled(!!row.problem||!!row.blockedBy).onClick(()=>new DeleteModal(this.plugin,{title:'删除任务',target:this.plugin.workbench.display(row),hint:[descendants(row).length?'任务与它下面的 '+descendants(row).length+' 条子任务（含孙任务）将一起从原日记移除。':'该任务及其附属备注将从原日记移除。','可在当前工作台撤销最近一次操作；插件重载或日记继续编辑后，需从日记历史恢复。'],remove:()=>this.plugin.workbench.remove(row),deleted:undo=>{this.afterRowChange(row,'已删除：'+(this.plugin.workbench.display(row)||'任务'),()=>undo.undo(),undefined,true);void this.shell.render();}}).open()));
+  menu.addItem(item=>item.setTitle(row.blockedBy?'删除 · '+structureReason(row):'删除').setIcon('trash-2').setDisabled(!!row.problem||!!row.blockedBy).onClick(()=>new DeleteModal(this.plugin,{title:'删除任务',target:this.plugin.workbench.display(row),hint:[descendants(row).length?'任务与它下面的 '+descendants(row).length+' 条子任务（含孙任务）将一起从'+this.originLabel+'移除。':'该任务及其附属备注将从'+this.originLabel+'移除。','可在当前工作台撤销最近一次操作；插件重载或日记继续编辑后，需从笔记历史恢复。'],remove:()=>this.sourceFor(row).remove(row),deleted:undo=>{this.afterRowChange(row,'已删除：'+(this.plugin.workbench.display(row)||'任务'),()=>undo.undo(),undefined,true);void this.shell.render();}}).open()));
   showMenuAt(anchor,menu,options.event);
  }
  structureItem(menu:Menu,title:string,iconName:string,row:WorkbenchRecord,blocked:string|undefined,run:()=>void){
@@ -1397,7 +1580,7 @@ export class TasksPane {
  async applyPriority(row:WorkbenchRecord,priority:Priority){
   if(row.priority===priority||this.session.busy.has(row.id))return;this.session.busy.add(row.id);this.session.rowError=undefined;
   try{
-   const token=await this.plugin.workbench.edit(row,{...this.plugin.workbench.details(row),priority});
+   const token=await this.sourceFor(row).edit(row,{...this.plugin.workbench.details(row),priority});
    this.afterRowChange(row,priority==='normal'?'已清除优先级':'优先级已设为「'+priorities[priority].label+'」',()=>token.undo(),'title-'+row.id);
   }catch(error){this.failRow(row.id,error);}
   finally{this.session.busy.delete(row.id);await this.shell.render();}
@@ -1408,7 +1591,7 @@ export class TasksPane {
  async applyDue(row:WorkbenchRecord,due:string){
   if(this.session.busy.has(row.id))return;this.session.busy.add(row.id);this.session.rowError=undefined;
   try{
-   const token=await this.plugin.workbench.edit(row,{...this.plugin.workbench.details(row),due});
+   const token=await this.sourceFor(row).edit(row,{...this.plugin.workbench.details(row),due});
    const text=due?'截止日期已设为 '+shortDate(due,calendarDate(localCalendar(this.plugin.workbench.capture.environment.now()))):'截止日期已清除';
    this.afterRowChange(row,text,()=>token.undo(),'title-'+row.id);
   }catch(error){this.failRow(row.id,error);}
@@ -1417,14 +1600,14 @@ export class TasksPane {
  rowKey(event:KeyboardEvent,title:HTMLElement,row:WorkbenchRecord){
   const key=event.key;if(event.isComposing)return;
   const mod=event.ctrlKey||event.metaKey;
-  if(mod&&(key==='['||key===']')){event.preventDefault();void this.structure(row,key==='['?'promote':'demote');return;}
+  if(!this.goalReadOnly&&mod&&(key==='['||key===']')){event.preventDefault();void this.structure(row,key==='['?'promote':'demote');return;}
   if(mod&&(key==='ArrowUp'||key==='ArrowDown')){event.preventDefault();this.jumpRow(title,row,key==='ArrowUp'?'parent':'child');return;}
-  if(event.altKey&&(key==='ArrowUp'||key==='ArrowDown')){event.preventDefault();void this.structure(row,key==='ArrowUp'?'up':'down');return;}
+  if(!this.goalReadOnly&&event.altKey&&(key==='ArrowUp'||key==='ArrowDown')){event.preventDefault();void this.structure(row,key==='ArrowUp'?'up':'down');return;}
   if(key!=='Enter'&&key!=='ArrowDown'&&key!=='ArrowUp'&&key!==' '&&key!=='Spacebar'&&key!=='Escape'&&key!=='p'&&key!=='P'&&key!=='d'&&key!=='D'&&key!=='['&&key!==']')return;
   if(event.altKey||mod)return;
   if(key==='['||key===']'){if(!row.children.length)return;event.preventDefault();const closed=this.foldClosed(row,'');if(key==='['?!closed:closed)this.toggleFold(row,'steps-toggle-'+row.id);return;}
-  if(key==='p'||key==='P'){if(row.problem)return;event.preventDefault();this.showPriorityMenu(title,row);return;}
-  if(key==='d'||key==='D'){if(row.problem)return;event.preventDefault();this.showDueMenu(title,row);return;}
+  if(key==='p'||key==='P'){if(row.problem||this.goalReadOnly)return;event.preventDefault();this.showPriorityMenu(title,row);return;}
+  if(key==='d'||key==='D'){if(row.problem||this.goalReadOnly)return;event.preventDefault();this.showDueMenu(title,row);return;}
   if(key==='Enter'){event.preventDefault();this.details(row);return;}
   if(key==='Escape'){title.blur();return;}
   const board=title.closest('.wb-kanban-wrap');
@@ -1465,7 +1648,7 @@ export class TasksPane {
  exitSelection(){this.session.selecting=undefined;this.session.selectAnchor=undefined;this.session.pendingFocus='filters-toggle';void this.shell.render();}
  selectBox(parent:HTMLElement,row:WorkbenchRecord){
   const hit=node('label',parent,'wb-check-hit');
-  const state=this.taskView(viewKey(this.taskScope)).state;
+  const state=this.taskView(this.scopeKey).state;
   const allowed=state==='active'?(row.state==='pending'||row.state==='doing'):state==='doing'?row.state==='doing':row.state===state;
   const box=node('input',hit,'wb-checkbox wb-select-box');box.type='checkbox';box.checked=!!this.session.selecting?.has(row.id);box.disabled=!!row.problem||!allowed;box.tabIndex=-1;
   box.setAttribute('aria-label','选择：'+(this.plugin.workbench.display(row)||'任务'));box.dataset.wbFocus='select-'+row.id;
@@ -1513,11 +1696,11 @@ export class TasksPane {
     showTaskDueMenu(due,this.plugin.app,current,this.plugin.capture.environment.now(),'batch',date=>void this.batchDue(picked,date));
    },'wb-text-button');due.dataset.wbFocus='batch-due';
    const focus=this.batchChosen().some(row=>!row.focused);
-   const toggle=button(batch.actions,focus?'加入今日聚焦':'取消关注',()=>this.batchFocus(this.batchChosen(),focus),'wb-text-button');
+   const toggle=button(batch.actions,focus?this.focusAction:'取消关注',()=>this.batchFocus(this.batchChosen(),focus),'wb-text-button');
    toggle.dataset.wbFocus='batch-focus';
   }
   else button(batch.actions,state==='paused'?'恢复':'重新打开',()=>void this.batchReopen(this.batchChosen(),state),'wb-text-button');
-  const move=button(batch.actions,'移动到清单',()=>{const chosen=this.batchChosen();showMoveMenu(move,visibleLists(readLists(this.plugin.settings)).map(list=>list.name).filter(name=>!chosen.some(row=>row.list===name)),name=>void this.batchMove(chosen,name));},'wb-text-button');
+  if(!this.goalsOpen){const move=button(batch.actions,'移动到清单',()=>{const chosen=this.batchChosen();showMoveMenu(move,visibleLists(readLists(this.plugin.settings)).map(list=>list.name).filter(name=>!chosen.some(row=>row.list===name)),name=>void this.batchMove(chosen,name));},'wb-text-button');}
   button(batch.actions,'删除',()=>this.confirmBatchDelete(this.batchChosen()),'wb-text-button wb-batch-danger');
   for(const control of Array.from(batch.actions.querySelectorAll('button')))control.disabled=this.session.batchBusy;
  }
@@ -1540,8 +1723,8 @@ export class TasksPane {
   this.batch={list,bar,count,selectAll,actions,progress,state};
   this.syncSelection();
  }
- batchState(rows:WorkbenchRecord[],done:boolean){return this.runBatch(rows,async(row,collect)=>collect((await this.plugin.workbench.setCompleted(row,done)).undo));}
- batchAbandon(rows:WorkbenchRecord[]){return this.runBatch(rows,async(row,collect)=>collect((await this.plugin.workbench.setAbandoned(row,true)).undo));}
+ batchState(rows:WorkbenchRecord[],done:boolean){return this.runBatch(rows,async(row,collect)=>collect((await this.sourceFor(row).setCompleted(row,done)).undo));}
+ batchAbandon(rows:WorkbenchRecord[]){return this.runBatch(rows,async(row,collect)=>collect((await this.sourceFor(row).setAbandoned(row,true)).undo));}
  batchReopen(rows:WorkbenchRecord[],state:'done'|'abandoned'|'paused'){
   return this.runBatch(rows,async(row,collect)=>{
    const service=this.plugin.workbench;
@@ -1549,18 +1732,18 @@ export class TasksPane {
    collect(change.undo);
   });
  }
- batchPause(rows:WorkbenchRecord[]){return this.runBatch(rows,async(row,collect)=>collect((await this.plugin.workbench.setPaused(row,true)).undo));}
+ batchPause(rows:WorkbenchRecord[]){return this.runBatch(rows,async(row,collect)=>collect((await this.sourceFor(row).setPaused(row,true)).undo));}
  batchDue(rows:WorkbenchRecord[],due:string){
   return this.runBatch(rows,async(row,collect)=>{
    if(row.due===due)return;
-   const change=await this.plugin.workbench.edit(row,{...this.plugin.workbench.details(row),due});
+   const change=await this.sourceFor(row).edit(row,{...this.plugin.workbench.details(row),due});
    collect(change.undo);
   });
  }
  batchFocus(rows:WorkbenchRecord[],focused:boolean){
   return this.runBatch(rows,async(row,collect)=>{
    if(row.focused===focused)return;
-   const change=await this.plugin.workbench.setFocused(row,focused);
+   const change=await this.sourceFor(row).setFocused(row,focused);
    collect(change.undo);
   });
  }
@@ -1568,7 +1751,7 @@ export class TasksPane {
   const moved=new Set<string>();
   return this.runBatch(rows,async(row,collect)=>{
    if(row.list===name||row.ancestors.some(id=>moved.has(id)))return;
-   const change=await this.plugin.workbench.move(row,name);
+   const change=await this.sourceFor(row).move(row,name);
    moved.add(row.id);
    collect(change.undo);
   });
@@ -1576,7 +1759,7 @@ export class TasksPane {
  confirmBatchDelete(rows:WorkbenchRecord[]){
   const tops=rows.filter(row=>!row.ancestors.some(id=>rows.some(other=>other.id===id)));
   const count=tops.reduce((total,row)=>total+[...walk(row)].length,0);
-  new ProposalModal(this.plugin,{title:'删除任务？',body:'已选中的 '+tops.length+' 项任务将连同子任务与备注一起从原日记移除，共 '+count+' 条。',hint:'删除先确认；可在当前工作台撤销最近一次操作，插件重载或日记继续编辑后需从日记历史恢复。',confirm:'删除 '+count+' 条',danger:true,onConfirm:async()=>{await this.runBatch(tops,async(row,collect)=>{const undo=await this.plugin.workbench.remove(row);collect(()=>undo.undo());},true);},onDismiss:async()=>{await this.shell.render();}}).open();
+  new ProposalModal(this.plugin,{title:'删除任务？',body:'已选中的 '+tops.length+' 项任务将连同子任务与备注一起从'+this.originLabel+'移除，共 '+count+' 条。',hint:'删除先确认；可在当前工作台撤销最近一次操作，插件重载或日记继续编辑后需从笔记历史恢复。',confirm:'删除 '+count+' 条',danger:true,onConfirm:async()=>{await this.runBatch(tops,async(row,collect)=>{const undo=await this.sourceFor(row).remove(row);collect(()=>undo.undo());},true);},onDismiss:async()=>{await this.shell.render();}}).open();
  }
  async runBatch(rows:WorkbenchRecord[],run:(row:WorkbenchRecord,collect:(undo:()=>Promise<void>)=>void)=>Promise<void>,persistent=false){
   if(!rows.length||this.session.batchBusy)return;
@@ -1610,8 +1793,8 @@ export class TasksPane {
   const name=this.plugin.workbench.display(row)||(row.parentId?'子任务':'任务');
   const label=kind==='promote'?'已提升一级：':kind==='demote'?'已降为子任务：':kind==='up'?'已上移：':'已下移：';
   try{
-   const token=kind==='promote'?await this.plugin.workbench.promote(row):kind==='demote'?await this.plugin.workbench.demote(row):await this.plugin.workbench.reorderSibling(row,kind==='up'?-1:1);
-   if(!row.parentId&&(kind==='up'||kind==='down')){const key=viewKey(this.taskScope);const view=this.taskView(key);view.query.sort='manual';this.rememberView(key,view);}
+   const token=kind==='promote'?await this.sourceFor(row).promote(row):kind==='demote'?await this.sourceFor(row).demote(row):await this.sourceFor(row).reorderSibling(row,kind==='up'?-1:1);
+   if(!row.parentId&&(kind==='up'||kind==='down')){const key=this.scopeKey;const view=this.taskView(key);view.query.sort='manual';this.rememberView(key,view);}
    await this.revealRow(row.id);
    this.afterRowChange(row,label+name,()=>token.undo(),'title-'+row.id);
   }catch(error){this.failRow(row.id,error);}
@@ -1621,19 +1804,19 @@ export class TasksPane {
  async pasteRow(target:WorkbenchRecord,mode:'child'|'sibling'){
   const clip=this.session.clipboard;if(!clip)return;
   let source=this.rowIndex.get(clip.id);
-  if(!source)try{source=(await this.plugin.workbench.snapshot()).byId.get(clip.id);}catch{source=undefined;}
+  if(!source)try{source=(await this.taskSource.snapshot()).byId.get(clip.id);}catch{source=undefined;}
   if(!source){this.session.clipboard=undefined;this.session.rowError={id:target.id,text:'剪切的任务已不在日记中，请重新选择'};this.session.announce('剪切的任务已不在日记中，请重新选择');await this.shell.render();return;}
   if(this.session.busy.has(target.id))return;this.session.busy.add(target.id);this.session.rowError=undefined;
   const name=this.plugin.workbench.display(source)||'任务';
   try{
-   const token=await this.plugin.workbench.paste(source,target,mode);this.session.clipboard=undefined;
+   const token=await this.sourceFor(source).paste(source,target,mode);this.session.clipboard=undefined;
    await this.revealRow(source.id);
    this.afterRowChange(target,(mode==='child'?'已粘贴为子任务：':'已粘贴为兄弟：')+name,()=>token.undo(),'title-'+source.id);
   }catch(error){this.failRow(target.id,error);}
   finally{this.session.busy.delete(target.id);await this.shell.render();}
  }
  async revealRow(id:string){
-  try{const row=(await this.plugin.workbench.snapshot()).byId.get(id);this.session.collapsedSteps.delete(id);for(const ancestor of row?.ancestors??[])this.session.collapsedSteps.delete(ancestor);}catch{}
+  try{const row=(await this.taskSource.snapshot()).byId.get(id);this.session.collapsedSteps.delete(id);for(const ancestor of row?.ancestors??[])this.session.collapsedSteps.delete(ancestor);}catch{}
  }
  jumpRow(title:HTMLElement,row:WorkbenchRecord,where:'parent'|'child'){
   const target=where==='parent'?(row.parentId?this.rowIndex.get(row.parentId):undefined):row.children[0];
@@ -1646,7 +1829,7 @@ export class TasksPane {
  }
  async mutateMove(row:WorkbenchRecord,name:string){
   if(this.session.busy.has(row.id))return;this.session.busy.add(row.id);this.session.rowError=undefined;
-  try{const token=await this.plugin.workbench.move(row,name);this.afterRowChange(row,'已移到「'+name+'」：'+(this.plugin.workbench.display(row)||'任务'),()=>token.undo(),'title-'+row.id);}
+  try{const token=await this.sourceFor(row).move(row,name);this.afterRowChange(row,'已移到「'+name+'」：'+(this.plugin.workbench.display(row)||'任务'),()=>token.undo(),'title-'+row.id);}
   catch(error){this.failRow(row.id,error);}
   finally{this.session.busy.delete(row.id);await this.shell.render();}
  }
@@ -1655,7 +1838,7 @@ export class TasksPane {
   const name=this.plugin.workbench.display(row)||'任务';
   const labels={pending:'待开始',doing:'进行中',done:'已完成',paused:'已暂停'};
   try{
-   const token=await this.plugin.workbench.setStage(row,target);
+   const token=await this.sourceFor(row).setStage(row,target);
    this.afterRowChange(row,'已移至「'+labels[target]+'」：'+name,()=>token.undo(),'title-'+row.id);
   }catch(error){this.failRow(row.id,error);}
   finally{this.session.busy.delete(row.id);await this.shell.render();}
@@ -1666,7 +1849,7 @@ export class TasksPane {
   const text=(done?'已完成':'已重新打开')+'：'+name;
   let ok=false;
   try{
-   const token=await this.plugin.workbench.setStage(row,done?'done':'pending');ok=true;
+   const token=await this.sourceFor(row).setStage(row,done?'done':'pending');ok=true;
    this.afterRowChange(row,text,()=>token.undo());
   }catch(error){this.failRow(row.id,error);}
   finally{this.session.busy.delete(row.id);await this.shell.render();}
@@ -1677,7 +1860,7 @@ export class TasksPane {
   const name=this.plugin.workbench.display(row)||'任务';
   const text=(abandoned?'已取消':'已重新打开')+'：'+name;
   try{
-   const change=await this.plugin.workbench.setAbandoned(row,abandoned);
+   const change=await this.sourceFor(row).setAbandoned(row,abandoned);
    this.afterRowChange(row,text,change.undo);
   }catch(error){this.failRow(row.id,error);}
   finally{this.session.busy.delete(row.id);await this.shell.render();}
@@ -1687,7 +1870,7 @@ export class TasksPane {
   const name=this.plugin.workbench.display(row)||'任务';
   const text=(paused?'已暂停':'已恢复')+'：'+name;
   try{
-   const change=await this.plugin.workbench.setPaused(row,paused);
+   const change=await this.sourceFor(row).setPaused(row,paused);
    this.afterRowChange(row,text,change.undo);
   }catch(error){this.failRow(row.id,error);}
   finally{this.session.busy.delete(row.id);await this.shell.render();}
@@ -1705,7 +1888,7 @@ export class TasksPane {
  dropSelection(){this.batch=undefined;if(!this.session.selecting)return;this.session.selecting=undefined;this.session.selectAnchor=undefined;}
  taskView(key:string){let view=this.taskViews.get(key);if(!view){const stored=this.plugin.settings.taskViews[key];view=stored?{query:{...stored.query},state:stored.state,range:stored.range,limit:stored.limit}:emptyTaskView();this.taskViews.set(key,view);}return view;}
  pulseActive(kind:'doing'|'completed'){
-  if(this.viewDisplay==='board')return false;
+  if(this.goalsOpen||this.viewDisplay==='board')return false;
   const scope=this.taskScope;
   if(scope.scope!=='smart'||scope.list)return false;
   const view=this.taskView(viewKey(scope));
@@ -1714,10 +1897,10 @@ export class TasksPane {
  togglePulse(kind:'doing'|'completed'){
   const active=this.pulseActive(kind);
   const smart=kind==='completed'&&!active?'all':'focus';
-  this.viewDisplay='list';
   this.taskScope={scope:'smart',smart};
+  this.viewDisplay='list';
   this.dropSelection();
-  const key=viewKey(this.taskScope);
+  const key=this.scopeKey;
   const view=this.taskView(key);
   if(!active){view.query={...emptyQuery(),sort:view.query.sort};}
   this.applyTaskState(key,view,active?'active':kind==='doing'?'doing':'done');
@@ -1740,7 +1923,7 @@ export class TasksPane {
   const active=this.session.nowTask;
   if(!active)return;
   const row=this.rowIndex.get(active.id);
-  if(!row||row.problem||(row.state!=='doing'&&row.state!=='pending')){this.session.nowTask=undefined;return;}
+  if(this.goalReadOnly||!row||row.problem||(row.state!=='doing'&&row.state!=='pending')){this.session.nowTask=undefined;return;}
   const mins=Math.max(0,Math.floor((Date.now()-active.startedAt)/60000));
   const bar=node('div',parent,'wb-now-bar');
   bar.setAttribute('role','region');bar.setAttribute('aria-label','正在专注的任务');
@@ -1752,8 +1935,10 @@ export class TasksPane {
   const acts=node('div',bar,'wb-now-actions');
   const doneBtn=button(acts,'完成',()=>{this.session.nowTask=undefined;void this.toggleCheckbox(row,true);},'wb-review-pill is-accent');
   doneBtn.dataset.wbFocus='now-done';
-  const progBtn=button(acts,'记进展',()=>this.shell.logProgress(row),'wb-review-pill');
-  progBtn.dataset.wbFocus='now-progress';
+  if(!this.goalsOpen){
+   const progBtn=button(acts,'记进展',()=>this.shell.logProgress(row),'wb-review-pill');
+   progBtn.dataset.wbFocus='now-progress';
+  }
   const stopBtn=button(acts,'结束',()=>{this.session.nowTask=undefined;if(row.state==='doing')void this.mutateStage(row,'pending');else void this.shell.render();},'wb-text-button');
   stopBtn.dataset.wbFocus='now-stop';
  }
@@ -1767,7 +1952,7 @@ export class TasksPane {
    const body=node('div',details,'wb-vault-tasks-body');
    node('p',body,'wb-hint','正在扫描日记之外的允许目录…');
    const dailyRoot=coreDailyConfig(this.plugin.app,this.plugin.settings.dailySource)?.folder.path;
-   void scanVaultTasks(this.plugin.data,dailyRoot,this.plugin.settings.vaultTasks.folders).then(result=>{
+   void scanVaultTasks(this.plugin.data,dailyRoot,this.plugin.settings.vaultTasks.folders,undefined,(path,text)=>this.plugin.goals.isGoalNote(path,text)).then(result=>{
     if(!current()||this.taskRender!==component||!body.isConnected)return;
     summary.textContent='库内笔记任务 · '+result.items.length+(result.truncated?'+':'');
     body.replaceChildren();

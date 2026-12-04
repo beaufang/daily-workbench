@@ -22,7 +22,8 @@ export async function scanVaultTasks(
  data:HomeDataService,
  dailyRoot:string|undefined,
  folders:readonly string[],
- limit=150
+ limit=150,
+ excludeNote?:(path:string,text:string)=>boolean
 ):Promise<VaultTaskSnapshot> {
  const roots=folders.map(f=>normalizePath(f)).filter((f):f is string=>!!f&&data.allowed(f));
  const entries=roots.length
@@ -39,6 +40,7 @@ export async function scanVaultTasks(
   if(daily&&within(entry.path,daily))continue;
   let text='';
   try{text=await data.read(entry.path);}catch{continue;}
+  if(excludeNote?.(entry.path,text))continue;
   let heading='';
   for(const row of markdownLines(text)){
    if(row.heading){heading=row.heading.text;continue;}
