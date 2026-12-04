@@ -97,7 +97,7 @@
   assert(!!review.querySelector('[data-wb-focus="review-complete-qa-evolve-due"]'),'收口任务支持直接勾选完成');
   const beforeReview=await read(target.path);
   await click(()=>review.querySelector('[data-wb-focus="review-tomorrow-qa-evolve-due"]'),'将今日任务顺延至明天');
-  await wait(async()=> (await read(target.path)).includes('QA 今日到期 📅 '+tomorrow),'顺延写入');
+  await wait(async()=> (await read(target.path)).includes('QA 今日到期 <!-- wb:id=qa-evolve-due --> 📅 '+tomorrow),'顺延写入');
   await click(()=>review.querySelector('[data-wb-focus="review-undo"]'),'撤销顺延');
   await wait(async()=>await read(target.path)===beforeReview,'收口撤销恢复精确正文');
   assert(!!await wait(()=>review.getAttribute('aria-busy')!=='true'&&review.querySelector('[data-wb-focus="review-stop-qa-evolve-doing"]'),'撤销后收口界面就绪'),'收口提供退出进行中');
@@ -125,7 +125,7 @@
   await menu('明天');
   await wait(async()=>{
    const text=await read(target.path);
-   return text.includes('QA 今日到期 📅 '+tomorrow)&&text.includes('QA 支持进展 📅 '+tomorrow);
+   return text.includes('QA 今日到期 <!-- wb:id=qa-evolve-due --> 📅 '+tomorrow)&&text.includes('QA 支持进展 <!-- wb:id=qa-evolve-doing --> 📅 '+tomorrow);
   },'两条任务均改期');
   await wait(()=>!q('.wb-batch')&&view.undoAction&&control('pulse-doing'),'批量改期后登记组合撤销');
   key(control('pulse-doing'),'z',{ctrlKey:true});
@@ -141,8 +141,9 @@
   await beginBatch();
   assert(control('batch-focus')?.textContent==='取消关注','全为关注任务时显示取消关注');
   await click(()=>control('batch-focus'),'批量取消关注');
-  await wait(async()=>await read(target.path)===beforeReview,'批量取消后恢复两条原任务');
-  assert(await read(target.path)===beforeReview,'批量聚焦和取消作用于选中任务');
+  const afterBatchFocus=beforeReview.replace('QA 今日到期 📅 '+today+' <!-- wb:id=qa-evolve-due -->','QA 今日到期 <!-- wb:id=qa-evolve-due --> 📅 '+today);
+  await wait(async()=>await read(target.path)===afterBatchFocus,'批量取消后移除两条任务的关注标记');
+  assert(await read(target.path)===afterBatchFocus,'批量聚焦和取消保留选中任务的状态与截止日期');
  }finally{await cleanup();}
  return {passed:qa.results.length,results:qa.results};
 })().catch(error=>({error:error.message,stack:error.stack}))

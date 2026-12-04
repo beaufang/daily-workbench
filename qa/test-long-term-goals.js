@@ -64,6 +64,10 @@
   const created=await read(goal);
   assert(/^- \[ \] 验证需求 .*⏫.*📅/m.test(created),'快速录入支持日期和优先级并写回目标');
   const id=row('验证需求').dataset.wbId;
+  const tasksApi=app.plugins.plugins['obsidian-tasks-plugin']?.apiV1;
+  const findInTasks=()=>tasksApi.queryTasks('due today\npriority is high\nhas created date').some(task=>task.originalMarkdown.includes('wb:id='+id+' '));
+  await wait(findInTasks,'Tasks 按原生字段找到目标任务');
+  assert(findInTasks(),'目标写回格式可按 Tasks 的创建日、截止日和优先级查询');
   await step('验证需求');await enter('step-add-'+id,'联系试用者');
   const childId=await wait(()=>row('联系试用者')?.dataset.wbId,'子任务行');
   await step('联系试用者');await enter('step-add-'+childId,'发送邀请');
@@ -107,9 +111,10 @@
   await wait(()=>root().querySelector('.wb-col-records')&&control('quick-add'),'恢复双栏目标区');
 
   const goalFile=app.vault.getAbstractFileByPath(goal);
-  await app.vault.modify(goalFile,(await read(goal)).replace('status: active','status: active\ncustom: 保留此属性').replace('## 任务\n','## 任务\n\n- [ ] 手写试验\n')+'\n## 进展\n\n原笔记的自由记录。\n');
+  await app.vault.modify(goalFile,(await read(goal)).replace('status: active','status: active\ncustom: 保留此属性').replace('## 任务\n','## 任务\n\n- [ ] 手写试验 📆 2028-03-06 ^qa-manual-goal\n')+'\n## 进展\n\n原笔记的自由记录。\n');
   const manual=await wait(()=>row('手写试验')?.dataset.wbId,'手写任务进入列表');
   await wait(()=>row('手写试验')?.dataset.wbId===manual&&!manual.startsWith('line:'),'手写任务补充 ID');
+  assert(/^- \[ \] 手写试验 <!-- wb:id=[\w-]+ --> 📆 2028-03-06 \^qa-manual-goal$/m.test(await read(goal)),'补 ID 保留目标任务的原生日期字段和块引用');
   await act('check-'+manual);
   await wait(async()=>/- \[x\] 手写试验 .*✅ \d{4}-\d{2}-\d{2}/.test(await read(goal)),'手写任务可执行');
   assert(!root().textContent.includes('原笔记的自由记录'),'已有自由正文留在目标原笔记');

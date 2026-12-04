@@ -5,7 +5,7 @@ import { markdownLines } from '../markdown';
 import { SourceError, normalizePath } from '../source';
 import type { Target } from '../settings';
 import { cleanListName } from './lists';
-import { composeTask, FOCUS_MARK, missingIdInsertions, priorities, taskSpan, type TaskDetails } from './metadata';
+import { composeTask, FOCUS_MARK, insertTaskField, missingIdInsertions, normalizeTaskLine, priorities, taskSpan, type TaskDetails } from './metadata';
 import { nextRecurrenceDate } from './recurrence';
 import { GOAL_TASK_SECTION, sameChain, scanWorkbench, type WorkbenchRecord, type WorkbenchSnapshot } from './parse';
 import { assertSubtree, maxRelativeDepth, moveSubtree, removeSubtree, reorderSiblingBlock, siblingsOf, type StructurePlan } from './structure';
@@ -18,6 +18,14 @@ function cleanInput(input:string):string {
 }
 const CHECKBOX_PATTERN=/^(\s*(?:[-+*]|\d+[.)])\s+\[)[^\]](\])/;
 const COMPLETION_PATTERN=/\s*[✅❌⏸]\uFE0F?\s*\d{4}-\d{2}-\d{2}/g;
+type WritableTaskState='pending'|'doing'|'done'|'abandoned'|'paused';
+function writeTaskState(raw:string,state:WritableTaskState,date:string):string {
+ const check={pending:' ',doing:'/',done:'x',abandoned:'-',paused:'='}[state];
+ const statusDate={pending:'',doing:'',done:'✅',abandoned:'❌',paused:'⏸'}[state];
+ const line=raw.replace(CHECKBOX_PATTERN,'$1'+check+'$2').replace(COMPLETION_PATTERN,'');
+ return normalizeTaskLine(statusDate?insertTaskField(line,statusDate+' '+date):line);
+}
+
 function validListName(list:string):string{
  const name=cleanListName(list);if(!name)throw new WorkbenchError('请选择一个清单');return name;
 }
@@ -83,9 +91,9 @@ export interface GoalTaskFile {path:string; owns():boolean; status(text:string):
     const lines=markdownLines(current);
     for(const row of rows.reverse()){
      const [id]=this.allocateIds(1,ids);
-     const trailing=row.raw.match(/\s+\^[a-zA-Z0-9-]+\s*$/)?.[0]??'';
-     const offset=lines[row.line].start+row.raw.length-trailing.length;
-     current=current.slice(0,offset)+' <!-- wb:id='+id+' -->'+current.slice(offset);
+     const start=lines[row.line].start;
+     const updated=normalizeTaskLine(insertTaskField(row.raw,'<!-- wb:id='+id+' -->'));
+     current=current.slice(0,start)+updated+current.slice(start+row.raw.length);
     }
     return current;
    });
@@ -210,9 +218,9 @@ export interface GoalTaskFile {path:string; owns():boolean; status(text:string):
     head+=steps.length;
     const metadata=created+(details.priority!=='normal'?' '+priorities[details.priority].mark:'')+
      (details.due?' 📅 '+details.due:'')+(details.focused?' '+FOCUS_MARK:'');
-    const title=`- [${mark}] ${content}${metadata}${recorded} <!-- wb:id=${root} -->`;
+    const title=normalizeTaskLine(`- [${mark}] ${content}${metadata}${recorded} <!-- wb:id=${root} -->`);
     const outline=steps.map((step,index)=>'\n'+'  '.repeat(step.depth-1)+
-     `- [ ] ${step.text}${created}${recorded} <!-- wb:id=${children[index]} -->`).join('');
+     normalizeTaskLine(`- [ ] ${step.text}${created}${recorded} <!-- wb:id=${children[index]} -->`)).join('');
     return {name,root,steps,children,markdown:title+this.noteBlock(details.note,'  ')+outline};
    });
    const newIds=new Set(ids);
@@ -287,8 +295,7 @@ export interface GoalTaskFile {path:string; owns():boolean; status(text:string):
      const node=parsed.byId.get(child.id);if(!node)throw new SourceError('conflict');
      if(child.removed){result=removeSubtree(result,node);parsed=scanWorkbench(result,row.path,heading);continue;}
      if(child.state==='unknown')throw new SourceError('conflict');
-     let raw=node.raw.replace(CHECKBOX_PATTERN,'$1'+(child.state==='done'?'x':child.state==='doing'?'/':child.state==='abandoned'?'-':child.state==='paused'?'=':' ')+'$2').replace(COMPLETION_PATTERN,'');
-     if(child.state!=='pending'&&child.state!=='doing')raw=raw.replace(/\s*(<!--\s*wb:id=)/,(child.state==='done'?' ✅ ':child.state==='paused'?' ⏸ ':' ❌ ')+date+' $1');
+     const raw=writeTaskState(node.raw,child.state,date);
      result=replaceLine(result,node.line,raw);parsed=scanWorkbench(result,row.path,heading);
     }
    }
@@ -309,7 +316,7 @@ export interface GoalTaskFile {path:string; owns():boolean; status(text:string):
  });}
  async setFocused(original:WorkbenchRecord,focused:boolean):Promise<{undo:()=>Promise<void>}>{return this.run(async readSnapshot=>{
   const row=await this.fresh(original,readSnapshot);let before='';let after='';
-  await this.write(row.path,text=>{const current=this.locate(text,row);before=text;let raw=current.raw.replace(/\s*<!--\s*wb:focus\s*-->/g,'');if(focused)raw=raw.replace(/\s*(<!--\s*wb:id=)/,' '+FOCUS_MARK+' $1');after=replaceLine(text,current.line,raw);return after;});
+  await this.write(row.path,text=>{const current=this.locate(text,row);before=text;let raw=current.raw.replace(/\s*<!--\s*wb:focus\s*-->/g,'');if(focused)raw=raw.replace(/\s*(<!--\s*wb:id=)/,' '+FOCUS_MARK+' $1');after=replaceLine(text,current.line,normalizeTaskLine(raw));return after;});
   this.invalidate(row.path);return this.undoWrite(row.path,before,after);
  });}
  private undoWrite(path:string,before:string,after:string){let restored=false;return {undo:()=>this.run(async()=>{if(restored)throw new WorkbenchError('该操作已撤销');if(!this.inSource(path))throw new SourceError('conflict');await this.write(path,text=>{if(text!==after)throw new WorkbenchError('原日记已继续编辑，无法自动撤销，请从日记历史恢复');return before;});this.invalidate(path);restored=true;})};}
@@ -329,7 +336,7 @@ export interface GoalTaskFile {path:string; owns():boolean; status(text:string):
    const offset=taskSpan(text,current).end;const nl=text.includes('\r\n')?'\r\n':'\n';
    const indentation=(current.raw.match(/^\s*/)?.[0]||'')+'  ';
    const created=' ➕ '+calendarDate(localCalendar(this.capture.environment.now()));
-   const output=text.slice(0,offset)+(text.slice(0,offset).endsWith('\n')?'':nl)+steps.map((s,i)=>`${indentation}- [ ] ${s}${created}${recorded} <!-- wb:id=${newIds[i]} -->`).join(nl)+nl+text.slice(offset);
+   const output=text.slice(0,offset)+(text.slice(0,offset).endsWith('\n')?'':nl)+steps.map((s,i)=>normalizeTaskLine(`${indentation}- [ ] ${s}${created}${recorded} <!-- wb:id=${newIds[i]} -->`)).join(nl)+nl+text.slice(offset);
    const target=scanWorkbench(output,row.path,heading).byId.get(row.id);if(!target||target.problem||target.children.length!==row.children.length+steps.length)throw new SourceError('conflict');
    if(target.children.slice(row.children.length).map(child=>child.id).join('|')!==newIds.join('|'))throw new SourceError('conflict');
    before=text;after=output;return output;
@@ -388,22 +395,19 @@ export interface GoalTaskFile {path:string; owns():boolean; status(text:string):
   const index=siblings.findIndex(sibling=>sibling.id===host.id)+1;
   return {apply:(text,current)=>moveSubtree(text,current,parent?{kind:'node',row:parent}:{kind:'list',name:host.list},index,heading),expected:{ancestors:parent?[...parent.ancestors,parent.id]:[],list:host.list}};
  },readSnapshot));}
- private async writeState(row:WorkbenchRecord,state:'pending'|'doing'|'done'|'abandoned'|'paused',nextId?:string,recordedMark=''):Promise<{undo:()=>Promise<void>}>{
+ private async writeState(row:WorkbenchRecord,state:WritableTaskState,nextId?:string,recordedMark=''):Promise<{undo:()=>Promise<void>}>{
   let before='';let after='';
   await this.write(row.path,text=>{const current=this.locate(text,row);before=text;
    const date=calendarDate(localCalendar(this.capture.environment.now()));
-   const check={pending:' ',doing:'/',done:'x',abandoned:'-',paused:'='}[state];
-   const mark=state==='pending'||state==='doing'?'':{done:' ✅ ',abandoned:' ❌ ',paused:' ⏸ '}[state];
-   let raw=current.raw.replace(CHECKBOX_PATTERN,'$1'+check+'$2').replace(COMPLETION_PATTERN,'');
-   if(mark)raw=raw.replace(/\s*(<!--\s*wb:id=)/,mark+date+' $1');
+   const raw=writeTaskState(current.raw,state,date);
    if(state==='done'&&current.recurrenceRule&&nextId){
     const nextDue=nextRecurrenceDate(current.recurrenceRule,current.due,date);
     const nl=text.includes('\r\n')?'\r\n':'\n';
     let nextLine=current.raw.replace(CHECKBOX_PATTERN,'$1 $2').replace(COMPLETION_PATTERN,'').replace(/\s*<!--\s*wb:focus\s*-->/g,'').replace(/\s*<!--\s*wb:created=[^\s>]+?\s*-->/g,'').replace(/\s*➕\uFE0F?\s*\d{4}-\d{2}-\d{2}/gu,'');
-    if(/📅\uFE0F?\s*\d{4}-\d{2}-\d{2}/u.test(nextLine))nextLine=nextLine.replace(/📅\uFE0F?\s*\d{4}-\d{2}-\d{2}/u,'📅 '+nextDue);
-    else nextLine=nextLine.replace(/\s*(<!--\s*wb:id=)/,' 📅 '+nextDue+' $1');
-    nextLine=nextLine.replace(/<!--\s*wb:id=[a-zA-Z0-9_-]{1,100}\s*-->/,'➕ '+date+recordedMark+' <!-- wb:id='+nextId+' -->');
-    after=replaceLine(text,current.line,nextLine+nl+raw);
+    if(/[📅📆🗓]\uFE0F?\s*\d{4}-\d{2}-\d{2}/u.test(nextLine))nextLine=nextLine.replace(/[📅📆🗓]\uFE0F?\s*\d{4}-\d{2}-\d{2}/u,'📅 '+nextDue);
+    else nextLine=insertTaskField(nextLine,'📅 '+nextDue);
+    nextLine=nextLine.replace(/<!--\s*wb:id=[a-zA-Z0-9_-]{1,100}\s*-->/,recordedMark.trimStart()+' <!-- wb:id='+nextId+' -->');
+    after=replaceLine(text,current.line,normalizeTaskLine(insertTaskField(nextLine,'➕ '+date))+nl+raw);
    }else{
     after=replaceLine(text,current.line,raw);
    }
