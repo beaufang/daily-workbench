@@ -94,3 +94,14 @@ it('静置提醒暂缓日期只保存在设备视图偏好中',()=>{
  expect(viewStateSnapshot(clean)).not.toHaveProperty('staleDismissedDate');
  expect(restoreSettings({staleDismissedDate:'bad'}).staleDismissedDate).toBeUndefined();
 });
+it('最近打开的长期目标路径只保存在设备视图偏好中',()=>{
+ const settings=restoreSettings({lastGoalPath:'Notes/长期目标/插件开发.md'});
+ expect(sharedSettingsSnapshot(settings)).not.toHaveProperty('lastGoalPath');
+ const local=viewStateSnapshot(settings);
+ expect(local.lastGoalPath).toBe('Notes/长期目标/插件开发.md');
+ const clean=defaultSettings();
+ expect(applyViewState(clean,local)).toBe(true);
+ expect(clean.lastGoalPath).toBe('Notes/长期目标/插件开发.md');
+ applyViewState(clean,{lastGoalPath:''});
+ expect(viewStateSnapshot(clean)).not.toHaveProperty('lastGoalPath');
+});

@@ -1,32 +1,268 @@
+.wb-goal-strip {
+ margin:0 0 10px;
+ min-width:0;
+}
+.wb-goal-strip-rail {
+ display:flex;
+ align-items:center;
+ gap:6px;
+ overflow-x:auto;
+ padding:2px 1px 4px;
+ scrollbar-width:thin;
+}
+.home-workbench .wb-goal-pill {
+ display:inline-flex;
+ align-items:center;
+ gap:5px;
+ flex:none;
+ max-width:210px;
+ height:28px;
+ padding:0 10px;
+ border:1px solid var(--wb-line);
+ border-radius:var(--wb-r-pill);
+ background:var(--wb-card);
+ color:var(--wb-muted);
+ font-size:12px;
+ font-weight:500;
+ transition:background .12s ease,border-color .12s ease,color .12s ease;
+}
+.home-workbench .wb-goal-pill:hover:not(:disabled) {
+ border-color:var(--wb-grip);
+ background:var(--wb-hover);
+ color:var(--wb-ink);
+}
+.home-workbench .wb-goal-pill.is-active,.home-workbench .wb-goal-pill.is-active:hover:not(:disabled) {
+ border-color:color-mix(in srgb,var(--wb-accent) 48%,var(--wb-line));
+ background:var(--wb-wash);
+ color:var(--wb-accent);
+ font-weight:600;
+}
+.wb-goal-pill-title {
+ overflow:hidden;
+ text-overflow:ellipsis;
+ white-space:nowrap;
+ min-width:0;
+}
+.wb-goal-pill-count {
+ flex:none;
+ font-size:11px;
+ color:var(--wb-faint);
+ font-variant-numeric:tabular-nums;
+}
+.wb-goal-pill.is-active .wb-goal-pill-count {
+ color:var(--wb-accent);
+}
+.wb-goal-pill-count.is-done {
+ color:var(--wb-accent);
+}
+.home-workbench .wb-goal-pill-add {
+ width:28px;
+ padding:0;
+ justify-content:center;
+ border-style:dashed;
+ color:var(--wb-faint);
+}
+.home-workbench .wb-goal-pill-add:hover:not(:disabled) {
+ border-color:var(--wb-accent);
+ color:var(--wb-accent);
+ background:var(--wb-wash);
+}
+.wb-goal-pill-add .wb-icon svg {
+ width:13px;
+ height:13px;
+}
+
 .wb-goal-heading {
  display:flex;
  align-items:center;
  justify-content:space-between;
+ flex-wrap:wrap;
  gap:8px;
  min-width:0;
+ margin:0 0 10px;
+}
+.wb-goal-list-head {
+ margin:0 0 12px;
 }
 .wb-goal-heading h3 {
  margin:0;
  font-size:14px;
+ font-weight:600;
  min-width:0;
  overflow-wrap:anywhere;
 }
-.wb-goal-crumb,.wb-goal-actions { display:flex; align-items:center; gap:8px; min-width:0; }
-.wb-goal-back { display:inline-flex; align-items:center; gap:2px; flex:none; }
-.wb-goal-list { list-style:none; margin:0; padding:0; }
-.wb-goal-list li + li { border-top:1px solid var(--wb-line-subtle); }
-.wb-goal-row { display:flex; align-items:center; gap:4px; min-width:0; }
-.wb-goal-row > .wb-icon-button { flex:none; }
-.home-workbench .wb-goal-pick {
+.wb-goal-crumb,.wb-goal-actions {
  display:flex;
  align-items:center;
- justify-content:space-between;
+ flex-wrap:wrap;
  gap:8px;
+ min-width:0;
+}
+.wb-goal-back {
+ display:inline-flex;
+ align-items:center;
+ gap:2px;
+ flex:none;
+}
+.home-workbench .wb-goal-switch {
+ display:inline-flex;
+ align-items:center;
+ gap:5px;
+ min-width:0;
+ max-width:100%;
+ padding:3px 8px 3px 6px;
+ border-radius:var(--wb-r-tool);
+ color:var(--wb-ink);
+ text-align:left;
+ transition:background .12s ease,color .12s ease;
+}
+.home-workbench .wb-goal-switch:hover:not(:disabled),.home-workbench .wb-goal-switch[aria-expanded=true] {
+ background:var(--wb-hover);
+ color:var(--wb-accent);
+}
+.wb-goal-switch .wb-icon {
+ color:var(--wb-faint);
+}
+.wb-goal-switch .wb-icon svg {
+ width:13px;
+ height:13px;
+}
+
+.wb-goal-seg {
+ display:inline-flex;
+ align-items:center;
+ gap:2px;
+ padding:2px;
+ border-radius:8px;
+ background:var(--wb-soft);
+ border:1px solid var(--wb-line-subtle);
+}
+.home-workbench .wb-goal-seg-btn {
+ display:inline-flex;
+ align-items:center;
+ gap:5px;
+ height:26px;
+ padding:0 10px;
+ border-radius:6px;
+ font-size:12px;
+ font-weight:500;
+ color:var(--wb-muted);
+ white-space:nowrap;
+}
+.home-workbench .wb-goal-seg-btn:hover:not(:disabled) {
+ color:var(--wb-ink);
+ background:transparent;
+}
+.home-workbench .wb-goal-seg-btn.is-active,.home-workbench .wb-goal-seg-btn.is-active:hover:not(:disabled) {
+ background:var(--wb-card);
+ color:var(--wb-ink);
+ font-weight:600;
+ box-shadow:var(--wb-shadow-sm);
+}
+
+.wb-goal-progress {
+ display:inline-flex;
+ align-items:center;
+ gap:6px;
+ flex:none;
+}
+.wb-goal-bar {
+ display:inline-block;
+ width:56px;
+ height:5px;
+ border-radius:var(--wb-r-pill);
+ background:var(--wb-soft);
+ overflow:hidden;
+ flex:none;
+}
+.wb-goal-bar-fill {
+ display:block;
+ height:100%;
+ border-radius:var(--wb-r-pill);
+ background:var(--wb-accent);
+ transition:width .18s ease;
+}
+.wb-goal-ratio {
+ font-size:11px;
+ color:var(--wb-faint);
+ font-variant-numeric:tabular-nums;
+ white-space:nowrap;
+}
+
+.wb-goal-filter {
+ display:flex;
+ align-items:center;
+ gap:7px;
+ height:32px;
+ margin:0 0 10px;
+ padding:0 10px;
+ border:1px solid var(--wb-line);
+ border-radius:8px;
+ background:var(--wb-card);
+}
+.wb-goal-filter:focus-within {
+ border-color:var(--wb-accent);
+}
+.wb-goal-filter .wb-icon {
+ color:var(--wb-faint);
+}
+.wb-goal-filter .wb-icon svg {
+ width:13px;
+ height:13px;
+}
+.home-workbench input.wb-goal-filter-input {
+ flex:1;
+ min-width:0;
+ height:26px;
+ padding:0;
+ border:0;
+ background:transparent;
+ color:var(--wb-ink);
+ font-family:inherit;
+ font-size:12px;
+ box-shadow:none;
+}
+.home-workbench input.wb-goal-filter-input:focus {
+ outline:none;
+ box-shadow:none;
+}
+
+.wb-goal-list {
+ list-style:none;
+ margin:0;
+ padding:0;
+ display:flex;
+ flex-direction:column;
+ gap:6px;
+}
+.wb-goal-row {
+ display:flex;
+ align-items:center;
+ gap:4px;
+ min-width:0;
+ padding:2px 4px;
+ border:1px solid var(--wb-line-subtle);
+ border-radius:10px;
+ background:var(--wb-card);
+ transition:border-color .12s ease,background .12s ease;
+}
+.wb-goal-row:hover,.wb-goal-row:focus-within {
+ border-color:var(--wb-grip);
+ background:var(--wb-hover);
+}
+.wb-goal-row > .wb-icon-button {
+ flex:none;
+}
+.home-workbench .wb-goal-pick {
+ display:flex;
+ flex-direction:column;
+ align-items:stretch;
+ gap:5px;
  width:100%;
  min-width:0;
  height:auto;
- min-height:36px;
- padding:5px 8px;
+ min-height:40px;
+ padding:8px 10px;
  border:0;
  border-radius:var(--wb-r-tool);
  background:transparent;
@@ -34,6 +270,206 @@
  text-align:start;
  color:var(--wb-ink);
 }
-.home-workbench .wb-goal-pick:hover:not(:disabled) { background:var(--wb-hover); }
-.wb-goal-title { min-width:0; overflow-wrap:anywhere; white-space:normal; }
-.wb-goal-count { color:var(--wb-muted); font-size:12px; flex:none; white-space:nowrap; }
+.home-workbench .wb-goal-pick:hover:not(:disabled) {
+ background:transparent;
+}
+.wb-goal-pick-main {
+ display:flex;
+ align-items:center;
+ justify-content:space-between;
+ gap:8px;
+ min-width:0;
+}
+.wb-goal-pick-meta {
+ display:inline-flex;
+ align-items:center;
+ gap:6px;
+ flex:none;
+}
+.wb-goal-pick .wb-goal-progress {
+ width:100%;
+}
+.wb-goal-pick .wb-goal-bar {
+ flex:1;
+ width:auto;
+ max-width:140px;
+}
+.wb-goal-title {
+ min-width:0;
+ font-size:13.5px;
+ font-weight:500;
+ overflow-wrap:anywhere;
+ white-space:normal;
+}
+.wb-goal-count {
+ color:var(--wb-muted);
+ font-size:12px;
+ flex:none;
+ white-space:nowrap;
+}
+.home-workbench .wb-goal-reopen {
+ height:26px;
+ padding:0 8px;
+ font-size:12px;
+}
+
+.wb-goal-switch-popup[popover] {
+ gap:8px;
+ padding:10px;
+ width:min(320px,calc(100vw - 16px));
+}
+.wb-goal-switch-search-wrap {
+ display:flex;
+ align-items:center;
+ gap:7px;
+ height:32px;
+ padding:0 9px;
+ border:1px solid var(--wb-line);
+ border-radius:8px;
+ background:var(--wb-paper);
+}
+.wb-goal-switch-search-wrap:focus-within {
+ border-color:var(--wb-accent);
+}
+.wb-goal-switch-search-wrap .wb-icon {
+ color:var(--wb-faint);
+}
+.wb-goal-switch-search-wrap .wb-icon svg {
+ width:13px;
+ height:13px;
+}
+body .wb-goal-switch-popup input.wb-goal-switch-search {
+ flex:1;
+ min-width:0;
+ height:24px;
+ padding:0;
+ border:0;
+ background:transparent;
+ color:var(--wb-ink);
+ font:inherit;
+ font-size:12px;
+ box-shadow:none;
+}
+body .wb-goal-switch-popup input.wb-goal-switch-search:focus {
+ outline:none;
+ box-shadow:none;
+}
+.wb-goal-switch-list {
+ display:flex;
+ flex-direction:column;
+ gap:2px;
+ max-height:260px;
+ overflow-y:auto;
+}
+.wb-goal-switch-group {
+ padding:6px 6px 2px;
+ font-size:11px;
+ font-weight:600;
+ color:var(--wb-faint);
+}
+.wb-goal-switch-group:first-child {
+ padding-top:2px;
+}
+body .wb-goal-switch-popup button.wb-goal-switch-item {
+ display:flex;
+ align-items:center;
+ gap:7px;
+ width:100%;
+ min-height:34px;
+ height:auto;
+ padding:5px 7px;
+ margin:0;
+ border:0;
+ border-radius:6px;
+ background:transparent;
+ color:var(--wb-ink);
+ font:inherit;
+ text-align:left;
+ box-shadow:none;
+ cursor:pointer;
+}
+body .wb-goal-switch-popup button.wb-goal-switch-item:hover,body .wb-goal-switch-popup button.wb-goal-switch-item.is-highlighted {
+ background:var(--wb-hover);
+}
+body .wb-goal-switch-popup button.wb-goal-switch-item.is-current {
+ background:var(--wb-wash);
+ color:var(--wb-accent);
+}
+.wb-goal-switch-check {
+ width:14px;
+ height:14px;
+ flex:none;
+ display:inline-flex;
+ align-items:center;
+ justify-content:center;
+ color:var(--wb-accent);
+}
+.wb-goal-switch-check .wb-icon svg {
+ width:13px;
+ height:13px;
+}
+.wb-goal-switch-info {
+ flex:1;
+ min-width:0;
+ display:flex;
+ align-items:center;
+ justify-content:space-between;
+ gap:8px;
+}
+.wb-goal-switch-name {
+ min-width:0;
+ font-size:13px;
+ font-weight:500;
+ overflow:hidden;
+ text-overflow:ellipsis;
+ white-space:nowrap;
+}
+.wb-goal-switch-meta {
+ flex:none;
+ font-size:11px;
+ color:var(--wb-faint);
+ font-variant-numeric:tabular-nums;
+ white-space:nowrap;
+}
+.wb-goal-switch-empty {
+ margin:8px 0;
+ text-align:center;
+ font-size:12px;
+ color:var(--wb-faint);
+}
+.wb-goal-switch-foot {
+ display:flex;
+ align-items:center;
+ justify-content:space-between;
+ gap:8px;
+ padding-top:8px;
+ border-top:1px solid var(--wb-line-subtle);
+}
+body .wb-goal-switch-popup button.wb-tfp-act {
+ display:inline-flex;
+ align-items:center;
+ gap:5px;
+ height:26px;
+ min-height:26px;
+ padding:0 6px;
+ margin:0;
+ border:0;
+ border-radius:6px;
+ background:transparent;
+ color:var(--wb-muted);
+ font:inherit;
+ font-size:12px;
+ box-shadow:none;
+ cursor:pointer;
+}
+body .wb-goal-switch-popup button.wb-tfp-act:hover {
+ background:var(--wb-hover);
+ color:var(--wb-accent);
+}
+body .wb-goal-switch-popup button.wb-tfp-act .wb-icon svg {
+ width:13px;
+ height:13px;
+}
+@media (prefers-reduced-motion:reduce) {
+ .wb-goal-bar-fill,.home-workbench .wb-goal-pill,.home-workbench .wb-goal-switch,.wb-goal-row { transition:none; }
+}

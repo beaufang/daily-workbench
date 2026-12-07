@@ -3,8 +3,9 @@
  const {plugin,assert,results,read,wait,click,home,type,key,menu}=qa;
  const directory='Notes/长期目标';
  const goal=directory+'/副业验证.md';
+ const secondGoal=directory+'/插件体验.md';
  const ordinary=directory+'/普通笔记.md';
- const baseline={folder:plugin.settings.longTermGoalsFolder,vaultTasks:structuredClone(plugin.settings.vaultTasks)};
+ const baseline={folder:plugin.settings.longTermGoalsFolder,lastGoalPath:plugin.settings.lastGoalPath,vaultTasks:structuredClone(plugin.settings.vaultTasks)};
  let view;
  const root=()=>view?.contentEl;
  const control=(name,host=root())=>host?.querySelector('[data-wb-focus="'+name+'"]');
@@ -100,7 +101,38 @@
   assert(!control('now-progress'),'目标专注条也省去进展操作');
   await act('now-stop');
   await wait(()=>!control('now-title'),'结束专注并保留任务');
+  await click(()=>row('验证副业需求')?.querySelector('[aria-label="置顶任务"]'),'置顶目标任务');
+  await wait(()=>row('验证副业需求')?.classList.contains('is-pinned')&&row('验证副业需求')?.querySelector('.wb-badge-pin'),'任务显示置顶状态');
+  assert(root().querySelector('.wb-list .wb-item')?.dataset.wbId===id,'置顶任务排在列表最前');
+  assert(/验证副业需求 .*<!-- wb:pin -->.*<!-- wb:id=/.test(await read(goal)),'置顶标记写回正本且不破坏任务格式');
+  await enter('quick-add','核对取消子任务逻辑');
+  const cancelParentId=await wait(()=>row('核对取消子任务逻辑')?.dataset.wbId,'取消子任务测试父任务');
+  await step('核对取消子任务逻辑');await enter('step-add-'+cancelParentId,'被取消的子任务');
+  const cancelChildId=await wait(()=>row('被取消的子任务')?.dataset.wbId,'待取消子任务');
+  await click(()=>row('被取消的子任务')?.querySelector('[data-wb-focus="source-'+cancelChildId+'"]'),'打开子任务菜单');
+  await menu('取消');
+  await wait(()=>row('被取消的子任务')?.classList.contains('is-abandoned'),'子任务已取消');
+  await act('check-'+cancelParentId);
+  await wait(async()=>/- \[x\] 核对取消子任务逻辑 .*✅ \d{4}-\d{2}-\d{2}/.test(await read(goal)),'子任务取消时完成父任务不被拦截');
+  assert(!control('gate-confirm-'+cancelParentId),'子任务取消时不弹出未完成确认闸门');
+  await act('goal-quick-create');
+  const form2=await wait(()=>document.querySelector('.wb-modal form'),'顶部快速新建第二个目标');
+  type(form2.querySelector('input'),'插件体验');
+  await click(()=>form2.querySelector('button[type="submit"]'),'提交第二个目标');
+  await wait(()=>status()==='active'&&root().querySelector('.wb-goal-switch')?.textContent.includes('插件体验'),'进入第二个目标');
+  assert(root().querySelectorAll('.wb-goal-strip .wb-goal-pill[data-wb-goal-path]').length===2,'目标切换栏展示两个进行中目标');
+  await act('goal-switch');
+  const switchInput=await wait(()=>document.querySelector('.wb-goal-switch-popup .wb-goal-switch-search'),'目标快速切换浮层');
+  type(switchInput,'副业');key(switchInput,'Enter');
+  await wait(()=>root().querySelector('.wb-goal-switch')?.textContent.includes('副业验证')&&row('验证副业需求'),'搜索浮层回车直接切换目标');
+  await click(()=>root().querySelector('.wb-goal-pill[data-wb-goal-path="'+secondGoal+'"]'),'点击切换栏切回第二个目标');
+  await wait(()=>root().querySelector('.wb-goal-switch')?.textContent.includes('插件体验'),'一键切换栏切换成功');
+  await click(()=>root().querySelector('.wb-goal-pill[data-wb-goal-path="'+goal+'"]'),'一键切回主测试目标');
+  await wait(()=>root().querySelector('.wb-goal-switch')?.textContent.includes('副业验证'),'切回主测试目标');
   await capture('goals-in-workbench');
+  const secondFile=app.vault.getAbstractFileByPath(secondGoal);
+  if(secondFile)await app.vault.delete(secondFile);
+  await wait(()=>root().querySelectorAll('.wb-goal-strip .wb-goal-pill[data-wb-goal-path]').length===1,'清理第二个目标后切换栏更新');
   const originalSize=window.getSize();
   try{
    window.setSize(820,originalSize[1]);
@@ -128,12 +160,13 @@
   await act('goal-back');
   await wait(()=>goalLink(),'归档列表可查目标');
   await act('goals-active');
-  await wait(()=>control('goals-archive'),'切换到进行中列表');
+  await wait(()=>control('goals-active')?.getAttribute('aria-pressed')==='true','切换到进行中列表');
   assert(!goalLink(),'废弃目标从进行中移出');
   await act('goals-archive');
+  await wait(()=>control('goals-archive')?.getAttribute('aria-pressed')==='true'&&goalLink(),'回到归档列表');
   await click(()=>goalLink()?.parentElement.querySelector('[aria-label="副业验证的目标操作"]'),'打开列表里的目标操作');
   await menu('重新开启目标');
-  await wait(()=>!goalLink()&&control('goals-active'),'重新开启后留在归档列表');
+  await wait(()=>!goalLink()&&control('goals-archive')?.getAttribute('aria-pressed')==='true','重新开启后留在归档列表');
   await wait(()=>control('goals-active')?.ownerDocument.activeElement===control('goals-active'),'来源行移出后焦点回到进行中入口');
   const reopened=await read(goal);
   assert(reopened.includes('status: active')&&!/^closed_on:/m.test(reopened),'在列表重新开启目标并清除关闭日期');
@@ -173,7 +206,7 @@
   return {error:error.message,stack:error.stack,results};
  }finally{
   root()?.querySelector('[data-wb-focus="smart-focus"]')?.click();
-  for(const path of [goal,ordinary]){
+  for(const path of [goal,secondGoal,ordinary]){
    const file=app.vault.getAbstractFileByPath(path);if(file)await app.vault.delete(file);
   }
   const folder=app.vault.getAbstractFileByPath(directory);
@@ -184,7 +217,7 @@
    await fs.rmdir(target);
   }
   const current=app.plugins.plugins['obsidian-home'];
-  if(current){current.settings.longTermGoalsFolder=baseline.folder;current.settings.vaultTasks=baseline.vaultTasks;await current.save();}
+  if(current){current.settings.longTermGoalsFolder=baseline.folder;current.settings.lastGoalPath=baseline.lastGoalPath;current.settings.vaultTasks=baseline.vaultTasks;await current.save();await current.savePrefs();}
  }
  return {passed:results.length,results};
 })().catch(error=>({error:error.message,stack:error.stack}));

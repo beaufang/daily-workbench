@@ -25,6 +25,8 @@ export function dueDisplay(due:string,today:string,done:boolean):DueDisplay {
 const idComment=/<!--\s*wb:id=[a-zA-Z0-9_-]{1,100}\s*-->/g;
 export const focusComment=/<!--\s*wb:focus\s*-->/g;
 export const FOCUS_MARK='<!-- wb:focus -->';
+export const pinComment=/<!--\s*wb:pin\s*-->/g;
+export const PIN_MARK='<!-- wb:pin -->';
 export const createdComment=/<!--\s*wb:created=([^\s>]+)\s*-->/g;
 const priorityToken=/(?:^|\s)(🔺|⏫|🔼|🔽|⏬)\uFE0F?(?=\s|$)/gu;
 const dueToken=/\s*[📅📆🗓]\uFE0F?\s*\d{4}-\d{2}-\d{2}/gu;
@@ -33,7 +35,7 @@ const otherDates=/\s*(?:🛫|[⏳⌛]|➕|✅|❌|⏸)\uFE0F?\s*\d{4}-\d{2}-\d{2
 const taskLineEnd=/(?:[ \t]+\^[a-zA-Z0-9-]+)?[ \t]*$/u;
 const nativeDate=/(?:🛫|[⏳⌛📅📆🗓➕✅❌])\uFE0F? *\d{4}-\d{2}-\d{2}/u;
 const nativeField=/(?:[🔺⏫🔼🔽⏬]\uFE0F?|🔁\uFE0F? *[a-zA-Z0-9, !]+|🏁\uFE0F? *[a-zA-Z]+|🆔\uFE0F? *[a-zA-Z0-9_-]+|⛔\uFE0F? *[a-zA-Z0-9_-]+(?: *, *[a-zA-Z0-9_-]+)*)/u;
-const workbenchField=/(?:<!--\s*wb:(?:id=[a-zA-Z0-9_-]{1,100}|created=[^\s>]+|focus)\s*-->|⏸\uFE0F? *\d{4}-\d{2}-\d{2})/u;
+const workbenchField=/(?:<!--\s*wb:(?:id=[a-zA-Z0-9_-]{1,100}|created=[^\s>]+|focus|pin)\s*-->|⏸\uFE0F? *\d{4}-\d{2}-\d{2})/u;
 const taskTag=/#[^\s!@#$%^&*(),.?":{}|<>]+/u;
 const taskFieldAtEnd=new RegExp(
  '[ \\t]*(?:('+nativeDate.source+')|(?<=[ \\t])(?:('+nativeField.source+')|('+workbenchField.source+')|('+taskTag.source+')))$','u'
@@ -68,7 +70,7 @@ export function normalizeTaskLine(raw:string):string {
  const tasks=data.filter(field=>field.kind!=='workbench');
  return raw.slice(0,data[0].start)+' '+[...workbench,...tasks].map(field=>field.text).join(' ')+raw.slice(end);
 }
-export interface TaskDetails {title:string;reference:string;priority:Priority;due:string;note:string;focused?:boolean;recurrence?:string}
+export interface TaskDetails {title:string;reference:string;priority:Priority;due:string;note:string;focused?:boolean;pinned?:boolean;recurrence?:string}
 export interface TaskMetadata extends TaskDetails {recordedAt?:string;noteLines:number[];invalidDate:boolean;completed:string;cancelled:string;paused:string;metadataProblem?:string;recurrenceRule?:RecurrenceRule}
 export interface TaskSpan {start:number;end:number;text:string;lastLine:number}
 export function taskSpan(text:string,row:Pick<TaskRecord,'line'|'raw'>):TaskSpan {
@@ -78,7 +80,7 @@ export function taskSpan(text:string,row:Pick<TaskRecord,'line'|'raw'>):TaskSpan
 }
 export function taskMetadata(text:string,row:TaskRecord):TaskMetadata {
  const stamp=[...row.text.matchAll(createdComment)][0]?.[1];const recordedAt=stamp&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(stamp)&&Number.isFinite(Date.parse(stamp))&&new Date(stamp).toISOString()===stamp?stamp:undefined;
- const focused=!!row.text.match(focusComment);const clean=row.text.replace(idComment,'').replace(focusComment,'').replace(createdComment,'').replace(/\s+\^[a-zA-Z0-9-]+\s*$/,'').trim();
+ const focused=!!row.text.match(focusComment);const pinned=!!row.text.match(pinComment);const clean=row.text.replace(idComment,'').replace(focusComment,'').replace(pinComment,'').replace(createdComment,'').replace(/\s+\^[a-zA-Z0-9-]+\s*$/,'').trim();
  const markers=[...clean.matchAll(priorityToken)];const priority=(Object.keys(priorities) as Priority[]).find(key=>priorities[key].mark===markers[0]?.[1])||'normal';
  const date=clean.match(/[📅📆🗓]\uFE0F?\s*(\d{4}-\d{2}-\d{2})/u)?.[1]||'';
  const completedRaw=clean.match(/✅\uFE0F?\s*(\d{4}-\d{2}-\d{2})/u)?.[1]||'';const completed=calendarDay(completedRaw)?completedRaw:'';
@@ -92,16 +94,17 @@ export function taskMetadata(text:string,row:TaskRecord):TaskMetadata {
  const lines=markdownLines(text);const indentation=(row.raw.match(/^\s*/)?.[0]||'')+'  ';const noteLines:number[]=[];const parts:string[]=[];
  for(let i=row.line+1;i<lines.length;i++){const line=lines[i];if(!line.active||!line.text.startsWith(indentation+'>'))break;const value=line.text.slice(indentation.length);if(!/^>(?: |$)/.test(value))break;noteLines.push(i);parts.push(value.replace(/^> ?/,''));}
  const metadataProblem=markers.length>1||[...clean.matchAll(/[📅📆🗓]\uFE0F?\s*\d{4}-\d{2}-\d{2}/gu)].length>1?'优先级或截止日期标记重复，请在原日记中处理':undefined;
- return {title,reference,priority,due:date,note:parts.join('\n'),noteLines,invalidDate:!!date&&!calendarDay(date),completed,cancelled,paused,metadataProblem,focused,recordedAt,...(recurrence?{recurrence}:{}),...(recurrenceRule?{recurrenceRule}:{})};
+ return {title,reference,priority,due:date,note:parts.join('\n'),noteLines,invalidDate:!!date&&!calendarDay(date),completed,cancelled,paused,metadataProblem,focused,pinned,recordedAt,...(recurrence?{recurrence}:{}),...(recurrenceRule?{recurrenceRule}:{})};
 }
 export function composeTask(row:TaskRecord,details:TaskDetails,referenceContent:string):string {
  const block=row.raw.match(/\s+\^[a-zA-Z0-9-]+\s*$/)?.[0]||'';const marker=row.raw.match(idComment)?.[0];if(!marker)throw Error('Missing task ID');
  const prefix=row.raw.match(/^(\s*(?:[-+*]|\d+[.)])\s+\[[^\]]\]\s+)/)?.[0];if(!prefix)throw Error('Invalid task');
  const retained=row.text.replace(idComment,'').match(otherDates)||[];
  const focused=details.focused??!!row.text.match(focusComment);
+ const pinned=details.pinned??!!row.text.match(pinComment);
  const recText=details.recurrence!==undefined?details.recurrence.trim():extractRecurrenceRaw(row.text.replace(idComment,''));
  const recMark=recText?' 🔁 '+recText:'';
- return normalizeTaskLine(prefix+referenceContent+retained.join('')+(details.priority!=='normal'?' '+priorities[details.priority].mark:'')+recMark+(details.due?' 📅 '+details.due:'')+(focused?' '+FOCUS_MARK:'')+(row.text.match(createdComment)||[]).map(mark=>' '+mark).join('')+' '+marker+block);
+ return normalizeTaskLine(prefix+referenceContent+retained.join('')+(details.priority!=='normal'?' '+priorities[details.priority].mark:'')+recMark+(details.due?' 📅 '+details.due:'')+(focused?' '+FOCUS_MARK:'')+(pinned?' '+PIN_MARK:'')+(row.text.match(createdComment)||[]).map(mark=>' '+mark).join('')+' '+marker+block);
 }
 
 export function missingIdInsertions(text:string,id:()=>string,existing:Iterable<string>=[],workbenchHeading='工作台'):{line:number;ch:number;text:string}[]{

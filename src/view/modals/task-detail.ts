@@ -3,10 +3,10 @@ import type HomePlugin from '../../main';
 import type { RecordEntry } from '../../record-service';
 import { SourceError } from '../../source';
 import type { WorkbenchService } from '../../workbench/service';
-import type { TaskState, WorkbenchRecord } from '../../workbench/parse';
+import { subtreeProgress, unresolvedDescendants, type TaskState, type WorkbenchRecord } from '../../workbench/parse';
 import { calendarDate, localCalendar } from '../../capture-service';
 import { dueDisplay, priorities } from '../../workbench/metadata';
-import { descendants, scopedDescendants } from '../../workbench/tree';
+import { descendants } from '../../workbench/tree';
 import type { Priority } from '../../task-view-settings';
 import { button, errorText, icon, node, showMenuAt } from '../dom';
 import { attachLinkSuggest, attachLinkTitlePaste, attachTaskFormatKeys, canHostChildren, openSource, showMoveMenu, showTaskDueMenu, showTaskPriorityMenu, structureReason } from '../task-parts';
@@ -160,7 +160,7 @@ export class DetailModal extends Modal {
  private completeRowWithGate(target:WorkbenchRecord,label:string){
   const next:TaskState=target.state==='done'?'pending':'done';
   if(next==='done'){
-   const openSubs=scopedDescendants(target).filter(item=>item.state==='pending'||item.state==='doing');
+   const openSubs=unresolvedDescendants(target);
    if(openSubs.length){
     new ProposalModal(this.plugin,{
      title:'还有未完成子任务',
@@ -274,6 +274,12 @@ export class DetailModal extends Modal {
   focusChip.setAttribute('aria-pressed',String(!!this.row.focused));
   focusChip.setAttribute('aria-label',this.source.goal?(this.row.focused?'已关注':'未关注'):'聚焦：'+(this.row.focused?'已加入今日聚焦':'未加入今日聚焦'));
 
+  const pinProp=addProp('pin','置顶');
+  const pinChip=button(pinProp.slot,'',()=>void this.runInstant(this.row.pinned?'已取消置顶':'已置顶任务',()=>this.source.setPinned(this.row,!this.row.pinned)),'wb-insp-chip'+(this.row.pinned?' is-active':''));
+  icon(pinChip,this.row.pinned?'pin-off':'pin');node('span',pinChip,'',this.row.pinned?'已置顶':'置顶任务');pinChip.disabled=this.locked;pinChip.dataset.wbFocus='detail-pin';
+  pinChip.setAttribute('aria-pressed',String(!!this.row.pinned));
+  pinChip.setAttribute('aria-label','置顶：'+(this.row.pinned?'已置顶':'未置顶'));
+
   const today=calendarDate(localCalendar(this.source.capture.environment.now()));
   const dueProp=addProp('due','截止日期');
   const dueInfo=this.row.due?dueDisplay(this.row.due,today,this.row.state==='done'):undefined;
@@ -320,12 +326,16 @@ export class DetailModal extends Modal {
    const subWrap=node('section',body,'wb-insp-section wb-subtask-section');
    const subHead=node('div',subWrap,'wb-insp-section-title');
    node('span',subHead,'wb-subtask-heading',childTerm);
-   const doneCount=this.row.children.filter(child=>child.state==='done').length;
-   node('span',subHead,'wb-subtask-count',doneCount+' / '+this.row.children.length);
+   const activeChildren=this.row.children.filter(child=>child.state!=='abandoned');
+   const doneCount=activeChildren.filter(child=>child.state==='done').length;
+   const cancelledCount=this.row.children.length-activeChildren.length;
+   const subProgress=subtreeProgress(this.row);
+   const countLabel=cancelledCount?doneCount+' / '+activeChildren.length+' · 已取消 '+cancelledCount:subProgress.total&&subProgress.total!==activeChildren.length?subProgress.done+' / '+subProgress.total:doneCount+' / '+this.row.children.length;
+   node('span',subHead,'wb-subtask-count',countLabel);
    const listNode=node('div',subWrap,'wb-subtask-list');
    for(const [index,child] of this.row.children.entries()){
     const childName=this.source.display(child)||'未命名'+childTerm;
-    const line=node('div',listNode,'wb-insp-sub-row'+(child.state==='done'?' is-done':''));line.dataset.wbId=child.id;
+    const line=node('div',listNode,'wb-insp-sub-row'+(child.state==='done'?' is-done':child.state==='abandoned'?' is-abandoned':child.state==='paused'?' is-paused':''));line.dataset.wbId=child.id;
     const box=button(line,'',()=>this.completeRowWithGate(child,childTerm),'wb-checkbox-btn is-sm'+(child.state==='done'?' is-done':child.state==='doing'?' is-doing':child.state==='paused'?' is-paused':child.state==='abandoned'?' is-abandoned':''));
     box.disabled=!!child.problem||this.locked;
     box.setAttribute('role','checkbox');

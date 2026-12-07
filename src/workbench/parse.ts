@@ -1,6 +1,6 @@
 import { markdownLines } from '../markdown';
 import { isManagedSection } from './lists';
-import { createdComment, focusComment, taskMetadata, taskSpan, type TaskMetadata } from './metadata';
+import { createdComment, focusComment, pinComment, taskMetadata, taskSpan, type TaskMetadata } from './metadata';
 import { scopedDescendants, walk } from './tree';
 
 export type TaskState='pending'|'doing'|'done'|'abandoned'|'paused'|'unknown';
@@ -26,8 +26,9 @@ const ids=(raw:string)=>[...raw.matchAll(idPattern)].map(m=>m[1]);
 const signature=(row:WorkbenchRecord,text:string)=>taskSpan(text,row).text;
 const indent=(raw:string)=>raw.match(/^\s*/)?.[0].replace(/\t/g,'    ').length||0;
 export const sameChain=(a:string[],b:string[])=>a.length===b.length&&a.every((id,index)=>id===b[index]);
-export function subtreeProgress(node:WorkbenchRecord){const counted=scopedDescendants(node);return {done:counted.filter(child=>child.state==='done').length,total:counted.length};}
-function recordLabel(row:TaskRecord){return row.text.replace(idPattern,'').replace(focusComment,'').replace(createdComment,'').replace(/\s*[✅❌⏸]\uFE0F?\s*\d{4}-\d{2}-\d{2}/g,'').trim();}
+export function subtreeProgress(node:WorkbenchRecord){const counted=scopedDescendants(node).filter(child=>child.state!=='abandoned');return {done:counted.filter(child=>child.state==='done').length,total:counted.length};}
+export function unresolvedDescendants(node:WorkbenchRecord){return scopedDescendants(node).filter(child=>child.state!=='done'&&child.state!=='abandoned');}
+function recordLabel(row:TaskRecord){return row.text.replace(idPattern,'').replace(focusComment,'').replace(pinComment,'').replace(createdComment,'').replace(/\s*[✅❌⏸]\uFE0F?\s*\d{4}-\d{2}-\d{2}/g,'').trim();}
 
 export function scanWorkbench(text:string,path:string,section:TaskSection='工作台'):{items:WorkbenchRecord[];allIds:string[];sections:string[];byId:Map<string,WorkbenchRecord>} {
  const goal=typeof section!=='string';const workbenchHeading=typeof section==='string'?section:section.heading;

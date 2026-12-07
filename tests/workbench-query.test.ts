@@ -127,4 +127,18 @@ describe('今日聚焦与进行中筛选',()=>{
   expect(ids(split.active)).toContain('doing');
   expect(ids(smartRows(items,'board',today))).toEqual(ids(items));
  });
+ it('置顶任务在各类排序下保持在最前，完成排序仍按完成时间',()=>{
+  const items=[
+   row({id:'a',line:1,title:'甲',due:'2026-10-10',priority:'highest',completed:'2026-10-15'}),
+   row({id:'b',line:2,title:'乙',due:'2026-10-20',priority:'low',pinned:true,completed:'2026-10-10'}),
+   row({id:'c',line:3,title:'丙',due:'2026-10-18',priority:'medium',pinned:true,completed:'2026-10-12'}),
+  ];
+  for(const sort of ['source','manual','due','priority','title'] as const){
+   const ordered=ids(queryRecords(items,{...emptyQuery(),sort},today,item=>item.title));
+   expect(ordered.slice(0,2).sort()).toEqual(['b','c']);
+   expect(ordered[2]).toBe('a');
+  }
+  expect(ids(queryRecords(items,{...emptyQuery(),sort:'due'},today,item=>item.title))).toEqual(['c','b','a']);
+  expect(ids(queryRecords(items,{...emptyQuery(),sort:'completed'},today,item=>item.title))).toEqual(['a','c','b']);
+ });
 });

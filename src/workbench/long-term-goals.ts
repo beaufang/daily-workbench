@@ -13,8 +13,12 @@ export interface LongTermGoal {
  path:string;
  title:string;
  status:GoalStatus|'invalid';
+ created?:string;
  closedOn?:string;
  pending:number;
+ doing:number;
+ done:number;
+ total:number;
 }
 interface GoalHeader {properties:Record<string,unknown>;end:number;newline:string;bom:string}
 interface YamlCodec {parse(source:string):unknown;stringify(value:Record<string,unknown>):string}
@@ -73,12 +77,16 @@ export class LongTermGoals {
    if(text===undefined||!this.owns(file.path))continue;
    const header=this.header(text);
    if(!header)continue;
+   const nodes=scanWorkbench(text,file.path,GOAL_TASK_SECTION).items.flatMap(row=>[...walk(row)]).filter(row=>row.depth<=3);
+   const pending=nodes.filter(row=>row.state==='pending'||row.state==='doing'||row.state==='paused').length;
+   const doing=nodes.filter(row=>row.state==='doing').length;
+   const done=nodes.filter(row=>row.state==='done').length;
    goals.push({
     path:file.path,title:file.path.split('/').at(-1)!.replace(/\.md$/i,''),
     status:goalStatus(header.properties.status),
+    created:goalDate(header.properties.created),
     closedOn:goalDate(header.properties.closed_on),
-    pending:scanWorkbench(text,file.path,GOAL_TASK_SECTION).items.flatMap(row=>[...walk(row)])
-     .filter(row=>row.depth<=3&&(row.state==='pending'||row.state==='doing'||row.state==='paused')).length
+    pending,doing,done,total:pending+done
    });
   }
   return folder===this.folder?goals:[];

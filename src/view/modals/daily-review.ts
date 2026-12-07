@@ -5,7 +5,7 @@ import { recordExcerpt, type RecordEntry } from '../../record-service';
 import type { Priority } from '../../task-view-settings';
 import { applyTaskBatch } from '../../workbench/batch';
 import { dueDisplay, priorities } from '../../workbench/metadata';
-import type { WorkbenchRecord } from '../../workbench/parse';
+import { subtreeProgress, unresolvedDescendants, type WorkbenchRecord } from '../../workbench/parse';
 import { dailyTaskSummary } from '../../workbench/query';
 import { buildWeeklySummary, formatWeeklyMarkdown, type WeeklySummary } from '../../workbench/triage';
 import { scopedDescendants } from '../../workbench/tree';
@@ -221,9 +221,9 @@ export class DailyReviewModal extends Modal {
     const meta=node('div',info,'wb-review-meta');
     node('span',meta,'wb-meta-list',row.list);
     if(row.state==='doing')node('span',meta,'wb-badge wb-badge-doing','进行中');
-    if(subs.length){
-     const doneSubs=subs.filter(item=>item.state==='done').length;
-     node('span',meta,'wb-kcard-sub','子任务 '+doneSubs+'/'+subs.length);
+    const progress=subtreeProgress(row);
+    if(progress.total){
+     node('span',meta,'wb-kcard-sub','子任务 '+progress.done+'/'+progress.total);
     }
     if(row.due){
      const due=dueDisplay(row.due,today,false);
@@ -240,8 +240,9 @@ export class DailyReviewModal extends Modal {
      if(subs.length){
       const subList=node('ul',detail,'wb-review-task-subs');
       for(const sub of subs){
-       const li=node('li',subList,sub.state==='done'?'is-done':'');
-       li.textContent=(sub.state==='done'?'[已完成] ':'[未完成] ')+this.taskTitle(sub);
+       const li=node('li',subList,sub.state==='done'?'is-done':sub.state==='abandoned'?'is-abandoned':'');
+       const tag=sub.state==='done'?'[已完成] ':sub.state==='abandoned'?'[已取消] ':sub.state==='paused'?'[已暂停] ':sub.state==='doing'?'[进行中] ':'[未完成] ';
+       li.textContent=tag+this.taskTitle(sub);
       }
      }
     }
@@ -404,7 +405,7 @@ export class DailyReviewModal extends Modal {
   if(action==='tomorrow')control.setAttribute('aria-description','同时移出今日聚焦并退出进行中');
  }
  private completeWithGate(row:WorkbenchRecord,tomorrow:string){
-  const openSubs=scopedDescendants(row).filter(item=>item.state==='pending'||item.state==='doing');
+  const openSubs=unresolvedDescendants(row);
   if(!openSubs.length){void this.apply([row],'complete',tomorrow);return;}
   new ProposalModal(this.plugin,{
    title:'还有未完成子任务',

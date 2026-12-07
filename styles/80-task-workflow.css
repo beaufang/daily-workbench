@@ -11,7 +11,7 @@
 .home-workbench .wb-display-btn:hover:not(:disabled) { color:var(--wb-ink); background:var(--wb-hover); }
 .home-workbench .wb-display-btn.is-active,.home-workbench .wb-display-btn.is-active:hover:not(:disabled) { background:var(--wb-wash); color:var(--wb-accent); }
 .home-workbench .wb-display-btn .wb-icon svg { width:14px; height:14px; }
-:is(.wb-task-filter-popup,.wb-stale-popover,.wb-slot-overflow-popup)[popover] { position:fixed; inset:auto; margin:0; box-sizing:border-box; width:min(312px,calc(100vw - 16px)); max-height:min(460px,calc(100vh - 20px)); overflow-y:auto; display:flex; flex-direction:column; gap:12px; padding:12px; background:var(--wb-card); color:var(--wb-ink); border:1px solid var(--wb-line); border-radius:var(--wb-r-card); box-shadow:var(--wb-shadow-md); font-family:"Inter","Segoe UI Variable",-apple-system,"PingFang SC","HarmonyOS Sans SC","MiSans","Microsoft YaHei UI",var(--font-interface,system-ui),sans-serif; }
+:is(.wb-task-filter-popup,.wb-stale-popover,.wb-slot-overflow-popup,.wb-goal-switch-popup)[popover] { position:fixed; inset:auto; margin:0; box-sizing:border-box; width:min(312px,calc(100vw - 16px)); max-height:min(460px,calc(100vh - 20px)); overflow-y:auto; display:flex; flex-direction:column; gap:12px; padding:12px; background:var(--wb-card); color:var(--wb-ink); border:1px solid var(--wb-line); border-radius:var(--wb-r-card); box-shadow:var(--wb-shadow-md); font-family:"Inter","Segoe UI Variable",-apple-system,"PingFang SC","HarmonyOS Sans SC","MiSans","Microsoft YaHei UI",var(--font-interface,system-ui),sans-serif; }
 .wb-tfp-sec { display:flex; flex-direction:column; gap:6px; }
 .wb-tfp-title { font-size:11px; font-weight:600; color:var(--wb-faint); letter-spacing:.03em; }
 .wb-tfp-pills { display:flex; flex-wrap:wrap; gap:5px; }
@@ -27,7 +27,7 @@ body .wb-task-filter-popup button.wb-tfp-act .wb-icon svg { width:13px; height:1
 .wb-review-task-detail { margin-top:4px; padding:6px 8px; border-radius:6px; background:var(--wb-paper); border:1px solid var(--wb-line-subtle); display:flex; flex-direction:column; gap:4px; font-size:12px; color:var(--wb-muted); }
 .wb-review-task-note { margin:0; white-space:pre-wrap; overflow-wrap:anywhere; }
 .wb-review-task-subs { margin:0; padding-left:16px; display:flex; flex-direction:column; gap:2px; }
-.wb-review-task-subs li.is-done { text-decoration:line-through; color:var(--wb-faint); }
+.wb-review-task-subs li.is-done,.wb-review-task-subs li.is-abandoned { text-decoration:line-through; color:var(--wb-faint); }
 .home-workbench .wb-task-tab { display:inline-flex; align-items:center; gap:5px; height:28px; padding:0 11px; border-radius:8px; font-size:12px; font-weight:500; color:var(--wb-muted); white-space:nowrap; transition:background .12s ease,color .12s ease,box-shadow .12s ease; }
 .home-workbench .wb-task-tab:hover:not(:disabled) { color:var(--wb-ink); background:transparent; }
 .home-workbench .wb-task-tab.is-active,.home-workbench .wb-task-tab.is-active:hover:not(:disabled) { background:var(--wb-card); color:var(--wb-ink); font-weight:600; box-shadow:var(--wb-shadow-sm); }
@@ -103,6 +103,7 @@ body .wb-slot-overflow-popup button.wb-text-button:hover { background:var(--wb-h
 .wb-task-group:first-child { padding-top:4px; }
 .wb-task-group-dot { width:6px; height:6px; border-radius:50%; background:var(--wb-grip); flex:none; }
 .wb-task-group-dot.is-doing { background:var(--wb-accent); }
+.wb-task-group-dot.is-pinned { background:var(--wb-accent); box-shadow:0 0 0 2px var(--wb-wash); }
 .wb-task-group-dot.is-overdue { background:var(--wb-alert); }
 .wb-task-group-dot.is-focus { background:var(--wb-star); }
 
@@ -138,11 +139,14 @@ body .wb-slot-overflow-popup button.wb-text-button:hover { background:var(--wb-h
 .wb-kcard:hover { border-color:var(--wb-grip); box-shadow:var(--wb-shadow-md); transform:translateY(-1px); }
 .wb-kcard.is-selected { border-color:var(--wb-accent); box-shadow:0 0 0 2px color-mix(in srgb,var(--wb-accent) 18%,transparent); }
 .wb-kcard.is-dragging { opacity:.42; cursor:grabbing; transform:scale(.98); }
+.wb-kcard.is-pinned:not(.is-done) { border-color:color-mix(in srgb,var(--wb-accent) 45%,var(--wb-line)); background:color-mix(in srgb,var(--wb-wash) 45%,var(--wb-card)); }
 .wb-kcard.is-done { opacity:.76; }
 .wb-kcard-top { display:flex; align-items:flex-start; gap:8px; }
 .home-workbench .wb-kcard-title { display:block; flex:1; min-width:0; text-align:left; justify-content:flex-start; font-size:13px; font-weight:500; line-height:1.5; color:var(--wb-ink); padding:0; white-space:normal; overflow-wrap:break-word; }
 .home-workbench .wb-kcard-title:hover:not(:disabled) { background:none; color:var(--wb-accent); }
 .wb-kcard.is-done .wb-kcard-title { text-decoration:line-through; color:var(--wb-muted); }
+.wb-kcard-pin { flex:none; color:var(--wb-accent); margin-top:2px; }
+.wb-kcard-pin .wb-icon svg { width:12px; height:12px; fill:currentColor; }
 .wb-kcard-star { flex:none; color:var(--wb-star); margin-top:2px; }
 .wb-kcard-star .wb-icon svg { width:12px; height:12px; fill:currentColor; }
 .wb-kcard-meta { display:flex; align-items:center; flex-wrap:wrap; gap:4px; padding-left:26px; }
@@ -240,7 +244,7 @@ body .wb-slot-overflow-popup button.wb-text-button:hover { background:var(--wb-h
 .home-workbench .wb-detail-editor textarea.wb-insp-note { margin:0; min-height:92px; padding:9px 11px; border:1px solid var(--wb-line); border-radius:8px; background:var(--wb-paper); font-size:13px; line-height:1.65; color:var(--wb-ink); resize:vertical; }
 .wb-insp-sub-row { display:flex; align-items:center; gap:8px; padding:5px 4px; border-radius:6px; }
 .wb-insp-sub-row:hover { background:var(--wb-hover); }
-.wb-insp-sub-row.is-done .wb-insp-sub-title { text-decoration:line-through; color:var(--wb-faint); }
+.wb-insp-sub-row.is-done .wb-insp-sub-title,.wb-insp-sub-row.is-abandoned .wb-insp-sub-title { text-decoration:line-through; color:var(--wb-faint); }
 .home-workbench .wb-detail-editor .wb-insp-sub-title { flex:1; min-width:0; height:auto; min-height:0; padding:0; border:0; background:none; text-align:left; justify-content:flex-start; font-size:13px; line-height:1.45; color:var(--wb-ink); overflow-wrap:anywhere; }
 .home-workbench .wb-detail-editor .wb-insp-sub-title:hover:not(:disabled) { background:none; color:var(--wb-accent); }
 .wb-insp-sub-acts { display:inline-flex; align-items:center; gap:2px; opacity:0; transition:opacity .12s ease; }

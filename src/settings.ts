@@ -114,6 +114,7 @@ export interface HomeSettings {
  onboardingDismissed:boolean; distill:DistillSettings;
  reviewVaultFolders:string[]; staleDays:number; staleDismissedDate?:string; vaultTasks:VaultTasksSettings; sidebarLinkActive:boolean;
  longTermGoalsFolder:string;
+ lastGoalPath?:string;
  featureSettings:Record<string,unknown>; layout:WorkbenchLayout; taskViews:Record<string,TaskViewState>; recordView:RecordViewState; recordPrivacy:boolean;
 }
 export function defaultSettings():HomeSettings {return {
@@ -164,6 +165,7 @@ export function restoreSettings(raw:Partial<HomeSettings>|null):HomeSettings {
  value.staleDays=normalizeStaleDays(raw.staleDays);
  value.vaultTasks=normalizeVaultTasks(raw.vaultTasks);
  value.longTermGoalsFolder=typeof raw.longTermGoalsFolder==='string'?normalizePath(raw.longTermGoalsFolder)??'':'';
+ value.lastGoalPath=typeof raw.lastGoalPath==='string'?normalizePath(raw.lastGoalPath)??undefined:undefined;
  value.sidebarLinkActive=raw.sidebarLinkActive!==false;
  value.history=normalizeHistory(raw.history);
  const reading=value.featureSettings.reading as Record<string,unknown>|undefined;
@@ -176,9 +178,9 @@ export function normalizeHistory(raw:unknown):OpenHistory[] {
  for(const item of raw){if(!item||typeof item!=='object')continue;const record=item as {path?:unknown;openedAt?:unknown};const path=typeof record.path==='string'?normalizePath(record.path):null;if(!path||seen.has(path))continue;seen.add(path);const openedAt=record.openedAt;result.push({path,openedAt:typeof openedAt==='number'&&Number.isFinite(openedAt)?openedAt:0});}
  return result.sort((a,b)=>b.openedAt-a.openedAt).slice(0,50);
 }
-export const VIEW_STATE_KEYS=['layout','taskViews','recordView','recordPrivacy','staleDismissedDate'] as const;
+export const VIEW_STATE_KEYS=['layout','taskViews','recordView','recordPrivacy','staleDismissedDate','lastGoalPath'] as const;
 export type ViewSnapshot=Pick<HomeSettings,typeof VIEW_STATE_KEYS[number]>;
-export function viewStateSnapshot(settings:HomeSettings):ViewSnapshot{return structuredClone({layout:settings.layout,taskViews:settings.taskViews,recordView:settings.recordView,recordPrivacy:!!settings.recordPrivacy,...(settings.staleDismissedDate?{staleDismissedDate:settings.staleDismissedDate}:{})});}
+export function viewStateSnapshot(settings:HomeSettings):ViewSnapshot{return structuredClone({layout:settings.layout,taskViews:settings.taskViews,recordView:settings.recordView,recordPrivacy:!!settings.recordPrivacy,...(settings.staleDismissedDate?{staleDismissedDate:settings.staleDismissedDate}:{}),...(settings.lastGoalPath?{lastGoalPath:settings.lastGoalPath}:{})});}
 export function sharedSettingsSnapshot(settings:HomeSettings):Partial<HomeSettings>{
  const snapshot:Partial<HomeSettings>=structuredClone(settings);
  delete snapshot.history;
@@ -190,6 +192,7 @@ export function applyViewState(settings:HomeSettings,raw:unknown):boolean{
  const value=raw as Partial<HomeSettings>;
  if(!VIEW_STATE_KEYS.some(key=>Object.hasOwn(value,key)))return false;
  if(Object.hasOwn(value,'staleDismissedDate'))settings.staleDismissedDate=typeof value.staleDismissedDate==='string'?calendarDay(value.staleDismissedDate):undefined;
+ if(Object.hasOwn(value,'lastGoalPath'))settings.lastGoalPath=typeof value.lastGoalPath==='string'?normalizePath(value.lastGoalPath)??undefined:undefined;
  if(Object.hasOwn(value,'layout'))settings.layout=normalizeLayout(value.layout);
  if(Object.hasOwn(value,'taskViews'))settings.taskViews=normalizeTaskViews(value.taskViews);
  if(Object.hasOwn(value,'recordView'))settings.recordView=normalizeRecordView(value.recordView);

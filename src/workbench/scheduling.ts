@@ -1,7 +1,7 @@
 import { calendarDate, calendarDay, calendarShiftParts } from '../capture-service';
 import type { Priority } from '../task-view-settings';
 
-export interface QuickTaskInput {title:string;priority?:Priority;due?:string;list?:string;focused?:true}
+export interface QuickTaskInput {title:string;priority?:Priority;due?:string;list?:string;focused?:true;pinned?:true}
 
 const priorityTokens:Record<string,Priority>={
  '最高':'highest',urgent:'highest',p0:'highest',
@@ -50,6 +50,8 @@ export function parseQuickTask(raw:string,now:Date,today:string,visibleLists:rea
  }
  const focusToken=text.match(/(?:^|\s)@聚焦(?=\s|$)/);
  if(focusToken){result.focused=true;take(focusToken);}
+ const pinToken=text.match(/(?:^|\s)@置顶(?=\s|$)/);
+ if(pinToken){result.pinned=true;take(pinToken);}
  for(const match of text.matchAll(/(?:^|\s)@([^\s]+)(?=\s|$)/g)){
   const date=tokenDate(match[1].toLocaleLowerCase(),now,today);
   if(date){result.due=date;take(match);break;}

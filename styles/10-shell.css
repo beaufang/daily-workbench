@@ -1,4 +1,4 @@
-.home-workbench,.wb-toast-wrap,.modal.wb-longform-modal,.modal.wb-record-modal,.modal.wb-shell-modal,.modal:has(.wb-modal),.modal.wb-prompt-modal,.wb-topics-popup,:is(.wb-task-filter-popup,.wb-slot-overflow-popup,.wb-stale-popover),.menu-item.wb-prio-item {
+.home-workbench,.wb-toast-wrap,.modal.wb-longform-modal,.modal.wb-record-modal,.modal.wb-shell-modal,.modal:has(.wb-modal),.modal.wb-prompt-modal,.wb-topics-popup,:is(.wb-task-filter-popup,.wb-slot-overflow-popup,.wb-stale-popover,.wb-goal-switch-popup),.menu-item.wb-prio-item {
  --wb-paper:#f6f5f0; --wb-card:#ffffff; --wb-ink:#242a22; --wb-muted:#576253; --wb-faint:#616b5d;
  --wb-line:#e6e7df; --wb-line-subtle:#eeefe8; --wb-control-line:#828d78; --wb-soft:#eceee6; --wb-grip:#d1d6c8; --wb-axis:#dfe2d6;
  --wb-accent:#4a653c; --wb-accent-hover:#3b522f; --wb-accent-ink:#ffffff; --wb-wash:#eaf0e4; --wb-hover:#f0f2eb;
@@ -17,7 +17,7 @@
  font-family:"Inter","Segoe UI Variable",-apple-system,"PingFang SC","HarmonyOS Sans SC","MiSans","Microsoft YaHei UI",var(--font-interface,system-ui),sans-serif;
  line-height:1.6; color-scheme:light; -webkit-font-smoothing:antialiased;
 }
-.theme-dark .home-workbench,.theme-dark .wb-toast-wrap,.theme-dark .modal.wb-longform-modal,.theme-dark .modal.wb-record-modal,.theme-dark .modal.wb-shell-modal,.theme-dark .modal:has(.wb-modal),.theme-dark .modal.wb-prompt-modal,.theme-dark .wb-topics-popup,.theme-dark :is(.wb-task-filter-popup,.wb-slot-overflow-popup,.wb-stale-popover),.theme-dark .menu-item.wb-prio-item {
+.theme-dark .home-workbench,.theme-dark .wb-toast-wrap,.theme-dark .modal.wb-longform-modal,.theme-dark .modal.wb-record-modal,.theme-dark .modal.wb-shell-modal,.theme-dark .modal:has(.wb-modal),.theme-dark .modal.wb-prompt-modal,.theme-dark .wb-topics-popup,.theme-dark :is(.wb-task-filter-popup,.wb-slot-overflow-popup,.wb-stale-popover,.wb-goal-switch-popup),.theme-dark .menu-item.wb-prio-item {
  --wb-paper:#191c18; --wb-card:#222620; --wb-ink:#e6e8e1; --wb-muted:#a4ad9f; --wb-faint:#8d9789;
  --wb-line:#2e342c; --wb-line-subtle:#262b24; --wb-control-line:#8d9983; --wb-soft:#292f27; --wb-grip:#3e473b; --wb-axis:#343c31;
  --wb-accent:#a2c08d; --wb-accent-hover:#b6d2a2; --wb-accent-ink:#191c18; --wb-wash:#283324; --wb-hover:#272c25;
@@ -31,7 +31,7 @@
  --wb-chevron:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23a2c08d' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
  color-scheme:dark;
 }
-.wb-follow-obsidian :is(.home-workbench,.wb-toast-wrap,.modal.wb-longform-modal,.modal.wb-record-modal,.modal.wb-shell-modal,.modal:has(.wb-modal),.modal.wb-prompt-modal,.wb-modal,.wb-topics-popup,.wb-task-filter-popup,.wb-slot-overflow-popup,.wb-stale-popover,.menu-item.wb-prio-item) {
+.wb-follow-obsidian :is(.home-workbench,.wb-toast-wrap,.modal.wb-longform-modal,.modal.wb-record-modal,.modal.wb-shell-modal,.modal:has(.wb-modal),.modal.wb-prompt-modal,.wb-modal,.wb-topics-popup,.wb-task-filter-popup,.wb-slot-overflow-popup,.wb-stale-popover,.wb-goal-switch-popup,.menu-item.wb-prio-item) {
  --wb-paper:var(--background-secondary); --wb-card:var(--background-primary); --wb-ink:var(--text-normal); --wb-muted:var(--text-muted); --wb-faint:var(--text-muted);
  --wb-line:var(--background-modifier-border); --wb-line-subtle:color-mix(in srgb,var(--wb-line) 65%,var(--wb-card));
  --wb-control-line:color-mix(in srgb,var(--wb-muted) 68%,var(--wb-card)); --wb-soft:color-mix(in srgb,var(--wb-ink) 8%,var(--wb-card));
@@ -47,7 +47,7 @@
  --wb-toast-bg:var(--wb-card); --wb-toast-ink:var(--wb-ink); --wb-toast-border:var(--wb-line); --wb-toast-accent:var(--text-accent);
  --wb-toast-err-bg:var(--wb-alert-bg); --wb-toast-err-ink:var(--wb-alert);
 }
-.wb-follow-obsidian :is(.home-workbench,.wb-toast-wrap,.wb-modal,.modal-title.wb-modal-title,.wb-topics-popup,.wb-task-filter-popup,.wb-slot-overflow-popup,.wb-stale-popover) { font-family:var(--font-interface,system-ui); }
+.wb-follow-obsidian :is(.home-workbench,.wb-toast-wrap,.wb-modal,.modal-title.wb-modal-title,.wb-topics-popup,.wb-task-filter-popup,.wb-slot-overflow-popup,.wb-stale-popover,.wb-goal-switch-popup) { font-family:var(--font-interface,system-ui); }
 .workspace-leaf-content .view-content.obsidian-home.home-workbench { background:var(--wb-paper); color:var(--wb-ink); padding:0; }
 .home-workbench select { appearance:none; appearance:base-select; align-items:center; }
 .home-workbench select option { color:var(--wb-muted); }

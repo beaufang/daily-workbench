@@ -64,7 +64,8 @@ export function queryRecords(rows:WorkbenchRecord[],query:WorkbenchQuery,today:s
   if(query.priority!=='all'&&row.priority!==query.priority)return false;
   if(query.date==='undated'&&row.due)return false;if(query.date==='dated'&&!row.due)return false;if(query.date==='overdue'&&(!row.due||row.due>=today||row.state==='done'||row.state==='abandoned'||row.state==='paused'))return false;return true;
  });
+ const pin=(a:WorkbenchRecord,b:WorkbenchRecord)=>query.sort==='completed'?0:Number(!!b.pinned)-Number(!!a.pinned);
  const due=(a:WorkbenchRecord,b:WorkbenchRecord)=>(a.due||'9999-99-99').localeCompare(b.due||'9999-99-99');
  const completed=(a:WorkbenchRecord,b:WorkbenchRecord)=>(b.completed||'').localeCompare(a.completed||'')||sourceOrder(a,b);
- return found.sort((a,b)=>query.sort==='due'?due(a,b)||sourceOrder(a,b):query.sort==='priority'?priorities[a.priority].rank-priorities[b.priority].rank||due(a,b)||sourceOrder(a,b):query.sort==='title'?a.title.localeCompare(b.title,'zh-CN')||sourceOrder(a,b):query.sort==='completed'?completed(a,b):query.sort==='manual'?sourceOrder(a,b):recordedOrder(a,b));
+ return found.sort((a,b)=>pin(a,b)||(query.sort==='due'?due(a,b)||sourceOrder(a,b):query.sort==='priority'?priorities[a.priority].rank-priorities[b.priority].rank||due(a,b)||sourceOrder(a,b):query.sort==='title'?a.title.localeCompare(b.title,'zh-CN')||sourceOrder(a,b):query.sort==='completed'?completed(a,b):query.sort==='manual'?sourceOrder(a,b):recordedOrder(a,b)));
 }
