@@ -3,11 +3,13 @@
  const assert=(ok,name)=>{if(!ok)throw Error(name);results.push(name);};
  const wait=async(test,name)=>{for(let n=0;n<160;n++){if(await test())return;await new Promise(r=>setTimeout(r,50));}throw Error('Timeout: '+name);};
  const input=(el,text)=>{el.focus();el.textContent=text;const node=el.firstChild||el;document.getSelection().setBaseAndExtent(node,text.length,node,text.length);el.dispatchEvent(new Event('input',{bubbles:true}));};
+ const press=(el,key,extra={})=>el.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true,...extra}));
+ const clickBtn=(root,text)=>{const button=[...root.querySelectorAll('button')].find(el=>el.textContent.trim()===text);if(!button)throw Error('Missing button '+text);button.click();};
  const field=leaf=>leaf.view.contentEl.querySelector('.wb-record-input'),bar=leaf=>leaf.view.contentEl.querySelector('.wb-attachment-bar'),submit=leaf=>leaf.view.contentEl.querySelector('[data-wb-focus="sidebar-submit"]');
  const find=(node,predicate)=>{if(node&&predicate(node))return node;for(const child of node?.children||[]){const hit=find(child,predicate);if(hit)return hit;}return null;};
  const leaves=()=>app.workspace.getLeavesOfType(type);
  const saveLayout=async()=>{app.workspace.requestSaveLayout();await app.workspace.requestSaveLayout.run();};
- const originalReveal=app.workspace.revealLeaf;let daily,backup;const made=[];let restoreSpies=()=>{},releasePreview=()=>{};const originalPreview=p.capture.preview;
+ const originalReveal=app.workspace.revealLeaf;let daily,backup,noteLeaf;const made=[];let restoreSpies=()=>{},releasePreview=()=>{};const originalPreview=p.capture.preview;
  app.workspace.revealLeaf=async()=>{};
  try{
   await p.save();daily=await p.capture.preview('daily');backup=await app.vault.adapter.exists(daily.path)?await app.vault.adapter.read(daily.path):null;
@@ -34,10 +36,55 @@
   assert(home.view.contentEl.querySelector('[data-wb-focus="capture-input"]').textContent==='工作台独立草稿','侧边栏提交不清空工作台独立草稿');assert(!bar(side).childElementCount&&side.view.getState().attachments.length===0,'提交成功清空附件条及工作区状态');
   const originalSubmit=p.capture.submit;p.capture.submit=async()=>{throw Error('QA write failure');};try{input(field(side),'失败保留草稿');submit(side).click();await wait(()=>!submit(side).disabled,'失败返回');assert(field(side).textContent==='失败保留草稿'&&side.view.contentEl.querySelector('.wb-sidebar-status').textContent.includes('保留'),'提交失败保留草稿并说明');}finally{p.capture.submit=originalSubmit;}
   await side.view.setState(state,{history:false});await saveLayout();const diskBeforeReload=JSON.parse(await app.vault.adapter.read(app.vault.configDir+'/workspace.json'));await app.plugins.disablePlugin('obsidian-home');assert(leaves().length===0,'onunload detachLeavesOfType 清理全部侧栏实例');assert(!document.querySelector('.wb-record-sidebar'),'重载前没有遗留侧栏 DOM 或占位 leaf');await app.plugins.enablePlugin('obsidian-home');p=app.plugins.plugins['obsidian-home'];assert(!!app.commands.commands['obsidian-home:open-record-sidebar'],'插件重载后命令重新注册');await app.workspace.changeLayout(diskBeforeReload);side=leaves()[0];await side.loadIfDeferred();assert(field(side).textContent===state.text&&bar(side).querySelectorAll('.wb-attachment-chip').length===1,'重载插件后从原生磁盘布局恢复草稿与附件条');
+  for(const leaf of leaves())leaf.detach();
+  app.commands.executeCommandById('obsidian-home:open-record-sidebar');await wait(()=>leaves().length&&submit(leaves()[0]),'右侧栏重新打开');side=leaves()[0];await side.loadIfDeferred();app.workspace.rightSplit.expand();
+  const notePath='Notes/QA 侧栏关联笔记.md';
+  if(!app.vault.getAbstractFileByPath('Notes'))await app.vault.createFolder('Notes');
+  const existingNote=app.vault.getAbstractFileByPath(notePath);
+  const noteFile=existingNote||await app.vault.create(notePath,'# QA 侧栏关联笔记\n');
+  if(!existingNote)made.push(notePath);
+  p.settings.sidebarLinkActive=true;await p.save();
+  noteLeaf=app.workspace.getLeaf('tab');await noteLeaf.openFile(noteFile);app.workspace.setActiveLeaf(noteLeaf,{focus:false});
+  await wait(()=>side.view.contentEl.querySelector('.wb-sidebar-context-pill')?.textContent.includes('QA 侧栏关联笔记'),'侧边栏识别当前关联笔记');
+  await wait(()=>side.view.draft.target&&!side.view.draft.error,'侧边栏关联写入就绪');
+  const linkedDraft='初版关联观察 '+Date.now();
+  input(field(side),linkedDraft);submit(side).click();
+  await wait(()=>!field(side).textContent,'侧边栏带关联双链提交');
+  const historyCard=()=>[...side.view.contentEl.querySelectorAll('.wb-sidebar-history-item')].find(el=>el.textContent.includes(linkedDraft)||el.textContent.includes('原位改写观察')||el.textContent.includes('弹窗改写观察'));
+  await wait(()=>historyCard()?.textContent.includes(linkedDraft),'此笔记的历史记录展示新提交条目');
+  historyCard().querySelector('[aria-label="原位编辑（或双击）"]').click();
+  const inlineEditor=()=>side.view.contentEl.querySelector('.wb-sidebar-history-item.is-editing .wb-record-editor');
+  await wait(()=>inlineEditor(),'点击编辑按钮在历史记录卡片原位打开编辑器');
+  const inlineField=()=>inlineEditor().querySelector('[aria-label="记录内容"]');
+  assert(inlineField().textContent.includes(linkedDraft),'历史记录原位编辑器加载完整原文');
+  assert(document.activeElement===inlineField(),'历史记录原位编辑器默认聚焦正文');
+  input(inlineField(),'[[QA 侧栏关联笔记]]：原位改写观察\n补充第二行');
+  press(inlineField(),'Escape');assert(!!inlineEditor().querySelector('.wb-gate'),'历史记录原位编辑 Esc 触发未保存保护闸门');
+  press(inlineField(),'Escape');assert(!inlineEditor().querySelector('.wb-gate')&&inlineField().textContent.includes('原位改写观察'),'再次 Esc 取消闸门并保留草稿');
+  press(inlineField(),'Enter',{ctrlKey:true});
+  await wait(()=>!inlineEditor()&&historyCard()?.querySelector('.wb-sidebar-history-text')?.textContent.includes('原位改写观察'),'原位保存写回并刷新历史记录列表');
+  const afterInline=await app.vault.adapter.read(daily.path);
+  assert(afterInline.includes('[[QA 侧栏关联笔记]]：原位改写观察\n补充第二行')&&!afterInline.includes(linkedDraft),'历史记录原位修改写回日记正本并替换原正文');
+  historyCard().querySelector('.wb-sidebar-history-text').dispatchEvent(new MouseEvent('dblclick',{bubbles:true,cancelable:true}));
+  await wait(()=>inlineEditor(),'双击历史记录卡片正文进入原位编辑');
+  clickBtn(inlineEditor(),'取消');
+  await wait(()=>!inlineEditor()&&historyCard()?.querySelector('.wb-sidebar-history-text')?.textContent.includes('原位改写观察'),'取消未改动原位编辑恢复卡片展示');
+  assert(!!historyCard()?.querySelector('.wb-sidebar-history-text'),'双击取消后恢复历史记录正文展示');
+  historyCard().querySelector('[aria-label="弹窗长文编辑"]').click();
+  await wait(()=>document.querySelector('.wb-modal .wb-record-editor'),'点击弹窗编辑按钮打开编辑弹窗');
+  const modal=document.querySelector('.wb-modal');
+  input(modal.querySelector('[aria-label="记录内容"]'),'[[QA 侧栏关联笔记]]：弹窗改写观察');
+  clickBtn(modal,'保存修改');
+  await wait(()=>!document.querySelector('.wb-modal')&&historyCard()?.querySelector('.wb-sidebar-history-text')?.textContent.includes('弹窗改写观察'),'弹窗保存后自动刷新侧边栏历史记录');
+  const afterModal=await app.vault.adapter.read(daily.path);
+  assert(afterModal.includes('[[QA 侧栏关联笔记]]：弹窗改写观察')&&!afterModal.includes('原位改写观察'),'历史记录弹窗修改写回日记正本');
+  historyCard().querySelector('[aria-label="打开所在日记"]').click();
+  await wait(()=>app.workspace.getActiveFile()?.path===daily.path,'打开所在日记按钮跳转到日记正本');
+  assert(app.workspace.getActiveFile()?.path===daily.path,'点击打开所在日记跳转到日记正本');
   return {passed:results.length,results,manual:['真实拖拽手感与操作系统弹出窗口待手工实测','未退出并重新启动整个 Obsidian；已验证磁盘布局重建与插件重载恢复']};
  }finally{
   releasePreview();restoreSpies();app.workspace.revealLeaf=originalReveal;p=app.plugins.plugins['obsidian-home'];if(!p){await app.plugins.enablePlugin('obsidian-home');p=app.plugins.plugins['obsidian-home'];}p.capture.preview=originalPreview;
-  for(const leaf of leaves())leaf.detach();await app.workspace.changeLayout(layout);p.settings=original;await p.save();
+  noteLeaf?.detach();for(const leaf of leaves())leaf.detach();await app.workspace.changeLayout(layout);p.settings=original;await p.save();
   if(daily&&backup!==undefined){const f=app.vault.getAbstractFileByPath(daily.path);if(backup===null){if(f)await app.vault.delete(f);}else if(f)await app.vault.modify(f,backup);}
   for(const path of made){const f=app.vault.getAbstractFileByPath(path);if(f)await app.vault.delete(f);}p.data.invalidate();p.records.resetIndex();await saveLayout();
  }

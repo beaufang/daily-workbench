@@ -263,7 +263,10 @@ export default class HomePlugin extends Plugin implements FeatureHost {
   return write;
  }
  syncDiscoveredLists(names:string[]){const lists=mergeDiscovered(this.settings,names);if(!lists)return;writeLists(this.settings,lists);void this.save();}
- refresh(path?:string){for(const leaf of this.app.workspace.getLeavesOfType(HOME_VIEW)){if(leaf.view instanceof HomeView&&(path===undefined||leaf.view.affects(path)))void leaf.view.render();}}
+ refresh(path?:string){
+  for(const leaf of this.app.workspace.getLeavesOfType(HOME_VIEW)){if(leaf.view instanceof HomeView&&(path===undefined||leaf.view.affects(path)))void leaf.view.render();}
+  for(const leaf of this.app.workspace.getLeavesOfType(RECORD_SIDEBAR_VIEW)){if(leaf.view instanceof RecordSidebarView)leaf.view.refreshHistory(path);}
+ }
  registerAction(id:string,label:string,action:()=>unknown){this.actions.set(id,{label,action});}
  registerCommand(id:string,name:string,callback:()=>unknown){this.addCommand({id,name,callback:()=>void callback()});}
  registerDaily(action:(date?:string)=>Promise<void>){this.dailyAction=action;}

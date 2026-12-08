@@ -1,10 +1,12 @@
-import { ItemView, TFile, type ViewStateResult, type WorkspaceLeaf } from 'obsidian';
+import { ItemView, setTooltip, TFile, type ViewStateResult, type WorkspaceLeaf } from 'obsidian';
 import type HomePlugin from '../main';
 import { CaptureDraft } from '../capture-service';
 import { RECORD_INPUT_HEIGHT_MAX, RECORD_INPUT_HEIGHT_MIN, recordDraftState, type RecordDraftState } from '../record-draft';
 import { recordExcerpt, type RecordEntry } from '../record-service';
 import { recordMentionPaths } from '../record-topics';
 import { button, errorText, icon, modKey, node } from './dom';
+import { RecordEditor } from './record-editor';
+import { RecordEditModal } from './modals/record-edit';
 import { RecordInput } from './record-input';
 import { saveRecordFiles } from './record-files';
 import { FlashText } from './flash';
@@ -21,6 +23,9 @@ export class RecordSidebarView extends ItemView {
  private historyWrap?:HTMLElement;
  private activeNotePath?:string;
  private historyExpanded=true;
+ private historyRenderSeq=0;
+ private inlineEditor?:RecordEditor;
+ private inlineSource?:RecordEntry;
  private dragCleanup?:()=>void;
  private readonly draft:CaptureDraft;
  private receiving=0;
@@ -82,10 +87,25 @@ export class RecordSidebarView extends ItemView {
   this.updateActiveNote(this.app.workspace.getActiveFile());
   void this.selectTarget();
  }
+ refreshHistory(path?:string){
+  if(this.closed)return;
+  if(path!==undefined&&!this.plugin.workbench.isDaily(path)&&path!==this.activeNotePath)return;
+  void this.paintHistory();
+ }
+ private isInlineRow(row:RecordEntry){
+  const source=this.inlineSource;
+  return !!source&&source.path===row.path&&source.version===row.version&&source.line===row.line;
+ }
+ private closeInlineEditor(){
+  this.inlineEditor?.destroy();
+  this.inlineEditor=undefined;
+  this.inlineSource=undefined;
+ }
  private updateActiveNote(file:TFile|null){
   if(this.closed)return;
   const path=file&&/\.md$/i.test(file.path)&&this.plugin.data.allowed(file.path)&&!this.plugin.workbench.isDaily(file.path)?file.path:undefined;
   if(path===this.activeNotePath&&this.contextWrap?.childElementCount)return;
+  if(path!==this.activeNotePath&&this.inlineEditor&&!this.inlineEditor.dirty)this.closeInlineEditor();
   this.activeNotePath=path;
   this.paintContext();
   void this.paintHistory();
@@ -107,31 +127,133 @@ export class RecordSidebarView extends ItemView {
   icon(pill,on?'link-2':'link-2-off');
   node('span',pill,'',on?'关联 [['+name+']]':'未关联 '+name);
  }
+ private paintHistoryCardMeta(card:HTMLElement,row:RecordEntry,editing:boolean){
+  const meta=node('div',card,'wb-sidebar-history-meta');
+  const date=node('span',meta,'wb-sidebar-history-date',row.date+' '+row.time.slice(0,5));
+  setTooltip(date,row.time);
+  const actions=node('div',meta,'wb-sidebar-history-actions');
+  const act=(iconName:string,label:string,run:()=>unknown)=>{
+   const btn=button(actions,'',run,'wb-icon-button wb-sidebar-history-act');
+   icon(btn,iconName);
+   btn.setAttribute('aria-label',label);
+   setTooltip(btn,label);
+   return btn;
+  };
+  if(!editing){
+   act('pencil','原位编辑（或双击）',()=>this.editHistoryItem(card,row));
+   act('maximize-2','弹窗长文编辑',()=>this.editHistoryModal(row));
+  }
+  act('book-open','打开所在日记',()=>this.plugin.openTarget({kind:'note',path:row.path,line:row.line}));
+ }
+ private editHistoryItem(card:HTMLElement,row:RecordEntry){
+  if(this.inlineEditor&&this.isInlineRow(row)){this.inlineEditor.focus();return;}
+  const open=()=>{
+   const switching=!!this.inlineEditor;
+   this.closeInlineEditor();
+   this.inlineSource={...row};
+   card.replaceChildren();
+   card.classList.add('is-editing');
+   this.paintHistoryCardMeta(card,row,true);
+   const finish=(saved=false)=>{
+    this.closeInlineEditor();
+    if(saved)this.feedback.set('已保存记录修改');
+    void this.paintHistory();
+   };
+   this.inlineEditor=new RecordEditor(this.plugin,row,card,{
+    close:()=>finish(false),
+    saved:()=>finish(true),
+    seamless:true,
+   });
+   this.inlineEditor.focus();
+   if(switching)void this.paintHistory();
+  };
+  if(this.inlineEditor)this.inlineEditor.requestClose(open);
+  else open();
+ }
+ private editHistoryModal(row:RecordEntry){
+  const open=()=>{
+   new RecordEditModal(this.plugin,row,()=>{
+    this.feedback.set('已保存记录修改');
+    void this.paintHistory();
+   }).open();
+  };
+  if(this.inlineEditor&&this.isInlineRow(row)){
+   this.inlineEditor.requestClose(()=>{
+    this.closeInlineEditor();
+    void this.paintHistory();
+    open();
+   });
+  }else open();
+ }
+ private mountDetachedEditor(host:HTMLElement){
+  if(!this.inlineEditor||!this.inlineSource)return;
+  const card=node('article',host,'wb-sidebar-history-item is-editing');
+  card.dataset.wbHistoryRecord=this.inlineSource.path+'#'+this.inlineSource.line;
+  this.paintHistoryCardMeta(card,this.inlineSource,true);
+  this.inlineEditor.mount(card);
+ }
  private async paintHistory(){
   const host=this.historyWrap;
   if(!host)return;
-  host.replaceChildren();
   const path=this.activeNotePath;
-  if(!path)return;
+  const seq=++this.historyRenderSeq;
+  if(!path){
+   if(this.inlineEditor?.dirty){
+    await this.inlineEditor.input.readyToRender();
+    if(this.closed||this.activeNotePath!==path||this.historyRenderSeq!==seq)return;
+    this.inlineEditor.input.beforeRender();
+    host.replaceChildren();
+    this.mountDetachedEditor(host);
+    this.inlineEditor.input.restoreFocus();
+    return;
+   }
+   this.closeInlineEditor();
+   host.replaceChildren();
+   return;
+  }
   try{
    await this.plugin.data.ensureLinkCandidates();
    const snapshot=await this.plugin.records.snapshot();
-   if(this.closed||this.activeNotePath!==path)return;
+   await this.inlineEditor?.input.readyToRender();
+   if(this.closed||this.activeNotePath!==path||this.historyRenderSeq!==seq)return;
    const related=snapshot.items.filter(row=>recordMentionPaths(row,this.plugin.data).includes(path));
+   const shown=related.slice(0,12);
+   this.inlineEditor?.input.beforeRender();
+   host.replaceChildren();
    const head=button(host,'',()=>{this.historyExpanded=!this.historyExpanded;void this.paintHistory();},'wb-sidebar-history-head');
    icon(head,this.historyExpanded?'chevron-down':'chevron-right');
    node('span',head,'','此笔记的历史记录（'+related.length+'）');
-   if(!this.historyExpanded)return;
+   const mountedInline=this.historyExpanded&&shown.some(row=>this.isInlineRow(row));
+   if(this.inlineEditor&&!mountedInline)this.mountDetachedEditor(host);
+   if(!this.historyExpanded){
+    if(this.inlineEditor&&host.contains(this.inlineEditor.el))this.inlineEditor.input.restoreFocus();
+    return;
+   }
    if(!related.length){
     node('p',host,'wb-hint','暂无提及当前笔记的历史记录。');
+    if(this.inlineEditor&&host.contains(this.inlineEditor.el))this.inlineEditor.input.restoreFocus();
     return;
    }
    const list=node('div',host,'wb-sidebar-history-list');
-   for(const row of related.slice(0,12)){
-    const card=button(list,'',()=>{void this.plugin.openTarget({kind:'note',path:row.path,line:row.line});},'wb-sidebar-history-item');
-    node('span',card,'wb-sidebar-history-date',row.date+' '+row.time.slice(0,5));
-    node('span',card,'wb-sidebar-history-text',recordExcerpt(this.plugin.data.sanitize(row.text,row.path).text));
+   for(const row of shown){
+    const card=node('article',list,'wb-sidebar-history-item');
+    card.dataset.wbHistoryRecord=row.path+'#'+row.line;
+    if(this.inlineEditor&&this.isInlineRow(row)){
+     card.classList.add('is-editing');
+     this.paintHistoryCardMeta(card,row,true);
+     this.inlineEditor.mount(card);
+     continue;
+    }
+    this.paintHistoryCardMeta(card,row,false);
+    node('div',card,'wb-sidebar-history-text',recordExcerpt(this.plugin.data.sanitize(row.text,row.path).text));
+    card.addEventListener('dblclick',event=>{
+     const target=event.target as HTMLElement|null;
+     if(target?.closest('a,button,input,[contenteditable],.wb-record-editor'))return;
+     event.preventDefault();
+     this.editHistoryItem(card,row);
+    });
    }
+   if(this.inlineEditor&&host.contains(this.inlineEditor.el))this.inlineEditor.input.restoreFocus();
   }catch{}
  }
  private changed(){if(!this.closed)this.app.workspace.requestSaveLayout();}
@@ -210,7 +332,8 @@ export class RecordSidebarView extends ItemView {
  }
  private syncPrivacy(enabled:boolean){
   this.contentEl.classList.toggle('is-record-privacy',enabled);
-  if(enabled&&this.contentEl.ownerDocument.activeElement===this.input?.inputEl)this.input?.inputEl.blur();
+  const active=this.contentEl.ownerDocument.activeElement;
+  if(enabled&&(active===this.input?.inputEl||active===this.inlineEditor?.input.inputEl))(active as HTMLElement).blur();
  }
- async onClose(){this.contentEl.removeEventListener('keydown',this.onKeyDown,true);this.unbindPrivacy?.();this.unbindPrivacy=undefined;this.feedback.clear();this.feedback.dispose();this.dragCleanup?.();this.dragCleanup=undefined;this.state=this.getState();this.closed=true;this.input?.destroy();this.input=undefined;this.contentEl.replaceChildren();}
+ async onClose(){this.contentEl.removeEventListener('keydown',this.onKeyDown,true);this.unbindPrivacy?.();this.unbindPrivacy=undefined;this.feedback.clear();this.feedback.dispose();this.dragCleanup?.();this.dragCleanup=undefined;this.closeInlineEditor();this.state=this.getState();this.closed=true;this.input?.destroy();this.input=undefined;this.contentEl.replaceChildren();}
 }

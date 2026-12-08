@@ -155,7 +155,7 @@
       "requires": [
         "test-workbench-fixture.js"
       ],
-      "minimumAssertions": 25
+      "minimumAssertions": 31
     },
     {
       "file": "capture-record-sidebar.js",
