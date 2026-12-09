@@ -32,6 +32,8 @@ export const SHORTCUT_GROUPS:ShortcutGroup[]=[
   {chords:[['↑'],['↓']],action:'在相邻记录之间移动焦点'},
   {chords:[['←'],['→']],action:'在正文链接、展开全文与操作之间移动'},
   {chords:[['双击正文']],action:'原位无缝编辑当前记录'},
+  {chords:[['右键','批注到工作台']],action:'在文章中选中片段，无污染写入工作台批注'},
+  {chords:[['Alt','点击下划线']],action:'或点击句末批注角标，在侧边栏定位该批注'},
   {chords:[['Shift','点击标签']],action:'在全局搜索中检索该标签'},
   {chords:[['Esc']],action:'让记录行失焦'},
   {chords:[['/']],action:'聚焦记录搜索'},

@@ -105,7 +105,7 @@
   assert(excerpts().every(el=>el.querySelector('strong'))&&titles.every(title=>title?.textContent.trim()),'摘录保留行内格式并注明笔记名');
   assert(excerpts().every(el=>getComputedStyle(el).borderRadius==='6px'),'高亮摘录沿用工作台的控件圆角');
   assert(titles.every(title=>title instanceof HTMLButtonElement&&!title.disabled&&title.tabIndex===0&&title.getAttribute('aria-description')==='打开原文中的高亮'),'笔记标题是可用 Tab 聚焦的原文入口');
-  assert(cards.every(card=>card.querySelectorAll('button').length===1&&!card.textContent.includes('定位原文')),'高亮卡片直接打开原文，只有笔记标题一个按钮');
+  assert(cards.every(card=>card.querySelectorAll('button').length===2&&card.querySelector('.wb-highlight-annotate-btn')&&!card.textContent.includes('定位原文')),'高亮卡片提供原文标题与批注入口');
   assert(visits.every(path=>path!==outside&&!path.startsWith(excludedFolder+'/')),'抽样期间未读取范围外或排除的笔记');
   assert(await Promise.all(samples.map(async sample=>(await read(sample.path))===sample.text)).then(results=>results.every(Boolean)),'回顾不改写来源笔记');
 

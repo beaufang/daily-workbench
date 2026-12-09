@@ -1,6 +1,15 @@
 import { ItemView, setTooltip, TFile, type ViewStateResult, type WorkspaceLeaf } from 'obsidian';
 import type HomePlugin from '../main';
 import { CaptureDraft } from '../capture-service';
+import {
+ locateAnnotationInPrepared,
+ parseNoteAnnotation,
+ prepareNoteSource,
+ sortLocatedAnnotations,
+ type LocatedAnnotation,
+ type NoteAnnotation,
+ type PendingNoteQuote,
+} from '../note-annotations';
 import { RECORD_INPUT_HEIGHT_MAX, RECORD_INPUT_HEIGHT_MIN, recordDraftState, type RecordDraftState } from '../record-draft';
 import { recordExcerpt, type RecordEntry } from '../record-service';
 import { recordMentionPaths } from '../record-topics';
@@ -20,10 +29,17 @@ export class RecordSidebarView extends ItemView {
  private status?:HTMLElement;
  private resizer?:HTMLElement;
  private contextWrap?:HTMLElement;
+ private quoteWrap?:HTMLElement;
  private historyWrap?:HTMLElement;
  private activeNotePath?:string;
+ private pendingQuote?:PendingNoteQuote;
  private historyExpanded=true;
+ private historySort:'recent'|'document'='recent';
  private historyRenderSeq=0;
+ private focusedRecordId?:string;
+ private focusClearTimer?:number;
+ private lastAnnotationUndo?:()=>Promise<void>;
+ private annotationBusy=false;
  private inlineEditor?:RecordEditor;
  private inlineSource?:RecordEntry;
  private dragCleanup?:()=>void;
@@ -42,14 +58,37 @@ export class RecordSidebarView extends ItemView {
  getViewType(){return RECORD_SIDEBAR_VIEW;}
  getDisplayText(){return '记录框';}
  getIcon(){return 'square-pen';}
- override getState(){return {text:this.input?.value??this.state.text,attachments:this.input?.attachmentPaths??[...this.state.attachments],height:this.state.height};}
+ override getState(){
+  return {
+   text:this.input?.value??this.state.text,
+   attachments:this.input?.attachmentPaths??[...this.state.attachments],
+   height:this.state.height,
+   ...(this.pendingQuote?{pendingQuote:this.pendingQuote}:{}),
+  };
+ }
  override async setState(value:unknown,result:ViewStateResult){
-  if(value&&typeof value==='object'&&('text' in value||'attachments' in value)){
+  if(value&&typeof value==='object'&&('text' in value||'attachments' in value||'pendingQuote' in value)){
    this.state=recordDraftState(value);
+   const rawQuote=(value as {pendingQuote?:unknown}).pendingQuote;
+   this.pendingQuote=this.validPendingQuote(rawQuote);
    await this.input?.readyToRender();
    if(this.input){this.input.value=this.state.text;this.input.restoreAttachments(this.state.attachments);this.applyHeight(this.state.height);}
+   this.paintQuote();
   }
   this.sync();await super.setState(this.getState(),result);
+ }
+ private validPendingQuote(raw:unknown):PendingNoteQuote|undefined {
+  if(!raw||typeof raw!=='object')return undefined;
+  const q=raw as Partial<PendingNoteQuote>;
+  if(typeof q.notePath!=='string'||typeof q.noteName!=='string'||typeof q.quote!=='string'||!q.quote.trim())return undefined;
+  if(!this.plugin.data.allowed(q.notePath)||this.plugin.workbench.isDaily(q.notePath))return undefined;
+  return {
+   notePath:q.notePath,
+   noteName:q.noteName,
+   ...(typeof q.heading==='string'&&q.heading?{heading:q.heading}:{}),
+   quote:q.quote,
+   ...(q.quoteMeta?{quoteMeta:q.quoteMeta}:{}),
+  };
  }
  async onOpen(){
   this.closed=false;const el=this.contentEl;el.replaceChildren();el.classList.add('obsidian-home','home-workbench','wb-record-sidebar');
@@ -58,6 +97,7 @@ export class RecordSidebarView extends ItemView {
   this.syncPrivacy(this.plugin.recordPrivacy);
   const form=node('section',el,'wb-sidebar-composer');node('h2',form,'wb-sidebar-title','随手记录');
   this.contextWrap=node('div',form,'wb-sidebar-context');
+  this.quoteWrap=node('div',form,'wb-sidebar-quote-host');
   const field=node('div',form,'wb-sidebar-field');
   this.input=new RecordInput(this.app,this.plugin.data,field,{label:'侧边栏记录内容',placeholder:'边读边记，支持双链与标签…',value:this.state.text,
    onChange:()=>{this.feedback.clear();this.changed();this.sync();},onSubmit:()=>this.submitButton?.click(),
@@ -85,7 +125,63 @@ export class RecordSidebarView extends ItemView {
   this.registerEvent(this.app.workspace.on('file-open',file=>this.updateActiveNote(file)));
   this.registerEvent(this.app.workspace.on('active-leaf-change',()=>this.updateActiveNote(this.app.workspace.getActiveFile())));
   this.updateActiveNote(this.app.workspace.getActiveFile());
+  this.paintQuote();
   void this.selectTarget();
+ }
+ async stageQuote(quote:PendingNoteQuote){
+  this.pendingQuote=quote;
+  this.paintQuote();
+  this.sync();
+  this.changed();
+  await this.input?.readyToRender();
+  if(!this.closed&&!this.plugin.recordPrivacy)this.input?.inputEl.focus();
+ }
+ async focusAnnotationCard(recordId:string){
+  this.historyExpanded=true;
+  this.focusedRecordId=recordId;
+  window.clearTimeout(this.focusClearTimer);
+  await this.paintHistory();
+  if(this.closed||!this.historyWrap)return;
+  const card=this.historyWrap.querySelector<HTMLElement>('[data-wb-history-record="'+CSS.escape(recordId)+'"]');
+  if(card){
+   card.scrollIntoView({block:'center'});
+   card.classList.add('is-focused-ann');
+   this.focusClearTimer=window.setTimeout(()=>{
+    if(card.isConnected)card.classList.remove('is-focused-ann');
+    if(this.focusedRecordId===recordId)this.focusedRecordId=undefined;
+   },1800);
+  }
+ }
+ private paintQuote(){
+  const host=this.quoteWrap;
+  if(!host)return;
+  host.replaceChildren();
+  const quote=this.pendingQuote;
+  if(this.input){
+   this.input.inputEl.dataset.placeholder=quote?'写下对这段文字的批注…':'边读边记，支持双链与标签…';
+   this.input.inputEl.setAttribute('placeholder',this.input.inputEl.dataset.placeholder);
+  }
+  if(!quote){
+   if(this.submitButton)this.submitButton.textContent='记录';
+   return;
+  }
+  const box=node('div',host,'wb-sidebar-quote');
+  const head=node('div',box,'wb-sidebar-quote-head');
+  const label=node('span',head,'wb-sidebar-quote-source');
+  icon(label,'quote');
+  node('span',label,'','批注 [['+quote.noteName+(quote.heading?'#'+quote.heading:'')+']]');
+  const dismiss=button(head,'',()=>{
+   this.pendingQuote=undefined;
+   this.paintQuote();
+   this.sync();
+   this.changed();
+   this.input?.inputEl.focus();
+  },'wb-icon-button wb-sidebar-quote-dismiss');
+  icon(dismiss,'x');
+  dismiss.setAttribute('aria-label','移除引文');
+  setTooltip(dismiss,'移除引文');
+  node('blockquote',box,'wb-sidebar-quote-body',recordExcerpt(quote.quote)||quote.quote);
+  if(this.submitButton)this.submitButton.textContent='批注';
  }
  refreshHistory(path?:string){
   if(this.closed)return;
@@ -126,8 +222,13 @@ export class RecordSidebarView extends ItemView {
   pill.setAttribute('aria-label',on?'关闭自动带入当前笔记双链':'开启自动带入当前笔记双链');
   icon(pill,on?'link-2':'link-2-off');
   node('span',pill,'',on?'关联 [['+name+']]':'未关联 '+name);
+  const pick=button(host,'',()=>void this.plugin.pickActiveNoteSelection(),'wb-sidebar-quote-pick');
+  icon(pick,'quote');
+  node('span',pick,'','引用选区');
+  pick.setAttribute('aria-label','引用当前选中的文章片段');
+  setTooltip(pick,'将当前文章选中文本放入批注框');
  }
- private paintHistoryCardMeta(card:HTMLElement,row:RecordEntry,editing:boolean){
+ private paintHistoryCardMeta(card:HTMLElement,row:RecordEntry,editing:boolean,noteAnn?:NoteAnnotation){
   const meta=node('div',card,'wb-sidebar-history-meta');
   const date=node('span',meta,'wb-sidebar-history-date',row.date+' '+row.time.slice(0,5));
   setTooltip(date,row.time);
@@ -139,6 +240,9 @@ export class RecordSidebarView extends ItemView {
    setTooltip(btn,label);
    return btn;
   };
+  if(!editing&&noteAnn){
+   act('locate-fixed','定位原文片段',()=>void this.plugin.jumpToNoteAnnotation(noteAnn));
+  }
   if(!editing){
    act('pencil','原位编辑（或双击）',()=>this.editHistoryItem(card,row));
    act('maximize-2','弹窗长文编辑',()=>this.editHistoryModal(row));
@@ -217,12 +321,47 @@ export class RecordSidebarView extends ItemView {
    await this.inlineEditor?.input.readyToRender();
    if(this.closed||this.activeNotePath!==path||this.historyRenderSeq!==seq)return;
    const related=snapshot.items.filter(row=>recordMentionPaths(row,this.plugin.data).includes(path));
-   const shown=related.slice(0,12);
+   const isDaily=(p:string)=>this.plugin.workbench.isDaily(p);
+   const annByRecord=new Map<RecordEntry,NoteAnnotation>();
+   const locatedByRecord=new Map<RecordEntry,LocatedAnnotation>();
+   const noteAnns:NoteAnnotation[]=[];
+   const plainRows:RecordEntry[]=[];
+   for(const row of related){
+    const ann=parseNoteAnnotation(row,this.plugin.data,isDaily);
+    if(ann&&ann.notePath===path){annByRecord.set(row,ann);noteAnns.push(ann);}
+    else plainRows.push(row);
+   }
+   let orderedRows=related;
+   if(noteAnns.length){
+    try{
+     const sourceText=await this.plugin.data.read(path);
+     if(this.closed||this.activeNotePath!==path||this.historyRenderSeq!==seq)return;
+     const prepared=prepareNoteSource(sourceText);
+     const located=noteAnns.map(ann=>{
+      const loc=locateAnnotationInPrepared(prepared,ann);
+      locatedByRecord.set(ann.row,loc);
+      return loc;
+     });
+     if(this.historySort==='document'){
+      orderedRows=[...sortLocatedAnnotations(located,'document').map(item=>item.annotation.row),...plainRows];
+     }
+    }catch{}
+   }
+   const shown=orderedRows.slice(0,24);
    this.inlineEditor?.input.beforeRender();
    host.replaceChildren();
-   const head=button(host,'',()=>{this.historyExpanded=!this.historyExpanded;void this.paintHistory();},'wb-sidebar-history-head');
+   const headRow=node('div',host,'wb-sidebar-history-head-row');
+   const head=button(headRow,'',()=>{this.historyExpanded=!this.historyExpanded;void this.paintHistory();},'wb-sidebar-history-head');
    icon(head,this.historyExpanded?'chevron-down':'chevron-right');
    node('span',head,'','此笔记的历史记录（'+related.length+'）');
+   if(noteAnns.length){
+    const sortBtn=button(headRow,this.historySort==='document'?this.plugin.t('noteAnnotateSortDocument'):this.plugin.t('noteAnnotateSortRecent'),()=>{
+     this.historySort=this.historySort==='document'?'recent':'document';
+     void this.paintHistory();
+    },'wb-text-button wb-sidebar-history-sort'+(this.historySort==='document'?' is-active':''));
+    sortBtn.setAttribute('aria-pressed',String(this.historySort==='document'));
+    setTooltip(sortBtn,this.historySort==='document'?'当前按原文顺序排列，点击切换为时间倒序':'当前按时间倒序排列，点击切换为原文顺序');
+   }
    const mountedInline=this.historyExpanded&&shown.some(row=>this.isInlineRow(row));
    if(this.inlineEditor&&!mountedInline)this.mountDetachedEditor(host);
    if(!this.historyExpanded){
@@ -237,15 +376,29 @@ export class RecordSidebarView extends ItemView {
    const list=node('div',host,'wb-sidebar-history-list');
    for(const row of shown){
     const card=node('article',list,'wb-sidebar-history-item');
-    card.dataset.wbHistoryRecord=row.path+'#'+row.line;
+    const rowId=row.path+'#'+row.line;
+    card.dataset.wbHistoryRecord=rowId;
+    const ann=annByRecord.get(row);
+    if(ann)card.dataset.wbAnnCard='1';
+    if(this.focusedRecordId===rowId)card.classList.add('is-focused-ann');
     if(this.inlineEditor&&this.isInlineRow(row)){
      card.classList.add('is-editing');
-     this.paintHistoryCardMeta(card,row,true);
+     this.paintHistoryCardMeta(card,row,true,ann);
      this.inlineEditor.mount(card);
      continue;
     }
-    this.paintHistoryCardMeta(card,row,false);
-    node('div',card,'wb-sidebar-history-text',recordExcerpt(this.plugin.data.sanitize(row.text,row.path).text));
+    this.paintHistoryCardMeta(card,row,false,ann);
+    if(ann){
+     const loc=locatedByRecord.get(row);
+     const quoteBtn=button(card,'',()=>void this.plugin.jumpToNoteAnnotation(ann),'wb-sidebar-quote-ref');
+     quoteBtn.setAttribute('aria-description','跳转到原文片段');
+     node('span',quoteBtn,'wb-sidebar-quote-ref-text',recordExcerpt(ann.quote)||ann.quote);
+     if(ann.heading)node('span',quoteBtn,'wb-chip',ann.heading);
+     if(loc?.confidence==='orphaned')node('span',quoteBtn,'wb-hint','已变更');
+     node('div',card,'wb-sidebar-history-text',recordExcerpt(this.plugin.data.sanitize(ann.comment,row.path).text)||ann.comment);
+    }else{
+     node('div',card,'wb-sidebar-history-text',recordExcerpt(this.plugin.data.sanitize(row.text,row.path).text));
+    }
     card.addEventListener('dblclick',event=>{
      const target=event.target as HTMLElement|null;
      if(target?.closest('a,button,input,[contenteditable],.wb-record-editor'))return;
@@ -259,8 +412,9 @@ export class RecordSidebarView extends ItemView {
  private changed(){if(!this.closed)this.app.workspace.requestSaveLayout();}
  private sync(message=''){
   if(this.closed)return;
-  if(this.submitButton)this.submitButton.disabled=this.draft.busy||this.receiving>0||!this.draft.target||!this.input?.value.trim();
-  if(this.status){this.status.textContent=message||(this.draft.error?'写入不可用，草稿已保留。':this.receiving?'正在保存附件…':this.draft.busy?'正在记录…':this.feedback.text||modKey()+' + Enter');this.status.classList.toggle('is-error',!!this.draft.error);}
+  const busy=this.draft.busy||this.annotationBusy;
+  if(this.submitButton)this.submitButton.disabled=busy||this.receiving>0||!this.draft.target||!this.input?.value.trim();
+  if(this.status){this.status.textContent=message||(this.draft.error?'写入不可用，草稿已保留。':this.receiving?'正在保存附件…':busy?'正在记录…':this.feedback.text||modKey()+' + Enter');this.status.classList.toggle('is-error',!!this.draft.error);}
   if(this.retryButton)this.retryButton.hidden=!!this.draft.target&&!this.draft.error;
  }
  private async selectTarget(){await this.draft.select('daily');this.sync();}
@@ -308,8 +462,34 @@ export class RecordSidebarView extends ItemView {
   if(this.state.height!==undefined){const {height:_dropped,...rest}=this.state;this.state=rest;this.changed();}
  }
  private async submit(){
-  const input=this.input,submit=this.submitButton;if(!input||!submit||this.closed||this.draft.busy||this.receiving||input.isComposing||!input.value.trim())return;
+  const input=this.input,submit=this.submitButton;if(!input||!submit||this.closed||this.draft.busy||this.annotationBusy||this.receiving||input.isComposing||!input.value.trim())return;
   input.setDisabled(true);submit.disabled=true;
+  if(this.pendingQuote){
+   const quote=this.pendingQuote;
+   this.annotationBusy=true;
+   this.sync();
+   try{
+    const written=await this.plugin.records.annotateNote({
+     notePath:quote.notePath,
+     heading:quote.heading,
+     quote:quote.quote,
+     comment:input.value,
+     quoteMeta:quote.quoteMeta,
+    });
+    if(this.closed)return;
+    this.lastAnnotationUndo=written.undo;
+    this.pendingQuote=undefined;
+    input.value='';input.restoreAttachments([]);this.state={text:'',attachments:[]};
+    this.paintQuote();this.changed();this.plugin.refresh();void this.paintHistory();
+    this.feedback.set(this.plugin.t('noteAnnotateSaved'));
+   }catch(error){
+    if(!this.closed)this.sync(errorText(error)+'。草稿已保留。');
+   }finally{
+    this.annotationBusy=false;
+    if(!this.closed){input.setDisabled(false);this.sync();input.inputEl.focus({preventScroll:true});}
+   }
+   return;
+  }
   await this.draft.select('daily');
   if(this.closed)return;
   let body=input.value;
@@ -320,6 +500,7 @@ export class RecordSidebarView extends ItemView {
     body='[['+link+']]：'+body;
    }
   }
+  this.lastAnnotationUndo=undefined;
   this.draft.input=body;const pending=this.draft.submit();this.sync();const ok=await pending;
   if(this.closed)return;
   input.setDisabled(false);
@@ -327,13 +508,22 @@ export class RecordSidebarView extends ItemView {
   if(ok)this.feedback.set('已记录');else this.sync('写入不可用，草稿已保留。');input.inputEl.focus({preventScroll:true});
  }
  private async undoRecord(){
-  try{if(await this.draft.undoLast()){this.feedback.set('已撤销记录');this.plugin.refresh();}}
-  catch(error){this.sync(errorText(error));}
+  try{
+   if(this.lastAnnotationUndo){
+    const undo=this.lastAnnotationUndo;
+    this.lastAnnotationUndo=undefined;
+    await undo();
+    this.feedback.set('已撤销记录');
+    this.plugin.refresh();
+    return;
+   }
+   if(await this.draft.undoLast()){this.feedback.set('已撤销记录');this.plugin.refresh();}
+  }catch(error){this.sync(errorText(error));}
  }
  private syncPrivacy(enabled:boolean){
   this.contentEl.classList.toggle('is-record-privacy',enabled);
   const active=this.contentEl.ownerDocument.activeElement;
   if(enabled&&(active===this.input?.inputEl||active===this.inlineEditor?.input.inputEl))(active as HTMLElement).blur();
  }
- async onClose(){this.contentEl.removeEventListener('keydown',this.onKeyDown,true);this.unbindPrivacy?.();this.unbindPrivacy=undefined;this.feedback.clear();this.feedback.dispose();this.dragCleanup?.();this.dragCleanup=undefined;this.closeInlineEditor();this.state=this.getState();this.closed=true;this.input?.destroy();this.input=undefined;this.contentEl.replaceChildren();}
+ async onClose(){window.clearTimeout(this.focusClearTimer);this.contentEl.removeEventListener('keydown',this.onKeyDown,true);this.unbindPrivacy?.();this.unbindPrivacy=undefined;this.feedback.clear();this.feedback.dispose();this.dragCleanup?.();this.dragCleanup=undefined;this.closeInlineEditor();this.state=this.getState();this.closed=true;this.input?.destroy();this.input=undefined;this.contentEl.replaceChildren();}
 }

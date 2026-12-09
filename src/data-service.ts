@@ -80,12 +80,15 @@ export class HomeDataService {
   return path&&this.allowed(path)?{kind:heading?'heading':'note',path,heading}:null;
  }
  async ensureLinkCandidates():Promise<void>{
-  if(this.linkCandidates&&this.basenames)return;
-  const revision=this.revision;const entries=await this.list();
-  if(revision!==this.revision)return;
-  const names=new Map<string,string[]>();
-  for(const entry of entries)if(/\.md$/i.test(entry.path)){const name=entry.path.split('/').pop()!;const list=names.get(name);if(list)list.push(entry.path);else names.set(name,[entry.path]);}
-  this.linkCandidates=new Set(entries.map(entry=>entry.path));this.basenames=names;
+  for(let attempt=0;attempt<4;attempt++){
+   if(this.linkCandidates&&this.basenames)return;
+   const revision=this.revision;const entries=await this.list();
+   if(revision!==this.revision)continue;
+   const names=new Map<string,string[]>();
+   for(const entry of entries)if(/\.md$/i.test(entry.path)){const name=entry.path.split('/').pop()!;const list=names.get(name);if(list)list.push(entry.path);else names.set(name,[entry.path]);}
+   this.linkCandidates=new Set(entries.map(entry=>entry.path));this.basenames=names;
+   return;
+  }
  }
  shortestLink(path:string):string{
   const full=path.replace(/\.md$/i,'');const name=full.split('/').pop()!+'.md';

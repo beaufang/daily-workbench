@@ -3,9 +3,10 @@ import type { HomeDataService } from './data-service';
 import { IndexedSource } from './indexed-source';
 import { fenceClose, fenceOpen, markdownLines, appendSection } from './markdown';
 import { SourceError } from './source';
+import { QUOTE_META_COMMENT_PATTERN, formatNoteAnnotationBody, formatQuoteMetaComment, parseQuoteMetaComment, sanitizeQuoteForRecord, type QuoteAnchorMeta } from './note-annotations';
 import type { Target } from './settings';
 
-export interface RecordEntry {path:string;date:string;time:string;heading:string;text:string;line:number;lastLine:number;version:string;ambiguous?:true;starred?:true;distilled?:string[]}
+export interface RecordEntry {path:string;date:string;time:string;heading:string;text:string;line:number;lastLine:number;version:string;ambiguous?:true;starred?:true;distilled?:string[];quoteMeta?:QuoteAnchorMeta}
 export interface RecordSnapshot {items:RecordEntry[];failures:number;dates?:string[]}
 interface RecordEnvironment {isDaily(relative:string,format:string):boolean;date(relative:string,format:string):string|null}
 export class RecordError extends SourceError {constructor(message:string){super('conflict');this.message=message;}}
@@ -16,21 +17,25 @@ const RECORD_DISTILL_PATTERN=/<!--\s*wb:distilled=\[\[([^\]\r\n]+)\]\]\s*-->/g;
 const RECORD_DISTILL_LINE=/(?:^|\n)[ \t]*<!--\s*wb:distilled=\[\[[^\]\r\n]+\]\]\s*-->[ \t]*(?=\n|$)|[ \t]*<!--\s*wb:distilled=\[\[[^\]\r\n]+\]\]\s*-->/g;
 
 export function stripRecordMeta(text:string):string {
- return text.replace(RECORD_STAR_PATTERN,'').replace(RECORD_DISTILL_LINE,'').replace(/\n{3,}/g,'\n\n').trim();
+ QUOTE_META_COMMENT_PATTERN.lastIndex=0;
+ return text.replace(RECORD_STAR_PATTERN,'').replace(RECORD_DISTILL_LINE,'').replace(QUOTE_META_COMMENT_PATTERN,'').replace(/\n{3,}/g,'\n\n').trim();
 }
-export function parseRecordMeta(text:string):{starred:boolean;distilled:string[];body:string}{
+export function parseRecordMeta(text:string):{starred:boolean;distilled:string[];quoteMeta?:QuoteAnchorMeta;body:string}{
  const starred=/<!--\s*wb:star\s*-->/.test(text);
  const distilled:string[]=[];
  for(const match of text.matchAll(RECORD_DISTILL_PATTERN)){
   const link=match[1].trim();
   if(link&&!distilled.includes(link))distilled.push(link);
  }
- return {starred,distilled,body:stripRecordMeta(text)};
+ const quoteMeta=parseQuoteMetaComment(text);
+ return {starred,distilled,...(quoteMeta?{quoteMeta}:{}),body:stripRecordMeta(text)};
 }
-function composeRecordMeta(body:string,starred:boolean,distilled:readonly string[]):string {
+function composeRecordMeta(body:string,starred:boolean,distilled:readonly string[],quoteMeta?:QuoteAnchorMeta):string {
  const markers:string[]=[];
  if(starred)markers.push(RECORD_STAR_MARK);
  for(const target of distilled)markers.push('<!-- wb:distilled=[['+target+']] -->');
+ const quoteComment=formatQuoteMetaComment(quoteMeta);
+ if(quoteComment)markers.push(quoteComment);
  return markers.length?body+'\n'+markers.join(' '):body;
 }
 
@@ -64,7 +69,7 @@ export function scanRecords(text:string,path:string,date:string,sectionHeading='
    const rawBody=body.slice(begin,end).join('\n');
    const meta=parseRecordMeta(rawBody);
    if(meta.body){
-    records.push({path,date,time:open.time,heading:open.heading,text:meta.body,line:open.first,lastLine:last,version:blockVersion(lines,open.first,last),...(meta.starred?{starred:true as const}:{}),...(meta.distilled.length?{distilled:meta.distilled}:{})});
+    records.push({path,date,time:open.time,heading:open.heading,text:meta.body,line:open.first,lastLine:last,version:blockVersion(lines,open.first,last),...(meta.starred?{starred:true as const}:{}),...(meta.distilled.length?{distilled:meta.distilled}:{}),...(meta.quoteMeta?{quoteMeta:meta.quoteMeta}:{})});
    }
   }
   open=undefined;};
@@ -76,7 +81,7 @@ export function scanRecords(text:string,path:string,date:string,sectionHeading='
   if(comment){if(body.includes('-->'))comment=false;continue;}
   const indent=indentOf(body);
   if(indent===0&&body.trimStart().startsWith('<!--')){
-   if(open&&(/^<!--\s*wb:(?:star|distilled=\[\[[^\]\r\n]+\]\])\s*-->(?:\s*<!--\s*wb:(?:star|distilled=\[\[[^\]\r\n]+\]\])\s*-->)*\s*$/.test(body.trim()))){
+   if(open&&(/^<!--\s*wb:(?:star|distilled=\[\[[^\]\r\n]+\]\]|quote\s+[^\r\n]*?)\s*-->(?:\s*<!--\s*wb:(?:star|distilled=\[\[[^\]\r\n]+\]\]|quote\s+[^\r\n]*?)\s*-->)*\s*$/.test(body.trim()))){
     open.body.push(body);open.last=index;continue;
    }
    flush();comment=!body.includes('-->');continue;
@@ -132,7 +137,7 @@ export function parseAnnotationLink(text:string):{file:string;anchor:string}|und
  const hash=target.indexOf('#');
  if(hash<=0||hash===target.length-1)return undefined;
  const file=target.slice(0,hash).trim();const anchor=target.slice(hash+1).trim();
- if(!file||/[\[\]]/.test(target))return undefined;
+ if(!file||/[\[\]]/.test(target)||!parseRecordHeading(anchor))return undefined;
  return {file,anchor};
 }
 export function annotationSources(link:{file:string;anchor:string}|undefined,items:readonly RecordEntry[]):RecordEntry[]{
@@ -244,10 +249,42 @@ export class RecordService {
    return {target,text:content,undo};
   });
  }
+ async annotateNote(input:{notePath:string;heading?:string;quote:string;comment:string;quoteMeta?:QuoteAnchorMeta}):Promise<{row:RecordEntry;target:Target;text:string;undo:()=>Promise<void>}>{
+  if(!this.data.allowed(input.notePath)||this.inDaily(input.notePath))throw new SourceError('forbidden');
+  const comment=this.validate(input.comment);
+  const {quote:cleanQuote}=sanitizeQuoteForRecord(input.quote);
+  if(!cleanQuote)throw new RecordError('引文内容不能为空');
+  return this.run(async()=>{
+   const heading=this.sectionHeading();
+   const parts=localCalendar(this.capture.environment.now());
+   const date=calendarDate(parts);
+   const target=await this.capture.preview('daily');
+   const link=await this.data.shortestLinkPath(input.notePath);
+   const body=formatNoteAnnotationBody({link,heading:input.heading,quote:cleanQuote,comment});
+   if(body.length>10000)throw new RecordError('批注内容过长，请精简引文或批注');
+   const full=composeRecordMeta(body,false,[],input.quoteMeta);
+   let createdHeading='';
+   const written=await this.capture.writeDaily(write=>{
+    const time=resolveRecordTime(write,parts);
+    createdHeading=time;
+    const composed=composeRecord(full,time);
+    assertRoundTrip(composed,{time,heading:time,text:full},{path:target.path,date},'批注内容无法写成完整的记录块，请检查未闭合的标记后再保存',heading);
+    return appendSection(write,heading,composed);
+   });
+   this.index.invalidate(target.path);
+   this.data.invalidate(target.path);
+   const afterText=await this.data.read(target.path);
+   const matches=scanRecords(afterText,target.path,date,heading).filter(item=>item.heading===createdHeading&&item.text===body);
+   const row=matches.at(-1);
+   if(!row)throw new SourceError('conflict');
+   const undo=()=>this.run(async()=>{await written.undo();this.index.invalidate(target.path);});
+   return {row,target,text:body,undo};
+  });
+ }
  async edit(original:RecordEntry,input:{text:string},remember?:(undo:()=>Promise<void>)=>void):Promise<RecordEntry>{return this.run(async()=>{
   const value=this.validate(input.text);if(!this.inDaily(original.path))throw new SourceError('forbidden');
   const heading=this.sectionHeading();
-  const full=composeRecordMeta(value,!!original.starred,original.distilled??[]);
+  const full=composeRecordMeta(value,!!original.starred,original.distilled??[],original.quoteMeta);
   const composed=composeRecord(full,original.heading);
   assertRoundTrip(composed,{time:original.time,heading:original.heading,text:full},original,'记录内容无法解析为完整的记录块，请检查是否包含会切断记录的标题或未闭合标记',heading);
   let saved:RecordEntry|undefined;let before='',after='';
@@ -256,7 +293,7 @@ export class RecordService {
    const lines=markdownLines(text);const first=lines[current.line];const last=lines[current.lastLine];
    if(!first||!last)throw new SourceError('conflict');
    const nl=text.includes('\r\n')?'\r\n':'\n';
-   const updatedBody=composeRecordMeta(value,!!current.starred,current.distilled??[]);
+   const updatedBody=composeRecordMeta(value,!!current.starred,current.distilled??[],current.quoteMeta);
    const updated=text.slice(0,first.start+first.text.length)+nl+updatedBody.replace(/\n/g,nl)+nl+text.slice(last.end);
    saved=scanRecords(updated,original.path,original.date,heading).find(row=>row.line===current.line);
    if(!saved)throw new SourceError('conflict');
@@ -276,7 +313,7 @@ export class RecordService {
    const lines=markdownLines(text);const first=lines[current.line];const last=lines[current.lastLine];
    if(!first||!last)throw new SourceError('conflict');
    const nl=text.includes('\r\n')?'\r\n':'\n';
-   const updatedBody=composeRecordMeta(current.text,starred,current.distilled??[]);
+   const updatedBody=composeRecordMeta(current.text,starred,current.distilled??[],current.quoteMeta);
    const updated=text.slice(0,first.start+first.text.length)+nl+updatedBody.replace(/\n/g,nl)+nl+text.slice(last.end);
    saved=scanRecords(updated,original.path,original.date,heading).find(row=>row.line===current.line);
    if(!saved)throw new SourceError('conflict');
@@ -298,7 +335,7 @@ export class RecordService {
    if(!first||!last)throw new SourceError('conflict');
    const nl=text.includes('\r\n')?'\r\n':'\n';
    const nextDistilled=current.distilled?.includes(clean)?current.distilled:[...(current.distilled??[]),clean];
-   const updatedBody=composeRecordMeta(current.text,!!current.starred,nextDistilled);
+   const updatedBody=composeRecordMeta(current.text,!!current.starred,nextDistilled,current.quoteMeta);
    const updated=text.slice(0,first.start+first.text.length)+nl+updatedBody.replace(/\n/g,nl)+nl+text.slice(last.end);
    saved=scanRecords(updated,original.path,original.date,heading).find(row=>row.line===current.line);
    if(!saved)throw new SourceError('conflict');

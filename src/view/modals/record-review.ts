@@ -3,6 +3,8 @@ import { calendarDate, calendarShiftParts, localCalendar } from '../../capture-s
 import type HomePlugin from '../../main';
 import { markdownTags } from '../../markdown-tokens';
 import { sampleNoteHighlights, scanNoteHighlights, type NoteHighlight } from '../../note-highlights';
+import { extractReadingSelectionContext, extractSelectionContext, stripHighlightMarks } from '../../note-annotations';
+import { NoteAnnotateModal } from './note-annotate';
 import { demoteEmbeds } from '../../record-render';
 import { type RecordEntry } from '../../record-service';
 import { historicalRecords, recordTopics, reviewSample, sampleVaultNotes, type VaultReviewNote } from '../../record-topics';
@@ -14,6 +16,7 @@ export type RecordReviewMode='history'|'random'|'vault'|'highlights';
 
 interface RecordReviewHost {
  annotate(row:RecordEntry,onSaved:()=>void):void;
+ annotateHighlight?(item:NoteHighlight,onSaved:()=>void):void;
  promote(row:RecordEntry):Promise<boolean>;
  distill?(rows:readonly RecordEntry[],onSaved?:(path:string)=>void):void;
  promoteVaultNote?(note:VaultReviewNote):Promise<boolean>;
@@ -69,6 +72,7 @@ export class RecordReviewModal extends Modal {
  private renderComponent?:Component;
  private renderRevision=0;
  private readonly annotated=new Set<string>();
+ private readonly annotatedHighlights=new Set<string>();
  private readonly promoted=new Set<string>();
  private readonly distilled=new Set<string>();
  private unbindPrivacy?:()=>void;
@@ -254,6 +258,14 @@ export class RecordReviewModal extends Modal {
    open.dataset.wbFocus='review-highlight-source-'+index;
    open.setAttribute('aria-description',t('highlightOpen'));
    if(slash>0)node('span',source,'wb-chip',item.path.slice(0,slash));
+   const hlKey=item.path+'#'+item.offset;
+   if(this.annotatedHighlights.has(hlKey))node('span',source,'wb-review-stat is-accent',t('highlightAnnotatedBadge'));
+   const annBtn=button(source,'',()=>void this.annotateHighlightCard(item,hlKey),'wb-review-pill wb-highlight-annotate-btn');
+   annBtn.dataset.wbFocus='review-highlight-annotate-'+index;
+   annBtn.setAttribute('aria-label',t('highlightAnnotateBtn'));
+   icon(annBtn,'message-square');
+   node('span',annBtn,'',t('highlightAnnotateBtn'));
+   annBtn.addEventListener('click',event=>event.stopPropagation());
    const body=node('div',card,'wb-record-text wb-review-text wb-review-highlight');
    const excerpt=this.plugin.data.sanitize(item.text,item.path).text;
    try{
@@ -267,10 +279,41 @@ export class RecordReviewModal extends Modal {
    }
    tintHighlightExcerpt(body);
    card.addEventListener('click',event=>{
-    if(open.contains(event.target as Node)||card.ownerDocument.getSelection()?.isCollapsed===false)return;
+    const target=event.target as HTMLElement|null;
+    if(target?.closest('button')||card.ownerDocument.getSelection()?.isCollapsed===false)return;
     open.click();
    });
    list.append(card);
+  }
+ }
+ private async annotateHighlightCard(item:NoteHighlight,hlKey:string){
+  if(this.busy||!this.highlightAllowed(item.path))return;
+  const finish=()=>{
+   this.annotatedHighlights.add(hlKey);
+   this.canUndo=true;
+   this.statusText=this.plugin.t('noteAnnotateSaved');
+   this.statusTone='ok';
+   if(!this.closed)void this.draw();
+  };
+  if(this.host.annotateHighlight){
+   this.host.annotateHighlight(item,finish);
+   return;
+  }
+  try{
+   const raw=await this.plugin.data.read(item.path);
+   if(this.closed)return;
+   const closeAt=raw.indexOf('==',item.offset+2);
+   const extracted=(closeAt>=0?extractSelectionContext(raw,item.offset,closeAt+2):null)??extractReadingSelectionContext(raw,stripHighlightMarks(item.text));
+   const noteName=item.path.replace(/\.md$/i,'').split('/').pop()||item.path;
+   new NoteAnnotateModal(this.plugin,{
+    notePath:item.path,
+    noteName,
+    ...(extracted?.heading?{heading:extracted.heading}:{}),
+    quote:extracted?.quote||stripHighlightMarks(item.text),
+    ...(extracted?.quoteMeta?{quoteMeta:extracted.quoteMeta}:{}),
+   },()=>finish(),{fromHighlight:true}).open();
+  }catch(error){
+   if(!this.closed){this.statusText=errorText(error);this.statusTone='error';void this.draw();}
   }
  }
  private rowKey(row:RecordEntry){return row.path+'#'+row.heading;}

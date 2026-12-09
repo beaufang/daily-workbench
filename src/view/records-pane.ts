@@ -2,6 +2,7 @@ import { Component, MarkdownRenderer, Menu, Notice, setTooltip, TFile } from 'ob
 import { calendarDate, calendarShiftParts, composeRecord, localCalendar, CaptureDraft } from '../capture-service';
 import type HomePlugin from '../main';
 import { demoteEmbeds, extractImageEmbeds, IMAGE_TOKEN_PATTERN } from '../record-render';
+import { extractReadingSelectionContext, extractSelectionContext, parseNoteAnnotation, stripHighlightMarks, type NoteAnnotation } from '../note-annotations';
 import { annotationSources, parseAnnotationLink, recordExcerpt, scanRecords, type RecordEntry, type RecordSnapshot } from '../record-service';
 import type { RelatedRecords } from '../related-records';
 import { calendarGrid, countRecordDates, recordInRange, shiftMonth } from '../record-calendar';
@@ -13,6 +14,7 @@ import { SourceError } from '../source';
 import { button, copyText, errorText, icon, modKey, node, ringStep, showMenuAt, syncExpandButton } from './dom';
 import { DeleteModal } from './modals/confirm';
 import { RecordAnnotateModal } from './modals/record-annotate';
+import { NoteAnnotateModal } from './modals/note-annotate';
 import { RecordEditModal } from './modals/record-edit';
 import { RecordComposeModal } from './modals/record-compose';
 import { RecordDistillModal } from './modals/record-distill';
@@ -59,7 +61,7 @@ function shiftedNeighborKeyBeforeDelete(shown:RecordEntry[],row:RecordEntry){
 }
 function draftTitle(text:string){return recordExcerpt(text);}
 function annotationExcerpt(text:string){return recordExcerpt(text.split('\n').slice(1).join('\n'));}
-interface AnnotationMeta {annotationIndex:Map<string,RecordEntry[]>;annotationLinks:Map<string,{file:string;anchor:string}>;annotationMissing:Set<string>;annotationSource:Map<string,RecordEntry>}
+interface AnnotationMeta {annotationIndex:Map<string,RecordEntry[]>;annotationLinks:Map<string,{file:string;anchor:string}>;annotationMissing:Set<string>;annotationSource:Map<string,RecordEntry>;noteAnnotations:Map<string,NoteAnnotation>}
 const AMBIGUOUS_CITATION='日记内有同名时间标题，已使用日记链接。';
 function captureTargetLabel(target:Target|undefined){if(!target)return '';const name=target.path.split('/').pop()!.replace(/\.md$/i,'');return '写入 '+name+' 日记的「'+(target.heading||'记录')+'」章节';}
 function dayParts(date:string,today:string,now:Date){
@@ -233,6 +235,7 @@ export class RecordsPane {
   this.topicsPopover.close(false);
   this.review=new RecordReviewModal(this.plugin,{
    annotate:(row,onSaved)=>this.annotateFrom(row,onSaved),
+   annotateHighlight:(item,onSaved)=>void this.annotateHighlightFrom(item,onSaved),
    promote:row=>this.promote(row),
    distill:(rows,onSaved)=>this.distillRecords(rows,onSaved),
    promoteVaultNote:async note=>{
@@ -465,9 +468,14 @@ export class RecordsPane {
     button(notice,'关闭',()=>this.receiptFlash.clear(),'wb-text-button');
    }
   }
+  if(allRecords.length)await this.plugin.data.ensureLinkCandidates().catch(()=>undefined);
+  if(!current())return;
   const dayCounts=new Map<string,number>();for(const record of items)dayCounts.set(record.date,(dayCounts.get(record.date)||0)+1);
-  const annotationIndex=new Map<string,RecordEntry[]>();const annotationLinks=new Map<string,{file:string;anchor:string}>();const annotationMissing=new Set<string>();const annotationSource=new Map<string,RecordEntry>();
+  const annotationIndex=new Map<string,RecordEntry[]>();const annotationLinks=new Map<string,{file:string;anchor:string}>();const annotationMissing=new Set<string>();const annotationSource=new Map<string,RecordEntry>();const noteAnnotations=new Map<string,NoteAnnotation>();
+  const isDaily=(p:string)=>this.plugin.workbench.isDaily(p);
   for(const record of allRecords){
+   const noteAnn=parseNoteAnnotation(record,this.plugin.data,isDaily);
+   if(noteAnn){noteAnnotations.set(recordKey(record),noteAnn);continue;}
    const link=parseAnnotationLink(record.text);if(!link)continue;
    annotationLinks.set(recordKey(record),link);
    const sources=annotationSources(link,allRecords);
@@ -475,7 +483,7 @@ export class RecordsPane {
    annotationSource.set(recordKey(record),sources[0]);
    for(const source of sources){const key=source.path+'#'+source.heading;const list=annotationIndex.get(key);if(list)list.push(record);else annotationIndex.set(key,[record]);}
   }
-  const recordMeta={today,annotationIndex,annotationLinks,annotationMissing,annotationSource};
+  const recordMeta={today,annotationIndex,annotationLinks,annotationMissing,annotationSource,noteAnnotations};
   const groups=new Map<string,RecordEntry[]>();for(const record of shown){const group=groups.get(record.date);if(group)group.push(record);else groups.set(record.date,[record]);}
   const component=new Component();component.load();this.recordRender=component;
   const renderDay=async(date:string,rows:RecordEntry[])=>{
@@ -667,6 +675,29 @@ export class RecordsPane {
    void this.shell.render();
   }).open();
  }
+ private async annotateHighlightFrom(item:{path:string;offset:number;text:string},onSaved?:()=>void){
+  try{
+   const raw=await this.plugin.data.read(item.path);
+   const closeAt=raw.indexOf('==',item.offset+2);
+   const extracted=(closeAt>=0?extractSelectionContext(raw,item.offset,closeAt+2):null)??extractReadingSelectionContext(raw,stripHighlightMarks(item.text));
+   const noteName=item.path.replace(/\.md$/i,'').split('/').pop()||item.path;
+   new NoteAnnotateModal(this.plugin,{
+    notePath:item.path,
+    noteName,
+    ...(extracted?.heading?{heading:extracted.heading}:{}),
+    quote:extracted?.quote||stripHighlightMarks(item.text),
+    ...(extracted?.quoteMeta?{quoteMeta:extracted.quoteMeta}:{}),
+   },result=>{
+    this.receiptFlash.clear();this.createdRecord={target:result.target,text:result.text};this.receiptFlash.set('created');
+    this.recordMessage='';this.rememberRecordUndo(result.undo,this.plugin.t('noteAnnotateSaved'));
+    this.session.announce(this.plugin.t('noteAnnotateSaved'));
+    onSaved?.();
+    void this.shell.render();
+   },{fromHighlight:true}).open();
+  }catch(error){
+   this.sayFeedback(errorText(error),'error');
+  }
+ }
  async revealRecord(row:RecordEntry){
   await this.showRecordRow(rows=>{
    const matching=rows.filter(item=>item.path===row.path&&item.heading===row.heading);
@@ -809,17 +840,19 @@ export class RecordsPane {
   act('pencil','原位编辑（或双击正文）',()=>this.editInline(article,row));
   act('message-square','添加批注',()=>this.annotateFrom(row));
   act('list-todo','一秒转为任务',()=>this.promote(row));
-  const menu=act('ellipsis','记录操作：'+firstLine,()=>this.recordMenu(menu,row,article,meta.annotationLinks.get(recordKey(row))),'wb-record-menu');
+  const menu=act('ellipsis','记录操作：'+firstLine,()=>this.recordMenu(menu,row,article,meta.annotationLinks.get(recordKey(row)),meta.noteAnnotations.get(recordKey(row))),'wb-record-menu');
   menu.dataset.wbFocus=recordPartKey(row,'menu');
 
   const needle=this.recordText.trim();
   const rowKey=recordKey(row);
   const refLink=meta.annotationLinks.get(rowKey);
   const refSource=refLink?meta.annotationSource.get(rowKey):undefined;
+  const noteAnn=meta.noteAnnotations.get(rowKey);
   if(refSource&&refLink)this.annotationRefBadge(body,refLink,refSource,meta.today);
+  else if(noteAnn)this.noteAnnotationRefBadge(body,noteAnn);
   const cut=row.text.indexOf('\n');
-  const inner=refSource?(cut>=0?row.text.slice(cut+1):''):row.text;
-  const key='r:'+row.path+':'+id+'@'+row.version+(refSource?'|ref':'')+(needle?'|q:'+needle:'');
+  const inner=(refSource||noteAnn)?(cut>=0?row.text.slice(cut+1):''):row.text;
+  const key='r:'+row.path+':'+id+'@'+row.version+(refSource?'|ref':'')+(noteAnn?'|noteref':'')+(needle?'|q:'+needle:'');
   const cached=this.recordMarkup.get(key);
   if(cached&&cached.path===row.path)body.append(cached.node);
   else{
@@ -884,6 +917,17 @@ export class RecordsPane {
   icon(badge,'corner-up-left');node('span',badge,'wb-record-annref-time',stamp);node('span',badge,'wb-record-annref-src',excerpt);
   badge.setAttribute('aria-description','跳转到原记录');
   this.refCard.bind(badge,source,stamp);
+ }
+ private noteAnnotationRefBadge(host:HTMLElement,ann:NoteAnnotation){
+  const name=ann.notePath.replace(/\.md$/i,'').split('/').pop()||ann.notePath;
+  const badge=button(host,'',()=>void this.plugin.jumpToNoteAnnotation(ann),'wb-record-annref wb-record-noteref');
+  badge.tabIndex=-1;
+  icon(badge,'quote');
+  node('span',badge,'wb-record-noteref-title',name);
+  if(ann.heading)node('span',badge,'wb-record-annref-src',ann.heading);
+  icon(badge,'arrow-up-right');
+  badge.setAttribute('aria-description','跳转到原文章片段');
+  setTooltip(badge,'打开文章并定位到批注片段：'+ann.notePath+(ann.heading?' #'+ann.heading:''));
  }
  private isInlineRow(row:RecordEntry){const source=this.inlineSource;return !!source&&source.path===row.path&&source.version===row.version&&source.line===row.line;}
  private editInline(article:HTMLElement,row:RecordEntry){
@@ -989,7 +1033,7 @@ export class RecordsPane {
    btn.setAttribute('aria-label','复制代码块');
   }
  }
- private recordMenu(anchor:HTMLElement,row:RecordEntry,article:HTMLElement,link?:{file:string;anchor:string}){
+ private recordMenu(anchor:HTMLElement,row:RecordEntry,article:HTMLElement,link?:{file:string;anchor:string},noteAnn?:NoteAnnotation){
   const menu=new Menu();
   menu.addItem(item=>item.setTitle(row.starred?'取消星标':'添加星标').setIcon('star').onClick(()=>void this.toggleRecordStar(row)));
   menu.addItem(item=>item.setTitle('沉淀到笔记').setIcon('sparkles').onClick(()=>this.distillRecords([row])));
@@ -998,6 +1042,7 @@ export class RecordsPane {
   menu.addItem(item=>item.setTitle('在标签页中深入编辑').setIcon('external-link').onClick(()=>{void this.plugin.openRecordStudio({mode:'continuous',entry:row,text:row.text,attachments:[]},{newTab:true}).catch(error=>new Notice(errorText(error)));}));
   menu.addItem(item=>item.setTitle('批注').setIcon('message-square').onClick(()=>this.annotateFrom(row)));
   if(link)menu.addItem(item=>item.setTitle('跳转到原记录').setIcon('corner-up-left').onClick(()=>{void this.showRecordRow(rows=>annotationSources(link,rows),'原记录已删除，无法跳转。');}));
+  if(noteAnn)menu.addItem(item=>item.setTitle('定位原文片段').setIcon('locate-fixed').onClick(()=>void this.plugin.jumpToNoteAnnotation(noteAnn)));
   menu.addItem(item=>item.setTitle('在侧边栏编辑').setIcon('panel-right').onClick(()=>{void this.plugin.openRecordEditor(row).catch(error=>new Notice(errorText(error)));}));
   menu.addItem(item=>item.setTitle('转为任务（完整表单）').setIcon('plus').onClick(()=>{void this.promote(row,true);}));
   menu.addSeparator();

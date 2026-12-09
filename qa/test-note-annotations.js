@@ -1,0 +1,193 @@
+(async()=>{
+ const p=app.plugins.plugins['obsidian-home'];
+ if(app.vault.adapter.basePath.replaceAll('\\','/')!==globalThis.qaExpectedVault)throw Error('Refusing non-QA vault');
+ const settings=structuredClone(p.settings),layout=structuredClone(app.workspace.getLayout()),reveal=app.workspace.revealLeaf;
+ const results=[];
+ const assert=(ok,name)=>{if(!ok)throw Error(name);results.push(name);};
+ const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+ const wait=async(test,label)=>{for(let i=0;i<160;i++){const value=await test();if(value)return value;await pause(50);}throw Error('Timeout: '+label);};
+ const write=async(path,text)=>{const parts=path.split('/');for(let i=1;i<parts.length;i++){const folder=parts.slice(0,i).join('/');if(!app.vault.getAbstractFileByPath(folder))await app.vault.createFolder(folder);}const file=app.vault.getAbstractFileByPath(path);if(file)await app.vault.modify(file,text);else await app.vault.create(path,text);};
+ const read=async path=>await app.vault.adapter.exists(path)?await app.vault.adapter.read(path):null;
+ const typeInto=(el,text)=>{el.focus();el.textContent=text;const node=el.firstChild||el;document.getSelection().setBaseAndExtent(node,text.length,node,text.length);el.dispatchEvent(new Event('input',{bubbles:true}));};
+
+ const notePath='Notes/QA-文章批注测试.md';
+ const initialArticle=[
+  '# 架构笔记',
+  '',
+  '## 核心机制',
+  '第一句核心原理描述：异步状态机需要保持幂等性与零污染。',
+  '',
+  '## 扩展思考',
+  '第二句扩展结论：高亮摘录与工作台批注各司其职，互相联动。',
+  '',
+  '## 现有高亮',
+  '这是一段 ==已经划过重点的摘录内容== 的完整上下文。',
+  '',
+ ].join('\n');
+
+ const todayTarget=await p.capture.preview('daily');
+ const todayPath=todayTarget.path;
+ const todayBackup=await read(todayPath);
+ const noteExisted=!!app.vault.getAbstractFileByPath(notePath);
+ const noteBackup=noteExisted?await read(notePath):null;
+ let noteLeaf,sideLeaf;
+
+ try{
+  for(const l of app.workspace.getLeavesOfType('obsidian-home-record'))l.detach();
+  await write(notePath,initialArticle);
+  const noteFile=app.vault.getAbstractFileByPath(notePath);
+  assert(!!noteFile,'合成测试文章已创建');
+
+  noteLeaf=app.workspace.getLeaf('tab');
+  await noteLeaf.openFile(noteFile);
+  await noteLeaf.loadIfDeferred();
+  await noteLeaf.setViewState({type:'markdown',state:{file:notePath,mode:'source'}});
+  app.workspace.setActiveLeaf(noteLeaf,{focus:true});
+  await wait(()=>noteLeaf.view?.editor?.getValue()===initialArticle,'文章编辑器就绪');
+
+  const q1='异步状态机需要保持幂等性与零污染';
+  const idx1=initialArticle.indexOf(q1);
+  const editor=noteLeaf.view.editor;
+  editor.setSelection(editor.offsetToPos(idx1),editor.offsetToPos(idx1+q1.length));
+  app.commands.executeCommandById('obsidian-home:annotate-selection');
+
+  await wait(()=>document.querySelector('.wb-note-annotate-modal [aria-label="批注内容"]'),'批注弹窗打开');
+  const saveBtn=()=>document.querySelector('[data-wb-focus="note-annotate-save"]');
+  const previewText=document.querySelector('.wb-note-quote-preview')?.textContent||'';
+  assert(previewText.includes(q1),'弹窗预览展示选中的文章片段');
+  assert(saveBtn()?.disabled===true,'批注正文为空时禁止提交');
+
+  typeInto(document.querySelector('.wb-note-annotate-modal [aria-label="批注内容"]'),'QA第一条文章批注：幂等设计很关键');
+  await wait(()=>saveBtn()?.disabled===false,'输入批注后保存按钮启用');
+  assert(saveBtn()?.disabled===false,'输入批注正文后保存按钮可用');
+  saveBtn().click();
+
+  await wait(async()=>{const t=await read(todayPath);return t&&t.includes('QA第一条文章批注：幂等设计很关键');},'文章批注写入今日日记');
+  const daily1=await read(todayPath);
+  assert(daily1.includes('[[QA-文章批注测试#核心机制]]')&&daily1.includes('> '+q1),'日记写入标准文章引用与引文块');
+  assert((await read(notePath))===initialArticle,'批注写入后原文章字节零改动');
+
+  await wait(()=>noteLeaf.view.contentEl.querySelector('.wb-note-ann-mark')&&noteLeaf.view.contentEl.querySelector('.wb-note-ann-badge'),'Live Preview 显示虚拟下划线与角标');
+  assert(!!noteLeaf.view.contentEl.querySelector('.wb-note-ann-mark')&&!!noteLeaf.view.contentEl.querySelector('.wb-note-ann-badge'),'Live Preview 渲染虚拟下划线与批注角标');
+  assert(noteLeaf.view.editor.getValue()===initialArticle,'虚拟装饰不修改编辑器文档内容');
+
+  const firstMark=noteLeaf.view.contentEl.querySelector('.wb-note-ann-mark');
+  firstMark.dispatchEvent(new MouseEvent('mouseover',{bubbles:true}));
+  await wait(()=>document.querySelector('.wb-ann-popover.is-open')?.textContent.includes('QA第一条文章批注'),'悬停下划线弹出批注预览卡');
+  assert(document.querySelector('.wb-ann-popover.is-open')?.textContent.includes('侧栏查看'),'批注预览卡包含侧栏查看入口');
+  firstMark.dispatchEvent(new MouseEvent('mouseout',{bubbles:true}));
+
+  const highlightedArticle=initialArticle.replace('幂等性','==幂等性==');
+  await app.vault.modify(noteFile,highlightedArticle);
+  await wait(()=>noteLeaf.view.editor.getValue()===highlightedArticle,'模拟先批注后加高亮');
+  await pause(350);
+  assert(!!noteLeaf.view.contentEl.querySelector('.wb-note-ann-mark'),'原文追加 ==高亮== 后批注下划线仍稳定锚定');
+
+  await noteLeaf.setViewState({type:'markdown',state:{file:notePath,mode:'preview'}});
+  await wait(()=>noteLeaf.view.contentEl.querySelector('.markdown-preview-view .wb-note-ann-mark')&&noteLeaf.view.contentEl.querySelector('.markdown-preview-view .wb-note-ann-badge'),'阅读模式显示虚拟下划线与角标');
+  assert(!!noteLeaf.view.contentEl.querySelector('.markdown-preview-view .wb-note-ann-mark'),'阅读模式渲染虚拟批注下划线');
+  assert((await read(notePath))===highlightedArticle,'阅读模式装饰不修改原文件');
+
+  await app.vault.modify(noteFile,initialArticle);
+  await noteLeaf.setViewState({type:'markdown',state:{file:notePath,mode:'source'}});
+  await wait(()=>noteLeaf.view.editor.getValue()===initialArticle,'恢复初始文章内容');
+
+  app.commands.executeCommandById('obsidian-home:open-record-sidebar');
+  await wait(()=>app.workspace.getLeavesOfType('obsidian-home-record').length,'右侧记录侧栏打开');
+  sideLeaf=app.workspace.getLeavesOfType('obsidian-home-record')[0];
+  await sideLeaf.loadIfDeferred();
+  app.workspace.rightSplit.expand();
+  app.workspace.setActiveLeaf(noteLeaf,{focus:true});
+
+  const q2='高亮摘录与工作台批注各司其职，互相联动';
+  const idx2=initialArticle.indexOf(q2);
+  noteLeaf.view.editor.setSelection(noteLeaf.view.editor.offsetToPos(idx2),noteLeaf.view.editor.offsetToPos(idx2+q2.length));
+  app.commands.executeCommandById('obsidian-home:annotate-selection');
+
+  await wait(()=>sideLeaf.view.contentEl.querySelector('.wb-sidebar-quote')?.textContent.includes(q2),'侧栏打开时直接接管引文而不弹窗');
+  assert(!document.querySelector('.wb-note-annotate-modal'),'侧栏接管时不弹出模态窗');
+  typeInto(sideLeaf.view.contentEl.querySelector('.wb-record-input'),'QA第二条侧栏批注');
+  await wait(()=>!sideLeaf.view.contentEl.querySelector('[data-wb-focus="sidebar-submit"]')?.disabled,'侧栏批注可提交');
+  sideLeaf.view.contentEl.querySelector('[data-wb-focus="sidebar-submit"]').click();
+
+  await wait(()=>!sideLeaf.view.contentEl.querySelector('.wb-sidebar-quote')&&(sideLeaf.view.contentEl.querySelectorAll('[data-wb-ann-card="1"]').length>=2),'侧栏提交后历史列表展示两条批注');
+  const cardsBefore=()=>Array.from(sideLeaf.view.contentEl.querySelectorAll('[data-wb-ann-card="1"]'));
+  assert(cardsBefore()[0].textContent.includes('QA第二条侧栏批注'),'默认按时间倒序展示批注');
+
+  const sortBtn=sideLeaf.view.contentEl.querySelector('.wb-sidebar-history-sort');
+  assert(!!sortBtn,'存在原文顺序切换按钮');
+  sortBtn.click();
+  await wait(()=>cardsBefore()[0]?.textContent.includes('QA第一条文章批注'),'切换为按原文顺序后较前章节批注排在首位');
+  assert(cardsBefore()[0]?.textContent.includes('QA第一条文章批注'),'切换为按原文顺序后较前章节批注排在首位');
+
+  app.workspace.revealLeaf=async()=>{};
+  await wait(()=>noteLeaf.view.contentEl.querySelector('.wb-note-ann-badge'),'文章角标就绪');
+  noteLeaf.view.contentEl.querySelector('.wb-note-ann-badge').click();
+  await wait(()=>sideLeaf.view.contentEl.querySelector('[data-wb-ann-card="1"].is-focused-ann'),'点击角标聚焦侧栏批注卡片');
+  assert(!!sideLeaf.view.contentEl.querySelector('[data-wb-ann-card="1"].is-focused-ann'),'点击角标高亮聚焦侧栏对应批注卡片');
+
+  cardsBefore()[0].querySelector('.wb-sidebar-quote-ref').click();
+  await wait(()=>app.workspace.getActiveFile()?.path===notePath&&noteLeaf.view.contentEl.querySelector('.wb-note-ann-pulse'),'点击侧栏引文跳回原文并触发脉冲高亮');
+  assert(!!noteLeaf.view.contentEl.querySelector('.wb-note-ann-pulse'),'侧栏引文回跳触发脉冲高亮');
+
+  let home=app.workspace.getLeavesOfType('obsidian-home')[0];
+  if(!home){home=app.workspace.getLeaf('tab');await home.setViewState({type:'obsidian-home',active:false});}
+  await home.loadIfDeferred();
+  app.workspace.setActiveLeaf(home,{focus:false});
+  home.view.recordRange='today';home.view.recordText='';
+  await home.view.render();
+  const homeRecord=await wait(()=>Array.from(home.view.contentEl.querySelectorAll('.wb-record')).find(el=>el.textContent.includes('QA第一条文章批注')),'工作台记录流显示文章批注');
+  assert(!!homeRecord.querySelector('.wb-record-noteref')&&!homeRecord.textContent.includes('原记录已删除'),'工作台记录显示文章来源徽章且不误报原记录已删除');
+
+  homeRecord.querySelector('.wb-record-noteref').click();
+  await wait(()=>app.workspace.getActiveFile()?.path===notePath,'点击工作台文章来源徽章跳回原文');
+  assert(app.workspace.getActiveFile()?.path===notePath,'工作台文章来源徽章成功跳回原文');
+
+  p.settings.reviewVaultFolders=['Notes'];
+  await p.save();
+  app.workspace.setActiveLeaf(home,{focus:false});
+  await home.view.render();
+  home.view.contentEl.querySelector('[data-wb-focus="records-review"]').click();
+  await wait(()=>document.querySelector('[data-wb-focus="review-mode-highlights"]'),'回顾弹窗打开');
+  document.querySelector('[data-wb-focus="review-mode-highlights"]').click();
+  await wait(()=>document.querySelector('.wb-highlight-annotate-btn'),'高亮卡片出现批注按钮');
+  document.querySelector('.wb-highlight-annotate-btn').click();
+  await wait(()=>document.querySelector('.wb-note-annotate-modal .wb-note-quote-preview'),'从高亮卡片打开文章批注弹窗');
+  assert(document.querySelector('.wb-note-annotate-modal')?.textContent.includes('高亮摘录'),'高亮卡片打开批注弹窗标注高亮摘录来源');
+  typeInto(document.querySelector('.wb-note-annotate-modal [aria-label="批注内容"]'),'QA高亮联动批注');
+  await wait(()=>document.querySelector('[data-wb-focus="note-annotate-save"]')?.disabled===false,'高亮批注可提交');
+  document.querySelector('[data-wb-focus="note-annotate-save"]').click();
+  await wait(async()=>{const t=await read(todayPath);return t&&t.includes('QA高亮联动批注');},'高亮联动批注写入今日日记');
+  assert((await read(notePath))===initialArticle,'高亮联动批注后原文章仍零改动');
+
+  document.querySelector('.modal-close-button')?.click();
+  app.workspace.setActiveLeaf(noteLeaf,{focus:true});
+  p.settings.noteAnnotationDecorations=false;
+  await p.save();
+  p.refreshNoteAnnotations();
+  await wait(()=>noteLeaf.view.contentEl.querySelectorAll('.wb-note-ann-mark').length===0,'关闭开关后隐藏文章内虚拟下划线');
+  assert(noteLeaf.view.contentEl.querySelectorAll('.wb-note-ann-mark').length===0,'关闭开关后文章内虚拟下划线清零');
+  p.settings.noteAnnotationDecorations=true;
+  await p.save();
+  p.refreshNoteAnnotations();
+  await wait(()=>noteLeaf.view.contentEl.querySelectorAll('.wb-note-ann-mark').length>0,'重新开启开关后恢复虚拟下划线');
+  assert(noteLeaf.view.contentEl.querySelectorAll('.wb-note-ann-mark').length>0,'重新开启开关后恢复虚拟下划线');
+
+  return {passed:results.length,results};
+ }finally{
+  app.workspace.revealLeaf=reveal;
+  document.querySelectorAll('.modal-close-button').forEach(btn=>btn.click());
+  noteLeaf?.detach();
+  sideLeaf?.detach();
+  for(const l of app.workspace.getLeavesOfType('obsidian-home-record'))l.detach();
+  if(noteBackup===null){const f=app.vault.getAbstractFileByPath(notePath);if(f)await app.vault.delete(f);}
+  else await write(notePath,noteBackup);
+  if(todayBackup===null){const f=app.vault.getAbstractFileByPath(todayPath);if(f)await app.vault.delete(f);}
+  else await write(todayPath,todayBackup);
+  p.settings=settings;
+  await p.save();
+  p.data.invalidate();
+  p.records.resetIndex();
+  await app.workspace.changeLayout(layout);
+ }
+})().catch(error=>({error:error.message,stack:error.stack}))

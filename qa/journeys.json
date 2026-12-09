@@ -1000,6 +1000,14 @@
       "minimumAssertions": 10
     },
     {
+      "file": "test-note-annotations.js",
+      "kind": "journey",
+      "features": ["records"],
+      "requires": ["test-workbench-fixture.js"],
+      "requiresVisible": true,
+      "minimumAssertions": 20
+    },
+    {
       "file": "test-record-privacy-studio.js",
       "kind": "journey",
       "features": ["records", "layout", "settings"],

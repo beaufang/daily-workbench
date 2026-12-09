@@ -1,4 +1,4 @@
-import { Plugin, PluginSettingTab, Notice, TFile, TFolder, getLanguage, moment, parseYaml, stringifyYaml, type App } from 'obsidian';
+import { MarkdownView, Plugin, PluginSettingTab, Notice, TFile, TFolder, getLanguage, moment, parseYaml, stringifyYaml, type App, type Editor } from 'obsidian';
 import { HomeDataService } from './data-service';
 import { normalizePath } from './source';
 import { applyViewState, defaultSettings, legacyViewSnapshot, normalizeHistory, restoreSettings, sharedSettingsSnapshot, viewStateSnapshot, type HomeSettings, type LegacyViewSnapshot, type OpenHistory, type Target, type WorkbenchTheme } from './settings';
@@ -26,6 +26,9 @@ import { RecordDrag } from './view/record-drag';
 import { recordEditState } from './record-edit-state';
 import { WorkbenchAgentGateway, type WorkbenchAgentApi } from './agent-gateway';
 import { DEFAULT_GOAL_FOLDER, LongTermGoals } from './workbench/long-term-goals';
+import { NoteAnnotationManager } from './note-annotation-overlay';
+import { extractReadingSelectionContext, extractSelectionContext, type NoteAnnotation, type PendingNoteQuote } from './note-annotations';
+import { NoteAnnotateModal, type NoteAnnotateResult } from './view/modals/note-annotate';
 
 const FOLLOW_OBSIDIAN_THEME='wb-follow-obsidian';
 
@@ -34,6 +37,7 @@ export default class HomePlugin extends Plugin implements FeatureHost {
  workbench!:WorkbenchService;capture!:CaptureService;records!:RecordService;distill!:DistillService;
  goals!:LongTermGoals;
  agentApi!:WorkbenchAgentApi;
+ noteAnnotations!:NoteAnnotationManager;
  actions=new Map<string,{label:string;action:()=>unknown}>();
  private dailyAction?:(date?:string)=>Promise<void>;
  private settingsWriteTail:Promise<void>=Promise.resolve();
@@ -113,6 +117,16 @@ export default class HomePlugin extends Plugin implements FeatureHost {
   this.registerView(RECORD_SIDEBAR_VIEW,leaf=>new RecordSidebarView(leaf,this));
   this.registerView(RECORD_EDITOR_VIEW,leaf=>new RecordEditorView(leaf,this));
   this.registerView(RECORD_STUDIO_VIEW,leaf=>new RecordStudioView(leaf,this));this.recordDrag=new RecordDrag(this);
+  this.noteAnnotations=new NoteAnnotationManager(this);
+  this.registerEditorExtension(this.noteAnnotations.editorExtension());
+  this.registerMarkdownPostProcessor((el,ctx)=>this.noteAnnotations.decorateReadingView(el,ctx));
+  this.registerEvent(this.app.workspace.on('editor-menu',(menu,editor,info)=>{
+   const file=info.file;
+   if(!file||!/\.md$/i.test(file.path)||!this.data.allowed(file.path)||this.workbench.isDaily(file.path))return;
+   if(!editor.somethingSelected())return;
+   menu.addItem(item=>item.setTitle('批注到工作台').setIcon('message-square').onClick(()=>void this.annotateFromEditor(editor,file)));
+  }));
+  this.addCommand({id:'annotate-selection',name:this.t('noteAnnotateCommand'),callback:()=>void this.pickActiveNoteSelection()});
   this.addCommand({id:'long-term-goals',name:'打开长期目标',callback:()=>void this.openLongTermGoals()});
   this.addCommand({id:'open-record-sidebar',name:'在右侧边栏打开记录框',callback:()=>void this.openRecordSidebar()});
   this.addCommand({id:'open-record-studio',name:this.t('recordStudioOpen'),callback:()=>void this.openRecordStudio()});
@@ -249,7 +263,7 @@ export default class HomePlugin extends Plugin implements FeatureHost {
  }
  setTheme(theme:WorkbenchTheme){return this.persistSettings(false,{theme});}
  async save(){const policyChanged=this.data.updateSettings(this.settings);const nextIndex=this.currentIndexFingerprint();const indexChanged=nextIndex!==this.indexFingerprint;if(policyChanged||indexChanged){this.indexFingerprint=nextIndex;this.workbench.resetIndex();this.records.resetIndex();}await this.persistSettings();void this.persistHistory();this.refresh();}
- onunload(){this.recordDrag?.end();this.app.workspace.detachLeavesOfType(RECORD_SIDEBAR_VIEW);this.app.workspace.detachLeavesOfType(RECORD_EDITOR_VIEW);}
+ onunload(){this.recordDrag?.end();this.noteAnnotations?.dispose();this.app.workspace.detachLeavesOfType(RECORD_SIDEBAR_VIEW);this.app.workspace.detachLeavesOfType(RECORD_EDITOR_VIEW);}
  async savePrefs(){
   const snapshot=viewStateSnapshot(this.settings);
   const write=this.viewWriteTail.catch(()=>{}).then(async()=>{
@@ -266,6 +280,130 @@ export default class HomePlugin extends Plugin implements FeatureHost {
  refresh(path?:string){
   for(const leaf of this.app.workspace.getLeavesOfType(HOME_VIEW)){if(leaf.view instanceof HomeView&&(path===undefined||leaf.view.affects(path)))void leaf.view.render();}
   for(const leaf of this.app.workspace.getLeavesOfType(RECORD_SIDEBAR_VIEW)){if(leaf.view instanceof RecordSidebarView)leaf.view.refreshHistory(path);}
+  this.noteAnnotations?.invalidate(path);
+ }
+ refreshNoteAnnotations(path?:string){
+  this.noteAnnotations?.refreshDisplay();
+  if(path)this.noteAnnotations?.invalidate(path);
+ }
+ async jumpToNoteAnnotation(annotation:NoteAnnotation){
+  await this.noteAnnotations.jumpToAnnotation(annotation);
+ }
+ async revealAnnotationInSidebar(_notePath:string,recordId:string){
+  await this.openRecordSidebar();
+  const leaf=this.app.workspace.getLeavesOfType(RECORD_SIDEBAR_VIEW)[0];
+  if(!leaf)return;
+  await leaf.loadIfDeferred();
+  if(leaf.view instanceof RecordSidebarView){
+   await leaf.view.focusAnnotationCard(recordId);
+  }
+ }
+ async pickActiveNoteSelection(){
+  const pending=await this.captureSelectionFromActiveView();
+  if(!pending)return;
+  await this.annotateNoteSelection(pending);
+ }
+ private async annotateFromEditor(editor:Editor,file:TFile){
+  if(!this.data.allowed(file.path)||this.workbench.isDaily(file.path)){new Notice(this.t('noteAnnotateNoFile'));return;}
+  if(!editor.somethingSelected()){new Notice(this.t('noteAnnotateNoSelection'));return;}
+  const from=editor.posToOffset(editor.getCursor('from'));
+  const to=editor.posToOffset(editor.getCursor('to'));
+  const extracted=extractSelectionContext(editor.getValue(),Math.min(from,to),Math.max(from,to));
+  if(!extracted){new Notice(this.t('noteAnnotateNoSelection'));return;}
+  await this.annotateNoteSelection({
+   notePath:file.path,
+   noteName:file.basename,
+   ...(extracted.heading?{heading:extracted.heading}:{}),
+   quote:extracted.quote,
+   ...(extracted.quoteMeta?{quoteMeta:extracted.quoteMeta}:{}),
+   from:Math.min(from,to),
+   to:Math.max(from,to),
+  });
+ }
+ private async captureSelectionFromActiveView():Promise<PendingNoteQuote|null>{
+  let view=this.app.workspace.getActiveViewOfType(MarkdownView);
+  if(!view){
+   const active=this.app.workspace.getActiveFile();
+   if(active){
+    const leaf=this.app.workspace.getLeavesOfType('markdown').find(item=>item.view instanceof MarkdownView&&item.view.file?.path===active.path);
+    if(leaf?.view instanceof MarkdownView)view=leaf.view;
+   }
+  }
+  const file=view?.file;
+  if(!view||!file||!/\.md$/i.test(file.path)||!this.data.allowed(file.path)||this.workbench.isDaily(file.path)){
+   new Notice(this.t('noteAnnotateNoFile'));
+   return null;
+  }
+  if(view.getMode()==='source'){
+   const editor=view.editor;
+   if(!editor.somethingSelected()){new Notice(this.t('noteAnnotateNoSelection'));return null;}
+   const from=editor.posToOffset(editor.getCursor('from'));
+   const to=editor.posToOffset(editor.getCursor('to'));
+   const extracted=extractSelectionContext(editor.getValue(),Math.min(from,to),Math.max(from,to));
+   if(!extracted){new Notice(this.t('noteAnnotateNoSelection'));return null;}
+   return {
+    notePath:file.path,
+    noteName:file.basename,
+    ...(extracted.heading?{heading:extracted.heading}:{}),
+    quote:extracted.quote,
+    ...(extracted.quoteMeta?{quoteMeta:extracted.quoteMeta}:{}),
+    from:Math.min(from,to),
+    to:Math.max(from,to),
+   };
+  }
+  const doc=view.containerEl.ownerDocument;
+  const sel=doc.getSelection();
+  const selectedText=sel?.toString().trim()??'';
+  if(!selectedText){new Notice(this.t('noteAnnotateNoSelection'));return null;}
+  const previewEl=view.previewMode?.containerEl??view.contentEl;
+  const headingHint=this.readingSelectionHeading(sel,previewEl);
+  let source='';
+  try{source=await this.data.read(file.path);}
+  catch{new Notice('无法读取当前笔记内容');return null;}
+  const extracted=extractReadingSelectionContext(source,selectedText,headingHint);
+  if(!extracted){new Notice(this.t('noteAnnotateNoSelection'));return null;}
+  return {
+   notePath:file.path,
+   noteName:file.basename,
+   ...(extracted.heading?{heading:extracted.heading}:{}),
+   quote:extracted.quote,
+   ...(extracted.quoteMeta?{quoteMeta:extracted.quoteMeta}:{}),
+   ...(extracted.from!==undefined?{from:extracted.from}:{}),
+   ...(extracted.to!==undefined?{to:extracted.to}:{}),
+  };
+ }
+ private readingSelectionHeading(sel:Selection|null,container:HTMLElement):string|undefined {
+  if(!sel?.anchorNode||!container.contains(sel.anchorNode))return undefined;
+  let lastHeading:string|undefined;
+  for(const el of Array.from(container.querySelectorAll<HTMLElement>('h1,h2,h3,h4,h5,h6'))){
+   const pos=el.compareDocumentPosition(sel.anchorNode);
+   if(pos&Node.DOCUMENT_POSITION_FOLLOWING){
+    const text=el.textContent?.replace(/^#+\s*/,'').trim();
+    if(text)lastHeading=text;
+   }
+  }
+  return lastHeading;
+ }
+ async annotateNoteSelection(pending:PendingNoteQuote,options?:{preferModal?:boolean;fromHighlight?:boolean;onSaved?:(result:NoteAnnotateResult)=>void}){
+  if(!options?.preferModal){
+   const sidebarLeaf=this.app.workspace.getLeavesOfType(RECORD_SIDEBAR_VIEW).find(leaf=>{
+    if(!(leaf.view instanceof RecordSidebarView))return false;
+    const root=leaf.getRoot();
+    if(root===this.app.workspace.rightSplit&&this.app.workspace.rightSplit.collapsed)return false;
+    if(root===this.app.workspace.leftSplit&&this.app.workspace.leftSplit.collapsed)return false;
+    return true;
+   });
+   if(sidebarLeaf&&sidebarLeaf.view instanceof RecordSidebarView){
+    await this.app.workspace.revealLeaf(sidebarLeaf);
+    await sidebarLeaf.view.stageQuote(pending);
+    return;
+   }
+  }
+  new NoteAnnotateModal(this,pending,result=>{
+   this.refresh();
+   new Notice(this.t('noteAnnotateSaved'));
+   options?.onSaved?.(result);
+  },{fromHighlight:options?.fromHighlight}).open();
  }
  registerAction(id:string,label:string,action:()=>unknown){this.actions.set(id,{label,action});}
  registerCommand(id:string,name:string,callback:()=>unknown){this.addCommand({id,name,callback:()=>void callback()});}

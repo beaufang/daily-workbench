@@ -1,0 +1,712 @@
+import { StateEffect, StateField, type Extension } from '@codemirror/state';
+import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from '@codemirror/view';
+import { MarkdownView, Notice, TFile, editorInfoField, setIcon, setTooltip, type MarkdownPostProcessorContext } from 'obsidian';
+import type HomePlugin from './main';
+import {
+ locateAnnotationInNote,
+ locateAnnotationInPrepared,
+ normalizeQueryText,
+ parseNoteAnnotation,
+ prepareNoteSource,
+ type LocatedAnnotation,
+ type NoteAnnotation,
+} from './note-annotations';
+import type { RecordEntry } from './record-service';
+import { button, errorText, node } from './view/dom';
+import { RecordEditModal } from './view/modals/record-edit';
+
+const PULSE_MS=1600;
+const HOVER_SHOW_MS=300;
+const HOVER_HIDE_MS=180;
+const EDIT_DEBOUNCE_MS=220;
+
+export const noteRecordId=(row:Pick<RecordEntry,'path'|'line'>)=>row.path+'#'+row.line;
+
+const setAnnotationsEffect=StateEffect.define<LocatedAnnotation[]>();
+const flashAnnotationEffect=StateEffect.define<{from:number;to:number}|null>();
+
+class AnnotationBadgeWidget extends WidgetType {
+ constructor(readonly ids:readonly string[],readonly count:number){super();}
+ eq(other:AnnotationBadgeWidget):boolean {
+  return this.count===other.count&&this.ids.length===other.ids.length&&this.ids.every((id,i)=>id===other.ids[i]);
+ }
+ toDOM():HTMLElement {
+  const btn=document.createElement('button');
+  btn.type='button';
+  btn.className='wb-note-ann-badge';
+  btn.dataset.wbAnnIds=this.ids.join('\n');
+  btn.tabIndex=-1;
+  btn.setAttribute('aria-label',this.count>1?'查看 '+this.count+' 条工作台批注':'查看工作台批注');
+  const glyph=document.createElement('span');
+  glyph.className='wb-note-ann-badge-icon';
+  glyph.setAttribute('aria-hidden','true');
+  setIcon(glyph,'message-square');
+  btn.append(glyph);
+  if(this.count>1){
+   const num=document.createElement('span');
+   num.className='wb-note-ann-badge-count';
+   num.textContent=String(this.count);
+   btn.append(num);
+  }
+  return btn;
+ }
+ ignoreEvent(event:Event):boolean {
+  return event.type==='mousedown'||event.type==='pointerdown'||event.type==='click';
+ }
+}
+
+function buildAnnotationDecorations(items:readonly LocatedAnnotation[],flash:{from:number;to:number}|null,docLength:number):DecorationSet {
+ const ranges:ReturnType<Decoration['range']>[]=[];
+ const endClusters=new Map<number,string[]>();
+ for(const item of items){
+  if(item.from===undefined||item.to===undefined)continue;
+  const from=Math.max(0,Math.min(item.from,docLength));
+  const to=Math.max(from,Math.min(item.to,docLength));
+  if(from>=to)continue;
+  const id=noteRecordId(item.annotation.row);
+  const cls='wb-note-ann-mark'+(item.confidence==='fuzzy'?' is-fuzzy':'');
+  ranges.push(Decoration.mark({class:cls,attributes:{'data-wb-ann-id':id}}).range(from,to));
+  let bucket:string[]|undefined;
+  for(const [pos,existing] of endClusters){
+   if(Math.abs(pos-to)<=2){bucket=existing;if(to>pos){endClusters.delete(pos);endClusters.set(to,bucket);}break;}
+  }
+  if(!bucket){bucket=[];endClusters.set(to,bucket);}
+  if(!bucket.includes(id))bucket.push(id);
+ }
+ for(const [pos,ids] of endClusters){
+  ranges.push(Decoration.widget({widget:new AnnotationBadgeWidget(ids,ids.length),side:1}).range(pos));
+ }
+ if(flash&&flash.from<flash.to){
+  const from=Math.max(0,Math.min(flash.from,docLength));
+  const to=Math.max(from,Math.min(flash.to,docLength));
+  if(from<to)ranges.push(Decoration.mark({class:'wb-note-ann-pulse'}).range(from,to));
+ }
+ return Decoration.set(ranges,true);
+}
+
+interface AnnotationStateValue {
+ items:LocatedAnnotation[];
+ flash:{from:number;to:number}|null;
+ deco:DecorationSet;
+}
+
+const annotationStateField=StateField.define<AnnotationStateValue>({
+ create(){return {items:[],flash:null,deco:Decoration.none};},
+ update(value,tr){
+  let items=value.items;
+  let flash=value.flash;
+  let changed=false;
+  if(tr.docChanged){
+   items=items.map(item=>item.from===undefined||item.to===undefined?item:{
+    ...item,
+    from:tr.changes.mapPos(item.from,1),
+    to:tr.changes.mapPos(item.to,-1),
+   });
+   if(flash){
+    const nextFrom=tr.changes.mapPos(flash.from,1);
+    const nextTo=tr.changes.mapPos(flash.to,-1);
+    flash=nextFrom<nextTo?{from:nextFrom,to:nextTo}:null;
+   }
+   changed=true;
+  }
+  for(const effect of tr.effects){
+   if(effect.is(setAnnotationsEffect)){items=effect.value;changed=true;}
+   else if(effect.is(flashAnnotationEffect)){flash=effect.value;changed=true;}
+  }
+  if(!changed)return value;
+  return {items,flash,deco:buildAnnotationDecorations(items,flash,tr.state.doc.length)};
+ },
+ provide:field=>EditorView.decorations.from(field,value=>value.deco),
+});
+
+class NoteAnnotationPopover {
+ private card?:HTMLElement;
+ private showTimer?:number;
+ private hideTimer?:number;
+ private readonly teardown:(()=>void)[]=[];
+ constructor(private readonly plugin:HomePlugin,private readonly manager:NoteAnnotationManager){
+  const onDown=(event:MouseEvent)=>{
+   if(!this.visible())return;
+   const target=event.target;
+   if(target instanceof Node&&(this.card?.contains(target)||(target as HTMLElement).closest?.('.wb-note-ann-mark,.wb-note-ann-badge')))return;
+   this.close();
+  };
+  const onKey=(event:KeyboardEvent)=>{if(event.key==='Escape'&&!event.isComposing)this.close();};
+  const onScroll=(event:Event)=>{
+   const target=event.target;
+   if(target instanceof Node&&this.card?.contains(target))return;
+   this.close();
+  };
+  document.addEventListener('mousedown',onDown,true);
+  document.addEventListener('keydown',onKey,true);
+  document.addEventListener('scroll',onScroll,true);
+  window.addEventListener('resize',onScroll);
+  this.teardown.push(()=>{
+   document.removeEventListener('mousedown',onDown,true);
+   document.removeEventListener('keydown',onKey,true);
+   document.removeEventListener('scroll',onScroll,true);
+   window.removeEventListener('resize',onScroll);
+  });
+ }
+ visible(){return !!this.card&&this.card.classList.contains('is-open');}
+ scheduleShow(anchor:HTMLElement,notePath:string,ids:string[]){
+  this.cancelHide();
+  this.cancelShow();
+  if(!ids.length)return;
+  this.showTimer=window.setTimeout(()=>{
+   if(!anchor.isConnected)return;
+   this.show(anchor,notePath,ids);
+  },HOVER_SHOW_MS);
+ }
+ scheduleHide(){
+  this.cancelShow();
+  this.cancelHide();
+  this.hideTimer=window.setTimeout(()=>this.close(),HOVER_HIDE_MS);
+ }
+ cancelShow(){if(this.showTimer!==undefined){window.clearTimeout(this.showTimer);this.showTimer=undefined;}}
+ cancelHide(){if(this.hideTimer!==undefined){window.clearTimeout(this.hideTimer);this.hideTimer=undefined;}}
+ close(){
+  this.cancelShow();
+  this.cancelHide();
+  if(this.card)this.card.classList.remove('is-open');
+ }
+ private show(anchor:HTMLElement,notePath:string,ids:string[]){
+  if(!this.plugin.data.allowed(notePath))return;
+  const list=this.manager.forNote(notePath);
+  const matched=ids.map(id=>list.find(item=>noteRecordId(item.row)===id)).filter((x):x is NoteAnnotation=>!!x);
+  if(!matched.length)return;
+  if(!this.card)this.build(anchor.ownerDocument);
+  const card=this.card!;
+  card.classList.toggle('is-record-privacy',this.plugin.recordPrivacy);
+  card.replaceChildren();
+  const title=node('div',card,'wb-hover-card-name','工作台批注'+(matched.length>1?'（'+matched.length+'）':''));
+  title.setAttribute('aria-hidden','true');
+  const itemsHost=node('div',card,'wb-ann-popover-list');
+  for(const ann of matched){
+   const item=node('div',itemsHost,'wb-ann-popover-item');
+   const meta=node('div',item,'wb-ann-popover-meta');
+   node('span',meta,'wb-ann-popover-time',ann.row.date+' '+ann.row.time.slice(0,5));
+   if(ann.heading)node('span',meta,'wb-chip',ann.heading);
+   node('div',item,'wb-ann-popover-comment',ann.comment);
+   const actions=node('div',item,'wb-ann-popover-actions');
+   button(actions,'侧栏查看',()=>{
+    this.close();
+    void this.plugin.revealAnnotationInSidebar(ann.notePath,noteRecordId(ann.row));
+   },'wb-text-button');
+   button(actions,'编辑',()=>{
+    this.close();
+    new RecordEditModal(this.plugin,ann.row,()=>this.plugin.refresh(ann.row.path)).open();
+   },'wb-text-button');
+   button(actions,'原日记',()=>{
+    this.close();
+    void this.plugin.openTarget({kind:'note',path:ann.row.path,line:ann.row.line}).catch(error=>new Notice(errorText(error)));
+   },'wb-text-button');
+  }
+  if(!card.isConnected)anchor.ownerDocument.body.append(card);
+  card.classList.remove('is-open');
+  const margin=8,gap=6;
+  const rect=anchor.getBoundingClientRect();
+  const width=card.offsetWidth,height=card.offsetHeight;
+  const left=Math.min(Math.max(margin,rect.left),Math.max(margin,window.innerWidth-width-margin));
+  let top=rect.bottom+gap;
+  if(top+height>window.innerHeight-margin)top=rect.top-height-gap;
+  if(top<margin)top=Math.max(margin,window.innerHeight-height-margin);
+  card.style.left=Math.round(left)+'px';
+  card.style.top=Math.round(top)+'px';
+  card.classList.add('is-open');
+ }
+ private build(doc:Document){
+  const card=doc.createElement('div');
+  card.className='wb-hover-card wb-ann-popover';
+  card.setAttribute('role','dialog');
+  card.setAttribute('aria-label','工作台批注预览');
+  card.addEventListener('mouseenter',()=>this.cancelHide());
+  card.addEventListener('mouseleave',()=>this.scheduleHide());
+  this.card=card;
+ }
+ dispose(){
+  this.teardown.forEach(fn=>fn());
+  this.teardown.length=0;
+  this.close();
+  this.card?.remove();
+  this.card=undefined;
+ }
+}
+
+interface EditorHostHandle {
+ path():string|undefined;
+ refresh():void;
+ flash(from:number,to:number):void;
+}
+
+export class NoteAnnotationManager {
+ private byNote=new Map<string,NoteAnnotation[]>();
+ private loaded=false;
+ private loading?:Promise<void>;
+ private dirty=true;
+ private revision=0;
+ private readonly editors=new Set<EditorHostHandle>();
+ private readonly readingContexts=new Set<{el:HTMLElement;path:string}>();
+ private readonly popover:NoteAnnotationPopover;
+ private disposed=false;
+
+ constructor(readonly plugin:HomePlugin){
+  this.popover=new NoteAnnotationPopover(plugin,this);
+ }
+
+ hasSnapshot():boolean {return this.loaded;}
+
+ forNote(path:string):NoteAnnotation[] {
+  if(!this.plugin.data.allowed(path)||this.plugin.workbench.isDaily(path))return [];
+  return this.byNote.get(path)??[];
+ }
+
+ locateForNote(path:string,sourceText:string):LocatedAnnotation[] {
+  const list=this.forNote(path);
+  if(!list.length)return [];
+  const prepared=prepareNoteSource(sourceText);
+  return list.map(ann=>locateAnnotationInPrepared(prepared,ann));
+ }
+
+ async ensureLoaded():Promise<void> {
+  if(this.disposed)return;
+  if(this.loaded&&!this.dirty)return;
+  if(this.loading)return this.loading;
+  this.loading=(async()=>{
+   try{
+    while(!this.disposed&&(!this.loaded||this.dirty)){
+     this.dirty=false;
+     await this.plugin.data.ensureLinkCandidates().catch(()=>undefined);
+     const snapshot=await this.plugin.records.snapshot();
+     if(this.disposed)return;
+     const next=new Map<string,NoteAnnotation[]>();
+     const isDaily=(path:string)=>this.plugin.workbench.isDaily(path);
+     for(const row of snapshot.items){
+      const ann=parseNoteAnnotation(row,this.plugin.data,isDaily);
+      if(!ann)continue;
+      const bucket=next.get(ann.notePath);
+      if(bucket)bucket.push(ann);
+      else next.set(ann.notePath,[ann]);
+     }
+     this.byNote=next;
+     this.loaded=true;
+    }
+   }catch{}finally{
+    this.loading=undefined;
+   }
+  })();
+  return this.loading;
+ }
+
+ invalidate(path?:string){
+  if(this.disposed)return;
+  this.revision++;
+  this.dirty=true;
+  const target=path&&!this.plugin.workbench.isDaily(path)?path:undefined;
+  void this.ensureLoaded().then(()=>{
+   if(this.disposed)return;
+   for(const editor of this.editors)editor.refresh();
+   this.refreshReadingViews(target);
+  });
+ }
+
+ refreshDisplay(){
+  if(this.disposed)return;
+  for(const editor of this.editors)editor.refresh();
+  this.refreshReadingViews();
+ }
+
+ editorExtension():Extension {
+  const manager=this;
+  const plugin=this.plugin;
+  const viewPlugin=ViewPlugin.fromClass(class {
+   private timer?:number;
+   private flashTimer?:number;
+   private destroyed=false;
+   private lastRev=-1;
+   private lastEnabled=plugin.settings.noteAnnotationDecorations;
+   private readonly handle:EditorHostHandle;
+   private readonly onMouseOver=(event:MouseEvent)=>this.hover(event);
+   private readonly onMouseOut=(event:MouseEvent)=>this.leave(event);
+   private readonly onClick=(event:MouseEvent)=>this.clicked(event);
+
+   constructor(readonly view:EditorView){
+    this.handle={
+     path:()=>this.currentPath(),
+     refresh:()=>this.schedule(0),
+     flash:(from,to)=>this.triggerFlash(from,to),
+    };
+    manager.editors.add(this.handle);
+    view.dom.addEventListener('mouseover',this.onMouseOver);
+    view.dom.addEventListener('mouseout',this.onMouseOut);
+    view.dom.addEventListener('click',this.onClick,true);
+    if(!manager.hasSnapshot())void manager.ensureLoaded().then(()=>{if(!this.destroyed)this.schedule(0);});
+    this.schedule(0);
+   }
+
+   private currentPath():string|undefined {
+    return this.view.state.field(editorInfoField,false)?.file?.path;
+   }
+
+   update(update:ViewUpdate){
+    const enabled=plugin.settings.noteAnnotationDecorations;
+    if(update.docChanged||manager.revision!==this.lastRev||enabled!==this.lastEnabled){
+     this.lastEnabled=enabled;
+     this.schedule(update.docChanged?EDIT_DEBOUNCE_MS:0);
+    }
+   }
+
+   private schedule(delay:number){
+    window.clearTimeout(this.timer);
+    this.timer=window.setTimeout(()=>this.recompute(),delay);
+   }
+
+   private recompute(){
+    if(this.destroyed)return;
+    this.lastRev=manager.revision;
+    const path=this.currentPath();
+    const enabled=plugin.settings.noteAnnotationDecorations;
+    const next:LocatedAnnotation[]=enabled&&path?manager.locateForNote(path,this.view.state.doc.toString()):[];
+    this.view.dispatch({effects:setAnnotationsEffect.of(next)});
+   }
+
+   private triggerFlash(from:number,to:number){
+    if(this.destroyed)return;
+    window.clearTimeout(this.flashTimer);
+    const len=this.view.state.doc.length;
+    const safeFrom=Math.max(0,Math.min(from,len));
+    const safeTo=Math.max(safeFrom,Math.min(to,len));
+    if(safeFrom>=safeTo)return;
+    this.view.dispatch({
+     effects:[flashAnnotationEffect.of({from:safeFrom,to:safeTo}),EditorView.scrollIntoView(safeFrom,{y:'center'})],
+    });
+    this.flashTimer=window.setTimeout(()=>{
+     if(!this.destroyed)this.view.dispatch({effects:flashAnnotationEffect.of(null)});
+    },PULSE_MS);
+   }
+
+   private hover(event:MouseEvent){
+    const target=event.target as HTMLElement|null;
+    const badge=target?.closest<HTMLElement>('.wb-note-ann-badge');
+    const mark=target?.closest<HTMLElement>('.wb-note-ann-mark');
+    const path=this.currentPath();
+    if(!path)return;
+    if(badge){
+     const ids=(badge.dataset.wbAnnIds||'').split('\n').filter(Boolean);
+     manager.popover.scheduleShow(badge,path,ids);
+     return;
+    }
+    if(mark){
+     const id=mark.dataset.wbAnnId;
+     if(id)manager.popover.scheduleShow(mark,path,[id]);
+    }
+   }
+
+   private leave(event:MouseEvent){
+    const target=event.target as HTMLElement|null;
+    if(!target?.closest('.wb-note-ann-badge,.wb-note-ann-mark'))return;
+    const related=event.relatedTarget as HTMLElement|null;
+    if(related?.closest?.('.wb-note-ann-badge,.wb-note-ann-mark,.wb-ann-popover'))return;
+    manager.popover.scheduleHide();
+   }
+
+   private clicked(event:MouseEvent){
+    const target=event.target as HTMLElement|null;
+    const path=this.currentPath();
+    if(!path||!target)return;
+    const badge=target.closest<HTMLElement>('.wb-note-ann-badge');
+    if(badge){
+     event.preventDefault();
+     event.stopPropagation();
+     const id=(badge.dataset.wbAnnIds||'').split('\n').filter(Boolean)[0];
+     if(id){
+      manager.popover.close();
+      void plugin.revealAnnotationInSidebar(path,id);
+     }
+     return;
+    }
+    const mark=target.closest<HTMLElement>('.wb-note-ann-mark');
+    if(mark&&event.altKey){
+     event.preventDefault();
+     event.stopPropagation();
+     const id=mark.dataset.wbAnnId;
+     if(id){
+      manager.popover.close();
+      void plugin.revealAnnotationInSidebar(path,id);
+     }
+    }
+   }
+
+   destroy(){
+    this.destroyed=true;
+    window.clearTimeout(this.timer);
+    window.clearTimeout(this.flashTimer);
+    manager.editors.delete(this.handle);
+    this.view.dom.removeEventListener('mouseover',this.onMouseOver);
+    this.view.dom.removeEventListener('mouseout',this.onMouseOut);
+    this.view.dom.removeEventListener('click',this.onClick,true);
+   }
+  });
+  return [annotationStateField,viewPlugin];
+ }
+
+ decorateReadingView(el:HTMLElement,ctx:MarkdownPostProcessorContext){
+  if(this.disposed)return;
+  const path=ctx.sourcePath;
+  if(!path||!this.plugin.data.allowed(path)||this.plugin.workbench.isDaily(path))return;
+  this.trackReadingContext(el,path);
+  if(!this.loaded){
+   void this.ensureLoaded().then(()=>{
+    if(!this.disposed&&el.isConnected)this.applyReadingDecorations(el,path);
+   });
+   return;
+  }
+  this.applyReadingDecorations(el,path);
+ }
+
+ private trackReadingContext(el:HTMLElement,path:string){
+  if(this.readingContexts.size>120){
+   for(const entry of this.readingContexts){
+    if(!entry.el.isConnected)this.readingContexts.delete(entry);
+   }
+  }
+  for(const entry of this.readingContexts){
+   if(entry.el===el){entry.path=path;return;}
+  }
+  this.readingContexts.add({el,path});
+ }
+
+ refreshReadingViews(targetPath?:string){
+  for(const entry of this.readingContexts){
+   if(!entry.el.isConnected){this.readingContexts.delete(entry);continue;}
+   if(targetPath!==undefined&&entry.path!==targetPath)continue;
+   this.applyReadingDecorations(entry.el,entry.path);
+  }
+ }
+
+ private unwrapReadingMarks(el:HTMLElement){
+  for(const badge of Array.from(el.querySelectorAll('.wb-note-ann-badge')))badge.remove();
+  for(const mark of Array.from(el.querySelectorAll('.wb-note-ann-mark'))){
+   const parent=mark.parentNode;
+   if(!parent)continue;
+   while(mark.firstChild)parent.insertBefore(mark.firstChild,mark);
+   parent.removeChild(mark);
+   parent.normalize();
+  }
+ }
+
+ private applyReadingDecorations(el:HTMLElement,path:string){
+  this.unwrapReadingMarks(el);
+  if(!this.plugin.settings.noteAnnotationDecorations)return;
+  const annotations=this.forNote(path);
+  if(!annotations.length)return;
+
+  for(const ann of annotations){
+   const segments=this.collectNormalizedSegments(el);
+   if(!segments.text)return;
+   const queries=this.candidateReadingQueries(ann.quote,ann.quoteMeta?.end);
+   let match:{start:number;end:number}|undefined;
+   for(const query of queries){
+    const idx=segments.text.indexOf(query);
+    if(idx>=0){match={start:idx,end:idx+query.length};break;}
+   }
+   if(!match)continue;
+   const id=noteRecordId(ann.row);
+   const lastSpan=this.wrapSegmentRange(segments.spans,match.start,match.end,id,path);
+   if(lastSpan){
+    const nextEl=lastSpan.nextElementSibling as HTMLElement|null;
+    if(nextEl?.classList.contains('wb-note-ann-badge')){
+     const ids=(nextEl.dataset.wbAnnIds||'').split('\n').filter(Boolean);
+     if(!ids.includes(id))ids.push(id);
+     nextEl.dataset.wbAnnIds=ids.join('\n');
+     const countEl=nextEl.querySelector('.wb-note-ann-badge-count')??node('span',nextEl,'wb-note-ann-badge-count');
+     countEl.textContent=String(ids.length);
+     nextEl.setAttribute('aria-label','查看 '+ids.length+' 条工作台批注');
+    }else{
+     const badge=this.createReadingBadge(path,id,el.ownerDocument);
+     lastSpan.after(badge);
+    }
+   }
+  }
+ }
+
+ private candidateReadingQueries(quote:string,endTail?:string):string[] {
+  const clean=quote.endsWith('…')&&endTail?quote.slice(0,-1):quote;
+  const full=normalizeQueryText(clean);
+  const queries:string[]=[];
+  if(full)queries.push(full);
+  const parts=clean.split(/\n+/).map(p=>normalizeQueryText(p)).filter(p=>p.length>=8);
+  for(const part of parts)if(!queries.includes(part))queries.push(part);
+  return queries;
+ }
+
+ private createReadingBadge(path:string,id:string,doc:Document):HTMLButtonElement {
+  const badge=doc.createElement('button');
+  badge.type='button';
+  badge.className='wb-note-ann-badge';
+  badge.dataset.wbAnnIds=id;
+  badge.tabIndex=-1;
+  badge.setAttribute('aria-label','查看工作台批注');
+  const glyph=doc.createElement('span');
+  glyph.className='wb-note-ann-badge-icon';
+  glyph.setAttribute('aria-hidden','true');
+  setIcon(glyph,'message-square');
+  badge.append(glyph);
+  setTooltip(badge,'查看工作台批注');
+  badge.addEventListener('mouseenter',()=>{
+   const ids=(badge.dataset.wbAnnIds||'').split('\n').filter(Boolean);
+   this.popover.scheduleShow(badge,path,ids);
+  });
+  badge.addEventListener('mouseleave',()=>this.popover.scheduleHide());
+  badge.addEventListener('click',event=>{
+   event.preventDefault();
+   event.stopPropagation();
+   const firstId=(badge.dataset.wbAnnIds||'').split('\n').filter(Boolean)[0];
+   if(firstId){
+    this.popover.close();
+    void this.plugin.revealAnnotationInSidebar(path,firstId);
+   }
+  });
+  return badge;
+ }
+
+ private collectNormalizedSegments(root:HTMLElement):{text:string;spans:{node:Text;rawStart:number;rawEnd:number;normStart:number;normEnd:number}[]} {
+  const walker=root.ownerDocument.createTreeWalker(root,NodeFilter.SHOW_TEXT);
+  const chars:string[]=[];
+  const spans:{node:Text;rawStart:number;rawEnd:number;normStart:number;normEnd:number}[]=[];
+  let current:Text|null;
+  while((current=walker.nextNode() as Text|null)){
+   const parent=current.parentElement;
+   if(!parent||parent.closest('code,pre,script,style,.wb-note-ann-badge,.frontmatter'))continue;
+   const data=current.data;
+   if(!data)continue;
+   let i=0;
+   while(i<data.length){
+    if(/\s/.test(data[i])){
+     const rawStart=i;
+     while(i<data.length&&/\s/.test(data[i]))i++;
+     if(!chars.length||chars[chars.length-1]===' ')continue;
+     const normStart=chars.length;
+     chars.push(' ');
+     spans.push({node:current,rawStart,rawEnd:i,normStart,normEnd:normStart+1});
+    }else{
+     const rawStart=i;
+     const normStart=chars.length;
+     while(i<data.length&&!/\s/.test(data[i])){chars.push(data[i]);i++;}
+     spans.push({node:current,rawStart,rawEnd:i,normStart,normEnd:chars.length});
+    }
+   }
+  }
+  while(chars.length&&chars[chars.length-1]===' '){
+   chars.pop();
+   const last=spans.at(-1);
+   if(last&&last.normStart>=chars.length)spans.pop();
+  }
+  return {text:chars.join(''),spans};
+ }
+
+ private wrapSegmentRange(
+  spans:{node:Text;rawStart:number;rawEnd:number;normStart:number;normEnd:number}[],
+  start:number,
+  end:number,
+  id:string,
+  path:string
+ ):HTMLElement|null {
+  const overlapping=spans.filter(s=>s.normEnd>start&&s.normStart<end);
+  if(!overlapping.length)return null;
+  let lastWrapper:HTMLElement|null=null;
+  for(const seg of [...overlapping].reverse()){
+   const clipStart=Math.max(0,start-seg.normStart);
+   const clipEnd=Math.min(seg.normEnd-seg.normStart,end-seg.normStart);
+   const rawFrom=seg.rawStart+clipStart;
+   const rawTo=Math.min(seg.rawEnd,seg.rawStart+clipEnd);
+   if(rawFrom>=rawTo||!seg.node.parentNode)continue;
+   const target=rawFrom>0?seg.node.splitText(rawFrom):seg.node;
+   const len=rawTo-rawFrom;
+   if(len<target.data.length)target.splitText(len);
+   const wrap=target.ownerDocument.createElement('span');
+   wrap.className='wb-note-ann-mark';
+   wrap.dataset.wbAnnId=id;
+   wrap.addEventListener('mouseenter',()=>this.popover.scheduleShow(wrap,path,[id]));
+   wrap.addEventListener('mouseleave',()=>this.popover.scheduleHide());
+   wrap.addEventListener('click',event=>{
+    if(!event.altKey)return;
+    event.preventDefault();
+    event.stopPropagation();
+    this.popover.close();
+    void this.plugin.revealAnnotationInSidebar(path,id);
+   });
+   target.parentNode?.insertBefore(wrap,target);
+   wrap.append(target);
+   if(!lastWrapper)lastWrapper=wrap;
+  }
+  return lastWrapper;
+ }
+
+ async jumpToAnnotation(annotation:NoteAnnotation):Promise<void> {
+  if(!this.plugin.data.allowed(annotation.notePath)){new Notice('目标笔记不在允许范围内');return;}
+  let source='';
+  try{source=await this.plugin.data.read(annotation.notePath);}
+  catch{new Notice('无法读取目标笔记');return;}
+  const located=locateAnnotationInNote(source,annotation);
+  const file=this.plugin.app.vault.getAbstractFileByPath(annotation.notePath);
+  if(!(file instanceof TFile)){new Notice('目标笔记已不存在');return;}
+
+  const existingLeaf=this.plugin.app.workspace.getLeavesOfType('markdown').find(leaf=>leaf.view instanceof MarkdownView&&leaf.view.file?.path===file.path);
+  const leaf=existingLeaf??this.plugin.app.workspace.getLeaf(false);
+  if(located.line!==undefined)await leaf.openFile(file,{eState:{line:located.line}});
+  else await leaf.openFile(file);
+  await leaf.loadIfDeferred();
+  await this.plugin.app.workspace.revealLeaf(leaf);
+
+  if(located.confidence==='fuzzy')new Notice(this.plugin.t('noteAnnotateFuzzyJump'));
+  else if(located.confidence==='section')new Notice(this.plugin.t('noteAnnotateSectionJump'));
+  else if(located.confidence==='orphaned')new Notice(this.plugin.t('noteAnnotateOrphanJump'));
+
+  if(located.from===undefined||located.to===undefined)return;
+  const view=leaf.view;
+  if(!(view instanceof MarkdownView))return;
+
+  if(view.getMode()==='source'){
+   const cm=(view.editor as unknown as {cm?:EditorView}).cm;
+   if(cm){
+    const len=cm.state.doc.length;
+    const from=Math.max(0,Math.min(located.from,len));
+    const to=Math.max(from,Math.min(located.to,len));
+    if(from<to){
+     cm.dispatch({
+      effects:[flashAnnotationEffect.of({from,to}),EditorView.scrollIntoView(from,{y:'center'})],
+     });
+     window.setTimeout(()=>{
+      for(const host of this.editors){
+       if(host.path()===file.path){
+        try{cm.dispatch({effects:flashAnnotationEffect.of(null)});}catch{}
+       }
+      }
+     },PULSE_MS);
+     return;
+    }
+   }
+  }
+
+  const id=noteRecordId(annotation.row);
+  const container=view.previewMode?.containerEl??view.contentEl;
+  this.refreshReadingViews(file.path);
+  const marks=Array.from(container.querySelectorAll<HTMLElement>('.wb-note-ann-mark[data-wb-ann-id="'+CSS.escape(id)+'"]'));
+  if(marks.length){
+   marks[0].scrollIntoView({block:'center'});
+   for(const mark of marks)mark.classList.add('wb-note-ann-pulse');
+   window.setTimeout(()=>{
+    for(const mark of marks)if(mark.isConnected)mark.classList.remove('wb-note-ann-pulse');
+   },PULSE_MS);
+  }
+ }
+
+ dispose(){
+  this.disposed=true;
+  this.popover.dispose();
+  this.editors.clear();
+  this.readingContexts.clear();
+  this.byNote.clear();
+ }
+}
