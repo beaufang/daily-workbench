@@ -1133,14 +1133,15 @@ export class TasksPane {
       today:()=>calendarDate(localCalendar(this.plugin.workbench.capture.environment.now())),
       lists:this.goalsOpen?undefined:()=>this.quickListOptions(),
      });
+     this.taskRender?.register(()=>boardSuggest.dispose());
      attachTaskFormatKeys(this.plugin.app,input);
      attachLinkTitlePaste(input);
      input.addEventListener('input',()=>this.boardDrafts.set(draftKey,input.value));
      this.quickPreview(form,input,today,()=>this.quickValues(input.value,now,today,col.addDefaults));
      input.addEventListener('keydown',event=>{
       if(event.isComposing)return;
-      if(event.key==='Escape'){event.preventDefault();this.boardAddCol=undefined;void this.shell.render();}
-      else if(event.key==='Enter'){if(boardSuggest.justSelected())return;event.preventDefault();void this.submitBoardAdd(input,col,now,today,draftKey);}
+      if(event.key==='Escape'){event.preventDefault();boardSuggest.dismiss();this.boardAddCol=undefined;void this.shell.render();}
+      else if(event.key==='Enter'){if(boardSuggest.justSelected())return;boardSuggest.dismiss();event.preventDefault();void this.submitBoardAdd(input,col,now,today,draftKey);}
      });
      input.addEventListener('blur',()=>{if(!input.value.trim()){this.boardAddCol=undefined;void this.shell.render();}});
     }else{
@@ -1667,14 +1668,15 @@ export class TasksPane {
    now:()=>this.plugin.workbench.capture.environment.now(),
    today:()=>calendarDate(localCalendar(this.plugin.workbench.capture.environment.now())),
   });
+  this.taskRender?.register(()=>suggest.dispose());
   attachTaskFormatKeys(this.plugin.app,input);
   attachLinkTitlePaste(input);
   node('span',bar,'wb-step-kbd','Enter 添加 · Esc 收起');
   this.quickPreview(wrap,input,today,()=>this.quickValues(input.value,now,today,{list:row.list},undefined,false),undefined,row);
   input.addEventListener('keydown',event=>{
    if(event.isComposing)return;
-   if(event.key==='Enter'){if(suggest.justSelected())return;event.preventDefault();void this.submitStepAdd(row,input);}
-   else if(event.key==='Escape'){event.preventDefault();this.session.stepAdd=undefined;this.session.pendingFocus='step-add-entry-'+row.id;void this.shell.render();}
+   if(event.key==='Enter'){if(suggest.justSelected())return;suggest.dismiss();event.preventDefault();void this.submitStepAdd(row,input);}
+   else if(event.key==='Escape'){event.preventDefault();suggest.dismiss();this.session.stepAdd=undefined;this.session.pendingFocus='step-add-entry-'+row.id;void this.shell.render();}
   });
  }
  async submitStepAdd(row:WorkbenchRecord,input:HTMLInputElement){
@@ -1782,6 +1784,7 @@ export class TasksPane {
     refreshPreview();
    },
   });
+  this.taskRender?.register(()=>suggest.dispose());
   attachTaskFormatKeys(this.plugin.app,input);
   attachLinkTitlePaste(input);
   input.setAttribute('aria-label',target?'添加任务到「'+(this.activeGoal?.title??target)+'」：Enter 添加，Esc 离开':'请先设置日记来源');
@@ -1791,8 +1794,8 @@ export class TasksPane {
    if(event.key==='Backspace'&&!input.value&&this.quickDraft.parentId){
     event.preventDefault();this.quickDraft.parentId=undefined;syncParentChip();refreshPreview();return;
    }
-   if(event.key==='Enter'){if(suggest.justSelected())return;event.preventDefault();void this.submitQuickAdd(input,target,now,today);}
-   else if(event.key==='Escape'){event.preventDefault();input.blur();}
+   if(event.key==='Enter'){if(suggest.justSelected())return;suggest.dismiss();event.preventDefault();void this.submitQuickAdd(input,target,now,today);}
+   else if(event.key==='Escape'){event.preventDefault();suggest.dismiss();input.blur();}
   });
 
   const chips=node('div',wrap,'wb-quick-chips');

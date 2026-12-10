@@ -191,6 +191,7 @@ class QuickTaskSuggest extends AbstractInputSuggest<QuickTaskSuggestion> {
  private cleanups:(()=>void)[]=[];
  private completion?:{token:QuickTaskCompletion;text:string};
  private composing=false;
+ private disposed=false;
  private request=0;
  private selectedAt=0;
  justSelected(){return Date.now()-this.selectedAt<120;}
@@ -203,14 +204,14 @@ class QuickTaskSuggest extends AbstractInputSuggest<QuickTaskSuggestion> {
   listen(input,'mouseup',()=>this.dismiss());
   listen(input,'keydown',event=>{const key=(event as KeyboardEvent).key;if(['ArrowLeft','ArrowRight','Home','End'].includes(key))this.dismiss();});
   listen(document,'keydown',event=>{
-   if(!this.input.isConnected){this.teardown();return;}
+   if(this.disposed||!this.input.isConnected){this.dispose();return;}
    const keys=event as KeyboardEvent;
    if(keys.target!==this.input||keys.isComposing)return;
    if(keys.key==='Escape'&&this.completion){keys.preventDefault();keys.stopPropagation();this.dismiss();}
   },true);
  }
- private dismiss(){this.request++;this.completion=undefined;this.close();}
- private teardown(){for(const cleanup of this.cleanups.splice(0))cleanup();this.dismiss();}
+ dismiss(){this.request++;this.completion=undefined;this.close();}
+ dispose(){this.disposed=true;for(const cleanup of this.cleanups.splice(0))cleanup();this.dismiss();}
  private matchesQuery(query:string,fields:string[]){
   const needle=query.trim().toLocaleLowerCase();
   if(!needle)return true;
@@ -218,14 +219,21 @@ class QuickTaskSuggest extends AbstractInputSuggest<QuickTaskSuggestion> {
   const fuzzy=this.host.fuzzySearch(needle);
   return !!fuzzy&&fields.some(field=>!!fuzzy(field));
  }
+ private redundantExact(items:QuickTaskSuggestion[],query:string):boolean{
+  const needle=query.trim().toLocaleLowerCase();
+  if(!needle||items.length!==1)return false;
+  const only=items[0];
+  if(only.kind==='list'||only.kind==='priority'||only.kind==='at')return only.value.slice(1).toLocaleLowerCase()===needle;
+  return false;
+ }
  protected override async getSuggestions(_query:string):Promise<QuickTaskSuggestion[]>{
   const request=++this.request;const text=this.input.value;
   const token=quickTaskCompletion(text,this.input.selectionStart??-1,this.input.selectionEnd??-1);this.completion=undefined;
-  if(this.composing||!token||!this.input.isConnected)return [];
+  if(this.disposed||this.composing||!token||!this.input.isConnected||this.input.disabled||this.input.ownerDocument.activeElement!==this.input)return [];
   if(token.kind==='link'){
    try{
     const items=await linkCandidates(this.host,token.query,this.limit);
-    if(request!==this.request||this.composing||this.input.value!==text||!this.input.isConnected)return [];
+    if(this.disposed||request!==this.request||this.composing||this.input.value!==text||!this.input.isConnected||this.input.disabled)return [];
     if(items.length)this.completion={token,text};
     return items.map(link=>({kind:'link',link}));
    }catch{return [];}
@@ -236,6 +244,7 @@ class QuickTaskSuggest extends AbstractInputSuggest<QuickTaskSuggestion> {
     .filter(item=>this.matchesQuery(token.query,[item.name]))
     .slice(0,12)
     .map(item=>({kind:'list',label:item.name,value:'#'+item.name,detail:item.count!==undefined?item.count+' 项':'清单'}));
+   if(this.redundantExact(items,token.query))return [];
    if(items.length)this.completion={token,text};
    return items;
   }
@@ -243,6 +252,7 @@ class QuickTaskSuggest extends AbstractInputSuggest<QuickTaskSuggestion> {
    const items:QuickTaskSuggestion[]=PRIORITY_SUGGESTIONS
     .filter(item=>this.matchesQuery(token.query,[item.label,item.token,item.detail,...item.keywords]))
     .map(item=>({kind:'priority',label:item.label,value:item.token,detail:item.detail,priority:item.priority,icon:PRIORITY_ICONS[item.priority]}));
+   if(this.redundantExact(items,token.query))return [];
    if(items.length)this.completion={token,text};
    return items;
   }
@@ -255,6 +265,7 @@ class QuickTaskSuggest extends AbstractInputSuggest<QuickTaskSuggestion> {
      icon:item.kind==='date'?'calendar':item.kind==='recurrence'?'repeat':item.token==='@聚焦'?'star':item.token==='@置顶'?'pin':'play',
      tone:item.kind,
     }));
+   if(this.redundantExact(items,token.query))return [];
    if(items.length)this.completion={token,text};
    return items;
   }
