@@ -355,10 +355,13 @@ export class RecordSidebarView extends ItemView {
    icon(head,this.historyExpanded?'chevron-down':'chevron-right');
    node('span',head,'','此笔记的历史记录（'+related.length+'）');
    if(noteAnns.length){
-    const sortBtn=button(headRow,this.historySort==='document'?this.plugin.t('noteAnnotateSortDocument'):this.plugin.t('noteAnnotateSortRecent'),()=>{
+    const sortLabel=this.historySort==='document'?this.plugin.t('noteAnnotateSortDocument'):this.plugin.t('noteAnnotateSortRecent');
+    const sortBtn=button(headRow,'',()=>{
      this.historySort=this.historySort==='document'?'recent':'document';
      void this.paintHistory();
-    },'wb-text-button wb-sidebar-history-sort'+(this.historySort==='document'?' is-active':''));
+    },'wb-sidebar-history-sort'+(this.historySort==='document'?' is-active':''));
+    icon(sortBtn,'arrow-up-down');
+    node('span',sortBtn,'',sortLabel);
     sortBtn.setAttribute('aria-pressed',String(this.historySort==='document'));
     setTooltip(sortBtn,this.historySort==='document'?'当前按原文顺序排列，点击切换为时间倒序':'当前按时间倒序排列，点击切换为原文顺序');
    }
@@ -393,8 +396,11 @@ export class RecordSidebarView extends ItemView {
      const quoteBtn=button(card,'',()=>void this.plugin.jumpToNoteAnnotation(ann),'wb-sidebar-quote-ref');
      quoteBtn.setAttribute('aria-description','跳转到原文片段');
      node('span',quoteBtn,'wb-sidebar-quote-ref-text',recordExcerpt(ann.quote)||ann.quote);
-     if(ann.heading)node('span',quoteBtn,'wb-chip',ann.heading);
-     if(loc?.confidence==='orphaned')node('span',quoteBtn,'wb-hint','已变更');
+     if(ann.heading||loc?.confidence==='orphaned'){
+      const quoteMeta=node('span',quoteBtn,'wb-sidebar-quote-ref-meta');
+      if(ann.heading)node('span',quoteMeta,'wb-sidebar-quote-ref-sec',ann.heading);
+      if(loc?.confidence==='orphaned')node('span',quoteMeta,'wb-sidebar-quote-ref-warn','原文已变更');
+     }
      node('div',card,'wb-sidebar-history-text',recordExcerpt(this.plugin.data.sanitize(ann.comment,row.path).text)||ann.comment);
     }else{
      node('div',card,'wb-sidebar-history-text',recordExcerpt(this.plugin.data.sanitize(row.text,row.path).text));

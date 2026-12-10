@@ -1,6 +1,6 @@
 import { StateEffect, StateField, type Extension } from '@codemirror/state';
 import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from '@codemirror/view';
-import { MarkdownView, Notice, TFile, editorInfoField, setIcon, setTooltip, type MarkdownPostProcessorContext } from 'obsidian';
+import { Component, MarkdownRenderer, MarkdownView, Notice, TFile, editorInfoField, setIcon, setTooltip, type MarkdownPostProcessorContext } from 'obsidian';
 import type HomePlugin from './main';
 import {
  locateAnnotationInNote,
@@ -11,8 +11,10 @@ import {
  type LocatedAnnotation,
  type NoteAnnotation,
 } from './note-annotations';
+import { demoteEmbeds } from './record-render';
 import type { RecordEntry } from './record-service';
-import { button, errorText, node } from './view/dom';
+import { hardenRendered } from './render-safe';
+import { button, errorText, icon, node } from './view/dom';
 import { RecordEditModal } from './view/modals/record-edit';
 
 const PULSE_MS=1600;
@@ -123,6 +125,9 @@ class NoteAnnotationPopover {
  private card?:HTMLElement;
  private showTimer?:number;
  private hideTimer?:number;
+ private renderComponent?:Component;
+ private renderSeq=0;
+ private disposed=false;
  private readonly teardown:(()=>void)[]=[];
  constructor(private readonly plugin:HomePlugin,private readonly manager:NoteAnnotationManager){
   const onDown=(event:MouseEvent)=>{
@@ -155,7 +160,7 @@ class NoteAnnotationPopover {
   if(!ids.length)return;
   this.showTimer=window.setTimeout(()=>{
    if(!anchor.isConnected)return;
-   this.show(anchor,notePath,ids);
+   void this.show(anchor,notePath,ids);
   },HOVER_SHOW_MS);
  }
  scheduleHide(){
@@ -165,43 +170,83 @@ class NoteAnnotationPopover {
  }
  cancelShow(){if(this.showTimer!==undefined){window.clearTimeout(this.showTimer);this.showTimer=undefined;}}
  cancelHide(){if(this.hideTimer!==undefined){window.clearTimeout(this.hideTimer);this.hideTimer=undefined;}}
+ private resetRender(){
+  this.renderComponent?.unload();
+  this.renderComponent=undefined;
+ }
  close(){
   this.cancelShow();
   this.cancelHide();
+  this.renderSeq++;
+  this.resetRender();
   if(this.card)this.card.classList.remove('is-open');
  }
- private show(anchor:HTMLElement,notePath:string,ids:string[]){
-  if(!this.plugin.data.allowed(notePath))return;
+ private async show(anchor:HTMLElement,notePath:string,ids:string[]){
+  const seq=++this.renderSeq;
+  if(this.disposed||!this.plugin.data.allowed(notePath))return;
   const list=this.manager.forNote(notePath);
   const matched=ids.map(id=>list.find(item=>noteRecordId(item.row)===id)).filter((x):x is NoteAnnotation=>!!x);
   if(!matched.length)return;
   if(!this.card)this.build(anchor.ownerDocument);
   const card=this.card!;
   card.classList.toggle('is-record-privacy',this.plugin.recordPrivacy);
+  this.resetRender();
+  const component=new Component();
+  component.load();
+  this.renderComponent=component;
   card.replaceChildren();
-  const title=node('div',card,'wb-hover-card-name','工作台批注'+(matched.length>1?'（'+matched.length+'）':''));
-  title.setAttribute('aria-hidden','true');
+  if(matched.length>1){
+   const head=node('div',card,'wb-ann-popover-head');
+   icon(head,'message-square');
+   node('span',head,'','工作台批注 · '+matched.length+' 条');
+  }
   const itemsHost=node('div',card,'wb-ann-popover-list');
+  const addAction=(parent:HTMLElement,iconName:string,label:string,run:()=>void,primary=false)=>{
+   const btn=button(parent,'',run,'wb-ann-popover-act'+(primary?' is-primary':''));
+   icon(btn,iconName);
+   node('span',btn,'',label);
+   return btn;
+  };
   for(const ann of matched){
    const item=node('div',itemsHost,'wb-ann-popover-item');
    const meta=node('div',item,'wb-ann-popover-meta');
+   if(matched.length===1)icon(meta,'message-square');
    node('span',meta,'wb-ann-popover-time',ann.row.date+' '+ann.row.time.slice(0,5));
-   if(ann.heading)node('span',meta,'wb-chip',ann.heading);
-   node('div',item,'wb-ann-popover-comment',ann.comment);
+   if(ann.heading){
+    const sec=node('span',meta,'wb-ann-popover-heading',ann.heading);
+    setTooltip(sec,ann.heading);
+   }
+   const commentEl=node('div',item,'wb-ann-popover-comment');
+   try{
+    await MarkdownRenderer.render(this.plugin.app,demoteEmbeds(ann.comment),commentEl,ann.row.path,component);
+    if(this.disposed||this.renderSeq!==seq)return;
+    hardenRendered(commentEl,(raw,sourcePath)=>this.plugin.data.resolveLink(raw,sourcePath),ann.row.path,{
+     tags:true,
+     open:target=>{
+      this.close();
+      void this.plugin.openTarget(target).catch(error=>new Notice(errorText(error)));
+     },
+     tabbableLinks:false,
+    });
+   }catch{
+    if(this.disposed||this.renderSeq!==seq)return;
+    commentEl.textContent=ann.comment;
+   }
    const actions=node('div',item,'wb-ann-popover-actions');
-   button(actions,'侧栏查看',()=>{
+   addAction(actions,'panel-right','侧栏查看',()=>{
     this.close();
     void this.plugin.revealAnnotationInSidebar(ann.notePath,noteRecordId(ann.row));
-   },'wb-text-button');
-   button(actions,'编辑',()=>{
+   },true);
+   addAction(actions,'pencil','编辑',()=>{
     this.close();
     new RecordEditModal(this.plugin,ann.row,()=>this.plugin.refresh(ann.row.path)).open();
-   },'wb-text-button');
-   button(actions,'原日记',()=>{
+   });
+   addAction(actions,'book-open','原日记',()=>{
     this.close();
     void this.plugin.openTarget({kind:'note',path:ann.row.path,line:ann.row.line}).catch(error=>new Notice(errorText(error)));
-   },'wb-text-button');
+   });
   }
+  if(this.disposed||this.renderSeq!==seq||!anchor.isConnected)return;
   if(!card.isConnected)anchor.ownerDocument.body.append(card);
   card.classList.remove('is-open');
   const margin=8,gap=6;
@@ -225,6 +270,7 @@ class NoteAnnotationPopover {
   this.card=card;
  }
  dispose(){
+  this.disposed=true;
   this.teardown.forEach(fn=>fn());
   this.teardown.length=0;
   this.close();

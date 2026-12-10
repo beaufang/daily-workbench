@@ -57,12 +57,12 @@
   assert(previewText.includes(q1),'弹窗预览展示选中的文章片段');
   assert(saveBtn()?.disabled===true,'批注正文为空时禁止提交');
 
-  typeInto(document.querySelector('.wb-note-annotate-modal [aria-label="批注内容"]'),'QA第一条文章批注：幂等设计很关键');
+  typeInto(document.querySelector('.wb-note-annotate-modal [aria-label="批注内容"]'),'QA第一条文章批注：[幂等设计](https://example.com) 很关键');
   await wait(()=>saveBtn()?.disabled===false,'输入批注后保存按钮启用');
   assert(saveBtn()?.disabled===false,'输入批注正文后保存按钮可用');
   saveBtn().click();
 
-  await wait(async()=>{const t=await read(todayPath);return t&&t.includes('QA第一条文章批注：幂等设计很关键');},'文章批注写入今日日记');
+  await wait(async()=>{const t=await read(todayPath);return t&&t.includes('QA第一条文章批注：[幂等设计](https://example.com) 很关键');},'文章批注写入今日日记');
   const daily1=await read(todayPath);
   assert(daily1.includes('[[QA-文章批注测试#核心机制]]')&&daily1.includes('> '+q1),'日记写入标准文章引用与引文块');
   assert((await read(notePath))===initialArticle,'批注写入后原文章字节零改动');
@@ -73,8 +73,14 @@
 
   const firstMark=noteLeaf.view.contentEl.querySelector('.wb-note-ann-mark');
   firstMark.dispatchEvent(new MouseEvent('mouseover',{bubbles:true}));
-  await wait(()=>document.querySelector('.wb-ann-popover.is-open')?.textContent.includes('QA第一条文章批注'),'悬停下划线弹出批注预览卡');
-  assert(document.querySelector('.wb-ann-popover.is-open')?.textContent.includes('侧栏查看'),'批注预览卡包含侧栏查看入口');
+  const popover=await wait(()=>document.querySelector('.wb-ann-popover.is-open'),'悬停下划线弹出批注预览卡');
+  await wait(()=>popover.querySelector('.wb-ann-popover-comment a')?.textContent==='幂等设计','悬浮窗按 Markdown 渲染批注链接');
+  assert(popover.querySelector('.wb-ann-popover-comment a')?.textContent==='幂等设计','悬浮窗将批注正文渲染为链接而非源码');
+  const popActs=Array.from(popover.querySelectorAll('.wb-ann-popover-act'));
+  assert(popActs.length===3&&popActs.every(btn=>btn.getBoundingClientRect().height<=28),'悬浮窗操作按钮保持紧凑高度');
+  const popRect=popover.getBoundingClientRect();
+  assert(popRect.left>=0&&popRect.top>=0&&popRect.right<=window.innerWidth&&popRect.bottom<=window.innerHeight,'悬浮窗完整位于视口内');
+  assert(popover.textContent.includes('侧栏查看'),'批注预览卡包含侧栏查看入口');
   firstMark.dispatchEvent(new MouseEvent('mouseout',{bubbles:true}));
 
   const highlightedArticle=initialArticle.replace('幂等性','==幂等性==');
@@ -115,7 +121,14 @@
   assert(cardsBefore()[0].textContent.includes('QA第二条侧栏批注'),'默认按时间倒序展示批注');
 
   const sortBtn=sideLeaf.view.contentEl.querySelector('.wb-sidebar-history-sort');
-  assert(!!sortBtn,'存在原文顺序切换按钮');
+  assert(!!sortBtn&&sortBtn.getBoundingClientRect().height<=26,'存在紧凑尺寸的原文顺序切换按钮');
+  const firstCard=cardsBefore()[0];
+  const cardRect=firstCard.getBoundingClientRect();
+  const quoteEl=firstCard.querySelector('.wb-sidebar-quote-ref');
+  const quoteRect=quoteEl.getBoundingClientRect();
+  const commentRect=firstCard.querySelector('.wb-sidebar-history-text').getBoundingClientRect();
+  assert(quoteRect.left>=cardRect.left-1&&quoteRect.right<=cardRect.right+1,'侧栏引文块水平贴合卡片边界不溢出');
+  assert(quoteRect.bottom<=commentRect.top+2,'侧栏引文块与批注正文纵向分离不重叠');
   sortBtn.click();
   await wait(()=>cardsBefore()[0]?.textContent.includes('QA第一条文章批注'),'切换为按原文顺序后较前章节批注排在首位');
   assert(cardsBefore()[0]?.textContent.includes('QA第一条文章批注'),'切换为按原文顺序后较前章节批注排在首位');
