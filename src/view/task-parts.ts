@@ -318,7 +318,7 @@ class QuickTaskSuggest extends AbstractInputSuggest<QuickTaskSuggestion> {
  override selectSuggestion(value:QuickTaskSuggestion,event:MouseEvent|KeyboardEvent){
   const completion=this.completion;
   this.dismiss();
-  this.selectedAt=Date.now();
+  if(event instanceof KeyboardEvent)this.selectedAt=Date.now();
   if(event instanceof KeyboardEvent&&(event.ctrlKey||event.metaKey))return;
   if(!completion||completion.text!==this.input.value||this.composing)return;
   this.input.focus();
