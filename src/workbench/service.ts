@@ -6,9 +6,9 @@ import { SourceError, normalizePath } from '../source';
 import type { Target } from '../settings';
 import { cleanListName } from './lists';
 import { composeTask, FOCUS_MARK, insertTaskField, missingIdInsertions, normalizeTaskLine, PIN_MARK, priorities, taskSpan, type TaskDetails } from './metadata';
-import { nextRecurrenceDate } from './recurrence';
+import { nextRecurrenceDate, parseRecurrenceRule } from './recurrence';
 import { GOAL_TASK_SECTION, sameChain, scanWorkbench, type WorkbenchRecord, type WorkbenchSnapshot } from './parse';
-import { assertSubtree, maxRelativeDepth, moveSubtree, removeSubtree, reorderSiblingBlock, siblingsOf, type StructurePlan } from './structure';
+import { assertSubtree, insertSubtree, maxRelativeDepth, moveSubtree, removeSubtree, reorderSiblingBlock, siblingsOf, type StructurePlan } from './structure';
 import { appendEntry, assertSpanCovers, replaceLine, subtreeSpan } from './text';
 import { descendants, walk } from './tree';
 
@@ -46,7 +46,7 @@ interface WorkbenchEnvironment {isDaily(relative:string,format:string):boolean;i
 interface DetailChildDraft {id:string;state:'pending'|'doing'|'done'|'abandoned'|'paused'|'unknown';removed?:boolean}
 export interface TaskDetailDraft extends TaskDetails {list:string;children:DetailChildDraft[]}
 export interface TaskCreationInput {
- title:string;reference?:string;steps?:string[];priority?:TaskDetails['priority'];due?:string;note?:string;focused?:boolean;pinned?:boolean;state?:'pending'|'doing';
+ title:string;reference?:string;steps?:string[];priority?:TaskDetails['priority'];due?:string;note?:string;focused?:boolean;pinned?:boolean;state?:'pending'|'doing';recurrence?:string;
 }
 interface WorkbenchFile {items:WorkbenchRecord[];allIds:string[];sections:string[]}
 export interface GoalTaskFile {path:string; owns():boolean; status(text:string):string|undefined}
@@ -196,7 +196,7 @@ export interface GoalTaskFile {path:string; owns():boolean; status(text:string):
     const name=validListName(list);
     const details=this.validateDetails({
      title:input.title,reference:input.reference||'',priority:input.priority||'normal',
-     due:input.due||'',note:input.note||'',focused:input.focused,pinned:input.pinned,
+     due:input.due||'',note:input.note||'',focused:input.focused,pinned:input.pinned,recurrence:input.recurrence,
     },!!input.reference?.trim());
     const content=details.reference?await this.reference(details.reference,details.title):cleanInput(details.title);
     const steps=parseStepOutline(input.steps||[]);
@@ -217,6 +217,7 @@ export interface GoalTaskFile {path:string; owns():boolean; status(text:string):
     const children=ids.slice(head,head+steps.length);
     head+=steps.length;
     const metadata=created+(details.priority!=='normal'?' '+priorities[details.priority].mark:'')+
+     (details.recurrence?' 🔁 '+details.recurrence:'')+
      (details.due?' 📅 '+details.due:'')+(details.focused?' '+FOCUS_MARK:'')+(details.pinned?' '+PIN_MARK:'');
     const title=normalizeTaskLine(`- [${mark}] ${content}${metadata}${recorded} <!-- wb:id=${root} -->`);
     const outline=steps.map((step,index)=>'\n'+'  '.repeat(step.depth-1)+
@@ -259,7 +260,9 @@ export interface GoalTaskFile {path:string; owns():boolean; status(text:string):
   if(!Object.hasOwn(priorities,input.priority))throw new WorkbenchError('优先级无效');
   if(input.due&&!calendarDay(input.due))throw new WorkbenchError('请输入有效的截止日期');
   const note=input.note.replace(/\r\n/g,'\n').trim();if(note.length>10000||/[\x00-\x08\x0b-\x1f]|<!--|-->/u.test(note))throw new WorkbenchError('备注最多 10000 字，不能含隐藏标记');
-  return {title,reference,priority:input.priority,due:input.due,note,focused:input.focused,pinned:input.pinned};
+  const recurrence=input.recurrence===undefined?undefined:input.recurrence.trim();
+  if(recurrence&&!parseRecurrenceRule(recurrence))throw new WorkbenchError('重复规则无效');
+  return {title,reference,priority:input.priority,due:input.due,note,focused:input.focused,pinned:input.pinned,...(recurrence!==undefined?{recurrence}:{})};
  }
  private noteBlock(note:string,indentation:string){return note?'\n'+note.split('\n').map(line=>indentation+'> '+line).join('\n'):'';}
  async edit(original:WorkbenchRecord,input:TaskDetails):Promise<{undo:()=>Promise<void>}>{return this.run(async readSnapshot=>{
@@ -347,6 +350,109 @@ export interface GoalTaskFile {path:string; owns():boolean; status(text:string):
    before=text;after=output;return output;
   });this.invalidate(row.path);
   return this.undoWrite(row.path,before,after);
+ });}
+ async addSubtask(original:WorkbenchRecord,input:TaskCreationInput):Promise<Target&{id:string;undo:()=>Promise<void>}>{return this.run(async readSnapshot=>{
+  const row=await this.fresh(original,readSnapshot);if(row.depth>=3)throw new WorkbenchError('孙任务不能再添加子任务');
+  const details=this.validateDetails({
+   title:input.title,reference:input.reference||'',priority:input.priority||'normal',
+   due:input.due||'',note:input.note||'',focused:input.focused,pinned:input.pinned,recurrence:input.recurrence,
+  },!!input.reference?.trim());
+  const content=details.reference?await this.reference(details.reference,details.title):cleanInput(details.title);
+  const snapshot=await readSnapshot();if(snapshot.failures)throw new WorkbenchError('部分日记读取失败，暂不写入');
+  const [newId]=await this.newIds(1,snapshot);
+  const created=' ➕ '+calendarDate(localCalendar(this.capture.environment.now()));
+  const recorded=this.creationMark(snapshot,row.path);
+  const mark=input.state==='doing'?'/':' ';
+  const metadata=created+(details.priority!=='normal'?' '+priorities[details.priority].mark:'')+
+   (details.recurrence?' 🔁 '+details.recurrence:'')+
+   (details.due?' 📅 '+details.due:'')+(details.focused?' '+FOCUS_MARK:'')+(details.pinned?' '+PIN_MARK:'');
+  const markdown=normalizeTaskLine(`- [${mark}] ${content}${metadata}${recorded} <!-- wb:id=${newId} -->`)+this.noteBlock(details.note,'  ');
+  const heading=this.section();
+  let before='',after='';
+  await this.write(row.path,text=>{
+   const current=this.locate(text,row,true);
+   if(current.depth>=3)throw new WorkbenchError('孙任务不能再添加子任务');
+   if(scanWorkbench(text,row.path,heading).allIds.includes(newId))throw new SourceError('conflict');
+   const output=insertSubtree(text,{kind:'node',row:current},markdown,undefined,heading);
+   assertSubtree(output,row.path,{id:newId,ancestors:[...current.ancestors,current.id],list:current.list,ids:[newId]},heading);
+   before=text;after=output;return output;
+  });this.invalidate(row.path);
+  return {kind:'note',path:row.path,id:newId,undo:this.undoWrite(row.path,before,after).undo};
+ });}
+ async moveToParent(original:WorkbenchRecord,target:WorkbenchRecord):Promise<{undo:()=>Promise<void>}>{return this.run(async readSnapshot=>{
+  const row=await this.fresh(original,readSnapshot);
+  const host=await this.fresh(target,readSnapshot);
+  if(row.id===host.id)throw new WorkbenchError('不能把任务拖入它自己下面');
+  if(row.parentId===host.id)throw new WorkbenchError('任务已经是它的子任务了');
+  for(const node of walk(row))if(node.id===host.id)throw new WorkbenchError('不能把任务拖入它自己的子任务里');
+  if(host.depth>=3)throw new WorkbenchError('孙任务不能再添加子任务');
+  if(row.blockedBy)throw new WorkbenchError('先重新打开上层的 '+row.blockedBy);
+  if(host.blockedBy)throw new WorkbenchError('先重新打开上层的 '+host.blockedBy);
+  if(host.depth+1+maxRelativeDepth(row)>3)throw new WorkbenchError('拖入后会有第四层');
+  if(row.path===host.path){
+   return this.structureWrite(row,(current,text)=>{
+    const heading=this.section();
+    const parsed=scanWorkbench(text,row.path,heading);
+    const targetNode=parsed.byId.get(host.id);if(!targetNode)throw new SourceError('conflict');
+    if(targetNode.depth>=3)throw new WorkbenchError('孙任务不能再添加子任务');
+    if(targetNode.blockedBy)throw new WorkbenchError('先重新打开上层的 '+targetNode.blockedBy);
+    if(targetNode.depth+1+maxRelativeDepth(current)>3)throw new WorkbenchError('拖入后会有第四层');
+    return {apply:(body,node)=>moveSubtree(body,node,{kind:'node',row:targetNode},undefined,heading),expected:{ancestors:[...targetNode.ancestors,targetNode.id],list:targetNode.list}};
+   },readSnapshot);
+  }
+  if(this.goal)throw new SourceError('conflict');
+  const heading=this.section();
+  const sourceInitial=await this.data.read(row.path);
+  const sourceCurrent=this.locate(sourceInitial,row,true);
+  const span=subtreeSpan(sourceInitial,sourceCurrent);
+  assertSpanCovers(sourceCurrent,span);
+  const block=sourceInitial.slice(span.start,span.end);
+  const movedIds=[...walk(sourceCurrent)].map(node=>node.id);
+  const movedSet=new Set(movedIds);
+  let targetBefore='',targetAfter='',sourceBefore='',sourceAfter='';
+  await this.write(host.path,text=>{
+   const hostCurrent=this.locate(text,host,true);
+   if(hostCurrent.depth>=3)throw new WorkbenchError('孙任务不能再添加子任务');
+   if(hostCurrent.depth+1+maxRelativeDepth(sourceCurrent)>3)throw new WorkbenchError('拖入后会有第四层');
+   if(scanWorkbench(text,host.path,heading).allIds.some(id=>movedSet.has(id)))throw new SourceError('conflict');
+   targetBefore=text;
+   const output=insertSubtree(text,{kind:'node',row:hostCurrent},block,undefined,heading);
+   assertSubtree(output,host.path,{id:row.id,ancestors:[...hostCurrent.ancestors,hostCurrent.id],list:hostCurrent.list,ids:movedIds},heading);
+   targetAfter=output;return output;
+  });
+  try{
+   await this.write(row.path,text=>{
+    const current=this.locate(text,row,true);
+    const currentSpan=subtreeSpan(text,current);
+    assertSpanCovers(current,currentSpan);
+    if(text.slice(currentSpan.start,currentSpan.end)!==block)throw new SourceError('conflict');
+    sourceBefore=text;
+    const output=removeSubtree(text,current);
+    if(scanWorkbench(output,row.path,heading).allIds.some(id=>movedSet.has(id)))throw new SourceError('conflict');
+    sourceAfter=output;return output;
+   });
+  }catch(error){
+   try{await this.write(host.path,text=>text===targetAfter?targetBefore:text);}catch{}
+   this.invalidate(host.path);
+   throw error;
+  }
+  this.invalidate(row.path);this.invalidate(host.path);
+  let restored=false;
+  return {undo:()=>this.run(async()=>{
+   if(restored)throw new WorkbenchError('该操作已撤销');
+   if(!this.inSource(row.path)||!this.inSource(host.path))throw new SourceError('conflict');
+   const [currentSource,currentTarget]=await Promise.all([this.data.read(row.path),this.data.read(host.path)]);
+   if(currentSource!==sourceAfter||currentTarget!==targetAfter)throw new WorkbenchError('原日记已继续编辑，无法自动撤销，请从日记历史恢复');
+   await this.write(row.path,text=>{if(text!==sourceAfter)throw new WorkbenchError('原日记已继续编辑，无法自动撤销，请从日记历史恢复');return sourceBefore;});
+   try{
+    await this.write(host.path,text=>{if(text!==targetAfter)throw new WorkbenchError('原日记已继续编辑，无法自动撤销，请从日记历史恢复');return targetBefore;});
+   }catch(error){
+    try{await this.write(row.path,text=>text===sourceBefore?sourceAfter:text);}catch{}
+    this.invalidate(row.path);
+    throw error;
+   }
+   this.invalidate(row.path);this.invalidate(host.path);restored=true;
+  })};
  });}
  private async structureWrite(original:WorkbenchRecord,plan:(row:WorkbenchRecord,text:string)=>StructurePlan,readSnapshot:()=>Promise<WorkbenchSnapshot>):Promise<{undo:()=>Promise<void>}>{
   const row=await this.fresh(original,readSnapshot);const heading=this.section();let before='';let after='';

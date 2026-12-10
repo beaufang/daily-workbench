@@ -181,4 +181,70 @@ describe('结构调整：升降级、粘贴、排序、移动到清单与撤销�
   await expect(f.service.move(stale,'阅读')).rejects.toThrow('正本已变化，请刷新后重试');
   expect(shape(f.files[file])).toBe('0:d 0:f 0:a 2:b 4:c 2:e');
  });
+ it('拖动加入子任务（同日记）：支持根任务/子任务/孙任务重挂，校验越界且撤销逐字节恢复',async()=>{
+  const f=fixture({[file]:deep()});const before=f.files[file];
+  const token=await f.service.moveToParent(await f.row('d'),await f.row('a'));
+  expect(shape(f.files[file])).toBe('0:a 2:b 4:c 2:e 2:d 0:f');
+  expect((await f.row('d')).ancestors).toEqual(['a']);
+  await token.undo();expect(f.files[file]).toBe(before);
+
+  const promoteByDrop=await f.service.moveToParent(await f.row('c'),await f.row('a'));
+  expect(shape(f.files[file])).toBe('0:a 2:b 2:e 2:c 0:d 0:f');
+  expect((await f.row('c')).ancestors).toEqual(['a']);
+  await promoteByDrop.undo();expect(f.files[file]).toBe(before);
+
+  await expect(f.service.moveToParent(await f.row('a'),await f.row('a'))).rejects.toThrow('它自己下面');
+  await expect(f.service.moveToParent(await f.row('b'),await f.row('a'))).rejects.toThrow('已经是它的子任务');
+  await expect(f.service.moveToParent(await f.row('a'),await f.row('b'))).rejects.toThrow('它自己的子任务');
+  await expect(f.service.moveToParent(await f.row('d'),await f.row('c'))).rejects.toThrow('孙任务不能再添加子任务');
+  await expect(f.service.moveToParent(await f.row('a'),await f.row('d'))).rejects.toThrow('拖入后会有第四层');
+  expect(f.files[file]).toBe(before);
+ });
+ it('拖动加入子任务（跨日记）：整棵子树与备注原子迁入目标日记，双文件撤销逐字节还原',async()=>{
+  const day1='Daily/2026-10-13.md';
+  const day2='Daily/2026-10-14.md';
+  const text1=root+'### 工作\n- [ ] 旧目标 <!-- wb:id=old -->\n';
+  const text2=root+'### 阅读\n- [ ] 新任务 <!-- wb:id=mv -->\n  > 迁移备注\n  - [ ] 子项 <!-- wb:id=mv-sub -->\n- [ ] 保留项 <!-- wb:id=stay -->\n';
+  const f=fixture({[day1]:text1,[day2]:text2});
+  const token=await f.service.moveToParent(await f.row('mv'),await f.row('old'));
+  expect(shape(f.files[day1])).toBe('0:old 2:mv 4:mv-sub');
+  expect(shape(f.files[day2])).toBe('0:stay');
+  expect(f.files[day1]).toContain('    > 迁移备注');
+  const moved=await f.row('mv');
+  expect(moved.path).toBe(day1);
+  expect(moved.list).toBe('工作');
+  expect(moved.ancestors).toEqual(['old']);
+  expect(moved.children.map(child=>child.id)).toEqual(['mv-sub']);
+  await token.undo();
+  expect(f.files[day1]).toBe(text1);
+  expect(f.files[day2]).toBe(text2);
+ });
+ it('跨日记拖动后若任一文件被外部修改，自动撤销被拒且不破坏两侧文件',async()=>{
+  const day1='Daily/2026-10-13.md';
+  const day2='Daily/2026-10-14.md';
+  const f=fixture({[day1]:root+'### 工作\n- [ ] 甲 <!-- wb:id=a -->\n',[day2]:root+'### 工作\n- [ ] 乙 <!-- wb:id=b -->\n'});
+  const token=await f.service.moveToParent(await f.row('b'),await f.row('a'));
+  f.files[day1]+='\n外部补充\n';
+  const snapshot1=f.files[day1],snapshot2=f.files[day2];
+  await expect(token.undo()).rejects.toThrow('原日记已继续编辑');
+  expect(f.files[day1]).toBe(snapshot1);
+  expect(f.files[day2]).toBe(snapshot2);
+ });
+ it('addSubtask 支持完整快捷属性（优先级、日期、进行中、聚焦、置顶、重复）并可撤销',async()=>{
+  const f=fixture({[file]:deep()});const before=f.files[file];
+  const created=await f.service.addSubtask(await f.row('a'),{
+   title:'补完单测',priority:'high',due:'2026-10-20',focused:true,pinned:true,state:'doing',recurrence:'every week',
+  });
+  const child=await f.row(created.id);
+  expect(child.parentId).toBe('a');
+  expect(child.depth).toBe(2);
+  expect(child.state).toBe('doing');
+  expect(child.priority).toBe('high');
+  expect(child.due).toBe('2026-10-20');
+  expect(child.focused).toBe(true);
+  expect(child.pinned).toBe(true);
+  expect(child.recurrence).toBe('every week');
+  await expect(f.service.addSubtask(await f.row('c'),{title:'越界'})).rejects.toThrow('孙任务不能再添加子任务');
+  await created.undo();expect(f.files[file]).toBe(before);
+ });
 });

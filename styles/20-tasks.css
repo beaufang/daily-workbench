@@ -4,9 +4,20 @@
 .wb-item.is-pinned:not(.is-done):not(.is-abandoned) { --wb-row-bg:color-mix(in srgb,var(--wb-wash) 48%,var(--wb-paper)); background:var(--wb-row-bg); }
 .wb-item.is-pinned:not(.is-done):not(.is-abandoned):hover,.wb-item.is-pinned:not(.is-done):not(.is-abandoned):focus-within { --wb-row-bg:var(--wb-wash); background:var(--wb-row-bg); }
 .wb-item.is-detail-selected { box-shadow:inset 3px 0 0 var(--wb-accent); }
-.wb-item.is-just-added,.wb-kcard.is-just-added { animation:wb-added-glow 2s ease-out; }
+.wb-item.is-just-added,.wb-subtask.is-just-added,.wb-kcard.is-just-added { animation:wb-added-glow 2s ease-out; }
 @keyframes wb-added-glow { 0% { background:var(--wb-wash); box-shadow:inset 3px 0 0 var(--wb-accent); } 100% { background:transparent; box-shadow:none; } }
-@media (prefers-reduced-motion:reduce) { .wb-item.is-just-added,.wb-kcard.is-just-added { animation:none; } }
+@media (prefers-reduced-motion:reduce) { .wb-item.is-just-added,.wb-subtask.is-just-added,.wb-kcard.is-just-added { animation:none; } }
+.wb-item.is-dragging,.wb-subtask.is-dragging { opacity:.42; }
+.wb-row[draggable="true"],.wb-subtask[draggable="true"] { cursor:grab; }
+.wb-row[draggable="true"]:active,.wb-subtask[draggable="true"]:active { cursor:grabbing; }
+.wb-row.is-subtask-drop-target,.wb-subtask.is-subtask-drop-target { background:var(--wb-wash); border-radius:6px; box-shadow:inset 3px 0 0 var(--wb-accent),0 0 0 1.5px var(--wb-accent); }
+.wb-row.is-subtask-drop-invalid,.wb-subtask.is-subtask-drop-invalid { background:var(--wb-alert-bg); border-radius:6px; box-shadow:inset 3px 0 0 var(--wb-alert),0 0 0 1px var(--wb-alert); }
+.wb-row.is-subtask-drop-target::after,.wb-subtask.is-subtask-drop-target::after,.wb-row.is-subtask-drop-invalid::after,.wb-subtask.is-subtask-drop-invalid::after {
+ content:attr(data-wb-drop-hint); position:absolute; top:50%; right:8px; transform:translateY(-50%); z-index:4; pointer-events:none;
+ padding:2px 8px; border-radius:var(--wb-r-pill); font-size:11px; font-weight:600; line-height:1.4; white-space:nowrap;
+ background:var(--wb-accent); color:var(--wb-accent-ink); box-shadow:var(--wb-shadow-sm);
+}
+.wb-row.is-subtask-drop-invalid::after,.wb-subtask.is-subtask-drop-invalid::after { background:var(--wb-alert); color:var(--wb-accent-ink); }
 
 .wb-row { position:relative; display:flex; align-items:flex-start; gap:10px; min-width:0; padding-left:calc((var(--wb-depth) - 1) * var(--wb-step)); }
 .wb-row-body { min-width:0; flex:1; }

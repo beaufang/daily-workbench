@@ -1,7 +1,9 @@
 import { calendarDate, calendarDay, calendarShiftParts } from '../capture-service';
 import type { Priority } from '../task-view-settings';
 
-export interface QuickTaskInput {title:string;priority?:Priority;due?:string;list?:string;focused?:true;pinned?:true}
+export interface QuickTaskInput {title:string;priority?:Priority;due?:string;list?:string;focused?:true;pinned?:true;state?:'doing';recurrence?:string}
+export interface QuickTaskCompletion {kind:'link'|'list'|'priority'|'at'|'parent';start:number;end:number;query:string}
+export interface QuickAtOption {token:string;label:string;detail:string;kind:'date'|'flag'|'recurrence';keywords:string[]}
 
 const priorityTokens:Record<string,Priority>={
  '最高':'highest',urgent:'highest',p0:'highest',
@@ -10,24 +12,122 @@ const priorityTokens:Record<string,Priority>={
  '低':'low',low:'low',p3:'low',
  '最低':'lowest',lowest:'lowest',p4:'lowest',
 };
-const relativeDates:Record<string,number>={'今天':0,today:0,'明天':1,tomorrow:1,'后天':2,'下周':7,nextweek:7};
+const recurrenceTokens:Record<string,string>={
+ '每天':'every day',daily:'every day',
+ '工作日':'every weekday',weekday:'every weekday',
+ '每周':'every week',weekly:'every week',
+ '每月':'every month',monthly:'every month',
+ '每年':'every year',yearly:'every year',
+};
+const relativeDates:Record<string,number>={'今天':0,today:0,'明天':1,tomorrow:1,'后天':2,'大后天':3,'下周':7,nextweek:7};
 const weekdays='日一二三四五六';
+const englishWeekdays:Record<string,number>={sun:0,mon:1,tue:2,wed:3,thu:4,fri:5,sat:6};
 const shift=(now:Date,days:number)=>calendarDate(calendarShiftParts(now,days));
 const utcWeekday=(iso:string)=>new Date(iso+'T00:00:00Z').getUTCDay();
 const escapeRegExp=(text:string)=>text.replace(/[.*+?^$${}()|[\]\\]/g,'\\$&');
+const pad2=(value:number)=>String(value).padStart(2,'0');
 
-function tokenDate(token:string,now:Date,today:string):string|undefined {
- if(Object.hasOwn(relativeDates,token))return shift(now,relativeDates[token]);
- if(/^周[一二三四五六日]$/.test(token))return shift(now,(weekdays.indexOf(token[1])-utcWeekday(today)+7)%7||7);
- const exact=calendarDay(token);
- if(exact)return exact;
- if(!/^\d{2}-\d{2}$/.test(token))return undefined;
+function monthEndDate(today:string):string {
+ const year=Number(today.slice(0,4)),month=Number(today.slice(5,7));
+ const last=new Date(Date.UTC(year,month,0)).getUTCDate();
+ return `${year}-${pad2(month)}-${pad2(last)}`;
+}
+
+function isoDayIndex(weekday:number){return weekday===0?7:weekday;}
+
+function thisWeekDate(targetWeekday:number,now:Date,today:string):string {
+ const diff=isoDayIndex(targetWeekday)-isoDayIndex(utcWeekday(today));
+ return shift(now,diff>=0?diff:diff+7);
+}
+
+function nextWeekDate(targetWeekday:number,now:Date,today:string):string {
+ const todayDay=utcWeekday(today);
+ const toNextMonday=todayDay===0?1:8-todayDay;
+ return shift(now,toNextMonday+isoDayIndex(targetWeekday)-1);
+}
+
+function parseSlashOrDotDate(token:string,today:string):string|undefined {
+ const full=token.match(/^(\d{4})[./](\d{1,2})[./](\d{1,2})$/);
+ if(full)return calendarDay(`${full[1]}-${pad2(Number(full[2]))}-${pad2(Number(full[3]))}`)??undefined;
+ const short=token.match(/^(\d{1,2})[-./](\d{1,2})$/);
+ if(!short)return undefined;
+ const suffix=`${pad2(Number(short[1]))}-${pad2(Number(short[2]))}`;
  const year=Number(today.slice(0,4));
  for(let offset=0;offset<=8;offset++){
-  const date=calendarDay(String(year+offset)+'-'+token);
+  const date=calendarDay(`${year+offset}-${suffix}`);
   if(date&&date>=today)return date;
  }
  return undefined;
+}
+
+function tokenDate(token:string,now:Date,today:string):string|undefined {
+ if(Object.hasOwn(relativeDates,token))return shift(now,relativeDates[token]);
+ if(token==='月底')return monthEndDate(today);
+ if(Object.hasOwn(englishWeekdays,token))return shift(now,(englishWeekdays[token]-utcWeekday(today)+7)%7||7);
+ if(/^周[一二三四五六日]$/.test(token))return shift(now,(weekdays.indexOf(token[1])-utcWeekday(today)+7)%7||7);
+ if(/^本周[一二三四五六日]$/.test(token))return thisWeekDate(weekdays.indexOf(token[2]),now,today);
+ if(/^下周[一二三四五六日]$/.test(token))return nextWeekDate(weekdays.indexOf(token[2]),now,today);
+ const daysAfter=token.match(/^(?:(\d{1,3})天后|\+(\d{1,3})(?:d|天))$/);
+ if(daysAfter){const n=Number(daysAfter[1]||daysAfter[2]);if(n>=1&&n<=365)return shift(now,n);}
+ const weeksAfter=token.match(/^(?:(\d{1,2})周后|\+(\d{1,2})(?:w|周))$/);
+ if(weeksAfter){const n=Number(weeksAfter[1]||weeksAfter[2]);if(n>=1&&n<=52)return shift(now,n*7);}
+ const exact=calendarDay(token);
+ if(exact)return exact;
+ return parseSlashOrDotDate(token,today);
+}
+
+export function quickAtOptions(now:Date,today:string):QuickAtOption[] {
+ const fmt=(iso:string)=>`${iso.slice(5)} 周${weekdays[utcWeekday(iso)]}`;
+ const friday=thisWeekDate(5,now,today);
+ const nextMon=nextWeekDate(1,now,today);
+ const endMonth=monthEndDate(today);
+ return [
+  {token:'@今天',label:'今天',detail:fmt(today),kind:'date',keywords:['今天','today','jt','jintian']},
+  {token:'@明天',label:'明天',detail:fmt(shift(now,1)),kind:'date',keywords:['明天','tomorrow','mt','mingtian']},
+  {token:'@后天',label:'后天',detail:fmt(shift(now,2)),kind:'date',keywords:['后天','ht','houtian']},
+  {token:'@本周五',label:'本周五',detail:fmt(friday),kind:'date',keywords:['本周五','周五','fri','zhouwu']},
+  {token:'@下周一',label:'下周一',detail:fmt(nextMon),kind:'date',keywords:['下周一','周一','mon','xiazhouyi']},
+  {token:'@下周',label:'一周后',detail:fmt(shift(now,7)),kind:'date',keywords:['下周','一周后','nextweek','xz','+7d']},
+  {token:'@月底',label:'月底',detail:fmt(endMonth),kind:'date',keywords:['月底','yd','yuedi']},
+  {token:'@聚焦',label:'今日聚焦',detail:'加入今日聚焦',kind:'flag',keywords:['聚焦','focus','jj','jujiao','star']},
+  {token:'@置顶',label:'置顶任务',detail:'置顶显示在最前',kind:'flag',keywords:['置顶','pin','zd','zhiding']},
+  {token:'@进行中',label:'进行中',detail:'创建后直接开始',kind:'flag',keywords:['进行中','doing','jxz','jinxingzhong','start']},
+  {token:'@每天',label:'每天重复',detail:'完成后生成下一期',kind:'recurrence',keywords:['每天','daily','mt','meitian','repeat']},
+  {token:'@工作日',label:'工作日重复',detail:'周一至周五循环',kind:'recurrence',keywords:['工作日','weekday','gzr','gongzuori']},
+  {token:'@每周',label:'每周重复',detail:'按周循环',kind:'recurrence',keywords:['每周','weekly','mz','meizhou']},
+  {token:'@每月',label:'每月重复',detail:'按月循环',kind:'recurrence',keywords:['每月','monthly','my','meiyue']},
+ ];
+}
+
+export function quickTaskCompletion(text:string,anchor:number,head=anchor):QuickTaskCompletion|null {
+ if(anchor!==head||anchor<0||anchor>text.length)return null;
+ const before=text.slice(0,anchor);
+ const link=before.match(/(?<![\\\[])\[\[([^\[\]#^|\r\n]*)$/);
+ if(link){
+  const suffix=text.slice(anchor).match(/^[^\[\]\r\n]*\]\]/)?.[0]||'';
+  return {kind:'link',start:anchor-link[0].length,end:anchor+suffix.length,query:link[1]};
+ }
+ if(before.lastIndexOf('[[')>before.lastIndexOf(']]'))return null;
+ const list=before.match(/(?:^|\s)([#＃]([^\s#＃!！@＠>》]*))$/);
+ if(list){
+  const suffix=text.slice(anchor).match(/^[^\s]*/)?.[0]||'';
+  return {kind:'list',start:anchor-list[1].length,end:anchor+suffix.length,query:list[2]};
+ }
+ const priority=before.match(/(?:^|\s)([!！]([^\s#＃!！@＠>》]*))$/);
+ if(priority){
+  const suffix=text.slice(anchor).match(/^[^\s]*/)?.[0]||'';
+  return {kind:'priority',start:anchor-priority[1].length,end:anchor+suffix.length,query:priority[2]};
+ }
+ const at=before.match(/(?:^|\s)([@＠]([^\s#＃!！@＠>》]*))$/);
+ if(at){
+  const suffix=text.slice(anchor).match(/^[^\s]*/)?.[0]||'';
+  return {kind:'at',start:anchor-at[1].length,end:anchor+suffix.length,query:at[2]};
+ }
+ const parent=before.match(/(?:^|\s)([>》]([^\r\n>》]*))$/);
+ if(parent){
+  return {kind:'parent',start:anchor-parent[1].length,end:anchor,query:parent[2]};
+ }
+ return null;
 }
 
 export function parseQuickTask(raw:string,now:Date,today:string,visibleLists:readonly string[]):QuickTaskInput {
@@ -39,23 +139,32 @@ export function parseQuickTask(raw:string,now:Date,today:string,visibleLists:rea
  };
  const names=[...visibleLists].filter(Boolean).sort((a,b)=>b.length-a.length);
  if(names.length){
-  const match=text.match(new RegExp('(?:^|\\s)#('+names.map(escapeRegExp).join('|')+')(?=\\s|$)'));
+  const match=text.match(new RegExp('(?:^|\\s)[#＃]('+names.map(escapeRegExp).join('|')+')(?=\\s|$)'));
   if(match){result.list=match[1];take(match);}
  }
- const focus=text.match(/(?:^|\s)\*$/);
- if(focus){result.focused=true;take(focus);}
  for(const match of text.matchAll(/(?:^|\s)[!！]([^\s]+)(?=\s|$)/g)){
   const token=match[1].toLocaleLowerCase();
   if(Object.hasOwn(priorityTokens,token)){result.priority=priorityTokens[token];take(match);break;}
  }
- const focusToken=text.match(/(?:^|\s)@聚焦(?=\s|$)/);
- if(focusToken){result.focused=true;take(focusToken);}
- const pinToken=text.match(/(?:^|\s)@置顶(?=\s|$)/);
- if(pinToken){result.pinned=true;take(pinToken);}
- for(const match of text.matchAll(/(?:^|\s)@([^\s]+)(?=\s|$)/g)){
-  const date=tokenDate(match[1].toLocaleLowerCase(),now,today);
-  if(date){result.due=date;take(match);break;}
+ const atMatches=[...text.matchAll(/(?:^|\s)[@＠]([^\s]+)(?=\s|$)/g)];
+ const removals:{start:number;end:number}[]=[];
+ for(const match of atMatches){
+  const token=match[1].toLocaleLowerCase();
+  const start=match.index??0,end=start+match[0].length;
+  if(token==='聚焦'||token==='focus'){result.focused=true;removals.push({start,end});continue;}
+  if(token==='置顶'||token==='pin'){result.pinned=true;removals.push({start,end});continue;}
+  if(token==='进行中'||token==='doing'){result.state='doing';removals.push({start,end});continue;}
+  if(!result.recurrence&&Object.hasOwn(recurrenceTokens,token)){result.recurrence=recurrenceTokens[token];removals.push({start,end});continue;}
+  if(!result.due){
+   const date=tokenDate(token,now,today);
+   if(date){result.due=date;removals.push({start,end});}
+  }
  }
+ for(const range of removals.reverse()){
+  text=(text.slice(0,range.start)+' '+text.slice(range.end)).trim();
+ }
+ const focus=text.match(/(?:^|\s)\*$/);
+ if(focus){result.focused=true;take(focus);}
  result.title=text.replace(/[ \t]{2,}/g,' ').trim();
  return result;
 }

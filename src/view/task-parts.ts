@@ -2,6 +2,7 @@ import { AbstractInputSuggest, Menu, Platform, prepareFuzzySearch, type App, typ
 import type HomePlugin from '../main';
 import { calendarDate, calendarShiftParts, localCalendar } from '../capture-service';
 import { dueDisplay, priorities, shortDate, type TaskDetails } from '../workbench/metadata';
+import { quickAtOptions, quickTaskCompletion, type QuickTaskCompletion } from '../workbench/scheduling';
 import type { Priority } from '../task-view-settings';
 import type { WorkbenchRecord } from '../workbench/parse';
 import { recordCompletion, type RecordCompletion } from '../record-completion';
@@ -164,6 +165,183 @@ export function attachLinkSuggest(plugin:HomePlugin,input:HTMLInputElement|HTMLT
   fuzzySearch:query=>prepareFuzzySearch(query)
  };
  return new LinkSuggest(plugin.app,input,host);
+}
+export interface QuickTaskParentOption {id:string;title:string;meta:string;depth:number}
+export interface QuickTaskSuggestOptions {
+ now:()=>Date;
+ today:()=>string;
+ lists?:()=>{name:string;count?:number}[];
+ parents?:()=>QuickTaskParentOption[];
+ onPickParent?:(parent:QuickTaskParentOption)=>void;
+}
+type QuickTaskSuggestion=
+ |{kind:'link';link:LinkSuggestion}
+ |{kind:'list';label:string;value:string;detail:string}
+ |{kind:'priority';label:string;value:string;detail:string;priority:Priority;icon:string}
+ |{kind:'at';label:string;value:string;detail:string;icon:string;tone:string}
+ |{kind:'parent';parent:QuickTaskParentOption};
+const PRIORITY_SUGGESTIONS:{priority:Priority;token:string;label:string;detail:string;keywords:string[]}[]=[
+ {priority:'highest',token:'!最高',label:'最高优先级',detail:'p0',keywords:['最高','urgent','p0','zg','zuigao']},
+ {priority:'high',token:'!高',label:'高优先级',detail:'p1',keywords:['高','high','p1','g','gao']},
+ {priority:'medium',token:'!中',label:'中优先级',detail:'p2',keywords:['中','medium','p2','z','zhong']},
+ {priority:'low',token:'!低',label:'低优先级',detail:'p3',keywords:['低','low','p3','d','di']},
+ {priority:'lowest',token:'!最低',label:'最低优先级',detail:'p4',keywords:['最低','lowest','p4','zd','zuidi']},
+];
+class QuickTaskSuggest extends AbstractInputSuggest<QuickTaskSuggestion> {
+ private cleanups:(()=>void)[]=[];
+ private completion?:{token:QuickTaskCompletion;text:string};
+ private composing=false;
+ private request=0;
+ private selectedAt=0;
+ justSelected(){return Date.now()-this.selectedAt<120;}
+ constructor(app:App,private input:HTMLInputElement,private host:LinkCandidateHost,private options:QuickTaskSuggestOptions){
+  super(app,input);
+  input.setAttribute('aria-autocomplete','list');
+  const listen=(target:EventTarget,name:string,listener:EventListener,capture=false)=>{target.addEventListener(name,listener,capture);this.cleanups.push(()=>target.removeEventListener(name,listener,capture));};
+  listen(input,'compositionstart',()=>{this.composing=true;this.dismiss();});
+  listen(input,'compositionend',()=>{this.composing=false;refreshAfterComposition(input,()=>!this.composing);});
+  listen(input,'mouseup',()=>this.dismiss());
+  listen(input,'keydown',event=>{const key=(event as KeyboardEvent).key;if(['ArrowLeft','ArrowRight','Home','End'].includes(key))this.dismiss();});
+  listen(document,'keydown',event=>{
+   if(!this.input.isConnected){this.teardown();return;}
+   const keys=event as KeyboardEvent;
+   if(keys.target!==this.input||keys.isComposing)return;
+   if(keys.key==='Escape'&&this.completion){keys.preventDefault();keys.stopPropagation();this.dismiss();}
+  },true);
+ }
+ private dismiss(){this.request++;this.completion=undefined;this.close();}
+ private teardown(){for(const cleanup of this.cleanups.splice(0))cleanup();this.dismiss();}
+ private matchesQuery(query:string,fields:string[]){
+  const needle=query.trim().toLocaleLowerCase();
+  if(!needle)return true;
+  if(fields.some(field=>field.toLocaleLowerCase().includes(needle)))return true;
+  const fuzzy=this.host.fuzzySearch(needle);
+  return !!fuzzy&&fields.some(field=>!!fuzzy(field));
+ }
+ protected override async getSuggestions(_query:string):Promise<QuickTaskSuggestion[]>{
+  const request=++this.request;const text=this.input.value;
+  const token=quickTaskCompletion(text,this.input.selectionStart??-1,this.input.selectionEnd??-1);this.completion=undefined;
+  if(this.composing||!token||!this.input.isConnected)return [];
+  if(token.kind==='link'){
+   try{
+    const items=await linkCandidates(this.host,token.query,this.limit);
+    if(request!==this.request||this.composing||this.input.value!==text||!this.input.isConnected)return [];
+    if(items.length)this.completion={token,text};
+    return items.map(link=>({kind:'link',link}));
+   }catch{return [];}
+  }
+  if(token.kind==='list'){
+   const lists=this.options.lists?.()??[];
+   const items:QuickTaskSuggestion[]=lists
+    .filter(item=>this.matchesQuery(token.query,[item.name]))
+    .slice(0,12)
+    .map(item=>({kind:'list',label:item.name,value:'#'+item.name,detail:item.count!==undefined?item.count+' 项':'清单'}));
+   if(items.length)this.completion={token,text};
+   return items;
+  }
+  if(token.kind==='priority'){
+   const items:QuickTaskSuggestion[]=PRIORITY_SUGGESTIONS
+    .filter(item=>this.matchesQuery(token.query,[item.label,item.token,item.detail,...item.keywords]))
+    .map(item=>({kind:'priority',label:item.label,value:item.token,detail:item.detail,priority:item.priority,icon:PRIORITY_ICONS[item.priority]}));
+   if(items.length)this.completion={token,text};
+   return items;
+  }
+  if(token.kind==='at'){
+   const items:QuickTaskSuggestion[]=quickAtOptions(this.options.now(),this.options.today())
+    .filter(item=>this.matchesQuery(token.query,[item.label,item.token,item.detail,...item.keywords]))
+    .slice(0,12)
+    .map(item=>({
+     kind:'at',label:item.label,value:item.token,detail:item.detail,
+     icon:item.kind==='date'?'calendar':item.kind==='recurrence'?'repeat':item.token==='@聚焦'?'star':item.token==='@置顶'?'pin':'play',
+     tone:item.kind,
+    }));
+   if(items.length)this.completion={token,text};
+   return items;
+  }
+  const parents=this.options.parents?.()??[];
+  const items:QuickTaskSuggestion[]=parents
+   .filter(parent=>this.matchesQuery(token.query,[parent.title,parent.meta]))
+   .slice(0,12)
+   .map(parent=>({kind:'parent',parent}));
+  if(items.length)this.completion={token,text};
+  return items;
+ }
+ override renderSuggestion(value:QuickTaskSuggestion,el:HTMLElement){
+  el.classList.add('wb-qts-item');
+  if(value.kind==='link'){
+   if(!this.host.allowed(value.link.path)){el.textContent='来源不可用';return;}
+   const row=node('div',el,'wb-qts-row');
+   const lead=node('span',row,'wb-qts-icon');icon(lead,'file-text');
+   const main=node('div',row,'wb-qts-main');
+   node('span',main,'wb-qts-title',value.link.label);
+   node('span',main,'wb-qts-sub',value.link.path);
+   return;
+  }
+  if(value.kind==='list'){
+   const row=node('div',el,'wb-qts-row');
+   const lead=node('span',row,'wb-qts-icon');icon(lead,'folder');
+   node('span',row,'wb-qts-title',value.label);
+   node('span',row,'wb-qts-detail',value.detail);
+   return;
+  }
+  if(value.kind==='priority'){
+   const row=node('div',el,'wb-qts-row is-prio-'+value.priority);
+   const lead=node('span',row,'wb-qts-icon');icon(lead,value.icon);
+   node('span',row,'wb-qts-title',value.label);
+   node('span',row,'wb-qts-detail',value.value+' · '+value.detail);
+   return;
+  }
+  if(value.kind==='at'){
+   const row=node('div',el,'wb-qts-row is-at-'+value.tone);
+   const lead=node('span',row,'wb-qts-icon');icon(lead,value.icon);
+   node('span',row,'wb-qts-title',value.label);
+   node('span',row,'wb-qts-detail',value.detail);
+   return;
+  }
+  const row=node('div',el,'wb-qts-row is-parent');
+  const lead=node('span',row,'wb-qts-icon');icon(lead,'corner-down-right');
+  const main=node('div',row,'wb-qts-main');
+  node('span',main,'wb-qts-title',value.parent.title);
+  node('span',main,'wb-qts-sub',value.parent.meta);
+ }
+ override selectSuggestion(value:QuickTaskSuggestion,event:MouseEvent|KeyboardEvent){
+  const completion=this.completion;
+  this.dismiss();
+  this.selectedAt=Date.now();
+  if(event instanceof KeyboardEvent&&(event.ctrlKey||event.metaKey))return;
+  if(!completion||completion.text!==this.input.value||this.composing)return;
+  this.input.focus();
+  if(value.kind==='link'){
+   if(!this.host.allowed(value.link.path))return;
+   this.input.setRangeText(value.link.value,completion.token.start,completion.token.end,'end');
+   this.input.dispatchEvent(new Event('input',{bubbles:true}));
+   return;
+  }
+  if(value.kind==='parent'){
+   const before=this.input.value.slice(0,completion.token.start);
+   const after=this.input.value.slice(completion.token.end);
+   const start=before.endsWith(' ')&&(!after||after.startsWith(' '))?completion.token.start-1:completion.token.start;
+   this.input.setRangeText('',start,completion.token.end,'end');
+   this.input.dispatchEvent(new Event('input',{bubbles:true}));
+   this.options.onPickParent?.(value.parent);
+   return;
+  }
+  const after=this.input.value.slice(completion.token.end);
+  const insert=value.value+(after.startsWith(' ')?'':' ');
+  this.input.setRangeText(insert,completion.token.start,completion.token.end,'end');
+  this.input.dispatchEvent(new Event('input',{bubbles:true}));
+ }
+}
+export function attachQuickTaskSuggest(plugin:HomePlugin,input:HTMLInputElement,options:QuickTaskSuggestOptions){
+ const host:LinkCandidateHost={
+  list:()=>plugin.data.list(),
+  allowed:path=>plugin.data.allowed(path),
+  sanitize:(text,path)=>plugin.data.sanitize(text,path),
+  file:path=>plugin.app.vault.getFileByPath(path),
+  cache:file=>plugin.app.metadataCache.getFileCache(file as TFile),
+  fuzzySearch:query=>prepareFuzzySearch(query)
+ };
+ return new QuickTaskSuggest(plugin.app,input,host,options);
 }
 export function linkField(parent:HTMLElement,plugin:HomePlugin,label:string,initial:string){
  const group=node('label',parent,'wb-field',label);const row=node('div',group,'wb-field-row');const input=node('input',row);input.type='text';input.setAttribute('aria-label',label);input.value=initial;input.placeholder='https://… 或 [[笔记]]';

@@ -282,7 +282,13 @@ export class HomeView extends ItemView {
    if(this.runLatestUndo()){event.preventDefault();return;}
   }
   if(event.key==='/'&&!event.ctrlKey&&!event.metaKey&&this.focusPaneSearch(target))event.preventDefault();
+  if(event.key.toLowerCase()==='n'&&!event.ctrlKey&&!event.metaKey&&this.focusQuickAdd())event.preventDefault();
  };
+ private focusQuickAdd(){
+  const input=this.contentEl.querySelector<HTMLInputElement>('[data-wb-focus="quick-add"]');
+  if(!input||input.disabled||input.closest('[inert]')||!input.getClientRects().length)return false;
+  input.focus();return true;
+ }
  private focusPaneSearch(target:HTMLElement|null){
   const col=target?.closest('.wb-col')??this.contentEl.querySelector<HTMLElement>('.wb-col-tasks')??this.contentEl.querySelector<HTMLElement>('.wb-col-records');
   if(!col)return false;

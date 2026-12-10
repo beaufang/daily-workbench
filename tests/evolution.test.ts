@@ -5,7 +5,7 @@ import { formatRecordCitation, scanRecords } from '../src/record-service';
 import { historicalRecords, reviewSample } from '../src/record-topics';
 import { normalizeSavedRecordFilters, normalizeRecordView, normalizeWipLimit } from '../src/settings';
 import { dailyTaskSummary } from '../src/workbench/query';
-import { parseQuickTask, scheduleColumn, scheduleColumns } from '../src/workbench/scheduling';
+import { parseQuickTask, quickAtOptions, quickTaskCompletion, scheduleColumn, scheduleColumns } from '../src/workbench/scheduling';
 import { scanWorkbench } from '../src/workbench/parse';
 
 it('区分标签边界、代码、链接片段和色值',()=>{
@@ -55,6 +55,32 @@ it('快捷录入保持未知标签，支持跨年和星期',()=>{
  expect(parseQuickTask('复盘 @周日',now,today,[]).due).toBe('2026-12-06');
  expect(parseQuickTask('核心修复 !高 @置顶',now,today,[])).toEqual({title:'核心修复',priority:'high',pinned:true});
  expect(parseQuickTask('错误日期 @2026-02-29',now,today,[]).title).toContain('@2026-02-29');
+});
+
+it('快捷录入支持全角符号、多 @ 令牌、相对日期、进行中与重复规则',()=>{
+ const now=new Date('2026-12-10T01:00:00Z');
+ const today=calendarDate(localCalendar(now));
+ expect(parseQuickTask('撰写复盘 ＃工作 ！最高 ＠下周一 ＠进行中 ＠每周 ＠置顶 *',now,today,['工作','阅读'])).toEqual({
+  title:'撰写复盘',list:'工作',priority:'highest',due:'2026-12-14',state:'doing',recurrence:'every week',pinned:true,focused:true,
+ });
+ expect(parseQuickTask('跟进客户 @3天后',now,today,[]).due).toBe('2026-12-13');
+ expect(parseQuickTask('提交总结 @+2w',now,today,[]).due).toBe('2026-12-24');
+ expect(parseQuickTask('月末结算 @月底',now,today,[]).due).toBe('2026-12-31');
+ expect(parseQuickTask('周会准备 @本周五',now,today,[]).due).toBe('2026-12-11');
+ expect(parseQuickTask('安排排期 @12/25',now,today,[]).due).toBe('2026-12-25');
+ expect(parseQuickTask('常规巡检 @工作日 @聚焦',now,today,[])).toEqual({title:'常规巡检',recurrence:'every weekday',focused:true});
+ expect(quickAtOptions(now,today).some(item=>item.token==='@进行中')).toBe(true);
+});
+
+it('快捷录入自动补全准确识别 # ! @ > [[ 触发与全角符号',()=>{
+ expect(quickTaskCompletion('准备周报 #工',7)).toEqual({kind:'list',start:5,end:7,query:'工'});
+ expect(quickTaskCompletion('准备周报 ！高',7)).toEqual({kind:'priority',start:5,end:7,query:'高'});
+ expect(quickTaskCompletion('准备周报 @明',7)).toEqual({kind:'at',start:5,end:7,query:'明'});
+ expect(quickTaskCompletion('补单测 >任务 拖拽',10)).toEqual({kind:'parent',start:4,end:10,query:'任务 拖拽'});
+ expect(quickTaskCompletion('查看 [[设计',7)).toEqual({kind:'link',start:3,end:7,query:'设计'});
+ expect(quickTaskCompletion('[[笔记 #不触发',9)).toBeNull();
+ expect(quickTaskCompletion('[[笔记 @不触发',9)).toEqual({kind:'link',start:0,end:9,query:'笔记 @不触发'});
+ expect(quickTaskCompletion('普通文字',4)).toBeNull();
 });
 
 it('排期列的默认日期一致，周末保留有效去处',()=>{
