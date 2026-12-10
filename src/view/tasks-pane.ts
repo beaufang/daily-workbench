@@ -15,7 +15,7 @@ import { GOAL_TASK_SECTION, subtreeProgress, unresolvedDescendants, type Workben
 import type { GoalStatus, LongTermGoal } from '../workbench/long-term-goals';
 import type { WorkbenchService } from '../workbench/service';
 import { maxRelativeDepth } from '../workbench/structure';
-import { descendants, scopedDescendants, walk } from '../workbench/tree';
+import { descendants, scopedDescendants, sortSubtasks, walk } from '../workbench/tree';
 import { applyTaskBatch } from '../workbench/batch';
 import { parseQuickTask, scheduleColumn, scheduleColumns } from '../workbench/scheduling';
 import { formatRecurrenceLabel, parseRecurrenceRule } from '../workbench/recurrence';
@@ -1444,8 +1444,7 @@ export class TasksPane {
  visibleTree(root:WorkbenchRecord,needle:string){
   const out:WorkbenchRecord[]=[];
   const push=(entry:WorkbenchRecord)=>{
-   const ordered=[...entry.children].sort((a,b)=>Number(!!b.pinned)-Number(!!a.pinned));
-   for(const child of ordered){out.push(child);if(this.foldClosed(child,needle))continue;push(child);}
+   for(const child of sortSubtasks(entry.children)){out.push(child);if(this.foldClosed(child,needle))continue;push(child);}
   };
   push(root);return out;
  }

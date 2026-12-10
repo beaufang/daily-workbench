@@ -6,10 +6,11 @@ import type { WorkbenchService } from '../../workbench/service';
 import { subtreeProgress, unresolvedDescendants, type TaskState, type WorkbenchRecord } from '../../workbench/parse';
 import { calendarDate, localCalendar } from '../../capture-service';
 import { dueDisplay, priorities } from '../../workbench/metadata';
-import { descendants } from '../../workbench/tree';
+import { parseQuickTask } from '../../workbench/scheduling';
+import { descendants, sortSubtasks } from '../../workbench/tree';
 import type { Priority } from '../../task-view-settings';
 import { button, errorText, icon, node, showMenuAt } from '../dom';
-import { attachLinkSuggest, attachLinkTitlePaste, attachTaskFormatKeys, canHostChildren, openSource, showMoveMenu, showTaskDueMenu, showTaskPriorityMenu, structureReason } from '../task-parts';
+import { attachLinkSuggest, attachLinkTitlePaste, attachQuickTaskSuggest, attachTaskFormatKeys, canHostChildren, openSource, showMoveMenu, showTaskDueMenu, showTaskPriorityMenu, structureReason } from '../task-parts';
 import type { UndoDeletion } from '../session';
 import { DeleteModal, ProposalModal } from './confirm';
 import { NotePickerModal } from './pickers';
@@ -42,6 +43,7 @@ export class DetailModal extends Modal {
  private draftReference:string;
  private draftNote:string;
  private draftChild='';
+ private subSuggest?:{justSelected():boolean;dismiss():void;dispose():void};
  constructor(readonly plugin:HomePlugin,public row:WorkbenchRecord,readonly lists:string[],readonly deleted:(undo:UndoDeletion)=>void,readonly options:DetailHost={}){
   super(plugin.app);
   this.draftTitle=row.title;this.draftReference=row.reference;this.draftNote=row.note;
@@ -53,7 +55,7 @@ export class DetailModal extends Modal {
  private get textDirty(){return this.draftTitle.trim()!==this.row.title||this.draftReference.trim()!==this.row.reference||this.draftNote.replace(/\r\n/g,'\n').trim()!==this.row.note;}
  mount(host:HTMLElement){this.host=host;this.contentEl.classList.remove('modal-content');host.append(this.contentEl);if(!this.built)this.onOpen();else this.paintRelated();}
  onOpen(){this.built=true;this.contentEl.addEventListener('keydown',this.keys);this.contentEl.ownerDocument.defaultView?.addEventListener('keydown',this.submitKeys,true);this.build();}
- onClose(){this.contentEl.removeEventListener('keydown',this.keys);this.contentEl.ownerDocument.defaultView?.removeEventListener('keydown',this.submitKeys,true);this.options.closed?.();}
+ onClose(){this.subSuggest?.dispose();this.subSuggest=undefined;this.contentEl.removeEventListener('keydown',this.keys);this.contentEl.ownerDocument.defaultView?.removeEventListener('keydown',this.submitKeys,true);this.options.closed?.();}
  private submitKeys=(event:KeyboardEvent)=>{
   if(event.key!=='Enter'||!(event.ctrlKey||event.metaKey)||event.isComposing)return;
   const target=event.target;
@@ -206,6 +208,7 @@ export class DetailModal extends Modal {
   if(expanded&&details)details.open=true;
  }
  private build(){
+  this.subSuggest?.dispose();this.subSuggest=undefined;
   const el=this.contentEl;
   const prevScroll=el.querySelector<HTMLElement>('.wb-detail-body')?.scrollTop??0;
   const focused=el.ownerDocument.activeElement;
@@ -333,7 +336,8 @@ export class DetailModal extends Modal {
    const countLabel=cancelledCount?doneCount+' / '+activeChildren.length+' · 已取消 '+cancelledCount:subProgress.total&&subProgress.total!==activeChildren.length?subProgress.done+' / '+subProgress.total:doneCount+' / '+this.row.children.length;
    node('span',subHead,'wb-subtask-count',countLabel);
    const listNode=node('div',subWrap,'wb-subtask-list');
-   for(const [index,child] of this.row.children.entries()){
+   for(const child of sortSubtasks(this.row.children)){
+    const index=this.row.children.findIndex(item=>item.id===child.id);
     const childName=this.source.display(child)||'未命名'+childTerm;
     const line=node('div',listNode,'wb-insp-sub-row'+(child.state==='done'?' is-done':child.state==='abandoned'?' is-abandoned':child.state==='paused'?' is-paused':''));line.dataset.wbId=child.id;
     const box=button(line,'',()=>this.completeRowWithGate(child,childTerm),'wb-checkbox-btn is-sm'+(child.state==='done'?' is-done':child.state==='doing'?' is-doing':child.state==='paused'?' is-paused':child.state==='abandoned'?' is-abandoned':''));
@@ -362,16 +366,30 @@ export class DetailModal extends Modal {
     }
    }
    if(!this.options.readonly&&canHostChildren(this.row)){
-    const addInput=node('input',subWrap,'wb-insp-sub-add');addInput.type='text';addInput.placeholder='添加'+childTerm+'，回车即时写入…';addInput.setAttribute('aria-label','添加'+childTerm);addInput.dataset.wbFocus='detail-add-sub';addInput.disabled=this.busy;
+    const addInput=node('input',subWrap,'wb-insp-sub-add');addInput.type='text';addInput.placeholder='添加'+childTerm+'…（!高 @明天 @进行中 *）';addInput.setAttribute('aria-label','添加'+childTerm);addInput.dataset.wbFocus='detail-add-sub';addInput.disabled=this.busy;
     addInput.value=this.draftChild;
+    const suggest=attachQuickTaskSuggest(this.plugin,addInput,{
+     now:()=>this.source.capture.environment.now(),
+     today:()=>calendarDate(localCalendar(this.source.capture.environment.now())),
+    });
+    this.subSuggest=suggest;
+    attachTaskFormatKeys(this.plugin.app,addInput);
+    attachLinkTitlePaste(addInput);
     addInput.addEventListener('input',()=>{this.draftChild=addInput.value;});
     addInput.addEventListener('keydown',event=>{
      if(event.key!=='Enter'||event.isComposing)return;
-     const text=addInput.value.trim();if(!text)return;
+     if(suggest.justSelected())return;
+     const raw=addInput.value.trim();if(!raw)return;
+     const now=this.source.capture.environment.now();
+     const parsed=parseQuickTask(raw,now,calendarDate(localCalendar(now)),[]);
+     if(!parsed.title)return;
+     suggest.dismiss();
      event.preventDefault();this.draftChild=addInput.value;
      void this.runInstant('已添加'+childTerm,async()=>{
-      const change=await this.source.addSteps(this.row,[text]);
-      if(this.draftChild.trim()===text)this.draftChild='';
+      const change=await this.source.addSubtask(this.row,{
+       title:parsed.title,priority:parsed.priority,due:parsed.due,focused:parsed.focused,pinned:parsed.pinned,state:parsed.state,recurrence:parsed.recurrence,
+      });
+      if(this.draftChild.trim()===raw)this.draftChild='';
       return change;
      });
     });

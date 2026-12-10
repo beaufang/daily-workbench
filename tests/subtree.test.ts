@@ -7,6 +7,7 @@ import { WorkbenchService } from '../src/workbench/service';
 import { scanWorkbench } from '../src/workbench/parse';
 import { reindent, subtreeSpan } from '../src/workbench/text';
 import { assertSubtree, insertSubtree, moveSubtree, reorderSiblingBlock, removeSubtree } from '../src/workbench/structure';
+import { sortSubtasks } from '../src/workbench/tree';
 const root='## 工作台\n';
 const deep=()=>root+'### 工作\n- [ ] 甲 <!-- wb:id=a -->\n  > 甲注\n  - [ ] 乙 <!-- wb:id=b -->\n    - [ ] 丙 <!-- wb:id=c -->\n  - [ ] 戊 <!-- wb:id=e -->\n- [ ] 丁 <!-- wb:id=d -->\n### 阅读\n- [ ] 己 <!-- wb:id=f -->\n';
 function fixture(initial:Record<string,string>={}){
@@ -246,5 +247,10 @@ describe('结构调整：升降级、粘贴、排序、移动到清单与撤销�
   expect(child.recurrence).toBe('every week');
   await expect(f.service.addSubtask(await f.row('c'),{title:'越界'})).rejects.toThrow('孙任务不能再添加子任务');
   await created.undo();expect(f.files[file]).toBe(before);
+ });
+ it('sortSubtasks 将已完成与已取消子任务排在未完成之后，未完成内置顶优先并保留相对顺序',()=>{
+  const text=root+'### 工作\n- [ ] 父任务 <!-- wb:id=p -->\n  - [x] 先完成 <!-- wb:id=d1 -->\n  - [-] 已取消 <!-- wb:id=x1 -->\n  - [ ] 普通一 <!-- wb:id=u1 -->\n  - [x] 已完成置顶 <!-- wb:pin --> <!-- wb:id=d2 -->\n  - [/] 进行中置顶 <!-- wb:pin --> <!-- wb:id=u2 -->\n  - [ ] 普通二 <!-- wb:id=u3 -->\n';
+  const parent=scanWorkbench(text,file).byId.get('p')!;
+  expect(sortSubtasks(parent.children).map(row=>row.id)).toEqual(['u2','u1','u3','d1','d2','x1']);
  });
 });
