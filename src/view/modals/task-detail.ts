@@ -304,6 +304,13 @@ export class DetailModal extends Modal {
   recurrenceChip.disabled=this.locked;recurrenceChip.dataset.wbFocus='detail-recurrence';
   recurrenceChip.setAttribute('aria-haspopup','menu');recurrenceChip.setAttribute('aria-label',rule?'设置重复：'+recurrenceText:recurrenceText);
 
+  if(rule||this.row.recurrenceSeriesId){
+   const countProp=addProp('recurrence-count','累计完成');
+   const count=this.row.recurrenceCompletions;
+   const text=count!==undefined?count+' 次':this.row.recurrenceSeriesId?'暂不可用':'尚未开始统计';
+   node('span',countProp.slot,'wb-hint',text).dataset.wbFocus='detail-recurrence-count';
+  }
+
   const prioProp=addProp('priority','优先级');
   const prioHigh=this.row.priority==='highest'||this.row.priority==='high';
   const prioText=this.row.priority==='normal'?'未设置':priorities[this.row.priority].label+'优先级';

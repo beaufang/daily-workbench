@@ -38,7 +38,7 @@
  try{
   await writeNote(notePath,'# QA 沉淀目标\n\n## 摘录\n已有要点\n');
   await writeNote(vaultTaskPath,'# QA 外部待办\n- [ ] QA 库内散落事项\n');
-  await write(oldDaily,'## 工作台\n### 工作\n- [ ] QA 静置旧任务 <!-- wb:id=qa-kf-stale -->\n');
+  await write(oldDaily,'## 工作台\n### 工作\n- [ ] QA 静置旧任务 <!-- wb:id=qa-kf-stale -->\n- [x] QA 周期巡检 ✅ '+oldDate+' <!-- wb:id=qa-kf-legacy-recur -->\n');
   await write(target.path,[
    '## 记录',
    '### 09:10:00',
@@ -104,6 +104,8 @@
   assert(savedPreset.includes('📅 '+previousDue)&&savedPreset.includes('🔼')&&(await read(target.path)).includes('  > QA 周期任务备注'),'修改周期保留原截止日期、优先级和备注');
   await wait(()=>recurRow()?.querySelector('.wb-row-metadata .wb-badge-recur')?.textContent==='每周','重绘后显示每周徽标');
   await click(()=>control('title-qa-kf-recur'),'打开任务详情');
+  await wait(()=>control('detail-recurrence-count'),'任务详情显示累计完成字段');
+  assert(control('detail-recurrence-count')?.textContent==='尚未开始统计','未关联的同名历史任务不会提前计入');
   await click(()=>control('detail-recurrence'),'打开详情周期菜单');
   await menu('自定义重复…');
   const customForm=await wait(()=>document.querySelector('.wb-modal form')?.querySelector('[name="interval"]')?.form,'自定义周期窗口');
@@ -139,6 +141,33 @@
    return text.includes('- [x] QA 周期巡检')&&text.includes('📅 '+nextDue);
   },'完成重复任务自动生成下一期');
   assert((await read(target.path)).split('\n').some(line=>line.startsWith('- [ ] QA 周期巡检')&&line.includes('📅 '+nextDue)&&line.includes('🔁 every 3 days when done')),'下一期按实际完成日推进 3 天');
+  const currentOccurrence=async()=>(await read(target.path)).split('\n').find(line=>line.startsWith('- [ ] QA 周期巡检'));
+  const firstNext=await currentOccurrence();
+  const series=firstNext.match(/wb:series=([\w-]+)/)?.[1];
+  const nextId=firstNext.match(/wb:id=([\w-]+)/)?.[1];
+  assert(series&&(await recurLine()).includes('wb:series='+series+' -->'),'两期的日记原文包含相同系列标识');
+  const recurrenceCount=()=>control('detail-recurrence-count')?.textContent;
+  await click(()=>control('title-'+nextId),'打开下一期详情');
+  await wait(()=>recurrenceCount(),'下一期详情显示累计完成次数');
+  assert(recurrenceCount()==='1 次','下一期只统计已完成的关联期次');
+  await click(()=>control('detail-recurrence'),'修改下一期重复规则');
+  await menu('每周');
+  await wait(async()=>(await currentOccurrence()).includes('🔁 every week')&&control('detail-recurrence')?.textContent==='每周','修改重复规则已写回');
+  assert(recurrenceCount()==='1 次','修改重复规则后保留累计完成次数');
+  await click(()=>control('detail-close'),'关闭下一期详情');
+  await click(()=>row(nextId)?.querySelector('.wb-checkbox-btn'),'完成第二期');
+  const third=await wait(async()=>{const line=await currentOccurrence();return line&&line.match(/wb:id=([\w-]+)/)?.[1]!==nextId&&line;},'生成第三期');
+  assert(third.includes('wb:series='+series+' -->'),'连续生成的各期共享系列标识');
+  const thirdId=third.match(/wb:id=([\w-]+)/)[1];
+  await click(()=>control('title-'+thirdId),'打开第三期详情');
+  await wait(()=>recurrenceCount(),'第三期详情显示累计完成次数');
+  assert(recurrenceCount()==='2 次','完成第二期后累计显示两次');
+  await click(()=>view.containerEl.querySelector('.wb-toast-undo'),'撤销第二期完成');
+  await wait(()=>!control('title-'+thirdId)&&!control('detail-recurrence-count'),'撤销移除生成的第三期');
+  await click(()=>control('title-'+nextId),'重新打开第二期详情');
+  await wait(()=>recurrenceCount(),'撤销后第二期详情显示累计完成次数');
+  assert(recurrenceCount()==='1 次','撤销后重新读取的累计完成数回到一次');
+  await click(()=>control('detail-close'),'关闭重复任务详情');
 
   await click(()=>row('qa-kf-now').querySelector('[aria-label="标记为进行中"]'),'启动专注槽');
   const nowBar=await wait(()=>q('.wb-now-bar'),'专注槽出现');

@@ -575,7 +575,7 @@ export class TasksPane {
   if(snapshot&&!snapshot.failures&&this.detail){
    const latest=this.rowIndex.get(this.detail.row.id);
    if(!latest){this.detail.dispose();this.detail=undefined;layout.classList.remove('wb-has-detail');}
-   else if(latest.version!==this.detail.row.version)this.detail.syncRow(latest);
+   else if(latest.version!==this.detail.row.version||latest.recurrenceCompletions!==this.detail.row.recurrenceCompletions)this.detail.syncRow(latest);
   }
   if(snapshot&&!snapshot.failures&&this.createdReceipt&&!this.rowIndex.has(this.createdReceipt.id))this.createdReceipt=undefined;
   if(snapshot&&!snapshot.failures&&this.session.stepAdd&&!canHostChildren(this.rowIndex.get(this.session.stepAdd)))this.session.stepAdd=undefined;

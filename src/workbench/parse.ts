@@ -1,6 +1,6 @@
 import { markdownLines } from '../markdown';
 import { isManagedSection } from './lists';
-import { createdComment, focusComment, pinComment, taskMetadata, taskSpan, type TaskMetadata } from './metadata';
+import { createdComment, focusComment, pinComment, recurrenceSeriesComment, taskMetadata, taskSpan, type TaskMetadata } from './metadata';
 import { scopedDescendants, walk } from './tree';
 
 export type TaskState='pending'|'doing'|'done'|'abandoned'|'paused'|'unknown';
@@ -15,6 +15,7 @@ function scanTasks(text:string,path:string,status:(mark:string)=>TaskState):Task
 export interface WorkbenchRecord extends TaskRecord, TaskMetadata {
  id:string;list:string;depth:number;parentId?:string;ancestors:string[];children:WorkbenchRecord[];version:string;problem?:string;
  blockedBy?:string;
+ recurrenceCompletions?:number;
 }
 export interface WorkbenchSnapshot {items:WorkbenchRecord[];failures:number;ids:string[];lists:string[];byId:Map<string,WorkbenchRecord>}
 export const GOAL_TASK_SECTION={heading:'任务'} as const;
@@ -28,7 +29,7 @@ const indent=(raw:string)=>raw.match(/^\s*/)?.[0].replace(/\t/g,'    ').length||
 export const sameChain=(a:string[],b:string[])=>a.length===b.length&&a.every((id,index)=>id===b[index]);
 export function subtreeProgress(node:WorkbenchRecord){const counted=scopedDescendants(node).filter(child=>child.state!=='abandoned');return {done:counted.filter(child=>child.state==='done').length,total:counted.length};}
 export function unresolvedDescendants(node:WorkbenchRecord){return scopedDescendants(node).filter(child=>child.state!=='done'&&child.state!=='abandoned');}
-function recordLabel(row:TaskRecord){return row.text.replace(idPattern,'').replace(focusComment,'').replace(pinComment,'').replace(createdComment,'').replace(/\s*[✅❌⏸]\uFE0F?\s*\d{4}-\d{2}-\d{2}/g,'').trim();}
+function recordLabel(row:TaskRecord){return row.text.replace(idPattern,'').replace(recurrenceSeriesComment,'').replace(focusComment,'').replace(pinComment,'').replace(createdComment,'').replace(/\s*[✅❌⏸]\uFE0F?\s*\d{4}-\d{2}-\d{2}/g,'').trim();}
 
 export function scanWorkbench(text:string,path:string,section:TaskSection='工作台'):{items:WorkbenchRecord[];allIds:string[];sections:string[];byId:Map<string,WorkbenchRecord>} {
  const goal=typeof section!=='string';const workbenchHeading=typeof section==='string'?section:section.heading;

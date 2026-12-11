@@ -5,7 +5,7 @@ import { markdownLines } from '../markdown';
 import { SourceError, normalizePath } from '../source';
 import type { Target } from '../settings';
 import { cleanListName } from './lists';
-import { composeTask, FOCUS_MARK, insertTaskField, missingIdInsertions, normalizeTaskLine, PIN_MARK, priorities, taskSpan, type TaskDetails } from './metadata';
+import { composeTask, FOCUS_MARK, idComment, insertTaskField, missingIdInsertions, normalizeTaskLine, PIN_MARK, priorities, taskSpan, type TaskDetails } from './metadata';
 import { nextRecurrenceDate, parseRecurrenceRule } from './recurrence';
 import { GOAL_TASK_SECTION, sameChain, scanWorkbench, type WorkbenchRecord, type WorkbenchSnapshot } from './parse';
 import { assertSubtree, insertSubtree, maxRelativeDepth, moveSubtree, removeSubtree, reorderSiblingBlock, siblingsOf, type StructurePlan } from './structure';
@@ -75,7 +75,19 @@ export interface GoalTaskFile {path:string; owns():boolean; status(text:string):
  markDirty(path:string){this.index.markDirty(path);}
  dropPath(path:string){this.index.dropPath(path);}
  resetIndex(){this.index.resetIndex();}
- async snapshot(force=false):Promise<WorkbenchSnapshot>{return this.goal?this.run(read=>read()):this.snapshotFrom(this.index,force);}
+ async snapshot(force=false):Promise<WorkbenchSnapshot>{
+  const snapshot=await (this.goal?this.run(read=>read()):this.snapshotFrom(this.index,force));
+  if(snapshot.failures)return snapshot;
+  const completed=new Map<string,number>();
+  for(const row of snapshot.byId.values()){
+   const series=row.recurrenceSeriesId;
+   if(series&&row.state==='done')completed.set(series,(completed.get(series)??0)+1);
+  }
+  for(const row of snapshot.byId.values()){
+   if(row.recurrenceSeriesId)row.recurrenceCompletions=completed.get(row.recurrenceSeriesId)??0;
+  }
+  return snapshot;
+ }
  private async goalSnapshot():Promise<WorkbenchSnapshot>{
   const goal=this.goal!;
   if(!goal.owns())throw new SourceError('forbidden');
@@ -136,7 +148,9 @@ export interface GoalTaskFile {path:string; owns():boolean; status(text:string):
   return row;
  }
  private async newIds(count:number,snapshot:WorkbenchSnapshot){
-  return this.allocateIds(count,new Set(snapshot.ids));
+  const used=new Set(snapshot.ids);
+  for(const row of snapshot.byId.values())if(row.recurrenceSeriesId)used.add(row.recurrenceSeriesId);
+  return this.allocateIds(count,used);
  }
  private allocateIds(count:number,used:Set<string>){
   const result:string[]=[];
@@ -510,17 +524,17 @@ export interface GoalTaskFile {path:string; owns():boolean; status(text:string):
   let before='';let after='';
   await this.write(row.path,text=>{const current=this.locate(text,row);before=text;
    const date=calendarDate(localCalendar(this.capture.environment.now()));
-   const raw=writeTaskState(current.raw,state,date);
    if(state==='done'&&current.recurrenceRule&&nextId){
     const nextDue=nextRecurrenceDate(current.recurrenceRule,current.due,date);
     const nl=text.includes('\r\n')?'\r\n':'\n';
-    let nextLine=current.raw.replace(CHECKBOX_PATTERN,'$1 $2').replace(COMPLETION_PATTERN,'').replace(/\s*<!--\s*wb:focus\s*-->/g,'').replace(/\s*<!--\s*wb:pin\s*-->/g,'').replace(/\s*<!--\s*wb:created=[^\s>]+?\s*-->/g,'').replace(/\s*➕\uFE0F?\s*\d{4}-\d{2}-\d{2}/gu,'');
+    const source=current.recurrenceSeriesId?current.raw:current.raw.replace(idComment,'<!-- wb:series='+nextId+' --> $&');
+    let nextLine=source.replace(CHECKBOX_PATTERN,'$1 $2').replace(COMPLETION_PATTERN,'').replace(/\s*<!--\s*wb:focus\s*-->/g,'').replace(/\s*<!--\s*wb:pin\s*-->/g,'').replace(/\s*<!--\s*wb:created=[^\s>]+?\s*-->/g,'').replace(/\s*➕\uFE0F?\s*\d{4}-\d{2}-\d{2}/gu,'');
     if(/[📅📆🗓]\uFE0F?\s*\d{4}-\d{2}-\d{2}/u.test(nextLine))nextLine=nextLine.replace(/[📅📆🗓]\uFE0F?\s*\d{4}-\d{2}-\d{2}/u,'📅 '+nextDue);
     else nextLine=insertTaskField(nextLine,'📅 '+nextDue);
-    nextLine=nextLine.replace(/<!--\s*wb:id=[a-zA-Z0-9_-]{1,100}\s*-->/,recordedMark.trimStart()+' <!-- wb:id='+nextId+' -->');
-    after=replaceLine(text,current.line,normalizeTaskLine(insertTaskField(nextLine,'➕ '+date))+nl+raw);
+    nextLine=nextLine.replace(idComment,(recordedMark?recordedMark.trimStart()+' ':'')+'<!-- wb:id='+nextId+' -->');
+    after=replaceLine(text,current.line,normalizeTaskLine(insertTaskField(nextLine,'➕ '+date))+nl+writeTaskState(source,state,date));
    }else{
-    after=replaceLine(text,current.line,raw);
+    after=replaceLine(text,current.line,writeTaskState(current.raw,state,date));
    }
    return after;
   });this.invalidate(row.path);return this.undoWrite(row.path,before,after);

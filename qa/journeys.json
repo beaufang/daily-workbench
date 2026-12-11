@@ -981,7 +981,7 @@
       "kind": "journey",
       "features": ["records", "tasks", "settings"],
       "requires": ["test-workbench-fixture.js"],
-      "minimumAssertions": 19
+      "minimumAssertions": 25
     },
     {
       "file": "test-workbench-tooltips.js",

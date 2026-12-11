@@ -34,9 +34,9 @@ describe('重复任务解析与推进',()=>{
   expect(parseRecurrenceRule('every moon')).toBeNull();
  });
 
- it('完成合规重复任务时自动生成下一期并分配新 ID，一次撤销可完整回滚',async()=>{
+ it('重复任务按系列统计，改名和改规则保留归属，撤销恢复原记录和计数',async()=>{
   const files:Record<string,string>={
-   'Daily/2026-12-01.md':'## 工作台\n### 工作\n- [ ] 周报整理 🔼 🔁 every week 📅 2026-12-01 <!-- wb:id=rec-1 -->\n',
+   'Daily/2026-12-01.md':'## 工作台\n### 工作\n- [ ] 周报整理 🔼 🔁 every week 📅 2026-12-01 <!-- wb:id=rec-1 -->\n- [x] 周报整理 🔁 every week ✅ 2026-11-24 <!-- wb:id=old -->\n',
   };
   const store:SafeStore={
    async children(path){return path==='Daily'?[{path:'Daily/2026-12-01.md',folder:false}]:[{path:'Daily',folder:true}];},
@@ -72,9 +72,22 @@ describe('重复任务解析与推进',()=>{
   expect(next?.state).toBe('pending');
   expect(next?.due).toBe('2026-12-08');
   expect(next?.recurrence).toBe('every week');
+  expect(next?.recurrenceSeriesId).toBe(after.byId.get('rec-1')?.recurrenceSeriesId);
+  expect(next?.recurrenceSeriesId).toBeTruthy();
+  expect(next?.recurrenceCompletions).toBe(1);
+  expect(after.byId.get('old')?.recurrenceCompletions).toBeUndefined();
   expect(next?.raw).toMatch(/wb:id=[^ ]+ --> 🔼 🔁 every week 📅 2026-12-08 ➕ 2026-12-01$/u);
   expect((await service.snapshot()).byId.get('rec-1')?.raw).toMatch(/wb:id=rec-1 --> 🔼 🔁 every week 📅 2026-12-01 ✅ 2026-12-01$/u);
 
+  const edit=await service.edit(next!,{...service.details(next!),title:'周报更新',recurrence:'every month'});
+  const updated=(await service.snapshot()).byId.get('next-1')!;
+  expect(updated).toMatchObject({title:'周报更新',recurrence:'every month',recurrenceSeriesId:next?.recurrenceSeriesId,recurrenceCompletions:1});
+  const doneAgain=await service.setCompleted(updated,true);
+  const second=(await service.snapshot()).byId.get('next-2');
+  expect(second).toMatchObject({title:'周报更新',recurrenceSeriesId:next?.recurrenceSeriesId,recurrenceCompletions:2});
+  await doneAgain.undo();
+  expect((await service.snapshot()).byId.get('next-1')?.recurrenceCompletions).toBe(1);
+  await edit.undo();
   await done.undo();
   expect(files['Daily/2026-12-01.md']).toBe(before);
  });
