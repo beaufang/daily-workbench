@@ -213,7 +213,7 @@ describe('文章批注：去标记投影与三层锚定引擎',()=>{
 });
 
 describe('文章批注：日记写回、元数据保活、解析隔离与排序',()=>{
- it('唯一引文不生成多余 wb:quote 注释；批注内容校验拒绝空批注与排除目录',async()=>{
+ it('唯一引文不生成多余 wb:quote 注释；校验拒绝空引文与排除目录',async()=>{
   const article='# 读后感\n## 观点\n这是一个独一无二且足够长的句子，不需要上下文指纹。\n';
   const f=fixture({'Notes/读后感.md':article,'Private/secret.md':'秘密内容'});
   const from=article.indexOf('这是一个独一无二');
@@ -222,8 +222,8 @@ describe('文章批注：日记写回、元数据保活、解析隔离与排序'
   expect(ctx.quoteMeta).toBeUndefined();
 
   await expect(f.records.annotateNote({
-   notePath:'Notes/读后感.md',heading:ctx.heading,quote:ctx.quote,comment:'   ',
-  })).rejects.toThrow('记录内容不能为空');
+   notePath:'Notes/读后感.md',heading:ctx.heading,quote:'   ',comment:'',
+  })).rejects.toThrow('引文内容不能为空');
 
   await expect(f.records.annotateNote({
    notePath:'Private/secret.md',quote:'秘密',comment:'不允许',
@@ -251,6 +251,22 @@ describe('文章批注：日记写回、元数据保活、解析隔离与排序'
   });
 
   await res.undo();
+  expect(f.files['Daily/2026-12-09.md']).toBe('');
+ });
+
+ it('仅有引文的文章批注可写回、锚定并撤销，保留指纹元数据',async()=>{
+  const quote='这是重复的引文';
+  const article='第一处：'+quote+'。\n第二处：'+quote+'。\n';
+  const f=fixture({'Notes/引文.md':article});
+  const start=article.lastIndexOf(quote);
+  const ctx=extractSelectionContext(article,start,start+quote.length)!;
+  const written=await f.records.annotateNote({notePath:'Notes/引文.md',quote,comment:' \t\n ',quoteMeta:ctx.quoteMeta});
+  expect(written.row.text).toBe('[[引文]]\n> '+quote);
+  const ann=parseNoteAnnotation(written.row,f.data,f.isDailyPath)!;
+  expect(ann).toMatchObject({quote,comment:'',quoteMeta:ctx.quoteMeta});
+  expect(locateAnnotationInNote(article,ann)).toMatchObject({confidence:'exact',from:start});
+  expect(f.files['Notes/引文.md']).toBe(article);
+  await written.undo();
   expect(f.files['Daily/2026-12-09.md']).toBe('');
  });
 

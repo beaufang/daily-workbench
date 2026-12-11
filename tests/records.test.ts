@@ -318,14 +318,19 @@ describe('记录批注与原生链接',()=>{
   const result=await f.records.annotate(long,'批一');
   expect(result.text.split('\n')[0]).toBe('[[2025-11-02#09:00:05|批注]]');
  });
- it('批注内容校验：空内容、控制字符与行首标题拒绝，批注不改原日记',async()=>{
+ it('批注正文可选，仍校验控制字符和行首标题',async()=>{
   const path='Daily/2026-10-10.md';
   const f=fixture({[path]:'## 记录\n### 09:20\n历史原文\n'});
   const original=find(await snapshot(f),'历史原文');
-  await expect(f.records.annotate(original,'   ')).rejects.toThrow('记录内容不能为空');
+  const result=await f.records.annotate(original,'   ');
+  expect(result.text).toBe('[[2026-10-10#09:20|批注]]');
+  expect(find(await snapshot(f),result.text).text).toBe(result.text);
+  await expect(f.records.create('   ')).rejects.toThrow('记录内容不能为空');
   await expect(f.records.annotate(original,'切断\n### 10:00')).rejects.toThrow('不能包含行首');
   await expect(f.records.annotate(original,'坏\x08')).rejects.toThrow('不能包含控制字符');
   expect(f.files[path]).toBe('## 记录\n### 09:20\n历史原文\n');
+  await result.undo();
+  expect(f.files['Daily/2026-10-13.md']).toBe('');
  });
  it('原记录被外部改动后批注拒绝并保留草稿责任',async()=>{
   const path='Daily/2026-10-10.md';

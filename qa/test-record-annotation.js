@@ -160,6 +160,31 @@ let checks=[];
   await confirmButton('确认删除');
   const finalToday=await wait(async()=>{const text=await read(todayPath);return text&&!text.includes('QA批注内容第一行')?text:null;},'批注删除');
   check('删除批注后今日日记无这条批注的链接残留（测试库遗留旧内容里的其他文本不在断言范围）',!finalToday.includes(linkLine)&&!finalToday.includes('批注 ['+stamp+']'));
+  await write(oldPath,seed);p.data.invalidate(oldPath);p.records.markDirty(oldPath);
+  await wait(()=>originalRow(),'原记录恢复');
+  for(let i=0;i<2;i++){
+   await menuOn(originalRow,'批注');
+   const save=await wait(()=>document.querySelector('[data-wb-focus="record-annotate-save"]'),'无正文批注弹窗');
+   check('记录批注正文为空仍可提交 '+(i+1),!save.disabled);
+   save.click();
+   await wait(()=>!document.querySelector('[data-wb-focus="record-annotate-save"]'),'无正文批注保存后关闭');
+  }
+  const linkOnly=(await read(todayPath)).split('\n').filter(line=>line===linkLine);
+  check('两条无正文批注各自写入原生链接',linkOnly.length===2);
+  const blankItems=()=>[...originalRow().querySelectorAll('.wb-ann-item')];
+  const blankToggle=await wait(()=>originalRow()?.querySelector('.wb-ann-toggle'),'无正文批注在线程中显示');
+  if(blankToggle.getAttribute('aria-expanded')==='false')blankToggle.click();
+  await wait(()=>blankItems().length===2,'两条无正文批注可见');
+  const destinations=[];
+  for(let i=0;i<2;i++){
+   blankItems()[i].click();
+   const target=await wait(()=>{
+    const active=document.activeElement;
+    return active?.matches('.wb-record.wb-record-highlight')&&active.dataset.wbRecord!==destinations.at(-1)&&active;
+   },'跳转到无正文批注 '+(i+1));
+   destinations.push(target.dataset.wbRecord);
+  }
+  check('线程可分别定位两条仅引用的批注',destinations[0]!==destinations[1]);
   return {passed:checks.filter(c=>c.pass).length,results:checks.filter(c=>c.pass).map(c=>c.label),checks,failed:checks.filter(c=>!c.pass).map(c=>c.label),shots:[]};
  }finally{
   app.workspace.revealLeaf=reveal;

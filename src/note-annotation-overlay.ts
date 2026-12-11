@@ -216,21 +216,23 @@ class NoteAnnotationPopover {
     const sec=node('span',meta,'wb-ann-popover-heading',ann.heading);
     setTooltip(sec,ann.heading);
    }
-   const commentEl=node('div',item,'wb-ann-popover-comment');
-   try{
-    await MarkdownRenderer.render(this.plugin.app,demoteEmbeds(ann.comment),commentEl,ann.row.path,component);
-    if(this.disposed||this.renderSeq!==seq)return;
-    hardenRendered(commentEl,(raw,sourcePath)=>this.plugin.data.resolveLink(raw,sourcePath),ann.row.path,{
-     tags:true,
-     open:target=>{
-      this.close();
-      void this.plugin.openTarget(target).catch(error=>new Notice(errorText(error)));
-     },
-     tabbableLinks:false,
-    });
-   }catch{
-    if(this.disposed||this.renderSeq!==seq)return;
-    commentEl.textContent=ann.comment;
+   if(ann.comment){
+    const commentEl=node('div',item,'wb-ann-popover-comment');
+    try{
+     await MarkdownRenderer.render(this.plugin.app,demoteEmbeds(ann.comment),commentEl,ann.row.path,component);
+     if(this.disposed||this.renderSeq!==seq)return;
+     hardenRendered(commentEl,(raw,sourcePath)=>this.plugin.data.resolveLink(raw,sourcePath),ann.row.path,{
+      tags:true,
+      open:target=>{
+       this.close();
+       void this.plugin.openTarget(target).catch(error=>new Notice(errorText(error)));
+      },
+      tabbableLinks:false,
+     });
+    }catch{
+     if(this.disposed||this.renderSeq!==seq)return;
+     commentEl.textContent=ann.comment;
+    }
    }
    const actions=node('div',item,'wb-ann-popover-actions');
    addAction(actions,'panel-right','侧栏查看',()=>{

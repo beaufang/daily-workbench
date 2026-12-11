@@ -41,7 +41,7 @@ export class NoteAnnotateModal extends Modal {
 
  close(){
   if(this.busy||this.receiving||this.input?.isComposing)return;
-  if(!this.input?.value){this.finish();return;}
+  if(!this.input?.value.trim()){this.finish();return;}
   if(this.gate){this.keepEditing();return;}
   this.gate=modalGate(this.contentEl,'放弃未保存的批注？',()=>this.finish(),()=>this.keepEditing(),'.wb-modal-actions');
  }
@@ -117,14 +117,14 @@ export class NoteAnnotateModal extends Modal {
  }
 
  private sync(){
-  if(!this.input?.value)this.dismissGate();
-  if(this.save)this.save.disabled=this.busy||this.receiving>0||!this.input?.value.trim();
+  if(!this.input?.value.trim())this.dismissGate();
+  if(this.save)this.save.disabled=this.busy||this.receiving>0;
   if(this.cancel)this.cancel.disabled=this.busy||this.receiving>0;
   this.input?.setDisabled(this.busy);
  }
 
  private async submit(){
-  if(this.busy||this.receiving||!this.input||this.input.isComposing||!this.input.value.trim()||!this.save)return;
+  if(this.busy||this.receiving||!this.input||this.input.isComposing||!this.save)return;
   this.busy=true;
   this.dismissGate();
   this.sync();

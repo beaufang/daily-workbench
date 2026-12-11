@@ -158,7 +158,7 @@ export class RecordSidebarView extends ItemView {
   host.replaceChildren();
   const quote=this.pendingQuote;
   if(this.input){
-   this.input.inputEl.dataset.placeholder=quote?'写下对这段文字的批注…':'边读边记，支持双链与标签…';
+   this.input.inputEl.dataset.placeholder=quote?this.plugin.t('noteAnnotatePlaceholder'):'边读边记，支持双链与标签…';
    this.input.inputEl.setAttribute('placeholder',this.input.inputEl.dataset.placeholder);
   }
   if(!quote){
@@ -401,7 +401,7 @@ export class RecordSidebarView extends ItemView {
       if(ann.heading)node('span',quoteMeta,'wb-sidebar-quote-ref-sec',ann.heading);
       if(loc?.confidence==='orphaned')node('span',quoteMeta,'wb-sidebar-quote-ref-warn','原文已变更');
      }
-     node('div',card,'wb-sidebar-history-text',recordExcerpt(this.plugin.data.sanitize(ann.comment,row.path).text)||ann.comment);
+     if(ann.comment)node('div',card,'wb-sidebar-history-text',recordExcerpt(this.plugin.data.sanitize(ann.comment,row.path).text)||ann.comment);
     }else{
      node('div',card,'wb-sidebar-history-text',recordExcerpt(this.plugin.data.sanitize(row.text,row.path).text));
     }
@@ -419,7 +419,7 @@ export class RecordSidebarView extends ItemView {
  private sync(message=''){
   if(this.closed)return;
   const busy=this.draft.busy||this.annotationBusy;
-  if(this.submitButton)this.submitButton.disabled=busy||this.receiving>0||!this.draft.target||!this.input?.value.trim();
+  if(this.submitButton)this.submitButton.disabled=busy||this.receiving>0||!this.draft.target||(!this.pendingQuote&&!this.input?.value.trim());
   if(this.status){this.status.textContent=message||(this.draft.error?'写入不可用，草稿已保留。':this.receiving?'正在保存附件…':busy?'正在记录…':this.feedback.text||modKey()+' + Enter');this.status.classList.toggle('is-error',!!this.draft.error);}
   if(this.retryButton)this.retryButton.hidden=!!this.draft.target&&!this.draft.error;
  }
@@ -468,7 +468,7 @@ export class RecordSidebarView extends ItemView {
   if(this.state.height!==undefined){const {height:_dropped,...rest}=this.state;this.state=rest;this.changed();}
  }
  private async submit(){
-  const input=this.input,submit=this.submitButton;if(!input||!submit||this.closed||this.draft.busy||this.annotationBusy||this.receiving||input.isComposing||!input.value.trim())return;
+  const input=this.input,submit=this.submitButton;if(!input||!submit||this.closed||this.draft.busy||this.annotationBusy||this.receiving||input.isComposing||(!this.pendingQuote&&!input.value.trim()))return;
   input.setDisabled(true);submit.disabled=true;
   if(this.pendingQuote){
    const quote=this.pendingQuote;

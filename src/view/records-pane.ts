@@ -60,7 +60,6 @@ function shiftedNeighborKeyBeforeDelete(shown:RecordEntry[],row:RecordEntry){
  return recordKey({path:next.path,line:next.line-shift});
 }
 function draftTitle(text:string){return recordExcerpt(text);}
-function annotationExcerpt(text:string){return recordExcerpt(text.split('\n').slice(1).join('\n'));}
 interface AnnotationMeta {annotationIndex:Map<string,RecordEntry[]>;annotationLinks:Map<string,{file:string;anchor:string}>;annotationMissing:Set<string>;annotationSource:Map<string,RecordEntry>;noteAnnotations:Map<string,NoteAnnotation>}
 const AMBIGUOUS_CITATION='日记内有同名时间标题，已使用日记链接。';
 function captureTargetLabel(target:Target|undefined){if(!target)return '';const name=target.path.split('/').pop()!.replace(/\.md$/i,'');return '写入 '+name+' 日记的「'+(target.heading||'记录')+'」章节';}
@@ -897,11 +896,11 @@ export class RecordsPane {
     const thread=node('div',wrap,'wb-ann-items');
     for(const entry of annotations){
      const stamp=(entry.date===meta.today?'今天':entry.date.slice(5))+' '+entry.time.slice(0,5);
-     const excerpt=annotationExcerpt(entry.text);
-     const item=button(thread,'',()=>{void this.showRecordRow(rows=>rows.filter(candidate=>candidate.path===entry.path&&candidate.text===entry.text),'该批注已不存在，请刷新后重试。');},'wb-ann-item');
-     node('span',item,'wb-ann-item-time',stamp);node('span',item,'wb-ann-item-text',excerpt);
+     const comment=entry.text.split('\n').slice(1).join('\n').trim();
+     const item=button(thread,'',()=>{void this.showRecordRow(rows=>rows.filter(candidate=>candidate.path===entry.path&&candidate.heading===entry.heading&&candidate.text===entry.text),'该批注已不存在，请刷新后重试。');},'wb-ann-item');
+     node('span',item,'wb-ann-item-time',stamp);node('span',item,'wb-ann-item-text',comment?recordExcerpt(comment):'仅引用');
      item.setAttribute('aria-description','跳转到这条批注');
-     this.refCard.bind(item,entry,stamp,entry.text.split('\n').slice(1).join('\n').trim()||undefined);
+     if(comment)this.refCard.bind(item,entry,stamp,comment);
     }
    }
   }

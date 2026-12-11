@@ -179,7 +179,8 @@ export function formatNoteAnnotationBody(input:{link:string;heading?:string;quot
  const heading=input.heading?sanitizeLinkHeading(input.heading):'';
  const target=heading?input.link+'#'+heading:input.link;
  const quoted=input.quote.split('\n').map(line=>line.trim()?'> '+line:'>').join('\n');
- return '[['+target+']]\n'+quoted+'\n\n'+input.comment.trim();
+ const comment=input.comment.trim();
+ return '[['+target+']]\n'+quoted+(comment?'\n\n'+comment:'');
 }
 
 export function offsetToLine(source:string,offset:number):number {
@@ -671,7 +672,6 @@ export function parseNoteAnnotation(
  const quote=quoteLines.join('\n').trim();
  if(!quote)return undefined;
  const comment=lines.slice(idx).join('\n').trim();
- if(!comment)return undefined;
  return {
   row,
   notePath:target.path,

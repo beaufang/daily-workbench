@@ -55,7 +55,7 @@
   const saveBtn=()=>document.querySelector('[data-wb-focus="note-annotate-save"]');
   const previewText=document.querySelector('.wb-note-quote-preview')?.textContent||'';
   assert(previewText.includes(q1),'弹窗预览展示选中的文章片段');
-  assert(saveBtn()?.disabled===true,'批注正文为空时禁止提交');
+  assert(saveBtn()?.disabled===false,'文章批注正文为空时仍可提交');
 
   typeInto(document.querySelector('.wb-note-annotate-modal [aria-label="批注内容"]'),'QA第一条文章批注：[幂等设计](https://example.com) 很关键');
   await wait(()=>saveBtn()?.disabled===false,'输入批注后保存按钮启用');
@@ -167,10 +167,12 @@
   document.querySelector('.wb-highlight-annotate-btn').click();
   await wait(()=>document.querySelector('.wb-note-annotate-modal .wb-note-quote-preview'),'从高亮卡片打开文章批注弹窗');
   assert(document.querySelector('.wb-note-annotate-modal')?.textContent.includes('高亮摘录'),'高亮卡片打开批注弹窗标注高亮摘录来源');
-  typeInto(document.querySelector('.wb-note-annotate-modal [aria-label="批注内容"]'),'QA高亮联动批注');
-  await wait(()=>document.querySelector('[data-wb-focus="note-annotate-save"]')?.disabled===false,'高亮批注可提交');
-  document.querySelector('[data-wb-focus="note-annotate-save"]').click();
-  await wait(async()=>{const t=await read(todayPath);return t&&t.includes('QA高亮联动批注');},'高亮联动批注写入今日日记');
+  const highlightQuote=document.querySelector('.wb-note-quote-preview').textContent;
+  const beforeHighlight=await read(todayPath);
+  assert(saveBtn()?.disabled===false,'高亮批注可直接保存引文');
+  saveBtn().click();
+  await wait(async()=>{const t=await read(todayPath);return t!==beforeHighlight&&t.includes('> '+highlightQuote.split('\n')[0]);},'仅含引文的高亮批注写入今日日记');
+  await wait(()=>!document.querySelector('.wb-note-annotate-modal'),'高亮批注保存后关闭弹窗');
   assert((await read(notePath))===initialArticle,'高亮联动批注后原文章仍零改动');
 
   document.querySelector('.modal-close-button')?.click();
@@ -185,6 +187,20 @@
   p.refreshNoteAnnotations();
   await wait(()=>noteLeaf.view.contentEl.querySelectorAll('.wb-note-ann-mark').length>0,'重新开启开关后恢复虚拟下划线');
   assert(noteLeaf.view.contentEl.querySelectorAll('.wb-note-ann-mark').length>0,'重新开启开关后恢复虚拟下划线');
+
+  const sideSubmit=()=>sideLeaf.view.contentEl.querySelector('[data-wb-focus="sidebar-submit"]');
+  assert(sideSubmit()?.disabled===true,'侧栏无引文和正文时不能提交普通记录');
+  const quoteOnly='第一句核心原理描述';
+  const idx3=initialArticle.indexOf(quoteOnly);
+  noteLeaf.view.editor.setSelection(noteLeaf.view.editor.offsetToPos(idx3),noteLeaf.view.editor.offsetToPos(idx3+quoteOnly.length));
+  app.commands.executeCommandById('obsidian-home:annotate-selection');
+  await wait(()=>sideLeaf.view.contentEl.querySelector('.wb-sidebar-quote')?.textContent.includes(quoteOnly),'侧栏带入待保存引文');
+  await wait(()=>sideSubmit()?.disabled===false,'有引文时侧栏正文可留空');
+  sideSubmit().click();
+  const quoteOnlyCard=await wait(()=>cardsBefore().find(el=>el.querySelector('.wb-sidebar-quote-ref-text')?.textContent===quoteOnly),'无正文批注在侧栏历史中显示');
+  assert(!quoteOnlyCard.querySelector('.wb-sidebar-history-text'),'侧栏只展示该批注的引文');
+  const quoteOnlyDaily=await read(todayPath);
+  assert(quoteOnlyDaily.split('\n').includes('> '+quoteOnly),'侧栏无正文批注写入今日日记');
 
   return {passed:results.length,results};
  }finally{

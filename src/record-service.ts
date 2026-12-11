@@ -191,11 +191,11 @@ export class RecordService {
   const exact=!current.ambiguous;
   return {link:formatRecordCitation(current,name),exact};
  }
- private validate(text:string){
+ private validate(text:string,allowEmpty=false){
   const lines=text.replace(/\r\n|\r/g,'\n').split('\n').map(line=>line.replace(/[ \t]+$/,''));
   while(lines.length&&!lines[0].trim())lines.shift();while(lines.length&&!lines.at(-1)!.trim())lines.pop();
   const value=lines.join('\n');
-  if(!value.trim())throw new RecordError('记录内容不能为空');
+  if(!allowEmpty&&!value.trim())throw new RecordError('记录内容不能为空');
   if(value.length>10000||/[\x00-\x08\x0b-\x1f]/u.test(value))throw new RecordError('记录内容最多 10000 字，且不能包含控制字符');
   if(lines.some(line=>/^ {0,3}#{1,3}(?:\s|$)/.test(line)))throw new RecordError('记录正文不能包含行首 # 到 ### 的标题行，它们会切断这条记录');
   return value;
@@ -226,7 +226,7 @@ export class RecordService {
   });
  }
  async annotate(original:RecordEntry,text:string):Promise<{target:Target;text:string;undo:()=>Promise<void>}>{
-  const value=this.validate(text);
+  const value=this.validate(text,true);
   if(!this.inDaily(original.path))throw new SourceError('forbidden');
   const heading=this.sectionHeading();
   const sourceText=await this.data.read(original.path);
@@ -237,7 +237,7 @@ export class RecordService {
    const parts=localCalendar(this.capture.environment.now());
    const target=await this.capture.preview('daily');
    const name=source.path.replace(/\.md$/i,'').split('/').pop()!;
-   const content='[['+name+'#'+source.heading+'|批注]]\n'+value;
+   const content='[['+name+'#'+source.heading+'|批注]]'+(value?'\n'+value:'');
    const written=await this.capture.writeDaily(write=>{
     const time=resolveRecordTime(write,parts);
     const composed=composeRecord(content,time);
@@ -251,7 +251,7 @@ export class RecordService {
  }
  async annotateNote(input:{notePath:string;heading?:string;quote:string;comment:string;quoteMeta?:QuoteAnchorMeta}):Promise<{row:RecordEntry;target:Target;text:string;undo:()=>Promise<void>}>{
   if(!this.data.allowed(input.notePath)||this.inDaily(input.notePath))throw new SourceError('forbidden');
-  const comment=this.validate(input.comment);
+  const comment=this.validate(input.comment,true);
   const {quote:cleanQuote}=sanitizeQuoteForRecord(input.quote);
   if(!cleanQuote)throw new RecordError('引文内容不能为空');
   return this.run(async()=>{
