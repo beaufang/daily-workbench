@@ -30,7 +30,7 @@ import { GoalNameModal } from './modals/goal-name';
 import { GoalFolderPickerModal } from './modals/pickers';
 import type { ViewSession } from './session';
 import type { FlashTone } from './flash';
-import { attachLinkTitlePaste, attachQuickTaskSuggest, attachTaskFormatKeys, canHostChildren, openSource, showMoveMenu, showTaskDueMenu, showTaskPriorityMenu, structureReason, type QuickTaskParentOption } from './task-parts';
+import { attachLinkTitlePaste, attachQuickTaskSuggest, attachTaskFormatKeys, canHostChildren, openSource, showMoveMenu, showTaskDueMenu, showTaskPriorityMenu, showTaskRecurrenceMenu, structureReason, type QuickTaskParentOption } from './task-parts';
 import { TaskHoverCard } from './task-hover-card';
 import { DeferredSave } from './deferred-save';
 import { FlashText } from './flash';
@@ -1188,6 +1188,7 @@ export class TasksPane {
   if(group!=='list'&&!this.goalsOpen)this.renderListBadge(meta,row);
   if(group!=='priority'&&row.priority!=='normal')node('span',meta,'wb-badge wb-badge-prio wb-priority-'+row.priority,PRIORITY_SHORT[row.priority]);
   if(row.due){const info=dueDisplay(row.due,today,row.state==='done');node('span',meta,'wb-badge wb-badge-due wb-due-'+info.level+(info.level==='overdue'?' is-overdue':''),info.phrase||info.text);}
+  this.renderRecurrence(meta,row,'wb-badge');
   const progress=subtreeProgress(row);
   if(progress.total)node('span',meta,'wb-kcard-sub',progress.done+'/'+progress.total);
   if(!meta.childElementCount)meta.remove();
@@ -1314,11 +1315,7 @@ export class TasksPane {
   if(smart&&!this.goalsOpen)this.renderListBadge(metadata,row);
   if(flat){const trail=ancestorTrail(row,id=>this.rowIndex.get(id));if(trail.text){const crumb=node('span',metadata,'wb-ancestor-chip',trail.text);setTooltip(crumb,trail.full);}}
   this.progressRow(metadata,row,needle,flat);
-  if(row.recurrenceRule){
-   const recEl=node('span',metadata,'wb-meta-recur wb-badge-recur');
-   icon(recEl,'repeat');node('span',recEl,'',formatRecurrenceLabel(row.recurrenceRule));
-   setTooltip(recEl,'重复规则：'+row.recurrenceRule.raw);
-  }
+  this.renderRecurrence(metadata,row);
   if(row.due){
    const dueInfo=dueDisplay(row.due,today,row.state==='done');
    const urgent=['overdue','today','tomorrow'].includes(dueInfo.level);
@@ -2009,6 +2006,7 @@ export class TasksPane {
   menu.addSeparator();
   menu.addItem(item=>item.setTitle(row.priority==='normal'?'设置优先级':'优先级：'+priorities[row.priority].label).setIcon('flag').setDisabled(locked).onClick(()=>this.showPriorityMenu(anchor,row)));
   menu.addItem(item=>item.setTitle(row.due?'改截止日期':'设置截止日期').setIcon('calendar').setDisabled(locked).onClick(()=>this.showDueMenu(anchor,row)));
+  menu.addItem(item=>item.setTitle('设置重复').setIcon('repeat').setDisabled(locked).onClick(()=>this.showRecurrenceMenu(anchor,row)));
   if(!options.board&&!row.problem&&!this.session.selecting){
    menu.addItem(item=>item.setTitle('批量选择').setIcon('check-square').onClick(()=>{
     this.session.selecting=new Set([row.id]);this.session.selectAnchor=row.id;this.session.pendingFocus='select-'+row.id;void this.shell.render();
@@ -2101,6 +2099,25 @@ export class TasksPane {
    this.afterRowChange(row,text,()=>token.undo(),'title-'+row.id);
   }catch(error){this.failRow(row.id,error);}
   finally{this.session.busy.delete(row.id);await this.shell.render();}
+ }
+ private showRecurrenceMenu(anchor:HTMLElement,row:WorkbenchRecord){
+  showTaskRecurrenceMenu(anchor,this.plugin.app,row.recurrence??'',(recurrence,message)=>void this.applyRecurrence(row,recurrence,message));
+ }
+ private async applyRecurrence(row:WorkbenchRecord,recurrence:string,message:string){
+  if(this.session.busy.has(row.id))return;
+  this.session.busy.add(row.id);this.session.rowError=undefined;
+  try{
+   const source=this.sourceFor(row);
+   const change=await source.edit(row,{...source.details(row),recurrence});
+   this.afterRowChange(row,message,change.undo,'title-'+row.id);
+  }catch(error){this.failRow(row.id,error);}
+  finally{this.session.busy.delete(row.id);await this.shell.render();}
+ }
+ private renderRecurrence(parent:HTMLElement,row:WorkbenchRecord,extra=''){
+  if(!row.recurrenceRule)return;
+  const badge=node('span',parent,'wb-meta-recur wb-badge-recur'+(extra?' '+extra:''));
+  icon(badge,'repeat');node('span',badge,'',formatRecurrenceLabel(row.recurrenceRule));
+  setTooltip(badge,'重复规则：'+row.recurrenceRule.raw);
  }
  rowKey(event:KeyboardEvent,title:HTMLElement,row:WorkbenchRecord){
   const key=event.key;if(event.isComposing)return;

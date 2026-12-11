@@ -1,5 +1,6 @@
 import { calendarDate, calendarDay, calendarShiftParts } from '../capture-service';
 import type { Priority } from '../task-view-settings';
+import { RECURRENCE_PRESETS } from './recurrence';
 
 export interface QuickTaskInput {title:string;priority?:Priority;due?:string;list?:string;focused?:true;pinned?:true;state?:'doing';recurrence?:string}
 export interface QuickTaskCompletion {kind:'link'|'list'|'priority'|'at'|'parent';start:number;end:number;query:string}
@@ -13,11 +14,9 @@ const priorityTokens:Record<string,Priority>={
  '最低':'lowest',lowest:'lowest',p4:'lowest',
 };
 const recurrenceTokens:Record<string,string>={
- '每天':'every day',daily:'every day',
- '工作日':'every weekday',weekday:'every weekday',
- '每周':'every week',weekly:'every week',
- '每月':'every month',monthly:'every month',
- '每年':'every year',yearly:'every year',
+ ...RECURRENCE_PRESETS,
+ daily:RECURRENCE_PRESETS.每天,weekday:RECURRENCE_PRESETS.工作日,weekly:RECURRENCE_PRESETS.每周,
+ monthly:RECURRENCE_PRESETS.每月,yearly:RECURRENCE_PRESETS.每年,
 };
 const relativeDates:Record<string,number>={'今天':0,today:0,'明天':1,tomorrow:1,'后天':2,'大后天':3,'下周':7,nextweek:7};
 const weekdays='日一二三四五六';

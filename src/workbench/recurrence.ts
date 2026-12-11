@@ -10,6 +10,14 @@ export interface RecurrenceRule {
  monthDay?:number;
 }
 
+export const RECURRENCE_PRESETS={
+ '每天':'every day',
+ '工作日':'every weekday',
+ '每周':'every week',
+ '每月':'every month',
+ '每年':'every year',
+} as const;
+
 const WEEKDAYS:Record<string,number>={
  sun:0,sunday:0,
  mon:1,monday:1,
@@ -28,7 +36,7 @@ export function extractRecurrenceRaw(text:string):string {
 }
 
 export function stripRecurrence(text:string):string {
- return text.replace(RECURRENCE_TOKEN,'').trim();
+ return text.replace(RECURRENCE_TOKEN,' ').trim();
 }
 
 export function parseRecurrenceRule(raw:string):RecurrenceRule|null {
@@ -123,6 +131,11 @@ export function nextRecurrenceDate(rule:RecurrenceRule,due:string,today:string):
 
 export function formatRecurrenceLabel(rule:RecurrenceRule):string {
  if(rule.unit==='weekday')return '工作日';
+ if(rule.weekday!==undefined){
+  const day='日一二三四五六'[rule.weekday];
+  return rule.interval===1?'每周'+day:'每 '+rule.interval+' 周的周'+day;
+ }
+ if(rule.monthDay!==undefined)return (rule.interval===1?'每月':'每 '+rule.interval+' 个月的 ')+rule.monthDay+' 日';
  if(rule.interval===1){
   if(rule.unit==='day')return '每天';
   if(rule.unit==='week')return '每周';

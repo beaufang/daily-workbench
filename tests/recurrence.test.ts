@@ -22,19 +22,21 @@ describe('重复任务解析与推进',()=>{
 
   const weeklyMon=parseRecurrenceRule('every week on Monday')!;
   expect(nextRecurrenceDate(weeklyMon,'2026-12-01','2026-12-01')).toBe('2026-12-07');
+  expect(formatRecurrenceLabel(weeklyMon)).toBe('每周一');
 
   const monthly=parseRecurrenceRule('every month')!;
   expect(nextRecurrenceDate(monthly,'2026-01-31','2026-01-31')).toBe('2026-02-28');
 
   const monthly15=parseRecurrenceRule('every 2 months on the 15th')!;
   expect(nextRecurrenceDate(monthly15,'2026-12-15','2026-12-15')).toBe('2027-02-15');
+  expect(formatRecurrenceLabel(monthly15)).toBe('每 2 个月的 15 日');
 
   expect(parseRecurrenceRule('every moon')).toBeNull();
  });
 
  it('完成合规重复任务时自动生成下一期并分配新 ID，一次撤销可完整回滚',async()=>{
   const files:Record<string,string>={
-   'Daily/2026-12-01.md':'## 工作台\n### 工作\n- [ ] 周报整理 🔁 every week 📅 2026-12-01 <!-- wb:id=rec-1 -->\n',
+   'Daily/2026-12-01.md':'## 工作台\n### 工作\n- [ ] 周报整理 🔼 🔁 every week 📅 2026-12-01 <!-- wb:id=rec-1 -->\n',
   };
   const store:SafeStore={
    async children(path){return path==='Daily'?[{path:'Daily/2026-12-01.md',folder:false}]:[{path:'Daily',folder:true}];},
@@ -59,6 +61,8 @@ describe('重复任务解析与推进',()=>{
   const snap=await service.snapshot();
   const row=snap.byId.get('rec-1')!;
   expect(row.problem).toBeUndefined();
+  expect(row.title).toBe('周报整理');
+  expect(row.priority).toBe('medium');
   expect(row.recurrenceRule?.unit).toBe('week');
   const before=files['Daily/2026-12-01.md'];
   const done=await service.setCompleted(row,true);
@@ -68,8 +72,8 @@ describe('重复任务解析与推进',()=>{
   expect(next?.state).toBe('pending');
   expect(next?.due).toBe('2026-12-08');
   expect(next?.recurrence).toBe('every week');
-  expect(next?.raw).toMatch(/wb:id=[^ ]+ --> 🔁 every week 📅 2026-12-08 ➕ 2026-12-01$/u);
-  expect((await service.snapshot()).byId.get('rec-1')?.raw).toMatch(/wb:id=rec-1 --> 🔁 every week 📅 2026-12-01 ✅ 2026-12-01$/u);
+  expect(next?.raw).toMatch(/wb:id=[^ ]+ --> 🔼 🔁 every week 📅 2026-12-08 ➕ 2026-12-01$/u);
+  expect((await service.snapshot()).byId.get('rec-1')?.raw).toMatch(/wb:id=rec-1 --> 🔼 🔁 every week 📅 2026-12-01 ✅ 2026-12-01$/u);
 
   await done.undo();
   expect(files['Daily/2026-12-01.md']).toBe(before);

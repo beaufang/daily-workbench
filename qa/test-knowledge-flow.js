@@ -1,8 +1,9 @@
 (async()=>{
  const qa=eval(require('fs').readFileSync(globalThis.qaScriptRoot+'/evolution-qa.js','utf8'));
- const {plugin:p,assert,wait,read,write,cleanup,click,btn,closeModal}=qa;
+ const {plugin:p,assert,wait,read,write,cleanup,click,btn,menu,type,closeModal}=qa;
  const target=await p.capture.preview('daily');
  const today=qa.dateFrom(target.path);
+ const previousDue=qa.dateShift(today,-3);
  const oldDate='2024-01-01';
  const oldDaily=qa.dailyPath(oldDate);
  const notePath='Notes/QA 沉淀目标.md';
@@ -49,7 +50,8 @@
    '## 工作台',
    '### 工作',
    '- [ ] QA 专注任务 <!-- wb:id=qa-kf-now -->',
-   '- [ ] QA 周期巡检 🔁 every week 📅 '+today+' <!-- wb:id=qa-kf-recur -->',
+   '- [ ] QA 周期巡检 🔼 📅 '+previousDue+' <!-- wb:id=qa-kf-recur -->',
+   '  > QA 周期任务备注',
    ''
   ].join('\n'));
   delete p.settings.staleDismissedDate;
@@ -93,15 +95,50 @@
   await wait(()=>q('[data-wb-focus="records-thread-order"]')?.textContent.includes('正序'),'专题线程切换为按时间正序');
   await click(()=>q('.wb-col-records button[aria-label*="清除提及筛选"]'),'清除专题筛选');
 
-  const recurRow=row('qa-kf-recur');
-  assert(!!recurRow.querySelector('.wb-row-metadata .wb-badge-recur svg')&&!recurRow.querySelector('.wb-warning'),'重复任务显示循环徽标且无异常警告');
-  await click(()=>recurRow.querySelector('.wb-checkbox-btn'),'勾选完成重复任务');
-  const nextDue=qa.dateShift(today,7);
+  const recurRow=()=>row('qa-kf-recur');
+  const recurLine=async()=>(await read(target.path)).split('\n').find(line=>line.includes('wb:id=qa-kf-recur'));
+  await click(()=>control('source-qa-kf-recur'),'打开已有任务菜单');
+  await menu('设置重复');
+  await menu('每周');
+  const savedPreset=await wait(async()=>{const line=await recurLine();return line.includes('🔁 every week')&&line;},'任务菜单将每周周期写入日记');
+  assert(savedPreset.includes('📅 '+previousDue)&&savedPreset.includes('🔼')&&(await read(target.path)).includes('  > QA 周期任务备注'),'修改周期保留原截止日期、优先级和备注');
+  await wait(()=>recurRow()?.querySelector('.wb-row-metadata .wb-badge-recur')?.textContent==='每周','重绘后显示每周徽标');
+  await click(()=>control('title-qa-kf-recur'),'打开任务详情');
+  await click(()=>control('detail-recurrence'),'打开详情周期菜单');
+  await menu('自定义重复…');
+  const customForm=await wait(()=>document.querySelector('.wb-modal form')?.querySelector('[name="interval"]')?.form,'自定义周期窗口');
+  const field=name=>customForm.elements.namedItem(name);
+  assert(field('unit').value==='week'&&field('interval').value==='1','自定义周期读取当前周期');
+  field('unit').value='day';field('unit').dispatchEvent(new Event('input',{bubbles:true}));
+  type(field('interval'),'3');
+  field('anchor').value='done';field('anchor').dispatchEvent(new Event('input',{bubbles:true}));
+  await click(()=>btn(customForm,'保存'),'保存每三天且按完成日期起算');
+  await wait(async()=>(await recurLine()).includes('🔁 every 3 days when done'),'自定义周期写回原日记');
+  await wait(()=>control('detail-recurrence')?.textContent.includes('按完成日期'),'详情重新渲染后显示自定义周期');
+  assert(control('detail-recurrence').textContent.includes('每 3 天'),'详情显示当前间隔');
+  await click(()=>control('detail-close'),'关闭详情');
+
+  await click(()=>control('smart-board'),'切换到任务看板');
+  const recurCard=()=>q('.wb-kcard[data-wb-id="qa-kf-recur"]');
+  await wait(()=>recurCard()?.querySelector('.wb-badge-recur')?.textContent==='每 3 天','看板显示自定义周期');
+  await click(()=>recurCard()?.querySelector('button[aria-label="更多操作 QA 周期巡检"]'),'打开看板卡片菜单');
+  await menu('设置重复');
+  await menu('清除重复');
+  await wait(async()=>!(await recurLine()).includes('🔁')&&recurCard()&&!recurCard().querySelector('.wb-badge-recur'),'清除周期同步更新日记和看板');
+  assert((await recurLine()).includes('📅 '+previousDue),'清除周期保留原截止日期');
+  await click(()=>view.containerEl.querySelector('.wb-toast-undo'),'撤销清除周期');
+  await wait(async()=>(await recurLine()).includes('🔁 every 3 days when done')&&recurCard()?.querySelector('.wb-badge-recur'),'撤销恢复周期与徽标');
+  assert((await recurLine()).includes('🔁 every 3 days when done'),'撤销恢复原周期规则');
+  await click(()=>control('display-list'),'切回任务列表');
+  await wait(()=>recurRow()?.querySelector('.wb-row-metadata .wb-badge-recur svg'),'任务列表显示周期徽标');
+  assert(!recurRow().querySelector('.wb-warning'),'周期任务无异常警告');
+  await click(()=>recurRow()?.querySelector('.wb-checkbox-btn'),'勾选完成周期任务');
+  const nextDue=qa.dateShift(today,3);
   await wait(async()=>{
    const text=await read(target.path);
    return text.includes('- [x] QA 周期巡检')&&text.includes('📅 '+nextDue);
   },'完成重复任务自动生成下一期');
-  assert((await read(target.path)).includes('📅 '+nextDue),'下一期截止日推进 7 天');
+  assert((await read(target.path)).split('\n').some(line=>line.startsWith('- [ ] QA 周期巡检')&&line.includes('📅 '+nextDue)&&line.includes('🔁 every 3 days when done')),'下一期按实际完成日推进 3 天');
 
   await click(()=>row('qa-kf-now').querySelector('[aria-label="标记为进行中"]'),'启动专注槽');
   const nowBar=await wait(()=>q('.wb-now-bar'),'专注槽出现');

@@ -6,11 +6,12 @@ import type { WorkbenchService } from '../../workbench/service';
 import { subtreeProgress, unresolvedDescendants, type TaskState, type WorkbenchRecord } from '../../workbench/parse';
 import { calendarDate, localCalendar } from '../../capture-service';
 import { dueDisplay, priorities } from '../../workbench/metadata';
+import { formatRecurrenceLabel } from '../../workbench/recurrence';
 import { parseQuickTask } from '../../workbench/scheduling';
 import { descendants, sortSubtasks } from '../../workbench/tree';
 import type { Priority } from '../../task-view-settings';
 import { button, errorText, icon, node, showMenuAt } from '../dom';
-import { attachLinkSuggest, attachLinkTitlePaste, attachQuickTaskSuggest, attachTaskFormatKeys, canHostChildren, openSource, showMoveMenu, showTaskDueMenu, showTaskPriorityMenu, structureReason } from '../task-parts';
+import { attachLinkSuggest, attachLinkTitlePaste, attachQuickTaskSuggest, attachTaskFormatKeys, canHostChildren, openSource, showMoveMenu, showTaskDueMenu, showTaskPriorityMenu, showTaskRecurrenceMenu, structureReason } from '../task-parts';
 import type { UndoDeletion } from '../session';
 import { DeleteModal, ProposalModal } from './confirm';
 import { NotePickerModal } from './pickers';
@@ -290,6 +291,18 @@ export class DetailModal extends Modal {
   const dueChip=button(dueProp.slot,'',()=>this.dueMenu(dueChip),'wb-insp-chip'+(dueInfo?dueInfo.level==='overdue'?' is-high':dueInfo.level==='today'?' is-starred':' is-active':''));
   icon(dueChip,'calendar');node('span',dueChip,'',dueText);dueChip.disabled=this.locked;dueChip.dataset.wbFocus='detail-due';
   dueChip.setAttribute('aria-haspopup','menu');dueChip.setAttribute('aria-label','截止日期：'+dueText);
+
+  const recurrenceProp=addProp('recurrence','重复');
+  const rule=this.row.recurrenceRule;
+  const recurrenceText=rule?formatRecurrenceLabel(rule)+(rule.whenDone?' · 按完成日期':''):'设置重复';
+  const recurrenceChip=button(recurrenceProp.slot,'',()=>{
+   showTaskRecurrenceMenu(recurrenceChip,this.app,this.row.recurrence??'',(recurrence,message)=>{
+    void this.runInstant(message,()=>this.source.edit(this.row,{...this.source.details(this.row),recurrence}));
+   });
+  },'wb-insp-chip'+(rule?' is-active':''));
+  icon(recurrenceChip,'repeat');node('span',recurrenceChip,'',recurrenceText);
+  recurrenceChip.disabled=this.locked;recurrenceChip.dataset.wbFocus='detail-recurrence';
+  recurrenceChip.setAttribute('aria-haspopup','menu');recurrenceChip.setAttribute('aria-label',rule?'设置重复：'+recurrenceText:recurrenceText);
 
   const prioProp=addProp('priority','优先级');
   const prioHigh=this.row.priority==='highest'||this.row.priority==='high';

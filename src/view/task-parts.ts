@@ -2,6 +2,7 @@ import { AbstractInputSuggest, Menu, Platform, prepareFuzzySearch, type App, typ
 import type HomePlugin from '../main';
 import { calendarDate, calendarShiftParts, localCalendar } from '../capture-service';
 import { dueDisplay, priorities, shortDate, type TaskDetails } from '../workbench/metadata';
+import { formatRecurrenceLabel, parseRecurrenceRule, RECURRENCE_PRESETS } from '../workbench/recurrence';
 import { quickAtOptions, quickTaskCompletion, type QuickTaskCompletion } from '../workbench/scheduling';
 import type { Priority } from '../task-view-settings';
 import type { WorkbenchRecord } from '../workbench/parse';
@@ -9,6 +10,7 @@ import { recordCompletion, type RecordCompletion } from '../record-completion';
 import { linkCandidates, type LinkCandidateHost, type LinkSuggestion } from '../link-candidates';
 import { button, icon, node, showMenuAt } from './dom';
 import { DueDateModal, NotePickerModal } from './modals/pickers';
+import { TaskRecurrenceModal } from './modals/task-recurrence';
 import { refreshAfterComposition } from './input-suggest';
 import { fetchLinkTitle } from '../page-title';
 import { markdownLink, plainUrlText } from '../link-title';
@@ -380,6 +382,24 @@ export function showTaskDueMenu(anchor:HTMLElement,app:App,current:string|undefi
  menu.addSeparator();
  menu.addItem(item=>item.setTitle('选日期…').setIcon('calendar-days').onClick(()=>new DueDateModal(app,current??'',due=>select(due,shortDate(due,today))).open()));
  if(current||context==='batch')menu.addItem(item=>item.setTitle(context==='task'?'清除截止日期':'清除日期').setIcon('x').onClick(()=>select('','')));
+ showMenuAt(anchor,menu);
+}
+export function showTaskRecurrenceMenu(anchor:HTMLElement,app:App,current:string,select:(rule:string,message:string)=>void){
+ const menu=new Menu();
+ const active=parseRecurrenceRule(current);
+ const isPreset=active&&active.interval===1&&!active.whenDone&&active.weekday===undefined&&active.monthDay===undefined;
+ const apply=(raw:string)=>{
+  if(raw===current)return;
+  const rule=parseRecurrenceRule(raw);
+  select(raw,rule?'重复已设为「'+formatRecurrenceLabel(rule)+'」'+(rule.whenDone?'，按完成日期起算':''):'已清除重复');
+ };
+ for(const [label,raw] of Object.entries(RECURRENCE_PRESETS)){
+  const checked=!!isPreset&&formatRecurrenceLabel(active)===label;
+  menu.addItem(item=>item.setTitle(label).setChecked(checked).onClick(()=>{if(!checked)apply(raw);}));
+ }
+ menu.addSeparator();
+ menu.addItem(item=>item.setTitle('自定义重复…').setChecked(!!active&&!isPreset).onClick(()=>new TaskRecurrenceModal(app,current,apply).open()));
+ if(current)menu.addItem(item=>item.setTitle('清除重复').setIcon('x').onClick(()=>apply('')));
  showMenuAt(anchor,menu);
 }
 const PRIORITY_ICONS:Record<Priority,string>={highest:'chevrons-up',high:'chevron-up',medium:'equal',normal:'minus',low:'chevron-down',lowest:'chevrons-down'};
