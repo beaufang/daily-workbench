@@ -25,7 +25,7 @@ export async function applyTaskBatch(
    try{await write.undo();}
    catch(error){failedPaths.add(write.path);cause??=error;}
   }
-  if(cause)throw cause;
+  if(cause)throw cause instanceof Error?cause:new Error(typeof cause==='string'?cause:'批量撤销失败');
  }:undefined;
  return {changed,failed,undo};
 }

@@ -101,10 +101,10 @@ export function quickAtOptions(now:Date,today:string):QuickAtOption[] {
 export function quickTaskCompletion(text:string,anchor:number,head=anchor):QuickTaskCompletion|null {
  if(anchor!==head||anchor<0||anchor>text.length)return null;
  const before=text.slice(0,anchor);
- const link=before.match(/(?<![\\\[])\[\[([^\[\]#^|\r\n]*)$/);
+ const link=before.match(/(?:^|[^\\[])(\[\[([^[\]#^|\r\n]*))$/);
  if(link){
-  const suffix=text.slice(anchor).match(/^[^\[\]\r\n]*\]\]/)?.[0]||'';
-  return {kind:'link',start:anchor-link[0].length,end:anchor+suffix.length,query:link[1]};
+  const suffix=text.slice(anchor).match(/^[^[\]\r\n]*\]\]/)?.[0]||'';
+  return {kind:'link',start:anchor-link[1].length,end:anchor+suffix.length,query:link[2]};
  }
  if(before.lastIndexOf('[[')>before.lastIndexOf(']]'))return null;
  const list=before.match(/(?:^|\s)([#＃]([^\s#＃!！@＠>》]*))$/);

@@ -10,7 +10,7 @@ export function obsidianStore(app:App):SafeStore {
   async process(path,transform){let output='';await app.vault.process(file(path),text=>output=transform(text));return output;},
   async create(path,text){await app.vault.create(path,text);},
   async createBinary(path,data){await app.vault.createBinary(path,data);},
-  async trash(path){await app.vault.trash(file(path),true);},
+  async trash(path){await app.fileManager.trashFile(file(path));},
   async mkdir(path){if(!app.vault.getAbstractFileByPath(path))await app.vault.createFolder(path);}
  };
 }

@@ -18,7 +18,7 @@ export class SettingsEditor {
   try{this.display();}finally{this.redrawing=false;}
   const target=key?Array.from(this.root.querySelectorAll<HTMLElement>('[data-wb-setting]')).find(el=>el.dataset.wbSetting===key):undefined;
   target?.focus({preventScroll:true});
-  if(selection&&target&&(target.tagName==='INPUT'||target.tagName==='TEXTAREA'))try{(target as HTMLInputElement).setSelectionRange(selection[0],selection[1]);}catch{}
+  if(selection&&target&&(target.tagName==='INPUT'||target.tagName==='TEXTAREA'))try{(target as HTMLInputElement).setSelectionRange(selection[0],selection[1]);}catch{void 0;}
   for(const {el,top} of scrolls)el.scrollTop=top;
  }
  async commit(change:()=>()=>void,done?:()=>void,focus?:string){

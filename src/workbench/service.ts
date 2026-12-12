@@ -2,7 +2,7 @@ import { calendarDate, localCalendar, calendarDay, dailyConfig, type CaptureServ
 import type { HomeDataService } from '../data-service';
 import { IndexedSource, type IndexedReader } from '../indexed-source';
 import { markdownLines } from '../markdown';
-import { SourceError, normalizePath } from '../source';
+import { hasControlChars, SourceError, normalizePath } from '../source';
 import type { Target } from '../settings';
 import { cleanListName } from './lists';
 import { composeTask, FOCUS_MARK, idComment, insertTaskField, missingIdInsertions, normalizeTaskLine, PIN_MARK, priorities, taskSpan, type TaskDetails } from './metadata';
@@ -14,7 +14,7 @@ import { descendants, walk } from './tree';
 
 export class WorkbenchError extends SourceError {constructor(message:string,code:'conflict'|'stale'='conflict'){super(code);this.message=message;}}
 function cleanInput(input:string):string {
- const text=input.trim();if(!text||text.length>1000||/[\r\n\x00-\x1f]|<!--|-->/u.test(text))throw new WorkbenchError('请输入 1–1000 字的单行内容');return text;
+ const text=input.trim();if(!text||text.length>1000||hasControlChars(text)||/<!--|-->/u.test(text))throw new WorkbenchError('请输入 1–1000 字的单行内容');return text;
 }
 const CHECKBOX_PATTERN=/^(\s*(?:[-+*]|\d+[.)])\s+\[)[^\]](\])/;
 const COMPLETION_PATTERN=/\s*[✅❌⏸]\uFE0F?\s*\d{4}-\d{2}-\d{2}/g;
@@ -179,23 +179,24 @@ export interface GoalTaskFile {path:string; owns():boolean; status(text:string):
  async missingIds(path:string,text:string){
   if(!this.data.allowed(path)||!this.inSource(path))return [];
   const heading=this.sectionHeading();
-  const candidates=missingIdInsertions(text,this.environment.id,[],heading);if(!candidates.length)return [];
+  const makeId=()=>this.environment.id();
+  const candidates=missingIdInsertions(text,makeId,[],heading);if(!candidates.length)return [];
   const snapshot=await this.snapshot();if(snapshot.failures)throw new WorkbenchError('日记读取失败，暂不补充 ID');
   if(snapshot.items.some(row=>row.path===path&&row.problem?.includes('ID 重复')))return [];
-  return candidates.some(edit=>snapshot.ids.some(id=>edit.text.includes('wb:id='+id+' ')))?missingIdInsertions(text,this.environment.id,snapshot.ids,heading):candidates;
+  return candidates.some(edit=>snapshot.ids.some(id=>edit.text.includes('wb:id='+id+' ')))?missingIdInsertions(text,makeId,snapshot.ids,heading):candidates;
  }
  private async reference(input:string,title:string):Promise<string>{
   if(!input.trim())return cleanInput(title);
   const raw=cleanInput(input);if(/^https?:\/\//i.test(raw)){
    let url:URL;try{url=new URL(raw);}catch{throw new WorkbenchError('请输入有效网址');}if(url.username||url.password)throw new WorkbenchError('网址不能包含登录凭据');
-   const label=title?cleanInput(title):url.hostname;return `[${label.replace(/[\[\]\\]/g,'')}](<${url.href.replace(/[<>]/g,c=>encodeURIComponent(c))}>)`;
+   const label=title?cleanInput(title):url.hostname;return `[${label.replace(/[[\]\\]/g,'')}](<${url.href.replace(/[<>]/g,c=>encodeURIComponent(c))}>)`;
   }
   const match=raw.match(/^\[\[([^\]|#]+)(?:#([^\]|]+))?(?:\|([^\]]+))?\]\]$/);if(!match)throw new WorkbenchError('请输入 http(s) 网址，或 [[笔记路径]]');
   let path=normalizePath(match[1]);if(!path)throw new SourceError('forbidden');if(!/\.md$/i.test(path))path+='.md';
   if(!path.includes('/')){const files=(await this.data.list()).filter(f=>f.path.split('/').pop()===path);if(files.length!==1)throw new WorkbenchError('笔记不存在或重名，请填写完整路径');path=files[0].path;}
   if(!this.data.allowed(path))throw new SourceError('forbidden');const entry=await this.data.stat(path);if(!entry||entry.folder)throw new WorkbenchError('笔记不存在，请选择已有笔记');
   const link=await this.data.shortestLinkPath(path);
-  const label=title?cleanInput(title):match[3]||path.split('/').pop()!.replace(/\.md$/i,'');if(/[|\[\]#]/.test(label))throw new WorkbenchError('显示标题不能包含 |、# 或方括号');
+  const label=title?cleanInput(title):match[3]||path.split('/').pop()!.replace(/\.md$/i,'');if(/[|[\]#]/.test(label))throw new WorkbenchError('显示标题不能包含 |、# 或方括号');
   return `[[${link}${match[2]?'#'+match[2]:''}|${label}]]`;
  }
  async add(list:string,input:TaskCreationInput,expected?:Target):Promise<Target&{id:string;undo:()=>Promise<void>}>{
@@ -273,7 +274,7 @@ export interface GoalTaskFile {path:string; owns():boolean; status(text:string):
   const title=optionalTitle&&!input.title.trim()?'':cleanInput(input.title);const reference=input.reference.trim();
   if(!Object.hasOwn(priorities,input.priority))throw new WorkbenchError('优先级无效');
   if(input.due&&!calendarDay(input.due))throw new WorkbenchError('请输入有效的截止日期');
-  const note=input.note.replace(/\r\n/g,'\n').trim();if(note.length>10000||/[\x00-\x08\x0b-\x1f]|<!--|-->/u.test(note))throw new WorkbenchError('备注最多 10000 字，不能含隐藏标记');
+  const note=input.note.replace(/\r\n/g,'\n').trim();if(note.length>10000||hasControlChars(note,true)||/<!--|-->/u.test(note))throw new WorkbenchError('备注最多 10000 字，不能含隐藏标记');
   const recurrence=input.recurrence===undefined?undefined:input.recurrence.trim();
   if(recurrence&&!parseRecurrenceRule(recurrence))throw new WorkbenchError('重复规则无效');
   return {title,reference,priority:input.priority,due:input.due,note,focused:input.focused,pinned:input.pinned,...(recurrence!==undefined?{recurrence}:{})};
@@ -446,7 +447,7 @@ export interface GoalTaskFile {path:string; owns():boolean; status(text:string):
     sourceAfter=output;return output;
    });
   }catch(error){
-   try{await this.write(host.path,text=>text===targetAfter?targetBefore:text);}catch{}
+   try{await this.write(host.path,text=>text===targetAfter?targetBefore:text);}catch{void 0;}
    this.invalidate(host.path);
    throw error;
   }
@@ -461,7 +462,7 @@ export interface GoalTaskFile {path:string; owns():boolean; status(text:string):
    try{
     await this.write(host.path,text=>{if(text!==targetAfter)throw new WorkbenchError('原日记已继续编辑，无法自动撤销，请从日记历史恢复');return targetBefore;});
    }catch(error){
-    try{await this.write(row.path,text=>text===sourceBefore?sourceAfter:text);}catch{}
+    try{await this.write(row.path,text=>text===sourceBefore?sourceAfter:text);}catch{void 0;}
     this.invalidate(row.path);
     throw error;
    }

@@ -80,7 +80,7 @@ export class RecordDistillModal extends Modal {
   if(!path)return;
   try{
    this.headings=await this.plugin.distill.listHeadings(path);
-  }catch{}
+  }catch{void 0;}
  }
 
  private draw(){
@@ -134,16 +134,14 @@ export class RecordDistillModal extends Modal {
    targetInput.placeholder='选择或输入笔记路径，例如 Notes/思考.md';
    targetInput.value=this.targetPath;
    targetInput.disabled=this.busy;
-   targetInput.addEventListener('change',async()=>{
+   targetInput.addEventListener('change',()=>{
     this.targetPath=targetInput.value.trim();
-    await this.loadHeadings(this.targetPath);
-    if(!this.closed)this.draw();
+    void this.loadHeadings(this.targetPath).then(()=>{if(!this.closed)this.draw();});
    });
    const pick=button(row,'',()=>{
-    void new NotePickerModal(this.plugin,async path=>{
+    void new NotePickerModal(this.plugin,path=>{
      this.targetPath=path;
-     await this.loadHeadings(path);
-     if(!this.closed)this.draw();
+     void this.loadHeadings(path).then(()=>{if(!this.closed)this.draw();});
     }).load();
    },'wb-pick');
    icon(pick,'file-search');

@@ -1,7 +1,7 @@
 import { calendarDate, localCalendar } from '../capture-service';
 import { calendarDay } from '../calendar';
 import type { HomeDataService } from '../data-service';
-import { normalizePath, SourceError } from '../source';
+import { hasControlChars, normalizePath, SourceError } from '../source';
 import { GOAL_TASK_SECTION, scanWorkbench } from './parse';
 import type { GoalTaskFile } from './service';
 import { walk } from './tree';
@@ -31,7 +31,7 @@ function goalDate(value:unknown){
 }
 function goalTitle(input:string){
  const title=input.trim();
- if(!title||title.length>120||/[\\/:*?"<>|#^\[\]\u0000-\u001f]/u.test(title)||title.startsWith('.')||title.endsWith('.')||/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(title))
+ if(!title||title.length>120||hasControlChars(title)||/[\\/:*?"<>|#^[\]]/u.test(title)||title.startsWith('.')||title.endsWith('.')||/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(title))
   throw Error('请输入有效的目标名称（最多 120 字）');
  return title;
 }

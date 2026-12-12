@@ -61,7 +61,7 @@ export class RecordInput extends AbstractInputSuggest<RecordSuggestion> {
   listen(el,'compositionstart',()=>{this.composing=true;this.beforeSelection=recordSelection(el)||undefined;this.dismiss();},true);
   listen(el,'compositionend',()=>{this.composing=false;this.inputType='composition';this.remember();this.options.onChange(this.value);this.updateEmpty();this.syncAttachments();refreshAfterComposition(el,()=>!this.inactive&&!this.disabled&&!this.composing);this.finishComposition();});
   listen(el,'beforeinput',event=>{const input=event as InputEvent;if(this.composing||input.isComposing)return;this.beforeSelection=recordSelection(el)||undefined;this.inputType=input.inputType;if(['historyUndo','historyRedo'].includes(input.inputType)){event.preventDefault();this.travel(input.inputType==='historyRedo');}else if(['insertParagraph','insertLineBreak'].includes(input.inputType)){event.preventDefault();this.insert('\n');}});
-  listen(el,'paste',event=>{const paste=event as ClipboardEvent;if(this.composing)return;const files=Array.from(paste.clipboardData?.files??[]);if(files.length){event.preventDefault();void this.receiveFiles(files);return;}event.preventDefault();const text=paste.clipboardData?.getData('text/plain');if(!text)return;const url=this.takePlainPaste()?null:plainUrlText(text);if(url){this.insertUrlWithAutoTitle(url);return;}this.insert(text.replace(/\r\n?|\u0000/g,match=>match==='\u0000'?'':'\n'));});
+  listen(el,'paste',event=>{const paste=event as ClipboardEvent;if(this.composing)return;const files=Array.from(paste.clipboardData?.files??[]);if(files.length){event.preventDefault();void this.receiveFiles(files);return;}event.preventDefault();const text=paste.clipboardData?.getData('text/plain');if(!text)return;const url=this.takePlainPaste()?null:plainUrlText(text);if(url){this.insertUrlWithAutoTitle(url);return;}this.insert(text.split('\0').join('').replace(/\r\n?/g,'\n'));});
   listen(el,'dragover',event=>{const drag=event as DragEvent;if(!Array.from(drag.dataTransfer?.types??[]).includes('Files'))return;event.preventDefault();if(drag.dataTransfer)drag.dataTransfer.dropEffect='copy';el.classList.add('is-dropping');});
   listen(el,'dragleave',()=>el.classList.remove('is-dropping'));
   listen(el,'drop',event=>{const drop=event as DragEvent;el.classList.remove('is-dropping');if(this.composing)return;const files=Array.from(drop.dataTransfer?.files??[]);if(!files.length)return;event.preventDefault();void this.receiveFiles(files);});
@@ -236,10 +236,10 @@ export class RecordInput extends AbstractInputSuggest<RecordSuggestion> {
     const file=this.app.vault.getFileByPath(entry.path);if(!file||!this.data.allowed(entry.path))continue;
     const cache=this.app.metadataCache.getFileCache(file);if(!this.data.allowed(entry.path))continue;
     if(token.kind==='link'){
-     const path=entry.path.replace(/\.md$/i,'');if(/[\[\]#^|\r\n]/.test(path))continue;
+     const path=entry.path.replace(/\.md$/i,'');if(/[[\]#^|\r\n]/.test(path))continue;
      const label=path.split('/').at(-1)!;const target=this.data.shortestLink(entry.path);suggestions.push({kind:'link',path:entry.path,label,value:'[['+target+']]'});
-     const raw=cache?.frontmatter?.aliases;const aliases=Array.isArray(raw)?raw:typeof raw==='string'?[raw]:[];
-     for(const alias of aliases)if(typeof alias==='string'&&alias.trim()&&!/[\[\]|\r\n]/.test(alias)&&this.data.sanitize(alias,entry.path).text===alias)suggestions.push({kind:'link',path:entry.path,label:alias,alias,value:'[['+target+'|'+alias+']]'});
+     const frontmatter:Record<string,unknown>|undefined=cache?.frontmatter;const raw=frontmatter?.aliases;const aliases:unknown[]=Array.isArray(raw)?raw:typeof raw==='string'?[raw]:[];
+     for(const alias of aliases)if(typeof alias==='string'&&alias.trim()&&!/[[\]|\r\n]/.test(alias)&&this.data.sanitize(alias,entry.path).text===alias)suggestions.push({kind:'link',path:entry.path,label:alias,alias,value:'[['+target+'|'+alias+']]'});
     }else if(cache)for(const tag of getAllTags(cache)||[]){if(!/^#[\p{L}\p{N}_/-]*[\p{L}_/-][\p{L}\p{N}_/-]*$/u.test(tag)||tags.has(tag)||this.data.sanitize(tag,entry.path).text!==tag)continue;tags.add(tag);suggestions.push({kind:'tag',path:entry.path,label:tag,value:tag});}
    }
    if(!valid())return [];

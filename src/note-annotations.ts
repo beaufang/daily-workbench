@@ -1,5 +1,5 @@
 import type { HomeDataService } from './data-service';
-import { fenceClose, fenceOpen, markdownLines } from './markdown';
+import { fenceClose, fenceOpen, findHighlightSpans, markdownLines, maskHighlightText, splitRawLines } from './markdown';
 import type { RecordEntry } from './record-service';
 
 export interface QuoteAnchorMeta {
@@ -103,12 +103,9 @@ export function parseQuoteMetaComment(text:string):QuoteAnchorMeta|undefined {
  return result.pre||result.suf||result.end?result:undefined;
 }
 
-const HIGHLIGHT_MASK_TOKENS=/\\[\\=]|(?<!`)(`+)(?!`)(?:(?!\r?\n[ \t]*\r?\n)[\s\S])*?(?<!`)\1(?!`)|<!--[\s\S]*?(?:-->|$)|%%[\s\S]*?(?:%%|$)|<(?<code>pre|code)\b[^>]*>[\s\S]*?<\/\k<code>>|<\/?[a-z][^>\r\n]*>|!?\[\[[^\]\r\n]+\]\]|\]\([^\r\n)]*\)/gi;
-const HIGHLIGHT_DELIM_MATCH=/(?<![=])==(?!=)(?=\S)((?:(?!==|\r?\n[ \t]*\r?\n)[\s\S])+?)(?<=\S)==(?!=)/g;
-
 function highlightMarkerIndices(text:string):Set<number> {
  const drop=new Set<number>();
- const lines=text.split(/(?<=\n)/);
+ const lines=splitRawLines(text);
  let offset=0;
  let fence:ReturnType<typeof fenceOpen>=null;
  const segments:{start:number;raw:string}[]=[];
@@ -124,16 +121,13 @@ function highlightMarkerIndices(text:string):Set<number> {
   offset+=rawLine.length;
  }
  for(const seg of segments){
-  const masked=seg.raw.replace(HIGHLIGHT_MASK_TOKENS,part=>part.replace(/[^\r\n]/g,'\0'));
-  HIGHLIGHT_DELIM_MATCH.lastIndex=0;
-  let match:RegExpExecArray|null;
-  while((match=HIGHLIGHT_DELIM_MATCH.exec(masked))){
-   const openAt=seg.start+match.index;
-   const closeAt=seg.start+match.index+match[0].length-2;
+  const masked=maskHighlightText(seg.raw);
+  for(const span of findHighlightSpans(masked)){
+   const openAt=seg.start+span.open;
+   const closeAt=seg.start+span.close;
    drop.add(openAt);drop.add(openAt+1);
    drop.add(closeAt);drop.add(closeAt+1);
   }
-  HIGHLIGHT_DELIM_MATCH.lastIndex=0;
  }
  return drop;
 }
@@ -172,7 +166,11 @@ export function sanitizeQuoteForRecord(raw:string):{quote:string;truncated:boole
 }
 
 export function sanitizeLinkHeading(heading:string):string {
- return heading.replace(/[\[\]|#\r\n\x00-\x1f]/g,' ').replace(/\s+/g,' ').trim();
+ let out='';
+ for(let i=0;i<heading.length;i++){
+  out+=heading.charCodeAt(i)<=0x1f?' ':heading[i];
+ }
+ return out.replace(/[[\]|#]/g,' ').replace(/\s+/g,' ').trim();
 }
 
 export function formatNoteAnnotationBody(input:{link:string;heading?:string;quote:string;comment:string}):string {
@@ -212,7 +210,7 @@ export function findHeadingScope(source:string,heading:string):{line:number;star
   matched=lines.find(line=>line.heading&&sanitizeLinkHeading(line.heading.text).toLocaleLowerCase()===lower);
  }
  if(!matched||!matched.heading)return undefined;
- const next=lines.find(line=>line.start>matched!.start&&line.heading&&line.heading.level<=matched!.heading!.level);
+ const next=lines.find(line=>line.start>matched.start&&line.heading&&line.heading.level<=matched.heading!.level);
  return {line:matched.line,start:matched.start,end:next?.start??source.length};
 }
 
@@ -652,7 +650,7 @@ export function parseNoteAnnotation(
  const lines=row.text.split('\n');
  if(lines.length<2)return undefined;
  const first=lines[0].trim();
- const match=first.match(/^\[\[([^\[\]\r\n]+)\]\]$/);
+ const match=first.match(/^\[\[([^[\]\r\n]+)\]\]$/);
  if(!match)return undefined;
  const rawInside=match[1];
  const pipe=rawInside.indexOf('|');

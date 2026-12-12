@@ -130,7 +130,11 @@
 .wb-handle:hover::before,.wb-handle:focus-visible::before { width:2px; background:var(--wb-accent); }
 .wb-handle:focus-visible { outline:none; }
 body.wb-resizing { user-select:none; }
+body.wb-resizing-col { cursor:col-resize; }
+body.wb-resizing-row { cursor:row-resize; }
 body.wb-resizing * { cursor:inherit !important; user-select:none !important; }
+.wb-record-sidebar .wb-record-input.is-sized { min-height:0; max-height:none; }
+.wb-auto-measure { height:auto !important; }
 
 .wb-records-col { margin:0 auto; max-width:680px; display:flex; flex-direction:column; }
 .wb-col-records.is-solo .wb-records-col { max-width:740px; }
@@ -826,7 +830,6 @@ body .wb-topics-popup button.wb-topics-save:disabled { opacity:.5; cursor:defaul
  --checkbox-color:#a2c08d; --checkbox-color-hover:#b6d2a2; --slider-thumb-color:#a2c08d; color-scheme:dark;
 }
 .vertical-tab-content.wb-settings { padding:24px 28px 20px !important; }
-.vertical-tab-content.wb-settings > h2 { margin:0 0 4px; padding:0; }
 .wb-settings select { appearance:none; appearance:base-select; align-items:center; }
 .wb-settings select::picker-icon { display:none; }
 .wb-settings ::picker(select) { appearance:base-select; border:1px solid var(--background-modifier-border); background:var(--background-secondary); border-radius:8px; padding:4px; box-shadow:0 12px 32px rgba(0,0,0,.35); }
@@ -843,9 +846,11 @@ body .wb-topics-popup button.wb-topics-save:disabled { opacity:.5; cursor:defaul
 .wb-settings .wb-settings-panel { min-width:0; }
 .wb-settings .wb-settings-panel > .wb-settings-rows:first-child { border-top:0; }
 .wb-settings .wb-settings-panel > .wb-settings-group:first-child { margin-top:14px; padding-top:0; border-top:0; }
-.wb-settings .wb-settings-panel > h4 { margin:18px 0 0; padding-inline-start:0; font-size:13px; font-weight:600; color:var(--text-muted); }
+.wb-settings .wb-settings-panel > .wb-settings-subhead { margin:18px 0 0; padding:0; border:0; }
+.wb-settings .wb-settings-panel > .wb-settings-subhead .setting-item-name { font-size:13px; font-weight:600; color:var(--text-muted); }
 .wb-settings .wb-settings-keys { margin-inline-start:0; padding-inline-start:0; }
-.wb-settings .wb-settings-group { margin:20px 0 0; padding:16px 0 6px; border-top:1px solid var(--background-modifier-border); font-size:14px; font-weight:650; color:var(--text-normal); }
+.wb-settings .wb-settings-group { margin:20px 0 0; padding:16px 0 6px; border-top:1px solid var(--background-modifier-border); }
+.wb-settings .wb-settings-group .setting-item-name { font-size:14px; font-weight:650; color:var(--text-normal); }
 .wb-settings-rows { border-top:1px solid var(--background-modifier-border); }
 .wb-settings-group + .wb-settings-rows,.wb-settings .wb-fold-body > :first-child { border-top:0; }
 .wb-settings-rows > .setting-item + .setting-item { border-top:1px solid var(--background-modifier-border); }

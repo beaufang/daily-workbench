@@ -1,4 +1,4 @@
-import { appendSection, markdownLines } from '../markdown';
+import { appendSection, markdownLines, splitRawLines } from '../markdown';
 import { SourceError } from '../source';
 import { taskSpan, type TaskSpan } from './metadata';
 import { scanWorkbench, type TaskSection, type WorkbenchRecord } from './parse';
@@ -12,7 +12,7 @@ export function assertSpanCovers(node:Pick<WorkbenchRecord,'line'|'children'>,sp
 }
 export function reindent(block:string,delta:number):string{
  if(!delta)return block;
- return block.split(/(?<=\n)/).map(raw=>{
+ return splitRawLines(block).map(raw=>{
   const body=raw.replace(/\r?\n$/,'');const ending=raw.slice(body.length);
   if(!body.trim())return raw;
   if(delta>0)return ' '.repeat(delta)+body+ending;

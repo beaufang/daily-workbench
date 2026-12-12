@@ -1,4 +1,4 @@
-import { AbstractInputSuggest, Menu, Platform, prepareFuzzySearch, type App, type TFile } from 'obsidian';
+import { AbstractInputSuggest, Menu, Platform, prepareFuzzySearch, TFile, type App } from 'obsidian';
 import type HomePlugin from '../main';
 import { calendarDate, calendarShiftParts, localCalendar } from '../capture-service';
 import { dueDisplay, priorities, shortDate, type TaskDetails } from '../workbench/metadata';
@@ -163,7 +163,7 @@ export function attachLinkSuggest(plugin:HomePlugin,input:HTMLInputElement|HTMLT
   allowed:path=>plugin.data.allowed(path),
   sanitize:(text,path)=>plugin.data.sanitize(text,path),
   file:path=>plugin.app.vault.getFileByPath(path),
-  cache:file=>plugin.app.metadataCache.getFileCache(file as TFile),
+  cache:file=>file instanceof TFile?plugin.app.metadataCache.getFileCache(file):null,
   fuzzySearch:query=>prepareFuzzySearch(query)
  };
  return new LinkSuggest(plugin.app,input,host);
@@ -351,7 +351,7 @@ export function attachQuickTaskSuggest(plugin:HomePlugin,input:HTMLInputElement,
   allowed:path=>plugin.data.allowed(path),
   sanitize:(text,path)=>plugin.data.sanitize(text,path),
   file:path=>plugin.app.vault.getFileByPath(path),
-  cache:file=>plugin.app.metadataCache.getFileCache(file as TFile),
+  cache:file=>file instanceof TFile?plugin.app.metadataCache.getFileCache(file):null,
   fuzzySearch:query=>prepareFuzzySearch(query)
  };
  return new QuickTaskSuggest(plugin.app,input,host,options);

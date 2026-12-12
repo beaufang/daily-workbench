@@ -1,7 +1,7 @@
 import { normalizeLayout, type WorkbenchLayout } from './workbench/layout';
 import { normalizeTaskViews, type TaskViewState } from './task-view-settings';
 import { normalizeRecordLinks, type RecordLink } from './record-links';
-import { normalizePath } from './source';
+import { normalizePath, stripControlChars } from './source';
 import { normalizeTags } from './markdown-tokens';
 import { calendarDay } from './calendar';
 
@@ -25,7 +25,7 @@ export interface VaultTasksSettings { enabled:boolean; folders:string[] }
 export interface RecordViewState {text:string;range:typeof RECORD_RANGES[number];limit:number;tags?:string[];note?:string;starred?:boolean;order?:'asc'|'desc'}
 export function normalizeSectionHeading(value:unknown,fallback:string):string {
  if(typeof value!=='string')return fallback;
- const clean=value.trim().replace(/^#+\s*/,'').replace(/[\r\n\x00-\x1f]/g,'').slice(0,40);
+ const clean=stripControlChars(value.trim().replace(/^#+\s*/,'')).slice(0,40);
  return clean||fallback;
 }
 export function normalizeSections(raw:unknown):SectionSettings {
@@ -39,7 +39,7 @@ export function normalizeSections(raw:unknown):SectionSettings {
 export function normalizeDailySource(raw:unknown):DailySourceOverride {
  const value=(raw&&typeof raw==='object'&&!Array.isArray(raw)?raw:{}) as {folder?:unknown;format?:unknown;template?:unknown};
  const folder=typeof value.folder==='string'?normalizePath(value.folder)||'':'';
- const format=typeof value.format==='string'?value.format.trim().replace(/[\r\n\x00-\x1f]/g,'').slice(0,60):'';
+ const format=typeof value.format==='string'?stripControlChars(value.format.trim()).slice(0,60):'';
  const template=typeof value.template==='string'?normalizePath(value.template)||'':'';
  return {folder,format,template};
 }
@@ -92,13 +92,15 @@ export function normalizeSavedRecordFilters(value:unknown):SavedRecordFilter[]{
  const filters:SavedRecordFilter[]=[];
  const names=new Set<string>();
  for(const entry of value){
-  if(!entry||typeof entry!=='object'||typeof entry.name!=='string')continue;
-  const name=entry.name.trim().slice(0,36);
+  if(!entry||typeof entry!=='object')continue;
+  const raw=entry as {name?:unknown;range?:unknown;date?:unknown};
+  if(typeof raw.name!=='string')continue;
+  const name=raw.name.trim().slice(0,36);
   const key=name.toLocaleLowerCase();
   if(!name||names.has(key))continue;
   names.add(key);
   const base=normalizeRecordView(entry);
-  const date=entry.range==='day'&&typeof entry.date==='string'?calendarDay(entry.date):undefined;
+  const date=raw.range==='day'&&typeof raw.date==='string'?calendarDay(raw.date):undefined;
   filters.push({name,text:base.text,tags:base.tags??[],range:date?'day':base.range,...(date?{date}:{}),...(base.note?{note:base.note}:{}),...(base.starred?{starred:true}:{})});
   if(filters.length>=MAX_SAVED_RECORD_FILTERS)break;
  }

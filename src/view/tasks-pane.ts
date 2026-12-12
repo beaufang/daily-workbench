@@ -38,7 +38,7 @@ import { FlashText } from './flash';
 interface TasksShell {
  contentEl:HTMLElement;
  viewId:string;
- render():void;
+ render():Promise<void>;
  scheduleSearchRender():void;
  switchView(scope:TaskScope,focus:string):void;
  addTask(draft?:TaskDraft):void;
@@ -915,7 +915,7 @@ export class TasksPane {
   this.filterClean?.();this.filterClean=undefined;
   const popup=this.filterPopup;
   this.filterPopup=undefined;this.filterAnchor=undefined;
-  if(popup){try{popup.hidePopover();}catch{}popup.remove();}
+  if(popup){try{popup.hidePopover();}catch{void 0;}popup.remove();}
   anchor?.setAttribute('aria-expanded','false');
   if(restoreFocus&&anchor?.isConnected)anchor.focus({preventScroll:true});
  }
@@ -1940,7 +1940,7 @@ export class TasksPane {
    if(!parent||parent.problem||(parent.state!=='pending'&&parent.state!=='doing')||!progress!.total||progress!.done<progress!.total)return;
    const name=this.plugin.workbench.display(parent)||'任务';
    this.session.gate={id:parentId,kind:'offer'};this.session.pendingFocus='gate-confirm-'+parentId;this.session.announce('子任务已全部完成，确认完成「'+name+'」？');await this.shell.render();
-  }catch{}
+  }catch{void 0;}
  }
 
  details(row:WorkbenchRecord){
@@ -2381,7 +2381,7 @@ export class TasksPane {
   finally{this.session.busy.delete(target.id);await this.shell.render();}
  }
  async revealRow(id:string){
-  try{const row=(await this.taskSource.snapshot()).byId.get(id);this.session.collapsedSteps.delete(id);for(const ancestor of row?.ancestors??[])this.session.collapsedSteps.delete(ancestor);}catch{}
+  try{const row=(await this.taskSource.snapshot()).byId.get(id);this.session.collapsedSteps.delete(id);for(const ancestor of row?.ancestors??[])this.session.collapsedSteps.delete(ancestor);}catch{void 0;}
  }
  jumpRow(title:HTMLElement,row:WorkbenchRecord,where:'parent'|'child'){
   const target=where==='parent'?(row.parentId?this.rowIndex.get(row.parentId):undefined):row.children[0];

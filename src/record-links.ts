@@ -1,4 +1,4 @@
-import { normalizePath } from './source';
+import { hasControlChars, normalizePath } from './source';
 import type { RecordSuggestion } from './record-completion';
 
 export interface RecordLink {name:string;path:string}
@@ -6,9 +6,11 @@ export function normalizeRecordLinks(raw:unknown):RecordLink[]{
  if(!Array.isArray(raw))return [];
  const result:RecordLink[]=[];const names=new Set<string>();
  for(const value of raw){
-  if(!value||typeof value!=='object'||typeof value.name!=='string'||typeof value.path!=='string')continue;
-  const name=value.name.trim();const path=normalizePath(value.path);const key=name.toLocaleLowerCase();
-  if(!name||name.length>40||/[@\[\]\r\n\x00-\x1f]/.test(name)||!path||!/\.md$/i.test(path)||/[\[\]#^|]/.test(path)||names.has(key))continue;
+  if(!value||typeof value!=='object')continue;
+  const entry=value as {name?:unknown;path?:unknown};
+  if(typeof entry.name!=='string'||typeof entry.path!=='string')continue;
+  const name=entry.name.trim();const path=normalizePath(entry.path);const key=name.toLocaleLowerCase();
+  if(!name||name.length>40||hasControlChars(name)||/[@[\]]/.test(name)||!path||!/\.md$/i.test(path)||/[[\]#^|]/.test(path)||names.has(key))continue;
   names.add(key);result.push({name,path});
  }
  return result;

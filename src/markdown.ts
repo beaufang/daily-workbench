@@ -1,10 +1,111 @@
 import { SourceError } from './source';
 export interface MarkdownLine { text:string; start:number; end:number; line:number; active:boolean; heading?:{level:number;text:string} }
+export function splitRawLines(text:string):string[] {
+ if(!text)return [''];
+ const lines:string[]=[];
+ let start=0;
+ for(let i=0;i<text.length;i++){
+  if(text.charCodeAt(i)===10){lines.push(text.slice(start,i+1));start=i+1;}
+ }
+ if(start<text.length)lines.push(text.slice(start));
+ return lines;
+}
+function findClosingTicks(text:string,start:number,count:number,allowEmpty:boolean,stopAtBlankLine:boolean):number {
+ const limit=stopAtBlankLine?(() => {const blank=text.slice(start).search(/\r?\n[ \t]*\r?\n/);return blank<0?text.length:start+blank;})():text.length;
+ let i=allowEmpty?start:start+1;
+ while(i<limit){
+  if(text.charCodeAt(i)===96){
+   let j=i;
+   while(j<text.length&&text.charCodeAt(j)===96)j++;
+   if(j-i===count&&j<=limit)return i;
+   i=j;
+  }else i++;
+ }
+ return -1;
+}
+const HIGHLIGHT_NON_CODE=/\\[\\=]|<!--[\s\S]*?(?:-->|$)|%%[\s\S]*?(?:%%|$)|<(?<code>pre|code)\b[^>]*>[\s\S]*?<\/\k<code>>|<\/?[a-z][^>\r\n]*>|!?\[\[[^\]\r\n]+\]\]|\]\([^\r\n)]*\)/giy;
+export function maskHighlightText(text:string):string {
+ let out='';
+ let i=0;
+ while(i<text.length){
+  if(text.charCodeAt(i)===96){
+   let j=i;
+   while(j<text.length&&text.charCodeAt(j)===96)j++;
+   const close=findClosingTicks(text,j,j-i,true,true);
+   if(close>=0){
+    const end=close+(j-i);
+    out+=text.slice(i,end).replace(/[^\r\n]/g,'\0');
+    i=end;
+   }else{
+    out+=text.slice(i,j);
+    i=j;
+   }
+   continue;
+  }
+  HIGHLIGHT_NON_CODE.lastIndex=i;
+  const match=HIGHLIGHT_NON_CODE.exec(text);
+  if(match){
+   out+=match[0].replace(/[^\r\n]/g,'\0');
+   i=HIGHLIGHT_NON_CODE.lastIndex;
+   continue;
+  }
+  out+=text[i++];
+ }
+ return out;
+}
+export function findHighlightSpans(masked:string):{open:number;close:number}[] {
+ const spans:{open:number;close:number}[]=[];
+ let i=0;
+ while(i<masked.length-3){
+  if(masked[i]==='='&&masked[i+1]==='='&&(i===0||masked[i-1]!=='=')&&masked[i+2]!=='='&&!/\s/.test(masked[i+2])){
+   const nextEq=masked.indexOf('==',i+2);
+   const blank=masked.slice(i+2).search(/\r?\n[ \t]*\r?\n/);
+   const limit=blank<0?masked.length:i+2+blank;
+   if(nextEq>i+2&&nextEq<limit&&masked[nextEq+2]!=='='&&!/\s/.test(masked[nextEq-1])){
+    spans.push({open:i,close:nextEq});
+    i=nextEq+2;
+    continue;
+   }
+   i+=2;
+   continue;
+  }
+  i++;
+ }
+ return spans;
+}
+const PROSE_COMMENT=/<!--[\s\S]*?-->|%%[\s\S]*?%%/gy;
+export function stripProseNoise(text:string):string {
+ let out='';
+ let i=0;
+ while(i<text.length){
+  if(text.charCodeAt(i)===96){
+   let j=i;
+   while(j<text.length&&text.charCodeAt(j)===96)j++;
+   const close=findClosingTicks(text,j,j-i,false,false);
+   if(close>=0){
+    out+=' ';
+    i=close+(j-i);
+   }else{
+    out+=text.slice(i,j);
+    i=j;
+   }
+   continue;
+  }
+  PROSE_COMMENT.lastIndex=i;
+  if(PROSE_COMMENT.exec(text)){
+   out+=' ';
+   i=PROSE_COMMENT.lastIndex;
+   continue;
+  }
+  out+=text[i++];
+ }
+ return out;
+}
 let parsedText:string|null=null;let parsedLines:MarkdownLine[]=[];
 export function markdownLines(text:string):MarkdownLine[] {
  if(text===parsedText)return parsedLines;
  const lines:MarkdownLine[]=[];let start=0;let fence:{mark:string;length:number}|undefined;let frontmatter=false;let comment=false;const lists:{indent:number;content:number}[]=[];
- for(const [line,raw] of text.split(/(?<=\n)/).entries()){
+ for(const [line,raw] of splitRawLines(text).entries()){
   const body=raw.replace(/\r?\n$/,'');let active=true;
   if(line===0&&/^\uFEFF?---\s*$/.test(body))frontmatter=true;
   if(frontmatter){active=false;if(line>0&&/^(---|\.\.\.)\s*$/.test(body))frontmatter=false;}

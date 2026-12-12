@@ -68,7 +68,7 @@ export class RecordComposeModal extends Modal {
   this.titleEl.classList.add('wb-modal-title');
   this.titleEl.textContent='展开记录';
   this.contentEl.classList.add('wb-modal','home-workbench','wb-longform');
-  const head=(this.titleEl.parentElement??this.contentEl) as HTMLElement;
+  const head=this.titleEl.parentElement??this.contentEl;
   head.classList.add('wb-longform-head');
   renderFormatToolbar(head,this.input,{onAction:()=>this.syncMetrics()});
   this.destination=node('p',head,'wb-longform-dest');

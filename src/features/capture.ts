@@ -27,11 +27,12 @@ export function coreDailyConfig(app:App,override?:{folder?:string;format?:string
  }
  return null;
 }
+const formatMoment=moment as unknown as (input:number[])=>{format(fmt:string):string};
 export function captureService(host:FeatureHost){
  const vault=host.app.vault as App['vault']&{getConfig?(key:string):unknown};
  return new CaptureService(host.data,{
   now:()=>new Date(),
-  format:(parts,format)=>moment([+parts.year,+parts.month-1,+parts.day,+parts.hour,+parts.minute,+parts.second]).format(format),
+  format:(parts,format)=>formatMoment([+parts.year,+parts.month-1,+parts.day,+parts.hour,+parts.minute,+parts.second]).format(format),
   daily:()=>coreDailyConfig(host.app,host.settings.dailySource),
   attachmentPath:async(filename,sourcePath)=>{
    const folder=attachmentDestination(vault.getConfig?.('attachmentFolderPath'),sourcePath);

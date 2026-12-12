@@ -115,7 +115,7 @@ export async function sampleVaultNotes(
     excerpt,
     mtime:item.mtime,
    });
-  }catch{}
+  }catch{void 0;}
  }
  return notes;
 }

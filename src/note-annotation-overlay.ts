@@ -339,7 +339,7 @@ export class NoteAnnotationManager {
      this.byNote=next;
      this.loaded=true;
     }
-   }catch{}finally{
+   }catch{void 0;}finally{
     this.loading=undefined;
    }
   })();
@@ -365,8 +365,11 @@ export class NoteAnnotationManager {
  }
 
  editorExtension():Extension {
-  const manager=this;
-  const plugin=this.plugin;
+  return this.buildEditorExtension(this);
+ }
+
+ private buildEditorExtension(manager:NoteAnnotationManager):Extension {
+  const plugin=manager.plugin;
   const viewPlugin=ViewPlugin.fromClass(class {
    private timer?:number;
    private flashTimer?:number;
@@ -728,7 +731,7 @@ export class NoteAnnotationManager {
      window.setTimeout(()=>{
       for(const host of this.editors){
        if(host.path()===file.path){
-        try{cm.dispatch({effects:flashAnnotationEffect.of(null)});}catch{}
+        try{cm.dispatch({effects:flashAnnotationEffect.of(null)});}catch{void 0;}
        }
       }
      },PULSE_MS);

@@ -3,26 +3,21 @@ name: Release Daily Workbench
 on:
   push:
     branches: [main]
-    paths:
-      - 'src/**'
-      - 'styles/**'
-      - 'manifest.json'
-      - 'versions.json'
-      - 'package.json'
-      - 'package-lock.json'
-      - 'tsconfig.json'
-      - 'esbuild.config.mjs'
-      - 'scripts/bundle-css.mjs'
-      - 'scripts/source-files.mjs'
+    tags:
+      - '[0-9]+.[0-9]+.[0-9]+'
   workflow_dispatch:
+    inputs:
+      prerelease:
+        description: Publish as a GitHub pre-release (for BRAT beta testing)
+        type: boolean
+        default: false
 
 concurrency:
-  group: daily-workbench-release
-  queue: max
+  group: daily-workbench-release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   release:
-    if: github.ref == 'refs/heads/main'
     permissions:
       contents: write
     runs-on: windows-2025
@@ -36,7 +31,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Select release version
+      - name: Validate release metadata
         id: version
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
@@ -49,62 +44,38 @@ jobs:
           if ($manifest.id -ne 'daily-workbench' -or $versions[$manifest.version] -ne $manifest.minAppVersion) {
             throw 'Verify the daily-workbench ID and the minimum app version in versions.json.'
           }
-          $version = [version]$manifest.version
-          $latestTag = git tag --sort=-version:refname | Where-Object { $_ -match $versionPattern } | Select-Object -First 1
-          if ($latestTag) {
-            $tagCommit = git rev-parse "refs/tags/$latestTag^{commit}"
-            if ((git merge-base $tagCommit $env:GITHUB_SHA) -ne $tagCommit) {
-              Write-Host "Skipping $env:GITHUB_SHA because it does not descend from release tag $latestTag."
-              return
-            }
-            if ($tagCommit -eq $env:GITHUB_SHA) {
-              $version = [version]$latestTag
-            } else {
-              $latest = [version]$latestTag
-              $next = [version]::new($latest.Major, $latest.Minor, ($latest.Build + 1))
-              if ($next -gt $version) { $version = $next }
-            }
+          $isTag = $env:GITHUB_REF_TYPE -eq 'tag'
+          if ($isTag -and $env:GITHUB_REF_NAME -ne $manifest.version) {
+            throw "Tag $env:GITHUB_REF_NAME does not match manifest.json version $($manifest.version)."
           }
-          "tag=$version" >> $env:GITHUB_OUTPUT
-          Write-Host "Selected release version $version for $env:GITHUB_SHA."
+          $publish = $isTag -or ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch')
+          $isPrerelease = if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch' -and '${{ inputs.prerelease }}' -eq 'true') { 'true' } else { 'false' }
+          "tag=$($manifest.version)" >> $env:GITHUB_OUTPUT
+          "publish=$($publish.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+          "prerelease=$isPrerelease" >> $env:GITHUB_OUTPUT
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        if: steps.version.outputs.tag != ''
         with:
           node-version: '24'
           package-manager-cache: false
 
-      - name: Install dependencies and set build version
-        if: steps.version.outputs.tag != ''
-        env:
-          RELEASE_VERSION: ${{ steps.version.outputs.tag }}
-        run: |
-          $PSNativeCommandUseErrorActionPreference = $true
-          npm ci
-          npm version $env:RELEASE_VERSION --no-git-tag-version --ignore-scripts --allow-same-version
-          $manifest = Get-Content -Raw -LiteralPath manifest.json | ConvertFrom-Json
-          $manifest.version = $env:RELEASE_VERSION
-          $manifest | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath manifest.json -Encoding utf8
-          $versions = Get-Content -Raw -LiteralPath versions.json | ConvertFrom-Json -AsHashtable
-          $versions[$manifest.version] = $manifest.minAppVersion
-          $versions | ConvertTo-Json | Set-Content -LiteralPath versions.json -Encoding utf8
-
-      - name: Run checks and build
-        if: steps.version.outputs.tag != ''
+      - name: Install dependencies, check, and build
         env:
           TZ: Asia/Shanghai
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
+          npm ci
           npm run check
           npm run build
           Get-Content -LiteralPath build-info.json
 
-      - name: Publish BRAT pre-release
-        if: github.event_name == 'push' && steps.version.outputs.tag != ''
+      - name: Publish GitHub release
+        if: steps.version.outputs.publish == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RELEASE_VERSION: ${{ steps.version.outputs.tag }}
+          IS_PRERELEASE: ${{ steps.version.outputs.prerelease }}
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           $tag = $env:RELEASE_VERSION
@@ -112,21 +83,16 @@ jobs:
           $releases = "repos/$env:GITHUB_REPOSITORY/releases?per_page=100"
           $filter = '.[] | select(.tag_name == "{0}") | @json' -f $tag
           $existing = gh api $releases --paginate --jq $filter | ConvertFrom-Json
-          if ($existing -and !$existing.draft) {
-            $tagCommit = git rev-parse "refs/tags/$tag^{commit}"
-            if ($tagCommit -ne $env:GITHUB_SHA) { throw "Tag $tag points to $tagCommit." }
-            Write-Host "Release $tag is already published for $tagCommit."
-            return
-          }
-          if ($existing -and ($existing.target_commitish -ne $env:GITHUB_SHA -or !$existing.prerelease)) {
-            throw "An unrelated draft already uses release version $tag."
-          }
           if (!(git tag --list $tag)) {
             gh api --method POST "repos/$env:GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$tag" -f "sha=$env:GITHUB_SHA" | Out-Null
           }
           if ($existing) {
             gh release upload $tag @assets --clobber
-            gh release edit $tag --draft=false
+            $editArgs = @('release', 'edit', $tag, '--draft=false')
+            if ($env:IS_PRERELEASE -eq 'false') { $editArgs += '--prerelease=false' }
+            gh @editArgs
           } else {
-            gh release create $tag @assets --verify-tag --target $env:GITHUB_SHA --title $tag --prerelease --generate-notes
+            $createArgs = @('release', 'create', $tag) + $assets + @('--verify-tag', '--target', $env:GITHUB_SHA, '--title', $tag, '--generate-notes')
+            if ($env:IS_PRERELEASE -eq 'true') { $createArgs += '--prerelease' }
+            gh @createArgs
           }

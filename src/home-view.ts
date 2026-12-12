@@ -71,9 +71,9 @@ export class HomeView extends ItemView {
    render:()=>this.render(['top','tasks']),scheduleSearchRender:()=>this.scheduleSearchRender('tasks'),
    switchView:(scope,focus)=>this.switchView(scope,focus),addTask:draft=>this.addTask(draft),
    openTagSearch:tag=>this.openTagSearch(tag),
-   logProgress:row=>this.logProgress(row),
+   logProgress:row=>{void this.logProgress(row);},
    renderRelatedRecords:(host,row,open)=>{if(this.relatedRecords)this.records.renderTaskRecords(host,this.relatedRecords.forTask(row),open);},
-   revealRecord:row=>this.revealRecord(row),
+   revealRecord:row=>{void this.revealRecord(row);},
    getBoardGroup:()=>this.ensureLayout().boardGroup,
    setBoardGroup:group=>this.setBoardGroup(group),
    isWideTasks:()=>this.ensureLayout().mode==='tasks',
@@ -140,7 +140,7 @@ export class HomeView extends ItemView {
  set boardGroup(value:BoardGroup){this.setBoardGroup(value);}
  taskView(key:string){return this.tasks.taskView(key);}
  getState(){return {capture:this.records.captureState()};}
- async setState(state:unknown,result:ViewStateResult){if(state&&typeof state==='object'&&'capture' in state)await this.records.restoreCaptureState(state.capture);await super.setState(state as Record<string,unknown>,result);}
+ async setState(state:unknown,result:ViewStateResult){if(state&&typeof state==='object'&&'capture' in state)await this.records.restoreCaptureState(state.capture);await super.setState(state,result);}
  getViewType(){return HOME_VIEW;}
  getDisplayText(){return '工作台';}
  getIcon(){return 'house';}
@@ -492,7 +492,7 @@ export class HomeView extends ItemView {
   if(focus&&owner&&(!root.ownerDocument.activeElement||root.ownerDocument.activeElement===root.ownerDocument.body||owner.contains(root.ownerDocument.activeElement))){
    const matched=Array.from(owner.querySelectorAll<HTMLElement>('[data-wb-focus]')).find(el=>el.dataset.wbFocus===focus);
    if(matched&&!matched.isContentEditable)matched.focus({preventScroll:true});
-   if(caret&&(matched instanceof HTMLInputElement||matched instanceof HTMLTextAreaElement)){try{matched.setSelectionRange(caret.start??0,caret.end??caret.start??0,caret.direction??undefined);}catch{}}
+   if(caret&&(matched instanceof HTMLInputElement||matched instanceof HTMLTextAreaElement)){try{matched.setSelectionRange(caret.start??0,caret.end??caret.start??0,caret.direction??undefined);}catch{void 0;}}
    if(matched instanceof HTMLTextAreaElement)this.records.grow(matched);
   }
   const focused=root.ownerDocument.activeElement;
@@ -537,11 +537,11 @@ export class HomeView extends ItemView {
   };
   const up=()=>{
    window.removeEventListener('pointermove',move);window.removeEventListener('pointerup',up);window.removeEventListener('pointercancel',up);
-   document.body.classList.remove('wb-resizing');document.body.style.removeProperty('cursor');this.dragCleanup=undefined;
+   document.body.classList.remove('wb-resizing','wb-resizing-col');this.dragCleanup=undefined;
    layout.splitRatio=last;studio.style.setProperty('--wb-split-ratio',last+'%');
    if(last!==startRatio)this.persistLayout();
   };
-  document.body.classList.add('wb-resizing');document.body.style.cursor='col-resize';
+  document.body.classList.add('wb-resizing','wb-resizing-col');
   window.addEventListener('pointermove',move);window.addEventListener('pointerup',up);window.addEventListener('pointercancel',up);
   this.dragCleanup=up;
  }

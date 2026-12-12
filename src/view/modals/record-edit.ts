@@ -21,7 +21,7 @@ export class RecordEditModal extends Modal {
  onOpen(){
   this.titleEl.classList.add('wb-modal-title');this.titleEl.textContent='编辑记录';this.contentEl.classList.add('wb-modal');
   this.modalEl.classList.add('wb-record-modal');
-  const head=this.head=(this.titleEl.parentElement??this.contentEl) as HTMLElement;
+  const head=this.head=this.titleEl.parentElement??this.contentEl;
   const popout=this.popout=button(head,'',()=>this.popOutToTab(),'wb-icon-button wb-record-expand wb-record-popout');
   icon(popout,'external-link');
   popout.setAttribute('aria-label','在标签页中深入编辑');

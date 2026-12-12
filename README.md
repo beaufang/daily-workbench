@@ -1,18 +1,42 @@
 # Daily Workbench · Obsidian 日记工作台
 
+**Capture notes, turn them into linked tasks, and review your week directly in your daily notes.**
+
+Daily Workbench puts your daily journal entries and cross-day tasks side by side in one workspace while storing every record, task, and backlink directly in your plain Markdown daily notes—so everything stays readable and editable even if you disable the plugin.
+
+> **Language:** [English Overview](#english-overview) · [中文完整说明](#中文完整说明)
+
+## English Overview
+
+- **Local-first Markdown source of truth:** All timestamped records, tasks (up to 3 levels), recurring rules, reading annotations, and source citations are written directly into your daily notes (compatible with core Daily Notes and Periodic Notes).
+- **Capture & annotate:** Write quick notes with `[[wikilinks]]`, `#tags`, and attachments, annotate highlights from any vault note without modifying the source note, or expand into a dedicated writing tab.
+- **Tasks & weekly review:** Turn any note into a linked task with one click, plan with Today Focus / Schedule / Kanban views, track long-term goals in separate goal notes, and synthesize weekly notes from recent records.
+- **Desktop only:** Requires **Obsidian Desktop 1.8.0+**.
+- **Network usage & privacy:** Core features run entirely offline. When you paste a standalone `http(s)` URL into a note or link-title field, the plugin fetches the page via Obsidian's `requestUrl` to retrieve its `<title>` (use `Ctrl/Cmd + Shift + V` to paste plain text without fetching). No telemetry, accounts, or third-party servers are used.
+- **Installation:**
+  - **Obsidian Community Plugins:** Open **Settings → Community plugins → Browse**, search for `Daily Workbench`, then install and enable it.
+  - **BRAT (early releases):** Add `https://github.com/beaufang/daily-workbench` in [BRAT](https://github.com/TfTHacker/obsidian42-brat).
+
+---
+
+## 中文完整说明
+
 **随手记下想法，一键转成任务，随时回到当时的记录。**
 
 Daily Workbench 把每天的记录和跨天的任务放在同一个窗口。左边写下想法，右边安排今天要做的事。日常记录、任务和来源链接都写进你的 Markdown 日记。即使停用插件，你仍然可以编辑记录、勾选任务、追溯来源。
 
-[通过 BRAT 安装](#通过-brat-安装) · [观看演示 · 1 分 09 秒][demo] · [使用示例](#从阅读批注到任务复盘) · [日记格式](#日记里保存了什么)
+[安装方式](#安装方式) · [观看演示 · 1 分 09 秒][demo] · [使用示例](#从阅读批注到任务复盘) · [日记格式](#日记里保存了什么)
 
 [![Daily Workbench 宣传片《让每一条记录都有下文》，点击封面在 Bilibili 观看。](resouces/封面海报.png)][demo]
 
 [demo]: https://www.bilibili.com/video/BV1snywzkEsL
 
-## 通过 BRAT 安装
+## 安装方式
 
-适用于 **Obsidian 桌面版 1.8.0 及以上**。使用 [BRAT](https://github.com/TfTHacker/obsidian42-brat) 安装并跟踪预发布版本。
+适用于 **Obsidian 桌面版 1.8.0 及以上**。
+
+- **社区插件市场（推荐）**：在 Obsidian「设置 → 第三方插件 → 浏览」中搜索 `Daily Workbench`，安装并启用。
+- **通过 BRAT 抢先体验**：使用 [BRAT](https://github.com/TfTHacker/obsidian42-brat) 安装并跟踪测试版本：
 
 1. 在 Obsidian 的「设置 → 第三方插件」中打开社区插件市场，搜索 `BRAT`，安装并启用。
 2. 打开「设置 → BRAT」，在「Beta 插件列表」中点击「添加 Beta 插件」（Add beta plugin）。

@@ -32,7 +32,7 @@ export class AddModal extends Modal {
   const field=(label:string,placeholder:string,multi=false)=>{const group=node('label',el,'wb-field',label);const input=multi?node('textarea',group):node('input',group);input.placeholder=placeholder;input.setAttribute('aria-label',label);if(input instanceof HTMLTextAreaElement)input.rows=4;else input.type='text';return input;};
   const title=field('名称',this.draft?'把这条记录提炼成一句行动':'要做什么？');
   if(this.draft)title.value=this.draft.title;
-  attachLinkSuggest(this.plugin,title as HTMLInputElement);
+  attachLinkSuggest(this.plugin,title);
   const link=linkField(el,this.plugin,'链接或笔记（可选）','');
   attachTaskFormatKeys(this.app,title,link);
   const steps=field('子任务（可选）','每行一个子任务；缩进两个空格＝下一层（最多三层）',true);

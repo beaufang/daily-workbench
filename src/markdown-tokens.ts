@@ -1,15 +1,18 @@
-import { markdownLines } from './markdown';
+import { markdownLines, stripProseNoise } from './markdown';
 
 export function markdownProse(text:string):string {
  const active=markdownLines(text).map(line=>line.active?line.text:'').join('\n');
- return active.replace(/<!--[\s\S]*?-->|%%[\s\S]*?%%|(?<!`)(`+)(?!`)[\s\S]+?(?<!`)\1(?!`)/g,' ');
+ return stripProseNoise(active);
 }
 
 export interface WikiLink {target:string; label:string; heading?:string}
 
 export function wikiLinks(text:string):WikiLink[] {
  const links:WikiLink[]=[];
- for(const match of markdownProse(text).matchAll(/(?<![!\\])\[\[([^\[\]\r\n]+)\]\]/g)){
+ const prose=markdownProse(text);
+ for(const match of prose.matchAll(/\[\[([^[\]\r\n]+)\]\]/g)){
+  const prev=match.index>0?prose[match.index-1]:'';
+  if(prev==='!'||prev==='\\')continue;
   const [raw,label='']=match[1].split('|',2);
   const target=raw.trim();
   if(!target)continue;
@@ -37,9 +40,11 @@ export function normalizeTags(value:unknown):string[]{
 export function textTagSpans(text:string){
  const masked=text.replace(/!?\[\[[^\]\n]+\]\]|\]\([^\n)]*\)|<[^\n>]+>|(?:\b[a-z][a-z\d+.-]*:\/\/|\bwww\.)[^\s<>()]+/gi,part=>' '.repeat(part.length));
  const result:{tag:string; text:string; start:number; end:number}[]=[];
- for(const match of masked.matchAll(/(?<![\p{L}\p{M}\p{N}_\/\\#-])#[\p{L}\p{M}\p{N}_-]+(?:\/[\p{L}\p{M}\p{N}_-]+)*(?![\p{L}\p{M}\p{N}_\/-])/gu)){
-  const tag=normalizeTag(match[0]);
-  if(tag)result.push({tag,text:text.slice(match.index,match.index+match[0].length),start:match.index,end:match.index+match[0].length});
+ for(const match of masked.matchAll(/(?:^|[^\p{L}\p{M}\p{N}_/\\#-])(#[\p{L}\p{M}\p{N}_-]+(?:\/[\p{L}\p{M}\p{N}_-]+)*)(?![\p{L}\p{M}\p{N}_/-])/gu)){
+  const token=match[1];
+  const start=match.index+match[0].length-token.length;
+  const tag=normalizeTag(token);
+  if(tag)result.push({tag,text:text.slice(start,start+token.length),start,end:start+token.length});
  }
  return result;
 }

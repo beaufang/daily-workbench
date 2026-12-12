@@ -3,6 +3,7 @@ import type HomePlugin from './main';
 import { markdownLines } from './markdown';
 import { markdownProse } from './markdown-tokens';
 import { formatRecordCitation, parseAnnotationLink, type RecordEntry } from './record-service';
+import { hasControlChars } from './source';
 import { TASK_PRIORITIES, type Priority } from './task-view-settings';
 import { dailyTaskSummary, smartRows } from './workbench/query';
 import type { WorkbenchRecord } from './workbench/parse';
@@ -72,7 +73,7 @@ function draftObject(value:unknown):Record<string,unknown> {
 }
 function field(value:unknown,max:number,required=false):string {
  if(value===undefined&&!required)return '';
- if(typeof value!=='string'||value.length>max||/[\x00-\x08\x0b-\x1f]/.test(value)||required&&!value.trim())throw Error('草稿字段格式或长度无效。');
+ if(typeof value!=='string'||value.length>max||hasControlChars(value,true)||required&&!value.trim())throw Error('草稿字段格式或长度无效。');
  return value.trim();
 }
 

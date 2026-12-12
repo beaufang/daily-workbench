@@ -123,7 +123,11 @@
 .wb-handle:hover::before,.wb-handle:focus-visible::before { width:2px; background:var(--wb-accent); }
 .wb-handle:focus-visible { outline:none; }
 body.wb-resizing { user-select:none; }
+body.wb-resizing-col { cursor:col-resize; }
+body.wb-resizing-row { cursor:row-resize; }
 body.wb-resizing * { cursor:inherit !important; user-select:none !important; }
+.wb-record-sidebar .wb-record-input.is-sized { min-height:0; max-height:none; }
+.wb-auto-measure { height:auto !important; }
 
 .wb-records-col { margin:0 auto; max-width:680px; display:flex; flex-direction:column; }
 .wb-col-records.is-solo .wb-records-col { max-width:740px; }

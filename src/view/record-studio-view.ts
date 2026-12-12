@@ -92,7 +92,7 @@ export class RecordStudioView extends ItemView {
    }
    this.syncAll();
    if(this.state.preview)this.refreshPreview();
-   this.verifyBoundEntry();
+   void this.verifyBoundEntry();
   }
   this.updateTabTitle();
   await super.setState(this.getState(),result);
@@ -119,7 +119,7 @@ export class RecordStudioView extends ItemView {
    if(this.state.preview)this.refreshPreview();
    else this.focusEditor(selection);
    this.persistNow();
-   this.verifyBoundEntry();
+   void this.verifyBoundEntry();
   }
   this.updateTabTitle();
  }
@@ -311,7 +311,7 @@ export class RecordStudioView extends ItemView {
    this.pendingSelection=undefined;
    if(!this.plugin.recordPrivacy)window.setTimeout(()=>this.focusEditor(sel),0);
   }
-  this.verifyBoundEntry();
+  void this.verifyBoundEntry();
  }
 
  private syncPrivacy(enabled:boolean){
@@ -685,7 +685,7 @@ export class RecordStudioView extends ItemView {
    }
    this.renderBadge();
    this.renderBanner();
-  }catch{}
+  }catch{void 0;}
  }
 
  private async rereadEntry(){

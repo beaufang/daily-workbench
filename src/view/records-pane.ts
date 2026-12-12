@@ -33,7 +33,7 @@ import { FEEDBACK_MS, FlashText, type FlashTone } from './flash';
 
 interface RecordsShell {
  contentEl:HTMLElement;
- render():void;
+ render():Promise<void>;
  scheduleSearchRender():void;
  rowArrow(event:KeyboardEvent,controls:()=>HTMLElement[]):void;
  openTagSearch(tag:string):void;
@@ -212,7 +212,7 @@ export class RecordsPane {
   this.session.announce(this.captureError||this.captureMessage);
   await this.shell.render();this.captureRoot().querySelector<HTMLElement>('[data-wb-focus="capture-input"]')?.focus();
  }
- grow(input:HTMLElement){const max=240;input.style.height='auto';const height=Math.min(Math.max(62,(input.scrollHeight||0)+2),max);input.style.height=height+'px';input.style.overflowY=(input.scrollHeight||0)+2>max?'auto':'hidden';}
+ grow(input:HTMLElement){const max=240;input.classList.add('wb-auto-measure');const height=Math.min(Math.max(62,(input.scrollHeight||0)+2),max);input.classList.remove('wb-auto-measure');input.setCssProps({height:height+'px','overflow-y':(input.scrollHeight||0)+2>max?'auto':'hidden'});}
  private syncCaptureSubmit(){
   const submit=this.captureRoot().querySelector<HTMLButtonElement>('[data-wb-focus="capture-submit"]');if(!submit)return;
   const draft=this.captureDraft();submit.disabled=!this.captureText.trim()||!!draft.error||!draft.target||draft.busy;

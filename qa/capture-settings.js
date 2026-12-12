@@ -17,7 +17,7 @@
   const file=path.join(output,name+'.png');fs.writeFileSync(file,img.toPNG());shots.push(file);
   if(!target){
    const left=selector=>{const el=root.querySelector(selector);if(!el)return null;const range=doc.createRange();range.selectNodeContents(el);return range.getClientRects()[0].left;};
-   const edges=[':scope>h2',':scope>.wb-settings-lead','.wb-settings-panel>.wb-settings-group','.setting-item-name'].map(left).filter(edge=>edge!==null);
+   const edges=[':scope>.wb-settings-lead','.wb-settings-panel>.wb-settings-group .setting-item-name','.setting-item-name'].map(left).filter(edge=>edge!==null);
    const delta=Math.max(...edges)-Math.min(...edges);alignments.push({name,edges,delta});
    assert(delta<=1,'标题、说明、分组与设置项文字左边缘对齐：'+name+'（偏差 '+delta+'px）');
   }

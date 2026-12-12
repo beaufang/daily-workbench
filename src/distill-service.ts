@@ -11,7 +11,7 @@ export interface DistillCreateOptions { folder?:string; title:string; includeSou
 export interface DistillResult { path:string; undo:()=>Promise<void> }
 
 function cleanTitle(input:string):string {
- const value=input.trim().replace(/[\\/:*?"<>|#^\[\]\r\n]+/g,' ').replace(/\s+/g,' ').trim();
+ const value=input.trim().replace(/[\\/:*?"<>|#^\r\n[\]]+/g,' ').replace(/\s+/g,' ').trim();
  return value.slice(0,120);
 }
 
@@ -113,7 +113,7 @@ export class DistillService {
     try{
      const marked=await this.records.markDistilled(row,link);
      recordUndos.push(marked.undo);
-    }catch{}
+    }catch{void 0;}
    }
   }
   let undone=false;
@@ -127,7 +127,7 @@ export class DistillService {
     });
     this.data.invalidate(targetPath);
     for(const revert of [...recordUndos].reverse()){
-     try{await revert();}catch{}
+     try{await revert();}catch{void 0;}
     }
     undone=true;
    }
@@ -163,7 +163,7 @@ export class DistillService {
     try{
      const marked=await this.records.markDistilled(row,link);
      recordUndos.push(marked.undo);
-    }catch{}
+    }catch{void 0;}
    }
   }
   let undone=false;
@@ -175,7 +175,7 @@ export class DistillService {
     if(current!==content)throw new RecordError('新建笔记已被继续编辑，无法自动删除');
     await this.data.trash(targetPath);
     for(const revert of [...recordUndos].reverse()){
-     try{await revert();}catch{}
+     try{await revert();}catch{void 0;}
     }
     undone=true;
    }

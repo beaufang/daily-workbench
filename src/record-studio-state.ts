@@ -29,9 +29,17 @@ const MAX_LOG_ITEMS=50;
 const DATE_PATTERN=/^\d{4}-\d{2}-\d{2}$/;
 const TIME_PATTERN=/^(?:[0-1]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/;
 
+function replaceControlWithSpace(text:string):string {
+ let out='';
+ for(let i=0;i<text.length;i++){
+  out+=text.charCodeAt(i)<=0x1f?' ':text[i];
+ }
+ return out;
+}
+
 export function normalizeStudioTopic(raw:unknown):string|undefined {
  if(typeof raw!=='string')return undefined;
- const clean=raw.replace(/[\r\n\x00-\x1f]/g,' ').replace(/\s+/g,' ').trim().slice(0,100);
+ const clean=replaceControlWithSpace(raw).replace(/\s+/g,' ').trim().slice(0,100);
  return clean||undefined;
 }
 
@@ -48,7 +56,7 @@ function normalizeLogItem(raw:unknown,allowed?:(path:string)=>boolean):RecordStu
  const path=normalizePath(item.path);
  if(!path||!path.endsWith('.md')||(allowed&&!allowed(path)))return undefined;
  if(!DATE_PATTERN.test(item.date)||!TIME_PATTERN.test(item.time)||item.heading.length>120)return undefined;
- const excerpt=item.excerpt.replace(/[\r\n\x00-\x1f]/g,' ').trim().slice(0,80);
+ const excerpt=replaceControlWithSpace(item.excerpt).trim().slice(0,80);
  const result:RecordStudioLogItem={path,date:item.date,time:item.time,heading:item.heading,excerpt:excerpt||'记录'};
  if(typeof item.line==='number'&&Number.isInteger(item.line)&&item.line>=0)result.line=item.line;
  if(typeof item.lastLine==='number'&&Number.isInteger(item.lastLine)&&result.line!==undefined&&item.lastLine>=result.line)result.lastLine=item.lastLine;

@@ -32,7 +32,7 @@ export function extractPageTitle(html:string):string|null{
 }
 
 export function markdownLink(title:string,url:string):string{
-	const text=title.replace(/[\[\]]/g,'\\$&');
+	const text=title.replace(/[[\]]/g,'\\$&');
 	const target=url.replace(/ /g,'%20').replace(/\(/g,'%28').replace(/\)/g,'%29');
 	return '['+text+']('+target+')';
 }

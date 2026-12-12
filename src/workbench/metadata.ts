@@ -1,7 +1,7 @@
 import { calendarDay } from '../capture-service';
 import { markdownLines } from '../markdown';
 import { isManagedSection } from './lists';
-import { extractRecurrenceRaw, parseRecurrenceRule, RECURRENCE_TOKEN, stripRecurrence, type RecurrenceRule } from './recurrence';
+import { extractRecurrenceRaw, parseRecurrenceRule, stripRecurrence, type RecurrenceRule } from './recurrence';
 import type { TaskRecord } from './parse';
 import type { Priority } from '../task-view-settings';
 
@@ -39,7 +39,7 @@ const nativeField=/(?:[🔺⏫🔼🔽⏬]\uFE0F?|🔁\uFE0F? *[a-zA-Z0-9, !]+|�
 const workbenchField=/(?:<!--\s*wb:(?:(?:id|series)=[a-zA-Z0-9_-]{1,100}|created=[^\s>]+|focus|pin)\s*-->|⏸\uFE0F? *\d{4}-\d{2}-\d{2})/u;
 const taskTag=/#[^\s!@#$%^&*(),.?":{}|<>]+/u;
 const taskFieldAtEnd=new RegExp(
- '[ \\t]*(?:('+nativeDate.source+')|(?<=[ \\t])(?:('+nativeField.source+')|('+workbenchField.source+')|('+taskTag.source+')))$','u'
+ '(?:[ \\t]*('+nativeDate.source+')|[ \\t]+(?:('+nativeField.source+')|('+workbenchField.source+')|('+taskTag.source+')))$','u'
 );
 
 function taskLineFields(raw:string){

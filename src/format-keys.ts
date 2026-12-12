@@ -14,21 +14,24 @@ function hotkeys(value:unknown):Hotkey[]|undefined {
  if(!Array.isArray(value))return undefined;
  const result:Hotkey[]=[];
  for(const item of value){
-  if(!item||typeof item!=='object'||!('key' in item)||typeof item.key!=='string'||!('modifiers' in item)||!Array.isArray(item.modifiers))return undefined;
+  if(!item||typeof item!=='object')return undefined;
+  const entry=item as Record<string,unknown>;
+  if(typeof entry.key!=='string'||!Array.isArray(entry.modifiers))return undefined;
   const modifiers:Hotkey['modifiers']=[];
-  for(const mod of item.modifiers){if(mod!=='Mod'&&mod!=='Ctrl'&&mod!=='Meta'&&mod!=='Alt'&&mod!=='Shift')return undefined;modifiers.push(mod);}
-  result.push({key:item.key,modifiers});
+  for(const mod of entry.modifiers as unknown[]){if(mod!=='Mod'&&mod!=='Ctrl'&&mod!=='Meta'&&mod!=='Alt'&&mod!=='Shift')return undefined;modifiers.push(mod);}
+  result.push({key:entry.key,modifiers});
  }
  return result;
 }
 export function effectiveFormatKeys(app:unknown,id:string,fallback:Hotkey[]):Hotkey[] {
  if(!app||typeof app!=='object'||!('hotkeyManager' in app))return fallback;
- const manager=app.hotkeyManager;if(!manager||typeof manager!=='object')return fallback;
+ const manager=(app as {hotkeyManager?:unknown}).hotkeyManager;if(!manager||typeof manager!=='object')return fallback;
+ const api=manager as {getHotkeys?:(id:string)=>unknown;getDefaultHotkeys?:(id:string)=>unknown};
  try{
-  if('getHotkeys' in manager&&typeof manager.getHotkeys==='function'){
-   const custom=hotkeys(manager.getHotkeys(id));if(custom)return custom;
+  if(typeof api.getHotkeys==='function'){
+   const custom=hotkeys(api.getHotkeys(id));if(custom)return custom;
   }
-  if('getDefaultHotkeys' in manager&&typeof manager.getDefaultHotkeys==='function')return hotkeys(manager.getDefaultHotkeys(id))??fallback;
+  if(typeof api.getDefaultHotkeys==='function')return hotkeys(api.getDefaultHotkeys(id))??fallback;
  }catch{return fallback;}
  return fallback;
 }

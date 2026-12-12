@@ -345,7 +345,7 @@ export class RecordSidebarView extends ItemView {
      if(this.historySort==='document'){
       orderedRows=[...sortLocatedAnnotations(located,'document').map(item=>item.annotation.row),...plainRows];
      }
-    }catch{}
+    }catch{void 0;}
    }
    const shown=orderedRows.slice(0,24);
    this.inlineEditor?.input.beforeRender();
@@ -413,7 +413,7 @@ export class RecordSidebarView extends ItemView {
     });
    }
    if(this.inlineEditor&&host.contains(this.inlineEditor.el))this.inlineEditor.input.restoreFocus();
-  }catch{}
+  }catch{void 0;}
  }
  private changed(){if(!this.closed)this.app.workspace.requestSaveLayout();}
  private sync(message=''){
@@ -429,8 +429,8 @@ export class RecordSidebarView extends ItemView {
  private applyHeight(height?:number){
   if(!this.input)return;
   const el=this.input.inputEl;
-  if(height===undefined){el.style.removeProperty('min-height');el.style.removeProperty('height');el.style.removeProperty('max-height');}
-  else{el.style.minHeight='0';el.style.maxHeight='none';el.style.height=height+'px';}
+  if(height===undefined){el.classList.remove('is-sized');el.style.removeProperty('height');}
+  else{el.classList.add('is-sized');el.style.height=height+'px';}
   this.syncResizer(height);
  }
  private syncResizer(height?:number){
@@ -446,11 +446,11 @@ export class RecordSidebarView extends ItemView {
   event.preventDefault();
   const base=this.input.inputEl.getBoundingClientRect().height;const start=event.clientY;let last=base;
   const move=(moveEvent:PointerEvent)=>{if(this.closed)return;last=this.clampHeight(base+(moveEvent.clientY-start));this.applyHeight(last);};
-  const up=()=>{window.removeEventListener('pointermove',move);window.removeEventListener('pointerup',up);window.removeEventListener('pointercancel',up);document.body.classList.remove('wb-resizing');document.body.style.removeProperty('cursor');this.dragCleanup=undefined;
+  const up=()=>{window.removeEventListener('pointermove',move);window.removeEventListener('pointerup',up);window.removeEventListener('pointercancel',up);document.body.classList.remove('wb-resizing','wb-resizing-row');this.dragCleanup=undefined;
    if(this.closed)return;
    const height=Math.round(last);this.applyHeight(height);
    if(height!==Math.round(base)){this.state={...this.state,height};this.changed();}};
-  document.body.classList.add('wb-resizing');document.body.style.cursor='row-resize';
+  document.body.classList.add('wb-resizing','wb-resizing-row');
   window.addEventListener('pointermove',move);window.addEventListener('pointerup',up);window.addEventListener('pointercancel',up);
   this.dragCleanup=up;
  }

@@ -21,11 +21,11 @@ export async function linkCandidates(host:LinkCandidateHost,query:string,limit:n
   if(!host.allowed(entry.path)||!/\.md$/i.test(entry.path))continue;
   const file=host.file(entry.path);if(!file||!host.allowed(entry.path))continue;
   const cache=host.cache(file);if(!host.allowed(entry.path))continue;
-  const path=entry.path.replace(/\.md$/i,'');if(/[\[\]#^|\r\n]/.test(path))continue;
+  const path=entry.path.replace(/\.md$/i,'');if(/[[\]#^|\r\n]/.test(path))continue;
   const target=shortest(entry.path);
   suggestions.push({path:entry.path,label:path.split('/').at(-1)!,value:'[['+target+']]'});
   for(const alias of aliasList(cache?.frontmatter?.aliases)){
-   if(!alias.trim()||/[\[\]|\r\n]/.test(alias)||host.sanitize(alias,entry.path).text!==alias)continue;
+   if(!alias.trim()||/[[\]|\r\n]/.test(alias)||host.sanitize(alias,entry.path).text!==alias)continue;
    suggestions.push({path:entry.path,label:alias,alias,value:'[['+target+'|'+alias+']]'});
   }
  }

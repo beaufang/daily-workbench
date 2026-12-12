@@ -8,7 +8,7 @@ export function isManagedSection(name:string|undefined):boolean{return !!name&&!
 export function cleanListName(input:string):string{
  const name=input.trim().replace(/\s+/g,' ');
  if(!name||name.length>40)return '';
- if(/^[#>]/.test(name)||/[|\[\]{}]/.test(name)||name.includes('<!--'))return '';
+ if(/^[#>]/.test(name)||/[|[\]{}]/.test(name)||name.includes('<!--'))return '';
  return name;
 }
 

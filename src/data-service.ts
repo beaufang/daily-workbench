@@ -50,8 +50,8 @@ export class HomeDataService {
  async read(input:string):Promise<string>{const path=this.check(input);const revision=this.revision;if(this.cache.has(path))return this.cache.get(path)!;try{const text=await this.store.read(path);if(!this.allowed(path))throw new SourceError('forbidden');if(revision===this.revision)this.cache.set(path,text);return text;}catch{throw new SourceError();}}
  async process(input:string,transform:(text:string)=>string):Promise<string>{const path=this.check(input);try{const result=await this.store.process(path,text=>{this.check(path);return transform(text);});this.cache.delete(path);return result;}catch(e){if(e instanceof SourceError)throw e;throw new SourceError();}}
  async create(input:string,text:string):Promise<void>{const path=this.check(input);try{await this.store.create(path,text);this.invalidate(path);}catch{throw new SourceError();}}
- async createBinary(input:string,data:ArrayBuffer):Promise<void>{const path=this.check(input);const write=this.store.createBinary;if(!write)throw new SourceError();try{await write.call(this.store,path,data);this.invalidate(path);}catch(error){if(error instanceof SourceError)throw error;throw new SourceError();}}
- async trash(input:string):Promise<void>{const path=this.check(input);const remove=this.store.trash;if(!remove)throw new SourceError();try{await remove.call(this.store,path);this.invalidate(path);}catch(error){if(error instanceof SourceError)throw error;throw new SourceError();}}
+ async createBinary(input:string,data:ArrayBuffer):Promise<void>{const path=this.check(input);if(!this.store.createBinary)throw new SourceError();try{await this.store.createBinary(path,data);this.invalidate(path);}catch(error){if(error instanceof SourceError)throw error;throw new SourceError();}}
+ async trash(input:string):Promise<void>{const path=this.check(input);if(!this.store.trash)throw new SourceError();try{await this.store.trash(path);this.invalidate(path);}catch(error){if(error instanceof SourceError)throw error;throw new SourceError();}}
  async mkdir(input:string):Promise<void>{const path=this.check(input);try{await this.store.mkdir(path);this.invalidate(path);}catch{throw new SourceError();}}
  private check(path:string){if(!this.allowed(path))throw new SourceError('forbidden');return normalizePath(path)!;}
  invalidate(path?:string){this.revision++;this.linkCandidates=undefined;this.basenames=undefined;if(path){const normalized=normalizePath(path);if(normalized)for(const key of this.cache.keys())if(within(key,normalized))this.cache.delete(key);}else this.cache.clear();}
@@ -106,8 +106,8 @@ export class HomeDataService {
  sanitize(text:string,source:string):Preview {
   const links:Target[]=[];
   let clean=text.replace(/!?\[\[([^\]]+)\]\]/g,(_match,inside:string)=>{const [raw,label]=inside.split('|');const target=this.resolveLink(raw,source);if(!target)return '';links.push(target);return label||raw;}).replace(/!?\[([^\]]*)\]\(([^)]+)\)/g,(_match,label:string,raw:string)=>{if(/^https?:\/\//i.test(raw))return label;const target=this.resolveLink(raw.replace(/%20/g,' '),source);if(!target)return '';links.push(target);return label;}).replace(/<[^>]*>/g,'');
-  clean=clean.replace(/(?<![\w\/\\.])(?:\.env(?:\.[\w.-]+)?|id_(?:rsa|ed25519)(?:\.[\w.-]+)?)(?![\w\/\\.])/gi,'');
-  clean=clean.replace(/https?:\/\/[^\s]+|(?:[\w\u3400-\u9fff.-]+[\/\\])+[\w\u3400-\u9fff.\/\\-]+|[\w\u3400-\u9fff-]+\.[a-z0-9]+/gi,raw=>{if(/^https?:\/\//i.test(raw))return raw;const path=normalizePath(raw);if(!path||this.excluded(path))return '';const parent=source.includes('/')?source.slice(0,source.lastIndexOf('/'))+'/':'';return this.allowed(path)||this.allowed(parent+path)?raw:'';});
+  clean=clean.replace(/(^|[^\w/\\.])(?:\.env(?:\.[\w.-]+)?|id_(?:rsa|ed25519)(?:\.[\w.-]+)?)(?![\w/\\.])/gi,'$1');
+  clean=clean.replace(/https?:\/\/[^\s]+|(?:[\w\u3400-\u9fff.-]+[/\\])+[\w\u3400-\u9fff./\\-]+|[\w\u3400-\u9fff-]+\.[a-z0-9]+/gi,raw=>{if(/^https?:\/\//i.test(raw))return raw;const path=normalizePath(raw);if(!path||this.excluded(path))return '';const parent=source.includes('/')?source.slice(0,source.lastIndexOf('/'))+'/':'';return this.allowed(path)||this.allowed(parent+path)?raw:'';});
   for(const excluded of this.settings.policy.excludePaths){const path=normalizePath(excluded);if(path)clean=clean.split(path).join('');}
   return {text:clean,links};
  }

@@ -11,7 +11,7 @@ export interface RelatedRecords {
 }
 
 export function progressAlias(title:string):string {
- return title.replace(/[|\[\]\r\n]/g,' ').replace(/\s+/g,' ').trim()||'未命名任务';
+ return title.replace(/[|[\]\r\n]/g,' ').replace(/\s+/g,' ').trim()||'未命名任务';
 }
 
 export class RelatedRecordIndex {

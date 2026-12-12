@@ -31,6 +31,8 @@ import { extractReadingSelectionContext, extractSelectionContext, type NoteAnnot
 import { NoteAnnotateModal, type NoteAnnotateResult } from './view/modals/note-annotate';
 
 const FOLLOW_OBSIDIAN_THEME='wb-follow-obsidian';
+type MomentApi=((input?:unknown,format?:string,strict?:boolean)=>{isValid():boolean;format(fmt:string):string})&{locale():string};
+const parseMoment=moment as unknown as MomentApi;
 
 export default class HomePlugin extends Plugin implements FeatureHost {
  settings:HomeSettings=defaultSettings();data!:HomeDataService;
@@ -67,7 +69,7 @@ export default class HomePlugin extends Plugin implements FeatureHost {
   }
   if(changed)void this.savePrefs();
  }
- resolvedLocale():ResolvedLocale{return resolveLocale(getLanguage?.()??moment.locale());}
+ resolvedLocale():ResolvedLocale{return resolveLocale(getLanguage?.()??parseMoment.locale());}
  t(key:MessageKey):string{return msg(this.resolvedLocale(),key);}
  private currentIndexFingerprint(){return JSON.stringify({sections:this.settings.sections,dailySource:this.settings.dailySource});}
  private registerTheme(){
@@ -102,9 +104,9 @@ export default class HomePlugin extends Plugin implements FeatureHost {
   if(legacy){void this.persistHistory();void this.save();}
   else if(stored&&Array.isArray(raw?.history))void this.save();
   if(this.pendingLegacyViews)void this.savePrefs().catch(()=>new Notice('暂时无法完成视图偏好迁移。'));
-  this.capture=captureService(this);this.workbench=new WorkbenchService(this.data,this.capture,{id:()=>`wb-${crypto.randomUUID()}`,isDaily:(relative,format)=>relative.endsWith('.md')&&moment(relative.slice(0,-3),format,true).isValid()});
+  this.capture=captureService(this);this.workbench=new WorkbenchService(this.data,this.capture,{id:()=>`wb-${crypto.randomUUID()}`,isDaily:(relative,format)=>relative.endsWith('.md')&&parseMoment(relative.slice(0,-3),format,true).isValid()});
   this.goals=new LongTermGoals(this.data,{parse:parseYaml,stringify:stringifyYaml},path=>this.workbench.isDaily(path));
-  this.records=new RecordService(this.data,this.capture,{isDaily:(relative,format)=>relative.endsWith('.md')&&moment(relative.slice(0,-3),format,true).isValid(),date:(relative,format)=>{const parsed=moment(relative.replace(/\.md$/i,''),format,true);return parsed.isValid()?parsed.format('YYYY-MM-DD'):null;}});
+  this.records=new RecordService(this.data,this.capture,{isDaily:(relative,format)=>relative.endsWith('.md')&&parseMoment(relative.slice(0,-3),format,true).isValid(),date:(relative,format)=>{const parsed=parseMoment(relative.replace(/\.md$/i,''),format,true);return parsed.isValid()?parsed.format('YYYY-MM-DD'):null;}});
   this.distill=new DistillService(this.data,this.records,this.capture);
   const agentGateway=new WorkbenchAgentGateway(this,async drafts=>{
    (await this.agentHome()).openAgentTaskReview(drafts);
@@ -244,7 +246,7 @@ export default class HomePlugin extends Plugin implements FeatureHost {
  private async readHistory():Promise<OpenHistory[]|null>{try{const file=this.historyFile();if(!await this.app.vault.adapter.exists(file))return null;return normalizeHistory(JSON.parse(await this.app.vault.adapter.read(file)));}catch{return null;}}
  private persistHistory(){const snapshot=structuredClone(this.settings.history);const write=this.historyWriteTail.catch(()=>{}).then(()=>this.app.vault.adapter.write(this.historyFile(),JSON.stringify(snapshot)));this.historyWriteTail=write;return write;}
  private viewStateFile(){return this.app.vault.configDir+'/plugins/'+this.manifest.id+'/view-state.json';}
- private async readViewState(){try{const file=this.viewStateFile();if(!await this.app.vault.adapter.exists(file))return null;return JSON.parse(await this.app.vault.adapter.read(file));}catch{return null;}}
+ private async readViewState():Promise<unknown>{try{const file=this.viewStateFile();if(!await this.app.vault.adapter.exists(file))return null;return JSON.parse(await this.app.vault.adapter.read(file)) as unknown;}catch{return null;}}
  private persistSettings(cleanupOnly=false,overrides:Partial<Pick<HomeSettings,'theme'|'longTermGoalsFolder'>>={}){
   const snapshot=sharedSettingsSnapshot(this.settings);
   const write=this.settingsWriteTail.catch(()=>{}).then(async()=>{
@@ -263,7 +265,7 @@ export default class HomePlugin extends Plugin implements FeatureHost {
  }
  setTheme(theme:WorkbenchTheme){return this.persistSettings(false,{theme});}
  async save(){const policyChanged=this.data.updateSettings(this.settings);const nextIndex=this.currentIndexFingerprint();const indexChanged=nextIndex!==this.indexFingerprint;if(policyChanged||indexChanged){this.indexFingerprint=nextIndex;this.workbench.resetIndex();this.records.resetIndex();}await this.persistSettings();void this.persistHistory();this.refresh();}
- onunload(){this.recordDrag?.end();this.noteAnnotations?.dispose();this.app.workspace.detachLeavesOfType(RECORD_SIDEBAR_VIEW);this.app.workspace.detachLeavesOfType(RECORD_EDITOR_VIEW);}
+ onunload(){this.recordDrag?.end();this.noteAnnotations?.dispose();}
  async savePrefs(){
   const snapshot=viewStateSnapshot(this.settings);
   const write=this.viewWriteTail.catch(()=>{}).then(async()=>{
@@ -417,7 +419,7 @@ export default class HomePlugin extends Plugin implements FeatureHost {
   if(!this.data.allowed(target.path)){new Notice('来源不可用');return;}
   if(target.kind==='folder'){const folder=this.app.vault.getAbstractFileByPath(normalizePath(target.path)!);const explorer=this.app.workspace.getLeavesOfType('file-explorer')[0];const view=explorer?.view as unknown as {revealInFolder?:(folder:TFolder)=>void};if(folder instanceof TFolder&&view?.revealInFolder){view.revealInFolder(folder);await this.app.workspace.revealLeaf(explorer);}else new Notice('文件夹入口不可用，请在文件列表中打开安全目录。');return;}
   let path=normalizePath(target.path)!;let file=this.app.vault.getAbstractFileByPath(path);
-  if(!(file instanceof TFile)){try{const recovered=await this.data.reopenPath(path);if(recovered&&recovered!==path){path=recovered;file=this.app.vault.getAbstractFileByPath(path);}}catch{}}
+  if(!(file instanceof TFile)){try{const recovered=await this.data.reopenPath(path);if(recovered&&recovered!==path){path=recovered;file=this.app.vault.getAbstractFileByPath(path);}}catch{void 0;}}
   if(!(file instanceof TFile)){new Notice('来源失效');return;}
   const leaf=this.app.workspace.getLeaf(false);if(target.line!==undefined)await leaf.openFile(file,{eState:{line:target.line}});else await this.app.workspace.openLinkText(path+(target.heading?'#'+target.heading:''),'',false);
  }

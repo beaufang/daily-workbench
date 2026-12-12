@@ -11,8 +11,22 @@ export interface SafeStore {
  trash?(path:string):Promise<void>;
  mkdir(path:string):Promise<void>;
 }
+export function hasControlChars(text:string,allowTabAndNewline=false):boolean {
+ for(let i=0;i<text.length;i++){
+  const code=text.charCodeAt(i);
+  if(allowTabAndNewline?(code<=0x08||(code>=0x0b&&code<=0x1f)):code<=0x1f)return true;
+ }
+ return false;
+}
+export function stripControlChars(text:string):string {
+ let out='';
+ for(let i=0;i<text.length;i++){
+  if(text.charCodeAt(i)>0x1f)out+=text[i];
+ }
+ return out;
+}
 export function normalizePath(input:string):string|null {
  const path=input.trim().replace(/\\/g,'/').replace(/\/{2,}/g,'/').replace(/\/$/,'');
- if(!path||path.startsWith('/')||/^[a-z]:/i.test(path)||path.split('/').some(s=>s==='..'||s==='.'||!s)||/[\x00-\x1f]/.test(path))return null;
+ if(!path||path.startsWith('/')||/^[a-z]:/i.test(path)||path.split('/').some(s=>s==='..'||s==='.'||!s)||hasControlChars(path))return null;
  return path;
 }

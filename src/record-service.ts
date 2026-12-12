@@ -1,8 +1,8 @@
 import { CaptureService, calendarDate, composeRecord, localCalendar, resolveRecordTime, dailyConfig } from './capture-service';
 import type { HomeDataService } from './data-service';
 import { IndexedSource } from './indexed-source';
-import { fenceClose, fenceOpen, markdownLines, appendSection } from './markdown';
-import { SourceError } from './source';
+import { fenceClose, fenceOpen, markdownLines, appendSection, splitRawLines } from './markdown';
+import { hasControlChars, SourceError } from './source';
 import { QUOTE_META_COMMENT_PATTERN, formatNoteAnnotationBody, formatQuoteMetaComment, parseQuoteMetaComment, sanitizeQuoteForRecord, type QuoteAnchorMeta } from './note-annotations';
 import type { Target } from './settings';
 
@@ -57,7 +57,7 @@ export function parseRecordHeading(title:string):{time:string}|undefined {
 }
 const blockVersion=(lines:string[],first:number,last:number)=>lines.slice(first,last+1).join('\n');
 export function scanRecords(text:string,path:string,date:string,sectionHeading='记录'):RecordEntry[] {
- const lines=text.split(/(?<=\n)/).map(raw=>raw.replace(/\r?\n$/,''));const records:RecordEntry[]=[];let level=0;let frontmatter=false;
+ const lines=splitRawLines(text).map(raw=>raw.replace(/\r?\n$/,''));const records:RecordEntry[]=[];let level=0;let frontmatter=false;
  let open:{first:number;last:number;time:string;heading:string;body:string[]}|undefined;
  let fence:{mark:string;length:number}|undefined;let comment=false;
  const flush=()=>{if(!open)return;
@@ -137,7 +137,7 @@ export function parseAnnotationLink(text:string):{file:string;anchor:string}|und
  const hash=target.indexOf('#');
  if(hash<=0||hash===target.length-1)return undefined;
  const file=target.slice(0,hash).trim();const anchor=target.slice(hash+1).trim();
- if(!file||/[\[\]]/.test(target)||!parseRecordHeading(anchor))return undefined;
+ if(!file||/[[\]]/.test(target)||!parseRecordHeading(anchor))return undefined;
  return {file,anchor};
 }
 export function annotationSources(link:{file:string;anchor:string}|undefined,items:readonly RecordEntry[]):RecordEntry[]{
@@ -196,7 +196,7 @@ export class RecordService {
   while(lines.length&&!lines[0].trim())lines.shift();while(lines.length&&!lines.at(-1)!.trim())lines.pop();
   const value=lines.join('\n');
   if(!allowEmpty&&!value.trim())throw new RecordError('记录内容不能为空');
-  if(value.length>10000||/[\x00-\x08\x0b-\x1f]/u.test(value))throw new RecordError('记录内容最多 10000 字，且不能包含控制字符');
+  if(value.length>10000||hasControlChars(value,true))throw new RecordError('记录内容最多 10000 字，且不能包含控制字符');
   if(lines.some(line=>/^ {0,3}#{1,3}(?:\s|$)/.test(line)))throw new RecordError('记录正文不能包含行首 # 到 ### 的标题行，它们会切断这条记录');
   return value;
  }
@@ -325,7 +325,7 @@ export class RecordService {
  });}
  async markDistilled(original:RecordEntry,linkTarget:string):Promise<{row:RecordEntry;undo:()=>Promise<void>}>{return this.run(async()=>{
   if(!this.inDaily(original.path))throw new SourceError('forbidden');
-  const clean=linkTarget.trim().replace(/[\[\]\r\n]/g,'');
+  const clean=linkTarget.trim().replace(/[[\]\r\n]/g,'');
   if(!clean)throw new RecordError('无效的目标笔记链接');
   const heading=this.sectionHeading();
   let saved:RecordEntry|undefined;let before='',after='';

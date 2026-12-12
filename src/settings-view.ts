@@ -76,7 +76,6 @@ export function renderHomeSettings(el:HTMLElement,p:HomePlugin,redisplay:()=>voi
  if(!editor.redrawing)editor.drafts.clear();
  el.replaceChildren();el.classList.add('wb-settings');
  el.classList.toggle('wb-follow-obsidian',p.settings.theme==='obsidian');
- el.createEl('h2',{text:'工作台'});
  line('p',el,'wb-settings-lead','任务与记录保存在日记里；这里配置来源、清单与记录双链。多数改动即时生效，排除目录修改后需点击应用。');
  const paths=(parent:HTMLElement,key:'excludePaths',name:string,description:string)=>{
   const saved=p.settings.policy[key].join('\n');let value=editor.draft(key,saved);
@@ -100,7 +99,7 @@ export function renderHomeSettings(el:HTMLElement,p:HomePlugin,redisplay:()=>voi
  const panel=el.createDiv({cls:'wb-settings-panel'});
  panel.id='wb-settings-panel';panel.setAttribute('role','tabpanel');
 
- function section(parent:HTMLElement,text:string){return parent.createEl('h3',{cls:'wb-settings-group',text});}
+ function section(parent:HTMLElement,text:string){const item=new Setting(parent).setName(text).setHeading();item.settingEl.classList.add('wb-settings-group');return item.settingEl;}
  function panelContent(parent:HTMLElement,id:SettingsTabId){
   if(id==='general'){
    const common=rows(parent);
@@ -274,7 +273,7 @@ export function renderHomeSettings(el:HTMLElement,p:HomePlugin,redisplay:()=>voi
   line('p',parent,'wb-hint','任务最多三层：根任务 ＞ 子任务 ＞ 孙任务。层级由日记中的缩进决定。');
   new Setting(rows(parent)).setName('任务标记与快输语法').setDesc('复选框表示完成与阶段状态；级别标签表示优先级；星标表示今日聚焦；行尾日期表示截止日期。快输支持：#清单  !最高/高/中/低  @今天/明天/周一  *聚焦。');
   for(const item of SHORTCUT_GROUPS){
-   parent.createEl('h4',{text:item.title});renderShortcutList(parent,item.rows,'wb-settings-keys');
+   new Setting(parent).setName(item.title).setHeading().settingEl.classList.add('wb-settings-subhead');renderShortcutList(parent,item.rows,'wb-settings-keys');
   }
   line('p',parent,'wb-hint','在输入框中打字时，不接管方向键或 /。');
  }

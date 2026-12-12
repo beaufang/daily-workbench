@@ -1,5 +1,5 @@
 import type { HomeDataService } from './data-service';
-import { fenceClose, fenceOpen, markdownLines } from './markdown';
+import { fenceClose, fenceOpen, findHighlightSpans, markdownLines, maskHighlightText } from './markdown';
 import { listReviewNotes } from './record-topics';
 import { SourceError } from './source';
 
@@ -26,15 +26,14 @@ export function scanNoteHighlights(text:string,path:string):NoteHighlight[] {
   quotedFence=fenceOpen(quoted);
   return quotedFence?blank(raw):raw;
  }).join('');
- const tokens=/\\[\\=]|(?<!\x60)(\x60+)(?!\x60)(?:(?!\r?\n[ \t]*\r?\n)[\s\S])*?(?<!\x60)\1(?!\x60)|<!--[\s\S]*?(?:-->|$)|%%[\s\S]*?(?:%%|$)|<(?<code>pre|code)\b[^>]*>[\s\S]*?<\/\k<code>>|<\/?[a-z][^>\r\n]*>|!?\[\[[^\]\r\n]+\]\]|\]\([^\r\n)]*\)/gi;
  const highlights:NoteHighlight[]=[];
- const masked=prose.replace(tokens,part=>part.replace(/[^\r\n]/g,'\0'));
- const matches=masked.matchAll(/(?<![=])==(?!=)(?=\S)((?:(?!==|\r?\n[ \t]*\r?\n)[\s\S])+?)(?<=\S)==(?!=)/g);
+ const masked=maskHighlightText(prose);
+ const matches=findHighlightSpans(masked);
  let line=0;
  for(const match of matches){
-  const offset=match.index;
+  const offset=match.open;
   while(lines[line+1]&&lines[line+1].start<=offset)line++;
-  const excerpt=prose.slice(offset+2,offset+match[0].length-2).replace(/<!--[\s\S]*?-->|%%[\s\S]*?%%/g,'').replace(/\r?\n(?: {0,3}>[ \t]?)+/g,'\n').trim();
+  const excerpt=prose.slice(match.open+2,match.close).replace(/<!--[\s\S]*?-->|%%[\s\S]*?%%/g,'').replace(/\r?\n(?: {0,3}>[ \t]?)+/g,'\n').trim();
   if(excerpt)highlights.push({path,line,offset,text:excerpt});
  }
  return highlights;
