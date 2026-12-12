@@ -72,6 +72,18 @@ export class HomeView extends ItemView {
    switchView:(scope,focus)=>this.switchView(scope,focus),addTask:draft=>this.addTask(draft),
    openTagSearch:tag=>this.openTagSearch(tag),
    logProgress:row=>{void this.logProgress(row);},
+   goalRecords:()=>this.records.recordError?undefined:this.records.recordCache,
+   focusAfterRender:key=>{this.session.pendingFocus=key;},
+   previewProgress:(el,row,text)=>this.records.previewProgress(el,row,text),
+   goalProgress:async goal=>{
+    const file=await this.plugin.data.shortestLinkPath(goal.path);
+    if(!this.plugin.goals.owns(goal.path)||!file)return;
+    const hadDraft=!!this.records.captureText.trim();
+    this.ensureRecordsVisible();
+    const target=this.plugin.data.resolveLink(file,goal.path)?.path===goal.path?file:goal.path+'|'+goal.title;
+    await this.records.appendCapture('[['+target+']] ');
+    if(hadDraft)this.notify(this.plugin.t('goalAppend'));
+   },
    renderRelatedRecords:(host,row,open)=>{if(this.relatedRecords)this.records.renderTaskRecords(host,this.relatedRecords.forTask(row),open);},
    revealRecord:row=>{void this.revealRecord(row);},
    getBoardGroup:()=>this.ensureLayout().boardGroup,
@@ -699,6 +711,11 @@ export class HomeView extends ItemView {
  openDailyReview(mode:'daily'|'weekly'='daily'){
   if(this.dailyReview)return;
   this.dailyReview=new DailyReviewModal(this.plugin,{
+   openGoal:goal=>{
+    this.ensureTasksVisible();
+    this.tasks.selectGoal(goal.path,goal.status!=='active','goal-switch');
+    void this.render(['shell','top','tasks']);
+   },
    promote:record=>this.records.promote(record,false,false),
    openTriage:()=>this.openTaskTriage(),
    rememberUndo:undo=>{

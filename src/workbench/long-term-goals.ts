@@ -5,6 +5,7 @@ import { hasControlChars, normalizePath, SourceError } from '../source';
 import { GOAL_TASK_SECTION, scanWorkbench } from './parse';
 import type { GoalTaskFile } from './service';
 import { walk } from './tree';
+import { changeCheckin, insertCheckin, parseGoalCheckins, type GoalCheckinEntry, type GoalCheckinInput } from './goal-checkins';
 
 const GOAL_TYPE='long-term-goal';
 export const DEFAULT_GOAL_FOLDER='Notes/长期目标';
@@ -19,6 +20,9 @@ export interface LongTermGoal {
  doing:number;
  done:number;
  total:number;
+ version:string;
+ checkinEnabled:boolean;
+ checkins:GoalCheckinEntry[];
 }
 interface GoalHeader {properties:Record<string,unknown>;end:number;newline:string;bom:string}
 interface YamlCodec {parse(source:string):unknown;stringify(value:Record<string,unknown>):string}
@@ -36,7 +40,7 @@ function goalTitle(input:string){
  return title;
 }
 export class LongTermGoals {
- constructor(private readonly data:HomeDataService,private readonly yaml:YamlCodec,private readonly isDaily:(path:string)=>boolean){}
+ constructor(private readonly data:HomeDataService,private readonly yaml:YamlCodec,private readonly isDaily:(path:string)=>boolean,private readonly checkinHeading=()=>'打卡'){}
  get folder(){return this.data.settings.longTermGoalsFolder||DEFAULT_GOAL_FOLDER;}
  owns(path:string){
   const normalized=normalizePath(path);
@@ -86,7 +90,8 @@ export class LongTermGoals {
     status:goalStatus(header.properties.status),
     created:goalDate(header.properties.created),
     closedOn:goalDate(header.properties.closed_on),
-    pending,doing,done,total:pending+done
+    pending,doing,done,total:pending+done,version:text,
+    checkinEnabled:header.properties.checkin===true,checkins:parseGoalCheckins(text,file.path)
    });
   }
   return folder===this.folder?goals:[];
@@ -118,6 +123,42 @@ export class LongTermGoals {
    if(!header)throw new SourceError('conflict');
    return apply(text,header);
   });
+ }
+ private changeActive(goal:LongTermGoal,version:string,apply:(text:string,header:GoalHeader)=>string){
+  return this.change(goal.path,(text,header)=>{
+   if(goal.status!=='active'||header.properties.status!=='active'||text!==version)throw new SourceError('conflict');
+   return apply(text,header);
+  });
+ }
+ async setCheckinEnabled(goal:LongTermGoal,enabled:boolean){
+  await this.changeActive(goal,goal.version,(text,header)=>{
+   const properties={...header.properties};
+   if(enabled)properties.checkin=true;
+   else delete properties.checkin;
+   return header.bom+this.serialize(properties,header.newline)+text.slice(header.end);
+  });
+ }
+ async addCheckin(goal:LongTermGoal,input:GoalCheckinInput){
+  let saved:GoalCheckinEntry|undefined;
+  await this.changeActive(goal,goal.version,(text,header)=>{
+   if(header.properties.checkin!==true)throw new SourceError('conflict');
+   const result=insertCheckin(text,goal.path,input,this.checkinHeading());
+   saved=result.entry;
+   return result.text;
+  });
+  return saved!;
+ }
+ async updateCheckin(goal:LongTermGoal,entry:GoalCheckinEntry,patch:{note:string}){
+  let saved:GoalCheckinEntry|undefined;
+  await this.changeActive(goal,entry.version,text=>{
+   const result=changeCheckin(text,goal.path,entry,patch);
+   saved=result.entry;
+   return result.text;
+  });
+  return saved!;
+ }
+ async removeCheckin(goal:LongTermGoal,entry:GoalCheckinEntry){
+  await this.changeActive(goal,entry.version,text=>changeCheckin(text,goal.path,entry).text);
  }
  async setStatus(goal:LongTermGoal,status:GoalStatus){
   await this.change(goal.path,(text,header)=>{

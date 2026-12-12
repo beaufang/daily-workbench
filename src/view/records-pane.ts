@@ -113,6 +113,7 @@ export class RecordsPane {
  }
  readyToRender(){return Promise.all([this.captureInput?.readyToRender(),this.inlineEditor?.input.readyToRender()]);}
  closeRefCard(){this.refCard.close();}
+ previewProgress(el:HTMLElement,row:RecordEntry,text:string){this.refCard.bind(el,row,row.date+' '+row.time,text);}
  beforeRender(){this.refCard.close();this.captureInput?.beforeRender();this.inlineEditor?.input.beforeRender();}
  restoreInputFocus(){if(this.captureInput){if(this.shell.contentEl.contains(this.captureInput.inputEl)||this.composeModal?.contentEl.contains(this.captureInput.inputEl))this.captureInput.restoreFocus();else this.captureInput.inputEl.blur();}if(this.inlineEditor&&this.shell.contentEl.contains(this.inlineEditor.el))this.inlineEditor.input.restoreFocus();}
  captureState(){return {text:this.captureText,attachments:this.captureInput?.attachmentPaths??this.captureAttachments};}

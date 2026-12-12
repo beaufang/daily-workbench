@@ -470,6 +470,167 @@ body .wb-goal-switch-popup button.wb-tfp-act .wb-icon svg {
  width:13px;
  height:13px;
 }
+.wb-goal-check-actions,.wb-goal-feedback,.wb-goal-editor,.wb-goal-summary,.wb-goal-filters,.wb-goal-review {
+ display:flex;
+ align-items:center;
+ flex-wrap:wrap;
+ gap:6px;
+ min-width:0;
+}
+.wb-goal-check-actions {
+ flex-wrap:nowrap;
+ gap:1px;
+}
+.home-workbench .wb-goal-check-actions button {
+ height:28px;
+ white-space:nowrap;
+ font-size:12px;
+}
+.home-workbench .wb-goal-check-actions button:disabled,.home-workbench .wb-goal-dot:disabled {
+ opacity:1;
+ cursor:default;
+}
+.home-workbench button.wb-goal-dot {
+ flex:none;
+ display:grid;
+ place-items:center;
+ width:30px;
+ height:30px;
+ padding:0;
+ background:transparent;
+}
+.wb-goal-dot::before {
+ content:"";
+ width:12px;
+ height:12px;
+ border:1.5px solid var(--wb-muted);
+ border-radius:var(--wb-r-pill);
+}
+.wb-goal-dot.is-checked::before {
+ border-color:var(--wb-accent);
+ background:var(--wb-accent);
+}
+.wb-goal-dot:hover:not(:disabled)::before {
+ border-color:var(--wb-accent);
+ background:var(--wb-heat-2);
+}
+.wb-goal-feedback,.wb-goal-summary,.wb-goal-filters,.wb-goal-review {
+ margin-bottom:10px;
+ font-size:12px;
+}
+.wb-goal-feedback {
+ padding:5px 8px;
+ background:var(--wb-wash);
+ border-radius:var(--wb-r-tool);
+ color:var(--wb-accent);
+}
+.wb-goal-feedback > .wb-icon-button { margin-inline-start:auto; }
+.wb-goal-feedback > .wb-text-button::before {
+ content:"·";
+ padding-inline-end:6px;
+ color:var(--wb-muted);
+}
+.home-workbench .wb-goal-check-actions button:disabled {
+ padding-inline:8px;
+ border-radius:var(--wb-r-tool);
+ background:var(--wb-wash);
+ color:var(--wb-accent);
+}
+.wb-goal-editor { flex:1 1 210px; }
+.home-workbench .wb-goal-editor input {
+ flex:1 1 96px;
+ min-width:0;
+ height:28px;
+ font:inherit;
+ color:var(--wb-ink);
+ background:var(--wb-card);
+ border:1px solid var(--wb-line);
+ border-radius:var(--wb-r-tool);
+}
+.wb-goal-summary { gap:6px 12px; }
+.wb-goal-rhythm {
+ display:flex;
+ align-items:center;
+ min-width:0;
+}
+.home-workbench button.wb-goal-day {
+ display:grid;
+ place-items:center;
+ width:14px;
+ height:24px;
+ padding:0;
+ border:none;
+ background:transparent;
+}
+.wb-goal-day::before {
+ content:"";
+ width:11px;
+ height:11px;
+ border-radius:2px;
+ background:var(--wb-soft);
+}
+.wb-goal-day.is-heat-1::before { background:var(--wb-heat-1); }
+.wb-goal-day.is-heat-2::before { background:var(--wb-heat-2); }
+.wb-goal-day.is-heat-3::before { background:var(--wb-heat-3); }
+.wb-goal-day.is-heat-4::before { background:var(--wb-heat-4); }
+.wb-goal-day:is(:hover,:focus-visible,[aria-pressed=true])::before {
+ outline:1px solid var(--wb-accent);
+ outline-offset:1px;
+}
+.wb-goal-stats,.wb-goal-stamp {
+ color:var(--wb-muted);
+ font-size:11px;
+ font-variant-numeric:tabular-nums;
+}
+.wb-goal-timeline {
+ list-style:none;
+ margin:0;
+ padding:0;
+}
+.wb-goal-event {
+ display:flex;
+ align-items:center;
+ flex-wrap:wrap;
+ gap:4px 8px;
+ padding:7px 0;
+ border-top:1px solid var(--wb-line-subtle);
+ font-size:13px;
+}
+.wb-goal-stamp { flex:0 0 124px; }
+.wb-goal-kind {
+ color:var(--wb-accent);
+ font-size:12px;
+}
+.home-workbench .wb-goal-excerpt {
+ flex:1 1 100px;
+ min-width:0;
+ height:auto;
+ padding:3px 0;
+ text-align:start;
+ overflow-wrap:anywhere;
+ white-space:normal;
+ font-size:13px;
+ line-height:1.55;
+ color:var(--wb-ink);
+}
+.home-workbench button.wb-goal-excerpt:hover {
+ color:var(--wb-accent);
+ text-decoration:underline;
+}
+.home-workbench button.wb-goal-excerpt { justify-content:flex-start; }
+.wb-goal-review .wb-review-pill {
+ height:auto;
+ white-space:normal;
+ overflow-wrap:anywhere;
+}
+@container pane (max-width:520px) {
+ .wb-goal-summary,.wb-goal-actions,.wb-goal-feedback { gap:4px; }
+ .wb-goal-stats,.wb-goal-editor { flex-basis:100%; }
+ .wb-goal-event .wb-goal-excerpt { order:1;flex-basis:100%; }
+ .wb-goal-event .wb-goal-kind { margin-inline-end:auto; }
+ .wb-goal-heading .wb-goal-bar { display:none; }
+}
 @media (prefers-reduced-motion:reduce) {
+ .home-workbench :is(.wb-goal-day,.wb-goal-dot,.wb-goal-excerpt,.wb-goal-check-actions button) { transition:none; }
  .wb-goal-bar-fill,.home-workbench .wb-goal-pill,.home-workbench .wb-goal-switch,.wb-goal-row { transition:none; }
 }

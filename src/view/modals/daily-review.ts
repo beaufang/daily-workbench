@@ -4,6 +4,8 @@ import type HomePlugin from '../../main';
 import { recordExcerpt, type RecordEntry } from '../../record-service';
 import type { Priority } from '../../task-view-settings';
 import { applyTaskBatch } from '../../workbench/batch';
+import type { LongTermGoal } from '../../workbench/long-term-goals';
+import { checkinCount } from '../goal-panel';
 import { dueDisplay } from '../../workbench/metadata';
 import { subtreeProgress, unresolvedDescendants, type WorkbenchRecord } from '../../workbench/parse';
 import { dailyTaskSummary } from '../../workbench/query';
@@ -23,6 +25,7 @@ const bulkActions:readonly {key:Exclude<ReviewAction,'complete'>; label:string; 
 const PRIORITY_SHORT:Record<Priority,string>={highest:'最高',high:'高',medium:'中',normal:'无',low:'低',lowest:'最低'};
 
 interface ReviewHost {
+ openGoal(goal:LongTermGoal):void;
  promote(record:RecordEntry):Promise<boolean>;
  openTriage?():void;
  rememberUndo(undo:()=>Promise<void>):void;
@@ -38,6 +41,7 @@ export class DailyReviewModal extends Modal {
  private message='';
  private messageTone:'ok'|'error'='ok';
  private mode:'daily'|'weekly';
+ private checkedGoals:{goal:LongTermGoal;count:number}[]=[];
  private readonly promoted=new Set<string>();
  private readonly distilled=new Set<string>();
  private readonly expandedTasks=new Set<string>();
@@ -94,12 +98,13 @@ export class DailyReviewModal extends Modal {
  private async load(){
   const revision=++this.generation;
   try{
-   const [records,tasks]=await Promise.all([this.plugin.records.snapshot(),this.plugin.workbench.snapshot(),this.plugin.data.ensureLinkCandidates().catch(()=>undefined)]);
+   const [records,tasks,goals]=await Promise.all([this.plugin.records.snapshot(),this.plugin.workbench.snapshot(),this.plugin.goals.list().catch(()=>[]),this.plugin.data.ensureLinkCandidates().catch(()=>undefined)]);
    if(this.closed||revision!==this.generation)return;
    const now=this.plugin.capture.environment.now();
    const today=calendarDate(localCalendar(now));
    const tomorrow=calendarDate(calendarShiftParts(now,1));
    const todayRecords=records.items.filter(record=>record.date===today&&this.plugin.data.allowed(record.path));
+   this.checkedGoals=goals.map(goal=>({goal,count:goal.checkins.filter(entry=>entry.date===today).length})).filter(item=>item.count&&item.goal.status!=='invalid');
    const summary=dailyTaskSummary(tasks.items,today);
    const weekly=buildWeeklySummary(tasks.items,records.items,today,this.plugin.settings.staleDays,this.plugin.data);
    this.draw(todayRecords,summary,weekly,today,tomorrow,!!(records.failures||tasks.failures));
@@ -113,7 +118,7 @@ export class DailyReviewModal extends Modal {
  private draw(records:RecordEntry[],summary:ReturnType<typeof dailyTaskSummary>,weekly:WeeklySummary,today:string,tomorrow:string,incomplete:boolean){
   const el=this.contentEl;
   const active=el.ownerDocument.activeElement;
-  const focusKey=active instanceof HTMLElement&&el.contains(active)?active.dataset.wbFocus:undefined;
+  const focusKey=active&&el.contains(active)?active.getAttribute('data-wb-focus')??undefined:undefined;
   const expanded=el.querySelector('details')?.open??false;
   this.titleEl.textContent=this.mode==='weekly'?'本周复盘':'今日收口';
   el.replaceChildren();
@@ -153,6 +158,8 @@ export class DailyReviewModal extends Modal {
   node('span',stats,'wb-review-stat'+(summary.completed.length?' is-accent':''),'完成 '+summary.completed.length+' 项');
   const copy=button(doneHead,'',async()=>{
    const lines=['## 今日小结','已记 '+records.length+' 条，完成 '+summary.completed.length+' 项。'];
+   const contributions=this.checkedGoals.filter(({goal})=>this.plugin.goals.owns(goal.path));
+   if(contributions.length)lines.push(this.plugin.t('goalReview')+' · '+contributions.map(({goal,count})=>goal.title+' '+checkinCount(this.plugin,count)).join(' · '));
    if(summary.completed.length)lines.push('','### 已完成',...summary.completed.map(row=>'- '+this.taskTitle(row)));
    if(records.length){
     const shown=records.slice(0,10);
@@ -164,6 +171,14 @@ export class DailyReviewModal extends Modal {
   },'wb-review-pill');
   icon(copy,'copy');node('span',copy,'','复制今日小结');
   copy.dataset.wbFocus='review-copy';
+  if(this.checkedGoals.length){
+   const goals=node('div',done,'wb-goal-review');
+   node('span',goals,'wb-hint',this.plugin.t('goalReview'));
+   for(const {goal,count} of this.checkedGoals){
+    const link=button(goals,goal.title+' · '+checkinCount(this.plugin,count),()=>{this.close();this.host.openGoal(goal);},'wb-review-pill');
+    link.dataset.wbFocus='review-goal-'+encodeURIComponent(goal.path);
+   }
+  }
   if(summary.completed.length){
    const list=node('div',done,'wb-review-completed-list');
    for(const row of summary.completed){

@@ -5,6 +5,7 @@ import { applyViewState, defaultSettings, legacyViewSnapshot, normalizeHistory, 
 import { obsidianStore } from './obsidian-store';
 import { HomeView, HOME_VIEW } from './home-view';
 import { AddModal } from './view/modals/task-add';
+import { quickCheckin } from './view/modals/goal-checkin';
 import type { FeatureHost } from './feature-api';
 import { openSettings as openSettingsTab } from './feature-api';
 import { registerFeatures } from './features';
@@ -105,7 +106,7 @@ export default class HomePlugin extends Plugin implements FeatureHost {
   else if(stored&&Array.isArray(raw?.history))void this.save();
   if(this.pendingLegacyViews)void this.savePrefs().catch(()=>new Notice('暂时无法完成视图偏好迁移。'));
   this.capture=captureService(this);this.workbench=new WorkbenchService(this.data,this.capture,{id:()=>`wb-${crypto.randomUUID()}`,isDaily:(relative,format)=>relative.endsWith('.md')&&parseMoment(relative.slice(0,-3),format,true).isValid()});
-  this.goals=new LongTermGoals(this.data,{parse:parseYaml,stringify:stringifyYaml},path=>this.workbench.isDaily(path));
+  this.goals=new LongTermGoals(this.data,{parse:parseYaml,stringify:stringifyYaml},path=>this.workbench.isDaily(path),()=>this.t('goalSection'));
   this.records=new RecordService(this.data,this.capture,{isDaily:(relative,format)=>relative.endsWith('.md')&&parseMoment(relative.slice(0,-3),format,true).isValid(),date:(relative,format)=>{const parsed=parseMoment(relative.replace(/\.md$/i,''),format,true);return parsed.isValid()?parsed.format('YYYY-MM-DD'):null;}});
   this.distill=new DistillService(this.data,this.records,this.capture);
   const agentGateway=new WorkbenchAgentGateway(this,async drafts=>{
@@ -130,6 +131,7 @@ export default class HomePlugin extends Plugin implements FeatureHost {
   }));
   this.addCommand({id:'annotate-selection',name:this.t('noteAnnotateCommand'),callback:()=>void this.pickActiveNoteSelection()});
   this.addCommand({id:'long-term-goals',name:'打开长期目标',callback:()=>void this.openLongTermGoals()});
+  this.addCommand({id:'goal-quick-checkin',name:this.t('goalQuick'),callback:()=>void quickCheckin(this)});
   this.addCommand({id:'open-record-sidebar',name:'在右侧边栏打开记录框',callback:()=>void this.openRecordSidebar()});
   this.addCommand({id:'open-record-studio',name:this.t('recordStudioOpen'),callback:()=>void this.openRecordStudio()});
   this.addCommand({id:'toggle-record-privacy',name:'切换记录隐私模式',callback:()=>this.setRecordPrivacy(!this.recordPrivacy)});

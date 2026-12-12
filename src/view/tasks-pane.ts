@@ -27,25 +27,23 @@ import { DeleteModal, ProposalModal } from './modals/confirm';
 import { DetailModal } from './modals/task-detail';
 import { AddModal, type TaskDraft } from './modals/task-add';
 import { GoalNameModal } from './modals/goal-name';
+import { GoalPanel, type GoalPanelHost } from './goal-panel';
 import { GoalFolderPickerModal } from './modals/pickers';
 import type { ViewSession } from './session';
-import type { FlashTone } from './flash';
 import { attachLinkTitlePaste, attachQuickTaskSuggest, attachTaskFormatKeys, canHostChildren, openSource, showMoveMenu, showTaskDueMenu, showTaskPriorityMenu, showTaskRecurrenceMenu, structureReason, type QuickTaskParentOption } from './task-parts';
 import { TaskHoverCard } from './task-hover-card';
 import { DeferredSave } from './deferred-save';
 import { FlashText } from './flash';
 
-interface TasksShell {
+interface TasksShell extends GoalPanelHost {
  contentEl:HTMLElement;
  viewId:string;
- render():Promise<void>;
  scheduleSearchRender():void;
  switchView(scope:TaskScope,focus:string):void;
  addTask(draft?:TaskDraft):void;
  openTagSearch(tag:string):void;
  logProgress(row:WorkbenchRecord):void;
  renderRelatedRecords(host:HTMLElement,row:WorkbenchRecord,open:(record:RecordEntry)=>void):void;
- revealRecord(row:RecordEntry):void;
  getBoardGroup():BoardGroup;
  setBoardGroup(group:BoardGroup):void;
  isWideTasks():boolean;
@@ -53,7 +51,6 @@ interface TasksShell {
  openTriage?():void;
  activeRecordDate?():string|undefined;
  promoteRecordDrop?(recordId:string,overrides?:{list?:string;due?:string}):Promise<void>;
- notify(text:string,tone?:FlashTone):void;
 }
 type BatchState=TaskFilterState;
 const STATE_LABELS:Record<TaskFilterState,string>={active:'未完成',doing:'仅进行中',done:'已完成',abandoned:'已取消',paused:'已暂停'};
@@ -87,6 +84,7 @@ export class TasksPane {
  private goalSource?:WorkbenchService;
  private goalDisplay:'list'|'board'='list';
  private goalsCache:LongTermGoal[]=[];
+ private readonly goalPanel:GoalPanel;
  private goalFilterText='';
  private resumeLastGoal=false;
  get scopeKey(){return this.goalSelection?'goal:'+this.goalSelection:viewKey(this.taskScope);}
@@ -154,6 +152,11 @@ export class TasksPane {
  private batch?:BatchView;
  private readonly preferences=new DeferredSave(()=>this.plugin.savePrefs());
  constructor(readonly plugin:HomePlugin,readonly session:ViewSession,readonly shell:TasksShell){
+  this.goalPanel=new GoalPanel(plugin,shell,apply=>{
+   if(this.session.batchBusy||this.session.quickAdding||this.session.busy.size)return;
+   const change=()=>{this.closeFilterPopup(false);this.dropSelection();apply();void this.shell.render();};
+   if(this.detail)this.detail.requestClose(change);else change();
+  });
   this.hoverCard=new TaskHoverCard(this.plugin,this.shell.contentEl);
   this.receiptFlash.attach(text=>{if(!text){this.createdReceipt=undefined;this.shell.contentEl.querySelector('.wb-tasks .wb-create-receipt')?.remove();}});
  }
@@ -164,6 +167,7 @@ export class TasksPane {
   this.receiptFlash.clear();this.detailReturnId=undefined;
  }
  private leaveGoals(){
+  this.goalPanel.reset();
   this.goalsOpen=false;this.goalSelection=undefined;this.activeGoal=undefined;this.goalSource=undefined;this.resumeLastGoal=false;
   this.detail?.dispose();this.detail=undefined;this.clearSourceSession();
  }
@@ -215,10 +219,11 @@ export class TasksPane {
   this.detail?.dispose();this.detail=undefined;this.clearSourceSession();
   this.goalSelection=next;this.goalSource=this.plugin.goalTasks(next);
  }
- private selectGoal(goal?:string,archived=this.archivedGoals,focus=goal?'goal-back':'long-term-goals'){
+ selectGoal(goal?:string,archived=this.archivedGoals,focus=goal?'goal-back':'long-term-goals'){
   if(this.session.batchBusy||this.session.quickAdding||this.session.busy.size)return;
   const apply=()=>{
    this.closeFilterPopup(false);
+   this.goalPanel.reset();
    this.goalsOpen=true;this.goalSelection=goal;this.archivedGoals=archived;
    if(goal)this.resumeLastGoal=false;
    if(goal&&!archived)this.rememberGoal(goal);
@@ -235,7 +240,7 @@ export class TasksPane {
   }).open();
  }
  private async openGoalTabMenu(anchor:HTMLElement,event?:MouseEvent){
-  const goals=await this.plugin.goals.list().catch(()=>this.goalsCache);
+  const goals=await this.plugin.goals.list().catch(()=>this.goalsCache.filter(goal=>this.plugin.goals.owns(goal.path)));
   this.goalsCache=goals;
   const active=this.peerGoals(goals,false);
   const archived=this.peerGoals(goals,true);
@@ -248,6 +253,7 @@ export class TasksPane {
   }else{
    menu.addItem(entry=>entry.setTitle('暂无进行中的目标').setDisabled(true));
   }
+  this.goalPanel.quickMenu(menu,active);
   menu.addSeparator();
   menu.addItem(entry=>entry.setTitle('新建目标…').setIcon('plus').onClick(()=>this.openNewGoalModal()));
   menu.addItem(entry=>entry.setTitle('管理全部目标'+(archived.length?'（含 '+archived.length+' 个归档）':'')).setIcon('target').onClick(()=>{this.resumeLastGoal=false;this.selectGoal(undefined,false,'long-term-goals');}));
@@ -277,7 +283,7 @@ export class TasksPane {
   node('span',wrap,'wb-goal-ratio',goal.done+'/'+goal.total);
   setTooltip(wrap,'已完成 '+goal.done+' / '+goal.total+' 项任务（'+pct+'%）');
  }
- private renderGoalList(panel:HTMLElement,goals:LongTermGoal[],error:string){
+ private renderGoalList(panel:HTMLElement,goals:LongTermGoal[],error:string,today:string){
   const folder=this.plugin.goals.folder;
   if(error){recoveryNotice(panel,error,{retry:()=>this.shell.render(),settings:()=>this.plugin.openSettings()});return;}
   const chooseFolder=()=>void new GoalFolderPickerModal(this.plugin,path=>{
@@ -347,6 +353,7 @@ export class TasksPane {
    const state=goal.status==='active'?goal.pending+' 项待办':goal.status==='invalid'?'状态无效':(goal.status==='completed'?'已完成':'已废弃')+(goal.closedOn?' · '+goal.closedOn:'');
    node('span',meta,'wb-goal-count',state);
    this.renderGoalBar(pick,goal);
+   this.goalPanel.dot(row,goal,today);
    this.renderGoalMenu(row,goal,true);
   }
  }
@@ -456,7 +463,7 @@ export class TasksPane {
    window.requestAnimationFrame(()=>input.focus({preventScroll:true}));
   },'left');
  }
- private renderGoalHeading(panel:HTMLElement,goal:LongTermGoal,goals:LongTermGoal[]){
+ private renderGoalHeading(panel:HTMLElement,goal:LongTermGoal,goals:LongTermGoal[],today:string){
   this.renderGoalSwitcherStrip(panel,goals,goal);
   const head=node('div',panel,'wb-goal-heading');
   const crumb=node('div',head,'wb-goal-crumb');
@@ -474,6 +481,7 @@ export class TasksPane {
   this.renderGoalBar(crumb,goal);
   head.dataset.wbGoalStatus=goal.status;
   const actions=node('div',head,'wb-goal-actions');
+  this.goalPanel.actions(actions,goal,today);
   if(this.goalReadOnly){
    node('span',actions,'wb-goal-count',goal.status==='invalid'?'状态无效':goal.status==='completed'?'已完成':'已废弃');
    if(goal.status!=='invalid'){
@@ -484,6 +492,7 @@ export class TasksPane {
   const openNote=button(actions,'',()=>void this.plugin.openTarget({kind:'note',path:goal.path}),'wb-icon-button');
   icon(openNote,'file-text');openNote.setAttribute('aria-label','打开原笔记');setTooltip(openNote,'打开原笔记');
   this.renderGoalMenu(actions,goal);
+  this.goalPanel.render(panel,goal,today);
  }
  private renderGoalMenu(parent:HTMLElement,goal:LongTermGoal,inList=false){
   const menu=button(parent,'',()=>{
@@ -491,6 +500,7 @@ export class TasksPane {
    const items=new Menu();
    items.addItem(item=>item.setTitle('打开原笔记').setIcon('file-text').onClick(()=>this.plugin.openTarget({kind:'note',path:goal.path})));
    if(goal.status==='active'){
+    this.goalPanel.toggleMenu(items,goal);
     items.addItem(item=>item.setTitle('完成目标').setIcon('check').onClick(()=>change('completed')));
     items.addItem(item=>item.setTitle('废弃目标').setIcon('archive').onClick(()=>change('abandoned')));
    }else if(goal.status!=='invalid')items.addItem(item=>item.setTitle('重新开启目标').setIcon('rotate-ccw').onClick(()=>change('active')));
@@ -546,7 +556,8 @@ export class TasksPane {
      }
     }
     goal=goals.find(item=>item.path===targetPath);
-    snapshot=goal?await this.goalSource?.snapshot():undefined;
+    if(goal&&this.goalPanel.activity)await this.plugin.data.ensureLinkCandidates().catch(()=>undefined);
+    snapshot=goal&&!this.goalPanel.activity?await this.goalSource?.snapshot():undefined;
    }catch(caught){goalError=errorText(caught);snapshot=undefined;}
    if(!current()||!this.goalsOpen||(requestedGoal&&this.goalSelection!==requestedGoal))return;
    if(this.activeGoal?.status!==goal?.status&&this.detail){this.detail.dispose();this.detail=undefined;}
@@ -652,7 +663,11 @@ export class TasksPane {
    const next=event.key==='Home'?0:event.key==='End'?items.length-1:ringStep(idx,event.key==='ArrowRight',items.length);items[next].focus();
   });
 
-  if(goalMode&&!goal){this.renderGoalList(panel,goals,goalError);return;}
+  if(goalMode&&!goal){this.renderGoalList(panel,goals,goalError,today);return;}
+  if(goal){
+   this.renderGoalHeading(panel,goal,goals,today);
+   if(this.goalPanel.activity)return;
+  }
   const tools=node('div',head,'wb-task-tools');
   if(!goalMode){
   const listBtn=button(tools,'',()=>{
@@ -731,7 +746,6 @@ export class TasksPane {
   const boardMode=button(display,'',()=>setDisplay('board'),'wb-display-btn'+(isBoard?' is-active':''));
   icon(boardMode,'kanban');setTooltip(boardMode,'看板视图');boardMode.dataset.wbFocus='smart-board';boardMode.setAttribute('aria-pressed',String(isBoard));
 
-  if(goal)this.renderGoalHeading(panel,goal,goals);
   const readError=goalMode?goalError:error;
   if(readError)recoveryNotice(panel,readError,{stale:!goalMode&&staleView.stale,retry:()=>this.retryTasks(),settings:()=>this.plugin.openSettings()});
   if(!snapshot)return;
