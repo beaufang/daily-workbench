@@ -26,9 +26,12 @@ export function weekSummary(plugin:Translator,stats:Stats){
 }
 
 export function weeklyGoalLines(plugin:Translator,items:ReturnType<typeof weeklyGoals>){
- return items.map(({goal,stats,completed})=>({
-  goal,summary:weekSummary(plugin,stats)+' · '+plugin.t('goalCompleted').replace('{n}',String(completed))
- }));
+ return items.map(({goal,stats,completed})=>{
+  const parts:string[]=[];
+  if(goal.checkinEnabled||stats.count>0)parts.push(weekSummary(plugin,stats));
+  if(completed>0||!parts.length)parts.push(plugin.t('goalCompleted').replace('{n}',String(completed)));
+  return {goal,summary:parts.join(' · ')};
+ });
 }
 
 export function weeklyGoalMarkdown(plugin:Translator,rows:ReturnType<typeof weeklyGoalLines>){

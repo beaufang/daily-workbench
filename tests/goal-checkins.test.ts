@@ -235,7 +235,7 @@ describe('常用目标、数值与周报',()=>{
   const goal=await f.goal();
   const active={...goal,completedDates:[],metric,checkins:parseGoalCheckins('## 打卡\n- '+today+' [时长:: 20 分钟]\n- '+today,path)};
   const zh={t:(key:MessageKey)=>msg('zh',key)};
-  expect(weeklyGoalMarkdown(zh,weeklyGoalLines(zh,weeklyGoals([active],today)))).toBe('\n### 长期目标本周投入\n- 阅读 · 本周 1 天 · 已记 20 分钟 · 1 次未填 · 完成 0 项任务\n');
+  expect(weeklyGoalMarkdown(zh,weeklyGoalLines(zh,weeklyGoals([active],today)))).toBe('\n### 长期目标本周投入\n- 阅读 · 本周 1 天 · 已记 20 分钟 · 1 次未填\n');
   expect(weeklyGoalMarkdown(zh,[])).toBe('');
   expect(weeklyGoals([goal,active,{...goal,status:'completed'},{...goal,completedDates:[]}],today)).toMatchObject([
    {completed:1,stats:{days:0}},{completed:0,stats:{days:1,sum:20,missingCount:1}}

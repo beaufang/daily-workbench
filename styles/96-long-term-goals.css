@@ -927,8 +927,23 @@ body .wb-goal-switch-popup button.wb-tfp-act .wb-icon svg {
  outline:1px solid var(--wb-accent);
  outline-offset:1px;
 }
-.wb-goal-weekly h3 { margin:0 0 10px;font-size:14px; }
-.wb-goal-weekly .wb-goal-review:last-child { margin-bottom:0; }
+.wb-goal-weekly h3 { margin:0 0 8px;font-size:14px; }
+.wb-goal-weekly .wb-goal-review {
+ padding:7px 0;
+ margin:0;
+ border-top:1px solid var(--wb-line-subtle);
+ gap:6px 10px;
+}
+.wb-goal-weekly .wb-goal-review:first-of-type { border-top:0;padding-top:2px; }
+.wb-goal-weekly .wb-goal-review:last-child { padding-bottom:0; }
+.wb-goal-weekly-summary {
+ flex:1 1 120px;
+ min-width:0;
+ color:var(--wb-muted);
+ font-size:12px;
+ font-variant-numeric:tabular-nums;
+}
+.wb-goal-weekly-write { margin-inline-start:auto; }
 @container pane (max-width:520px) {
  .wb-goal-summary,.wb-goal-actions,.wb-goal-feedback { gap:4px; }
  .wb-goal-stats,.wb-goal-editor { flex-basis:100%; }

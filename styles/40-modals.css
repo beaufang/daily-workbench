@@ -3,11 +3,13 @@
  --wb-accent:#4a653c; --wb-accent-hover:#3b522f; --wb-accent-ink:#ffffff; --wb-radius:6px; --wb-control-height:36px;
  --wb-muted:#606b5c; --wb-alert:#b53830; --wb-warn:#b07312;
  --wb-field-bg:var(--background-primary); --wb-field-border:var(--background-modifier-border);
+ --checkbox-color:var(--wb-accent); --checkbox-color-hover:var(--wb-accent-hover); --checkbox-border-color:var(--wb-control-line,#828d78);
  --wb-chevron:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23606b5c' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
  font-family:"Inter","Segoe UI Variable",-apple-system,"PingFang SC","HarmonyOS Sans SC","Microsoft YaHei UI",var(--font-interface,system-ui),sans-serif; color-scheme:light;
 }
 .theme-dark .wb-modal {
  --wb-accent:#a2c08d; --wb-accent-hover:#b6d2a2; --wb-accent-ink:#191c18; --wb-muted:var(--text-muted); --wb-alert:#e28b83; --wb-warn:#e2b155; --wb-field-bg:var(--background-modifier-form-field);
+ --checkbox-color:var(--wb-accent); --checkbox-color-hover:var(--wb-accent-hover); --checkbox-border-color:var(--wb-control-line,#8d9983);
  --wb-chevron:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23a2c08d' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
  color-scheme:dark;
 }

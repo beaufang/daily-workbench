@@ -129,6 +129,8 @@
 .wb-inline > p { display:inline; margin:0; }
 .wb-inline a.internal-link,.wb-inline a.external-link,.wb-inline a.wb-record-link,.wb-item-title > a.internal-link,.wb-item-title > a.external-link,.wb-item-title > a.wb-record-link,.wb-subtask-title > a.internal-link,.wb-subtask-title > a.external-link,.wb-subtask-title > a.wb-record-link { color:var(--wb-accent); text-decoration:none; cursor:pointer; }
 .wb-inline a.internal-link:hover,.wb-inline a.external-link:hover,.wb-inline a.wb-record-link:hover { text-decoration:underline; }
+.home-workbench :is(.wb-inline,.wb-item-title,.wb-subtask-title,.wb-kcard-title) a.tag { display:inline-block; white-space:nowrap; padding:0 7px; margin:0 2px; border-radius:var(--wb-r-pill); background:var(--wb-wash); color:var(--wb-accent); font-size:11px; font-weight:500; line-height:1.65; text-decoration:none; }
+.home-workbench :is(.wb-inline,.wb-item-title,.wb-subtask-title,.wb-kcard-title) a.tag:hover { background:color-mix(in srgb,var(--wb-accent) 18%,var(--wb-wash)); text-decoration:none; }
 .home-workbench .wb-text-button { color:var(--wb-accent); font-size:12px; padding:4px 0; }
 .home-workbench .wb-text-button:hover:not(:disabled) { background:none; text-decoration:underline; }
 .wb-footer { display:flex; justify-content:space-between; align-items:center; padding:16px 0 4px; color:var(--wb-faint); font-size:12px; }

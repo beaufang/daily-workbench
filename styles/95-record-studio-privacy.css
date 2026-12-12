@@ -116,7 +116,8 @@
  padding:10px 16px; border-top:1px solid var(--wb-line); background:color-mix(in srgb,var(--wb-soft) 45%,var(--wb-card));
  transition:opacity .24s ease;
 }
-.wb-studio-dock-left { display:flex; align-items:center; min-width:0; overflow-x:auto; }
+.wb-studio-dock-left { display:flex; align-items:center; min-width:0; overflow-x:auto; scrollbar-width:none; }
+.wb-studio-dock-left::-webkit-scrollbar { display:none; }
 .wb-studio-dock-right { display:flex; align-items:center; gap:8px; margin-left:auto; flex-wrap:wrap; }
 .wb-studio-toolbar.is-disabled { opacity:.4; pointer-events:none; }
 .wb-studio-toolbar button.wb-icon-button { width:28px; height:28px; border-radius:6px; color:var(--wb-muted); }

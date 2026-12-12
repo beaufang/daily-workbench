@@ -352,8 +352,10 @@ export class DailyReviewModal extends Modal {
     const row=node('div',section,'wb-goal-review');
     const link=button(row,goal.title,()=>{this.close();this.host.openGoal(goal);},'wb-review-pill');
     link.dataset.wbFocus='weekly-goal-'+encodeURIComponent(goal.path);
-    node('span',row,'',summary);
-    button(row,this.plugin.t('reviewWrite'),()=>{this.close();new GoalReviewModal(this.plugin,goal).open();},'wb-text-button').dataset.wbFocus='weekly-write-'+encodeURIComponent(goal.path);
+    node('span',row,'wb-goal-weekly-summary',summary);
+    const writeBtn=button(row,'',()=>{this.close();new GoalReviewModal(this.plugin,goal).open();},'wb-review-pill is-quiet wb-goal-weekly-write');
+    writeBtn.dataset.wbFocus='weekly-write-'+encodeURIComponent(goal.path);
+    icon(writeBtn,'notebook-pen');node('span',writeBtn,'',this.plugin.t('reviewWrite'));
    }
   }
   const distillSec=node('section',el,'wb-review-section wb-review-panel');
