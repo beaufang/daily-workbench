@@ -6,6 +6,8 @@ Daily Workbench 把每天的记录和跨天的任务放在同一个窗口。左�
 
 [通过 BRAT 安装](#通过-brat-安装) · [观看演示 · 1 分 09 秒][demo] · [使用示例](#从阅读批注到任务复盘) · [日记格式](#日记里保存了什么)
 
+![https://www.bilibili.com/video/BV1snywzkEsL/?vd_source=70323f4efc9d124201f32505adee5c99]
+
 [![Daily Workbench 宣传片《让每一条记录都有下文》。点击封面打开视频。](resouces/封面海报.png)][demo]
 
 [demo]: resouces/Daily%20Workbench｜让每一条记录都有下文.mp4
