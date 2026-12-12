@@ -4,7 +4,7 @@ import { DeferredSave } from '../src/view/deferred-save';
 function deferred(){let resolve!:()=>void;const promise=new Promise<void>(done=>resolve=done);return {promise,resolve};}
 
 describe('偏好合并保存',()=>{
- beforeEach(()=>vi.useFakeTimers());afterEach(()=>vi.useRealTimers());
+ beforeEach(()=>{vi.stubGlobal('window',globalThis);vi.useFakeTimers();});afterEach(()=>{vi.useRealTimers();vi.unstubAllGlobals();});
  it('连续输入只保存最后一份偏好，并从最后一次输入等待',async()=>{
   let text='甲';const saved:string[]=[];const save=new DeferredSave(async()=>{saved.push(text);});
   save.schedule();await vi.advanceTimersByTimeAsync(300);text='乙';save.schedule();

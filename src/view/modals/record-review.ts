@@ -248,7 +248,7 @@ export class RecordReviewModal extends Modal {
   }
   for(const [index,item] of items.entries()){
    if(this.closed||revision!==this.renderRevision||!this.highlightAllowed(item.path))return;
-   const card=list.ownerDocument.createElement('article');
+   const card=createEl('article');
    card.className='wb-review-card wb-review-highlight-card';
    const source=node('header',card,'wb-review-card-head wb-highlight-source');
    const slash=item.path.lastIndexOf('/');

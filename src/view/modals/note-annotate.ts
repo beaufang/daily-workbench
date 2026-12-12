@@ -51,7 +51,7 @@ export class NoteAnnotateModal extends Modal {
  private keepEditing(){this.dismissGate();this.input?.inputEl.focus();}
 
  onOpen(){
-  this.modalEl.classList.add('wb-annotate-modal','wb-note-annotate-modal');
+  this.modalEl.classList.add('wb-modal-host','wb-annotate-modal','wb-note-annotate-modal');
   this.titleEl.classList.add('wb-modal-title');
   this.titleEl.textContent=this.plugin.t('noteAnnotateTitle');
   this.contentEl.classList.add('wb-modal','wb-annotate-modal','wb-note-annotate-modal');

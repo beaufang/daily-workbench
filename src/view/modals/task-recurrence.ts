@@ -10,6 +10,7 @@ export class TaskRecurrenceModal extends Modal {
  constructor(app:App,private readonly current:string,private readonly pick:(rule:string)=>void){super(app);}
 
  onOpen(){
+  this.modalEl.classList.add('wb-modal-host');
   this.titleEl.textContent='自定义重复';
   this.titleEl.classList.add('wb-modal-title');
   this.contentEl.classList.add('wb-modal');

@@ -143,8 +143,8 @@ class LinkSuggest extends AbstractInputSuggest<LinkSuggestion> {
  }
  override renderSuggestion(value:LinkSuggestion,el:HTMLElement){
   if(!this.host.allowed(value.path)){el.textContent='来源不可用';return;}
-  const title=el.ownerDocument.createElement('div');title.textContent=value.label;el.appendChild(title);
-  const path=el.ownerDocument.createElement('small');path.textContent=value.path;el.appendChild(path);
+  const title=el.createDiv();title.textContent=value.label;
+  const path=el.createEl('small');path.textContent=value.path;
  }
  override selectSuggestion(value:LinkSuggestion,event:MouseEvent|KeyboardEvent){
   const completion=this.completion;

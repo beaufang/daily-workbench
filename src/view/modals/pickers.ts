@@ -36,7 +36,7 @@ export class GoalFolderPickerModal extends FuzzySuggestModal<string>{
 export class DueDateModal extends Modal {
  constructor(app:App,readonly initial:string,readonly pick:(due:string)=>void){super(app);}
  onOpen(){
-  const el=this.contentEl;el.classList.add('wb-modal');this.titleEl.classList.add('wb-modal-title');this.titleEl.textContent='截止日期';
+  this.modalEl.classList.add('wb-modal-host');const el=this.contentEl;el.classList.add('wb-modal');this.titleEl.classList.add('wb-modal-title');this.titleEl.textContent='截止日期';
   const label=node('label',el,'wb-field','日期');const input=node('input',label);input.type='date';input.setAttribute('aria-label','截止日期');const valid=(value:string)=>/^\d{4}-\d{2}-\d{2}$/.test(value);const initial=valid(this.initial)?this.initial:'';input.value=initial;
   if(initial)node('p',el,'wb-hint','留空不会清除日期；如需移除截止日期，请点「清除日期」。');
   const status=node('p',el,'wb-form-status');status.setAttribute('role','status');

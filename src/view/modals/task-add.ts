@@ -27,7 +27,7 @@ export class AddModal extends Modal {
   this.gate=modalGate(this.contentEl,'放弃未保存的任务？',()=>{this.gate?.remove();this.gate=undefined;this.finish();},()=>{this.gate?.remove();this.gate=undefined;this.contentEl.querySelector<HTMLInputElement>('[aria-label="名称"]')?.focus();});
  }
  onOpen(){
-  const el=this.contentEl;el.classList.add('wb-modal');this.titleEl.classList.add('wb-modal-title');this.titleEl.textContent=this.draft?(this.draft.modalTitle||'从记录创建任务'):'添加任务';
+  this.modalEl.classList.add('wb-modal-host');const el=this.contentEl;el.classList.add('wb-modal');this.titleEl.classList.add('wb-modal-title');this.titleEl.textContent=this.draft?(this.draft.modalTitle||'从记录创建任务'):'添加任务';
   const field=(label:string,placeholder:string,multi=false)=>{const group=node('label',el,'wb-field',label);const input=multi?node('textarea',group):node('input',group);input.placeholder=placeholder;input.setAttribute('aria-label',label);if(input instanceof HTMLTextAreaElement)input.rows=4;else input.type='text';return input;};
   const title=field('名称',this.draft?'把这条记录提炼成一句行动':'要做什么？');
   if(this.draft)title.value=this.draft.title;

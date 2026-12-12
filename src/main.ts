@@ -410,8 +410,8 @@ export default class HomePlugin extends Plugin implements FeatureHost {
  registerAction(id:string,label:string,action:()=>unknown){this.actions.set(id,{label,action});}
  registerCommand(id:string,name:string,callback:()=>unknown){this.addCommand({id,name,callback:()=>void callback()});}
  registerDaily(action:(date?:string)=>Promise<void>){this.dailyAction=action;}
- button(parent:HTMLElement,label:string,action:()=>unknown){const el=document.createElement('button');el.type='button';el.textContent=label;el.addEventListener('click',()=>{try{void Promise.resolve(action()).catch(()=>new Notice('操作失败，请检查来源或依赖。'));}catch{new Notice('操作失败，请检查来源或依赖。');}});parent.append(el);return el;}
- text(parent:HTMLElement,text:string,className?:string){const el=document.createElement('p');el.textContent=text;if(className)el.className=className;parent.append(el);return el;}
+ button(parent:HTMLElement,label:string,action:()=>unknown){const el=parent.createEl('button');el.type='button';el.textContent=label;el.addEventListener('click',()=>{try{void Promise.resolve(action()).catch(()=>new Notice('操作失败，请检查来源或依赖。'));}catch{new Notice('操作失败，请检查来源或依赖。');}});return el;}
+ text(parent:HTMLElement,text:string,className?:string){const el=parent.createEl('p');el.textContent=text;if(className)el.className=className;return el;}
  async openTarget(target:Target){
   if(target.kind==='daily'){await this.openDaily();return;}
   if(target.kind==='url'){if(/^https?:\/\//i.test(target.path))window.open(target.path,'_blank','noopener');else new Notice('仅支持 http 或 https 网址');return;}

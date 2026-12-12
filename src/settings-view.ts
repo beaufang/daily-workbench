@@ -11,18 +11,18 @@ import { ringStep } from './view/dom';
 import { GoalFolderPickerModal } from './view/modals/pickers';
 import { renderRecordLinkSettings } from './record-link-settings';
 
-function chip(text:string){const el=document.createElement('span');el.className='wb-chip';el.textContent=text;return el;}
-function line(tag:'p'|'div',parent:HTMLElement,className:string,text=''){const el=document.createElement(tag);el.className=className;el.textContent=text;parent.append(el);return el;}
+function chip(text:string){const el=createSpan();el.className='wb-chip';el.textContent=text;return el;}
+function line(tag:'p'|'div',parent:HTMLElement,className:string,text=''){const el=parent.createEl(tag);el.className=className;el.textContent=text;return el;}
 
 function dailyDescription(p:HomePlugin,editor:SettingsEditor){
- const fragment=document.createDocumentFragment();const addLine=(text:string,warning=false)=>{const el=document.createElement('div');el.className=warning?'wb-daily-status is-warning':'wb-daily-status';el.textContent=text;fragment.append(el);return el;};
+ const fragment=createFragment();const addLine=(text:string,warning=false)=>{const el=fragment.createDiv();el.className=warning?'wb-daily-status is-warning':'wb-daily-status';el.textContent=text;return el;};
  addLine('任务写入日记「## '+p.settings.sections.workbench+'」，记录写入「## '+p.settings.sections.records+'」。');
  const daily=coreDailyConfig(p.app,p.settings.dailySource);
  if(!daily){addLine('尚未启用核心日记或 Periodic Notes，也未手动指定日记目录，工作台暂时无法读写日记。',true);return fragment;}
  const sourceLabel=daily.source==='manual'?'手动配置':daily.source==='periodic'?'Periodic Notes':'核心日记';
- const chips=document.createElement('div');chips.className='wb-daily-chips';chips.append(chip('来源 '+sourceLabel),chip('目录 '+daily.folder.path),chip('格式 '+daily.format));if(daily.template)chips.append(chip('模板 '+daily.template.path));fragment.append(chips);
+ const chips=fragment.createDiv();chips.className='wb-daily-chips';chips.append(chip('来源 '+sourceLabel),chip('目录 '+daily.folder.path),chip('格式 '+daily.format));if(daily.template)chips.append(chip('模板 '+daily.template.path));
  const missing=[daily.folder.path,...(daily.template?[daily.template.path]:[])].filter(path=>!p.data.allowed(path));
- if(missing.length){const excluded=missing.filter(path=>p.settings.policy.excludePaths.some(root=>path===root||path.startsWith(root+'/')));const warning=addLine('日记来源不可访问：'+missing.join('、'),true);addLine('被排除的目录不出现在工作台；私密目录与凭据始终排除。',true);if(excluded.length){const fix=document.createElement('button');fix.type='button';fix.className='wb-daily-fix';fix.textContent='从排除目录中移除';settingsKey(fix,'daily-allow');fix.addEventListener('click',()=>{void editor.commit(()=>{const before=[...p.settings.policy.excludePaths];p.settings.policy.excludePaths=before.filter(root=>!excluded.some(path=>path===root||path.startsWith(root+'/')));return()=>{p.settings.policy.excludePaths=before;};});});warning.append(fix);}}
+ if(missing.length){const excluded=missing.filter(path=>p.settings.policy.excludePaths.some(root=>path===root||path.startsWith(root+'/')));const warning=addLine('日记来源不可访问：'+missing.join('、'),true);addLine('被排除的目录不出现在工作台；私密目录与凭据始终排除。',true);if(excluded.length){const fix=warning.createEl('button');fix.type='button';fix.className='wb-daily-fix';fix.textContent='从排除目录中移除';settingsKey(fix,'daily-allow');fix.addEventListener('click',()=>{void editor.commit(()=>{const before=[...p.settings.policy.excludePaths];p.settings.policy.excludePaths=before.filter(root=>!excluded.some(path=>path===root||path.startsWith(root+'/')));return()=>{p.settings.policy.excludePaths=before;};});});}}
  else addLine('日记来源可用');
  return fragment;
 }
@@ -44,7 +44,7 @@ function pendingDrafts(id:SettingsTabId,editor:SettingsEditor,p:HomePlugin):bool
  return false;
 }
 
-function rows(parent:HTMLElement){const el=document.createElement('div');el.className='wb-settings-rows';parent.append(el);return el;}
+function rows(parent:HTMLElement){const el=parent.createDiv();el.className='wb-settings-rows';return el;}
 
 function listSettings(parent:HTMLElement,p:HomePlugin,editor:SettingsEditor){
  const persist=(lists:ListSetting[],focus?:string,done?:()=>void)=>{void editor.commit(()=>{const before=p.settings.featureSettings.lists;writeLists(p.settings,lists);return()=>{if(before===undefined)delete p.settings.featureSettings.lists;else p.settings.featureSettings.lists=before;};},done,focus);};
@@ -69,7 +69,7 @@ function listSettings(parent:HTMLElement,p:HomePlugin,editor:SettingsEditor){
   .addButton(button=>{settingsKey(button.buttonEl,'list-add');button.setButtonText('添加').onClick(add);});
  const error=settingsError(row.infoEl);error.id='wb-list-name-error';nameInput?.setAttribute('aria-describedby',error.id);
 }
-function updown(enabled:boolean,action:()=>void,label:string,focus:string){return (component:ExtraButtonComponent)=>{const el=component.extraSettingsEl;el.textContent='';el.classList.add('wb-list-move');const button=document.createElement('button');button.type='button';button.textContent=label;button.disabled=!enabled;button.dataset.wbFocus=focus;settingsKey(button,focus,label+focus.replace(/^list-(up|down|del)-/,''));button.addEventListener('click',action);el.append(button);};}
+function updown(enabled:boolean,action:()=>void,label:string,focus:string){return (component:ExtraButtonComponent)=>{const el=component.extraSettingsEl;el.textContent='';el.classList.add('wb-list-move');const button=el.createEl('button');button.type='button';button.textContent=label;button.disabled=!enabled;button.dataset.wbFocus=focus;settingsKey(button,focus,label+focus.replace(/^list-(up|down|del)-/,''));button.addEventListener('click',action);};}
 
 export function renderHomeSettings(el:HTMLElement,p:HomePlugin,redisplay:()=>void){
  const editor=settingsEditor(el,p,redisplay);
@@ -280,8 +280,17 @@ export function renderHomeSettings(el:HTMLElement,p:HomePlugin,redisplay:()=>voi
 
  const buttons=new Map<SettingsTabId,HTMLButtonElement>();
  const syncDrafts=()=>{for(const [id,button] of buttons)button.classList.toggle('has-draft',pendingDrafts(id,editor,p));};
+ const syncSettingClasses=(root:HTMLElement)=>{
+  for(const item of Array.from(root.querySelectorAll<HTMLElement>('.setting-item'))){
+   const desc=item.querySelector<HTMLElement>('.setting-item-description');
+   item.classList.toggle('wb-no-desc',!desc||(!desc.textContent?.trim()&&!desc.childElementCount));
+   item.classList.toggle('wb-has-textarea',!!item.querySelector('textarea'));
+   item.classList.toggle('wb-has-text-input',!!item.querySelector('input[type=text]'));
+   item.classList.toggle('wb-has-daily-chips',!!item.querySelector('.wb-daily-chips'));
+  }
+ };
  const repaint=(id:SettingsTabId)=>{
-  panel.setAttribute('aria-labelledby','wb-tab-'+id);panel.replaceChildren();panelContent(panel,id);
+  panel.setAttribute('aria-labelledby','wb-tab-'+id);panel.replaceChildren();panelContent(panel,id);syncSettingClasses(panel);
   for(const [key,button] of buttons){const on=key===id;button.setAttribute('aria-selected',String(on));button.tabIndex=on?0:-1;}
   syncDrafts();
  };

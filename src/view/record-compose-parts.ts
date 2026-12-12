@@ -73,11 +73,11 @@ export function syncPrivacyButton(el:HTMLButtonElement,enabled:boolean,plugin:Ho
  setTooltip(el,label);
 }
 
-function previewImageNode(plugin:PreviewHost,doc:Document,raw:string,sourcePath:string):HTMLElement|null {
+function previewImageNode(plugin:PreviewHost,raw:string,sourcePath:string):HTMLElement|null {
  const link=raw.split('#')[0].trim();if(!link)return null;
  const file=plugin.app.metadataCache.getFirstLinkpathDest(link,sourcePath);
  if(!(file instanceof TFile)||!plugin.data.allowed(file.path))return null;
- const image=doc.createElement('img');
+ const image=createEl('img');
  image.className='wb-record-image';
  image.src=plugin.app.vault.getResourcePath(file);
  image.alt=file.name;
@@ -102,14 +102,14 @@ function insertPreviewImages(plugin:PreviewHost,content:HTMLElement,images:strin
   const data=current.data;
   IMAGE_TOKEN_PATTERN.lastIndex=0;
   if(!IMAGE_TOKEN_PATTERN.test(data))continue;
-  const fragment=current.ownerDocument.createDocumentFragment();
+  const fragment=createFragment();
   let cursor=0;
   let match:RegExpExecArray|null;
   IMAGE_TOKEN_PATTERN.lastIndex=0;
   while((match=IMAGE_TOKEN_PATTERN.exec(data))){
    if(match.index>cursor)fragment.append(data.slice(cursor,match.index));
    const raw=images[+match[1]];
-   const image=raw===undefined?null:previewImageNode(plugin,current.ownerDocument,raw,sourcePath);
+   const image=raw===undefined?null:previewImageNode(plugin,raw,sourcePath);
    if(image)fragment.append(image);
    cursor=IMAGE_TOKEN_PATTERN.lastIndex;
   }

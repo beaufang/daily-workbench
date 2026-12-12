@@ -68,7 +68,7 @@ interface BoardColumn{key:string;title:string;tone:string;rows:WorkbenchRecord[]
 function insertMetaSeparators(metadata:HTMLElement){
  if(!metadata.childElementCount){metadata.remove();return;}
  for(const item of Array.from(metadata.children).slice(1)){
-  const sep=metadata.ownerDocument.createElement('span');sep.className='wb-meta-sep';
+  const sep=createSpan();sep.className='wb-meta-sep';
   sep.setAttribute('aria-hidden','true');sep.textContent='·';item.before(sep);
  }
 }
@@ -554,7 +554,7 @@ export class TasksPane {
    if(!goal&&!goalError){this.goalSelection=undefined;this.goalSource=undefined;}
   }
   this.pickerAbort=new AbortController();
-  const layout=node('section',page,'wb-tasks wb-task-layout');layout.classList.toggle('wb-has-detail',!!this.detail);
+  const layout=node('section',page,'wb-tasks wb-task-layout');layout.classList.toggle('wb-has-detail',!!this.detail);page.closest('.wb-col-tasks')?.classList.toggle('is-has-detail',!!this.detail);
   const panel=node('div',layout,'wb-task-main');const controlsId=paneId?'wb-pane-body-'+paneId:'wb-task-panel-'+this.shell.viewId;
   const lists=goalMode?[{name:GOAL_TASK_SECTION.heading,hidden:false}]:visibleLists(readLists(this.plugin.settings));
   let selectedList=goalMode?GOAL_TASK_SECTION.heading:this.taskScope.list||'';
@@ -574,7 +574,7 @@ export class TasksPane {
   for(const item of all)for(const record of walk(item)){this.rowIndex.set(record.id,record);if(record.depth<=3&&isActiveRow(record))activeByList.set(item.list,(activeByList.get(item.list)??0)+1);}
   if(snapshot&&!snapshot.failures&&this.detail){
    const latest=this.rowIndex.get(this.detail.row.id);
-   if(!latest){this.detail.dispose();this.detail=undefined;layout.classList.remove('wb-has-detail');}
+   if(!latest){this.detail.dispose();this.detail=undefined;layout.classList.remove('wb-has-detail');page.closest('.wb-col-tasks')?.classList.remove('is-has-detail');}
    else if(latest.version!==this.detail.row.version||latest.recurrenceCompletions!==this.detail.row.recurrenceCompletions)this.detail.syncRow(latest);
   }
   if(snapshot&&!snapshot.failures&&this.createdReceipt&&!this.rowIndex.has(this.createdReceipt.id))this.createdReceipt=undefined;
@@ -707,8 +707,10 @@ export class TasksPane {
 
   const searchExpanded=this.searchOpen[key]??!!view.query.text;
   const searchWrap=node('div',tools,'wb-search-box wb-task-search-box'+(searchExpanded?' is-open':''));
+  head.classList.toggle('has-search-open',searchExpanded);
+  tools.classList.toggle('has-search-open',searchExpanded);
   const setSearchOpen=(open:boolean)=>{
-   this.searchOpen[key]=open;searchWrap.classList.toggle('is-open',open);searchTrigger.setAttribute('aria-expanded',String(open));
+   this.searchOpen[key]=open;searchWrap.classList.toggle('is-open',open);head.classList.toggle('has-search-open',open);tools.classList.toggle('has-search-open',open);searchTrigger.setAttribute('aria-expanded',String(open));
    if(open)search.focus({preventScroll:true});
   };
   const searchTrigger=button(searchWrap,'',()=>setSearchOpen(!searchWrap.classList.contains('is-open')),'wb-icon-button wb-search-toggle');
@@ -734,7 +736,7 @@ export class TasksPane {
   if(readError)recoveryNotice(panel,readError,{stale:!goalMode&&staleView.stale,retry:()=>this.retryTasks(),settings:()=>this.plugin.openSettings()});
   if(!snapshot)return;
   if(snapshot.failures)node('p',panel,'wb-warning',snapshot.failures+' 份日记暂时读取失败，当前列表可能不完整。请刷新后重试。');
-  const bands=panel.ownerDocument.createElement('div');
+  const bands=createDiv();
   if(this.session.clipboard){
    const clipBar=node('div',bands,'wb-clip-banner');
    node('span',clipBar,'wb-clipboard','已剪切：'+this.session.clipboard.name+'（在目标任务「⋯」菜单粘贴）');
@@ -1255,9 +1257,9 @@ export class TasksPane {
 
  async renderInline(key:string,text:string,path:string,component:Component,inline=false,highlight=''):Promise<HTMLElement>{
   const cached=this.renderCache.get(key);if(cached)return cached;
-  const host=document.createElement('span');host.className='wb-inline';
+  const host=createSpan();host.className='wb-inline';
   try{
-   const tmp=document.createElement('div');await MarkdownRenderer.render(this.plugin.app,demoteEmbeds(text),tmp,path,component);
+   const tmp=createDiv();await MarkdownRenderer.render(this.plugin.app,demoteEmbeds(text),tmp,path,component);
    if(this.taskRender!==component)return host;
    hardenRendered(tmp,(raw,sourcePath)=>this.plugin.data.resolveLink(raw,sourcePath),path,{tags:true,openTag:(tag,shift)=>this.filterByTag(tag,shift),open:target=>{void this.plugin.openTarget(target).catch(error=>new Notice(errorText(error)));}});
    if(inline)host.append(inlinePreview(tmp));else host.append(...Array.from(tmp.childNodes));
@@ -1296,7 +1298,7 @@ export class TasksPane {
   const reference=row.reference?.trim();if(!reference)return content;
   const target=await this.plugin.workbench.referenceTarget(row);
   if(!target)return content;
-  const anchor=document.createElement('a');
+  const anchor=createEl('a');
   if(target.kind==='url')anchor.href=target.path;else anchor.dataset.href=target.path;
   anchor.classList.add(target.kind==='url'?'external-link':'internal-link','wb-record-link');
   anchor.addEventListener('click',event=>{event.preventDefault();event.stopPropagation();void this.plugin.openTarget(target).catch(error=>new Notice(errorText(error)));});
@@ -1527,7 +1529,7 @@ export class TasksPane {
   const key=event.key;if(key!=='ArrowLeft'&&key!=='ArrowRight')return;
   if(event.defaultPrevented||event.isComposing||event.altKey||event.ctrlKey||event.metaKey)return;
   const target=event.target as HTMLElement;
-  const textual=target instanceof HTMLTextAreaElement||target.isContentEditable||(target instanceof HTMLInputElement&&target.type!=='checkbox'&&target.type!=='radio');
+  const textual=target.instanceOf(HTMLTextAreaElement)||target.isContentEditable||(target.instanceOf(HTMLInputElement)&&target.type!=='checkbox'&&target.type!=='radio');
   if(textual)return;
   const ring=controls();if(ring.length<2)return;
   const index=ring.indexOf(target);if(index<0)return;

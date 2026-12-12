@@ -6,6 +6,7 @@ export class ShortcutsModal extends Modal {
  private returnFocus?:HTMLElement;
  onOpen(){
   this.returnFocus=document.activeElement instanceof HTMLElement?document.activeElement:undefined;
+  this.modalEl.classList.add('wb-modal-host');
   this.titleEl.classList.add('wb-modal-title');this.titleEl.textContent='工作台快捷键';
   const el=this.contentEl;el.classList.add('wb-modal','wb-shortcuts');
   node('p',el,'wb-hint','按 ? 随时打开；输入框内不接管按键，Esc 关闭。');

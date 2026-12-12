@@ -212,7 +212,7 @@ export class RecordsPane {
   this.session.announce(this.captureError||this.captureMessage);
   await this.shell.render();this.captureRoot().querySelector<HTMLElement>('[data-wb-focus="capture-input"]')?.focus();
  }
- grow(input:HTMLElement){const max=240;input.classList.add('wb-auto-grow','wb-auto-measure');const height=Math.min(Math.max(62,(input.scrollHeight||0)+2),max);input.classList.remove('wb-auto-measure');input.classList.toggle('is-overflow',(input.scrollHeight||0)+2>max);input.setCssProps({height:height+'px'});}
+ grow(input:HTMLElement){const max=240;input.classList.add('wb-auto-grow','wb-auto-measure');const height=Math.min(Math.max(62,(input.scrollHeight||0)+2),max);input.classList.remove('wb-auto-measure');input.classList.toggle('is-overflow',(input.scrollHeight||0)+2>max);input.setCssProps({'--wb-auto-h':height+'px'});}
  private syncCaptureSubmit(){
   const submit=this.captureRoot().querySelector<HTMLButtonElement>('[data-wb-focus="capture-submit"]');if(!submit)return;
   const draft=this.captureDraft();submit.disabled=!this.captureText.trim()||!!draft.error||!draft.target||draft.busy;
@@ -807,6 +807,7 @@ export class RecordsPane {
   article.tabIndex=0;article.dataset.wbFocus=recordKey(row);
   const firstLine=draftTitle(row.text);article.setAttribute('aria-label',row.time+' '+firstLine);
   if(this.session.recordSelecting){
+   article.classList.add('has-check');
    const box=node('input',article,'wb-record-check');
    box.type='checkbox';
    box.checked=this.session.recordSelecting.has(id);
@@ -948,7 +949,7 @@ export class RecordsPane {
  }
  private replaceImageTokens(textNode:Text,images:string[],sourcePath:string){
   const data=textNode.data;IMAGE_TOKEN_PATTERN.lastIndex=0;if(!IMAGE_TOKEN_PATTERN.test(data))return;
-  const fragment=textNode.ownerDocument.createDocumentFragment();let cursor=0;let match:RegExpExecArray|null;
+  const fragment=createFragment();let cursor=0;let match:RegExpExecArray|null;
   IMAGE_TOKEN_PATTERN.lastIndex=0;
   while((match=IMAGE_TOKEN_PATTERN.exec(data))){
    if(match.index>cursor)fragment.append(data.slice(cursor,match.index));
@@ -963,7 +964,7 @@ export class RecordsPane {
   const link=raw.split('#')[0].trim();if(!link)return null;
   const file=this.plugin.app.metadataCache.getFirstLinkpathDest(link,sourcePath);
   if(!(file instanceof TFile)||!this.plugin.data.allowed(file.path))return null;
-  const image=this.shell.contentEl.ownerDocument.createElement('img');
+  const image=createEl('img');
   image.className='wb-record-image';image.src=this.plugin.app.vault.getResourcePath(file);image.alt=file.name;image.setAttribute('role','button');image.setAttribute('aria-label','打开图片：'+file.name);image.tabIndex=0;image.draggable=false;image.loading='lazy';
   const openImg=(event:Event)=>{event.preventDefault();event.stopPropagation();void this.plugin.openTarget({kind:'note',path:file.path}).catch(error=>new Notice(errorText(error)));};
   image.addEventListener('click',openImg);
@@ -974,7 +975,7 @@ export class RecordsPane {
   const key=event.key;if(event.isComposing||event.altKey||event.ctrlKey||event.metaKey)return;
   if(key!=='ArrowUp'&&key!=='ArrowDown'&&key!=='ArrowLeft'&&key!=='ArrowRight'&&key!=='Escape'&&key!=='Enter')return;
   const target=event.target as HTMLElement|null;
-  if(target&&(target instanceof HTMLInputElement||target instanceof HTMLTextAreaElement||target.isContentEditable))return;
+  if(target&&(target.instanceOf(HTMLInputElement)||target.instanceOf(HTMLTextAreaElement)||target.isContentEditable))return;
   if(key==='Enter'){if(target?.closest('a,button,[contenteditable]'))return;event.preventDefault();this.editInline(article,row);return;}
   if(key==='Escape'){article.blur();return;}
   if(key==='ArrowLeft'||key==='ArrowRight'){this.shell.rowArrow(event,()=>[article,...this.recordControls(article)]);return;}

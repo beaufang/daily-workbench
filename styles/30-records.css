@@ -161,7 +161,7 @@ body .wb-topics-popup button.wb-topics-save:disabled { opacity:.5; cursor:defaul
 .wb-day-list { display:flex; flex-direction:column; gap:2px; }
 
 .wb-record { --wb-record-columns:42px 16px minmax(0,1fr); position:relative; display:grid; grid-template-columns:var(--wb-record-columns); align-items:start; margin:0 -8px; padding:8px 10px; border-radius:10px; transition:background .12s ease; }
-.wb-record:has(> .wb-record-check) { grid-template-columns:24px var(--wb-record-columns); }
+.wb-record.has-check { grid-template-columns:24px var(--wb-record-columns); }
 .wb-record:hover,.wb-record:focus-within { background:var(--wb-hover); }
 .wb-record:focus-visible { outline:2px solid var(--wb-accent); outline-offset:-2px; }
 .wb-record-time { font-size:11px; color:var(--wb-faint); font-variant-numeric:tabular-nums; padding-top:4px; }

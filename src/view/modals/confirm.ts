@@ -5,13 +5,13 @@ import type { UndoDeletion } from '../session';
 interface DeleteOptions {title:string;target:string;hint:string[];remove:()=>Promise<UndoDeletion>;deleted:(undo:UndoDeletion)=>void}
 export class DeleteModal extends Modal {
  constructor(readonly plugin:HomePlugin,readonly options:DeleteOptions){super(plugin.app);}
- onOpen(){this.titleEl.classList.add('wb-modal-title');this.titleEl.textContent=this.options.title;this.contentEl.classList.add('wb-modal');node('p',this.contentEl,'wb-delete-target',this.options.target);for(const hint of this.options.hint)node('p',this.contentEl,'wb-hint',hint);const status=node('p',this.contentEl,'wb-form-status');status.setAttribute('role','status');const actions=node('div',this.contentEl,'wb-modal-actions');const cancel=button(actions,'取消',()=>this.close());const confirm=button(actions,'确认删除',async()=>{if(confirm.disabled)return;confirm.disabled=true;cancel.disabled=true;try{const undo=await this.options.remove();this.options.deleted(undo);this.plugin.refresh();this.close();}catch(error){status.textContent=errorText(error);confirm.disabled=false;cancel.disabled=false;}},'wb-danger');cancel.focus();}
+ onOpen(){this.modalEl.classList.add('wb-modal-host');this.titleEl.classList.add('wb-modal-title');this.titleEl.textContent=this.options.title;this.contentEl.classList.add('wb-modal');node('p',this.contentEl,'wb-delete-target',this.options.target);for(const hint of this.options.hint)node('p',this.contentEl,'wb-hint',hint);const status=node('p',this.contentEl,'wb-form-status');status.setAttribute('role','status');const actions=node('div',this.contentEl,'wb-modal-actions');const cancel=button(actions,'取消',()=>this.close());const confirm=button(actions,'确认删除',async()=>{if(confirm.disabled)return;confirm.disabled=true;cancel.disabled=true;try{const undo=await this.options.remove();this.options.deleted(undo);this.plugin.refresh();this.close();}catch(error){status.textContent=errorText(error);confirm.disabled=false;cancel.disabled=false;}},'wb-danger');cancel.focus();}
 }
 export class ProposalModal extends Modal {
  private settled=false;
  constructor(readonly plugin:HomePlugin,readonly options:{title:string;body:string;hint?:string;confirm:string;danger?:boolean;onConfirm:()=>Promise<void>;onDismiss?:()=>Promise<void>}){super(plugin.app);}
  onOpen(){
-  this.titleEl.classList.add('wb-modal-title');this.titleEl.textContent=this.options.title;const el=this.contentEl;el.classList.add('wb-modal');
+  this.modalEl.classList.add('wb-modal-host');this.titleEl.classList.add('wb-modal-title');this.titleEl.textContent=this.options.title;const el=this.contentEl;el.classList.add('wb-modal');
   node('p',el,'wb-delete-target',this.options.body);if(this.options.hint)node('p',el,'wb-hint',this.options.hint);
   const status=node('p',el,'wb-form-status');status.setAttribute('role','status');
   const actions=node('div',el,'wb-modal-actions');

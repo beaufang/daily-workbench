@@ -4,11 +4,11 @@
 
 Daily Workbench brings your daily journal entries and cross-day tasks together in a single dual-pane workspace. Every note, task, recurrence rule, and source backlink is stored directly in your plain Markdown daily notes—so everything remains readable, checkable, and traceable even if you disable the plugin.
 
-**Language:** English · [简体中文](README.zh-CN.md)
+**Language:** English · [简体中文](https://github.com/beaufang/daily-workbench/blob/main/README.zh-CN.md)
 
 [Installation](#installation) · [Watch Demo (1m 09s)][demo] · [Workflow Highlights](#workflow-highlights) · [Daily Note Format](#what-is-stored-in-your-daily-note) · [Privacy & Network](#network-clipboard-and-privacy)
 
-[![Daily Workbench demo video](resouces/封面海报.png)][demo]
+[![Daily Workbench demo video](https://raw.githubusercontent.com/beaufang/daily-workbench/main/resouces/%E5%B0%81%E9%9D%A2%E6%B5%B7%E6%8A%A5.png)][demo]
 
 [demo]: https://www.bilibili.com/video/BV1snywzkEsL
 
@@ -37,7 +37,7 @@ If you already use the core **Daily Notes** plugin or **Periodic Notes**, Daily 
 
 Click the house icon in the left ribbon or run the command **Open Workbench** (`打开工作台`). Type a note in the left pane and press `Ctrl + Enter` (or `Cmd + Enter`) to save it into today's daily note.
 
-![Dual-pane workbench view showing timestamped notes and reading annotations on the left and focused tasks on the right.](docs/screenshots/overview.png)
+![Dual-pane workbench view showing timestamped notes and reading annotations on the left and focused tasks on the right.](https://raw.githubusercontent.com/beaufang/daily-workbench/main/docs/screenshots/overview.png)
 
 *Screenshots use the Minimal light theme in a sample vault. Daily Workbench ships with its own built-in theme and also supports following your active Obsidian theme.*
 
@@ -47,30 +47,30 @@ Click the house icon in the left ribbon or run the command **Open Workbench** (`
 
 Select any passage in a vault note and run the annotate command. Daily Workbench writes the **quote, source link, and your comment** into today's daily note while leaving the original note file completely untouched. When you revisit the note, hover the subtle dashed underline to inspect your annotation or jump back to the daily note.
 
-![Reading view annotation popover displaying timestamp, section heading, comment, and a jump-to-daily-note action.](docs/screenshots/annotation.png)
+![Reading view annotation popover displaying timestamp, section heading, comment, and a jump-to-daily-note action.](https://raw.githubusercontent.com/beaufang/daily-workbench/main/docs/screenshots/annotation.png)
 
 ### Tasks that remember where they came from
 
 Hover any daily record and click to convert it into a task—or drag it directly into the task pane. The first line becomes the task title while a source link points back to the exact timestamped entry in your daily note.
 
-![Plain Markdown task in a daily note with a source wikilink pointing back to the timestamped record.](docs/screenshots/source.png)
+![Plain Markdown task in a daily note with a source wikilink pointing back to the timestamped record.](https://raw.githubusercontent.com/beaufang/daily-workbench/main/docs/screenshots/source.png)
 
 ### Plan today and track cross-day work
 
 **Today Focus** gathers in-progress, due-today, overdue, and focused tasks. Switch to **Schedule** to drag tasks onto dates, or open the **Kanban board** grouped by status, list, priority, or schedule.
 
-![Wide Kanban board grouped by task status showing list tags, due dates, and subtask progress.](docs/screenshots/board.png)
+![Wide Kanban board grouped by task status showing list tags, due dates, and subtask progress.](https://raw.githubusercontent.com/beaufang/daily-workbench/main/docs/screenshots/board.png)
 
 - **Nested subtasks:** Up to three levels deep, each with independent due dates, priorities, and completion states.
 - **Focus timer:** Start a focus session on any task to track time, log progress entries, or complete it from the top bar.
 - **Recurring tasks:** Supports common Tasks recurrence syntax such as `🔁 every week` and `when done`, with undo support.
-- **Long-term goals:** Maintain dedicated goal notes and goal task trees separate from daily note tasks ([details](docs/long-term-goals.md)).
+- **Long-term goals:** Maintain dedicated goal notes and goal task trees separate from daily note tasks ([details](https://github.com/beaufang/daily-workbench/blob/main/docs/long-term-goals.md)).
 
 ### Daily wrap-up and weekly review
 
 Use **Daily Review** to review completed tasks and roll over unfinished work. At the end of the week, run **Weekly Review** to inspect frequently mentioned notes, tags, and per-list completion metrics, synthesize selected records into a draft note, or copy a Markdown weekly report.
 
-<img src="docs/screenshots/weekly.png" width="560" alt="Weekly review modal showing completed task count, record count, top topics, highlight records, and carryover tasks.">
+<img src="https://raw.githubusercontent.com/beaufang/daily-workbench/main/docs/screenshots/weekly.png" width="560" alt="Weekly review modal showing completed task count, record count, top topics, highlight records, and carryover tasks.">
 
 ## What Is Stored in Your Daily Note
 
@@ -114,7 +114,7 @@ Show that tasks stay readable and checkable even with the plugin disabled. [[Rel
 
 ## Development
 
-Requires Node.js (see [package.json](package.json)) and PowerShell 7.3+:
+Requires Node.js (see [package.json](https://github.com/beaufang/daily-workbench/blob/main/package.json)) and PowerShell 7.3+:
 
 ```powershell
 npm ci
@@ -124,9 +124,9 @@ npm run build
 
 `npm run build` compiles `src/main.ts` to `main.js` and bundles `styles/*.css` into `styles.css`.
 
-- [Chinese Documentation](README.zh-CN.md) · [Agent API](AGENT-API.md) · [External Capture Spec](EXTERNAL-CAPTURE.md)
-- [Development Conventions](AGENTS.md) · [Architecture Decisions](docs/adr/) · [QA Guide](qa/README.md)
+- [Chinese Documentation](https://github.com/beaufang/daily-workbench/blob/main/README.zh-CN.md) · [Agent API](https://github.com/beaufang/daily-workbench/blob/main/AGENT-API.md) · [External Capture Spec](https://github.com/beaufang/daily-workbench/blob/main/EXTERNAL-CAPTURE.md)
+- [Development Conventions](https://github.com/beaufang/daily-workbench/blob/main/AGENTS.md) · [Architecture Decisions](https://github.com/beaufang/daily-workbench/tree/main/docs/adr) · [QA Guide](https://github.com/beaufang/daily-workbench/blob/main/qa/README.md)
 
 ## License
 
-[MIT](LICENSE) · Copyright © 2026 beaufang
+[MIT](https://github.com/beaufang/daily-workbench/blob/main/LICENSE) · Copyright © 2026 beaufang

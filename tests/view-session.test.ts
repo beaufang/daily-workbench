@@ -1,7 +1,9 @@
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import { ViewSession } from '../src/view/session';
 
 describe('视图会话态',()=>{
+ beforeEach(()=>vi.stubGlobal('window',globalThis));
+ afterEach(()=>vi.unstubAllGlobals());
  it('clear 清空全部瞬态（视图关闭时调用）',()=>{
   const s=new ViewSession();
   s.pendingFocus='x';s.busy.add('a');s.message='已移动';s.rowError={id:'a',text:'失败'};

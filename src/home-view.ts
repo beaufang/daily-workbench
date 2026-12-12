@@ -266,7 +266,7 @@ export class HomeView extends ItemView {
   }
   const target=event.target as HTMLElement|null;
   if(target?.closest('.wb-detail-editor'))return;
-  const editing=!!target&&(target instanceof HTMLInputElement||target instanceof HTMLTextAreaElement||target.isContentEditable);
+  const editing=!!target&&(target.instanceOf(HTMLInputElement)||target.instanceOf(HTMLTextAreaElement)||target.isContentEditable);
   if(!editing&&!event.isComposing&&event.altKey&&!event.ctrlKey&&!event.metaKey&&(event.key==='['||event.key===']')){
    if(this.tasks.stepGoal(event.key==='['?-1:1)){event.preventDefault();return;}
   }

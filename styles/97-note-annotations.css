@@ -24,17 +24,13 @@ body.wb-follow-obsidian {
 }
 
 .wb-note-ann-mark {
- text-decoration-line:underline;
- text-decoration-style:dotted;
- text-decoration-color:var(--wb-ann-line);
- text-decoration-thickness:1.5px;
- text-underline-offset:3px;
- text-decoration-skip-ink:auto;
+ border-bottom:1.5px dotted var(--wb-ann-line);
+ padding-bottom:1px;
  border-radius:2px;
  transition:background-color .15s ease;
 }
 .wb-note-ann-mark.is-fuzzy {
- text-decoration-style:dashed;
+ border-bottom-style:dashed;
 }
 .wb-note-ann-mark:hover {
  background-color:var(--wb-ann-hover);
@@ -491,5 +487,5 @@ body .wb-ann-popover button.wb-ann-popover-act:focus-visible {
 .wb-modal .wb-highlight-annotate-btn { margin-left:auto; flex:none; }
 
 @media (prefers-reduced-motion:reduce) {
- .wb-note-ann-mark,.wb-note-ann-pulse,.wb-ann-popover,.wb-note-ann-badge,.wb-ann-popover-act,.wb-sidebar-quote-ref { transition:none !important; animation:none !important; }
+ body :is(.wb-note-ann-mark,.wb-note-ann-pulse,.wb-ann-popover,.wb-note-ann-badge,.wb-ann-popover-act,.wb-sidebar-quote-ref) { transition:none; animation:none; }
 }

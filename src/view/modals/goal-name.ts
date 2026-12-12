@@ -4,6 +4,7 @@ import { button, errorText, node } from '../dom';
 export class GoalNameModal extends Modal {
  constructor(app:App,private readonly save:(name:string)=>Promise<void>){super(app);}
  onOpen(){
+  this.modalEl.classList.add('wb-modal-host');
   this.titleEl.textContent='新建目标';
   this.contentEl.classList.add('wb-modal');
   const form=node('form',this.contentEl);

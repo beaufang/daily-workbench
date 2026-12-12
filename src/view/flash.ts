@@ -4,7 +4,7 @@ export const UNDO_FEEDBACK_MS=6500;
 
 export class FlashText {
  text='';tone:FlashTone='info';
- private timer?:ReturnType<typeof setTimeout>;
+ private timer?:number;
  private deadline=0;
  private remaining=0;
  private paused=false;
@@ -33,8 +33,8 @@ export class FlashText {
  dispose(){this.stop();this.paused=false;this.remaining=0;this.deadline=0;this.sink=undefined;}
  private arm(ms:number){
   this.deadline=Date.now()+ms;
-  this.timer=setTimeout(()=>{this.timer=undefined;this.deadline=0;this.remaining=0;this.text='';this.tone='info';this.publish();},ms);
+  this.timer=window.setTimeout(()=>{this.timer=undefined;this.deadline=0;this.remaining=0;this.text='';this.tone='info';this.publish();},ms);
  }
- private stop(){if(this.timer!==undefined){clearTimeout(this.timer);this.timer=undefined;}}
+ private stop(){if(this.timer!==undefined){window.clearTimeout(this.timer);this.timer=undefined;}}
  private publish(){this.sink?.(this.text,this.tone);}
 }

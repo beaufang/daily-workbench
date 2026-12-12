@@ -1,9 +1,9 @@
 import { Menu, Notice, Platform, setIcon } from 'obsidian';
 export const modKey=()=>Platform.isMacOS?'Cmd':'Ctrl';
-export const node=<K extends keyof HTMLElementTagNameMap>(tag:K,parent:HTMLElement,className='',text='')=>{const el=document.createElement(tag);el.className=className;el.textContent=text;parent.append(el);return el;};
+export const node=<K extends keyof HTMLElementTagNameMap>(tag:K,parent:HTMLElement,className='',text='')=>{const el=parent.createEl(tag);el.className=className;el.textContent=text;return el;};
 let accessibleNameId=0;
 export function accessibleName(el:HTMLElement,text:string){
- const label=el.ownerDocument.createElement('span');
+ const label=createSpan();
  label.hidden=true;label.id='wb-accessible-name-'+(++accessibleNameId);label.textContent=text;
  el.before(label);el.setAttribute('aria-labelledby',label.id);
 }

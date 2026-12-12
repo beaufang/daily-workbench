@@ -117,7 +117,7 @@
 .wb-fold-warn { position:absolute; top:-2px; right:-2px; font-size:11px; line-height:1; font-weight:700; color:var(--wb-warn); }
 
 .wb-subtasks { margin:6px 0 0 8px; padding-left:14px; border-left:1.5px solid var(--wb-line); display:flex; flex-direction:column; gap:2px; }
-.wb-subtask { position:relative; display:flex; flex-wrap:wrap; column-gap:8px; align-items:flex-start; padding:5px 6px 5px calc((var(--wb-depth) - 2) * var(--wb-step)); border-radius:6px; font-size:13px; min-height:28px; }
+.wb-subtask { position:relative; display:flex; flex-wrap:wrap; gap:0 8px; align-items:flex-start; padding:5px 6px 5px calc((var(--wb-depth) - 2) * var(--wb-step)); border-radius:6px; font-size:13px; min-height:28px; }
 .wb-subtask:hover,.wb-subtask:focus-within { --wb-row-bg:var(--wb-hover); background:var(--wb-row-bg); }
 .wb-subtask.is-pinned:not(.is-done):not(.is-abandoned) { --wb-row-bg:color-mix(in srgb,var(--wb-wash) 48%,var(--wb-paper)); background:var(--wb-row-bg); }
 .wb-subtask .wb-row-metadata { margin:2px 0 0; }

@@ -1,12 +1,12 @@
 export class DeferredSave {
- private timer?:ReturnType<typeof setTimeout>;
+ private timer?:number;
  private dirty=false;
  private inFlight?:Promise<void>;
  private failure?:{error:unknown};
  constructor(private readonly save:()=>Promise<void>,private readonly delay=400){}
  schedule(){
   this.dirty=true;this.clearTimer();
-  this.timer=setTimeout(()=>{this.timer=undefined;void this.drain().catch(()=>{});},this.delay);
+  this.timer=window.setTimeout(()=>{this.timer=undefined;void this.drain().catch(()=>{});},this.delay);
  }
  async flush(){
   this.clearTimer();
@@ -15,7 +15,7 @@ export class DeferredSave {
   catch(error){if(this.failure?.error===error)this.failure=undefined;throw error;}
  }
  private clearTimer(){
-  clearTimeout(this.timer);this.timer=undefined;
+  window.clearTimeout(this.timer);this.timer=undefined;
  }
  private drain():Promise<void>{
   if(this.inFlight)return this.inFlight;

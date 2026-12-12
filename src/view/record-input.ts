@@ -54,7 +54,7 @@ export class RecordInput extends AbstractInputSuggest<RecordSuggestion> {
  private attachments:string[]=[];
  private renderedChips='';
  constructor(app:App,readonly data:HomeDataService,container:HTMLElement,options:RecordInputOptions){
-  const el=container.ownerDocument.createElement('div');el.className='wb-record-input';el.contentEditable='plaintext-only';el.setAttribute('role','textbox');el.setAttribute('aria-multiline','true');el.setAttribute('aria-autocomplete','list');el.spellcheck=true;container.appendChild(el);
+  const el=container.createDiv();el.className='wb-record-input';el.contentEditable='plaintext-only';el.setAttribute('role','textbox');el.setAttribute('aria-multiline','true');el.setAttribute('aria-autocomplete','list');el.spellcheck=true;
   super(app,el);this.inputEl=el;this.options=options;this.limit=30;el.setAttribute('aria-label',options.label);el.setAttribute('aria-description','输入 [[ 搜索笔记，输入 # 搜索标签，输入 @ 搜索快捷双链');el.dataset.placeholder=options.placeholder||'';el.textContent=options.value;this.resetHistory();
   const listen=(target:EventTarget,name:string,listener:EventListener,capture=false)=>{target.addEventListener(name,listener,capture);this.cleanups.push(()=>target.removeEventListener(name,listener,capture));};
   listen(el,'input',()=>{if(!this.composing&&!this.inserting)this.remember();this.options.onChange(this.value);this.updateEmpty();this.syncAttachments();});
@@ -88,7 +88,7 @@ export class RecordInput extends AbstractInputSuggest<RecordSuggestion> {
    key.preventDefault();key.stopImmediatePropagation();this.dismiss();
    const result=formatText(this.value,position,command.format);this.insert(result.text,0,this.value.length,result.selection);
   },true);
-  this.attachmentBar=el.ownerDocument.createElement('div');this.attachmentBar.className='wb-attachment-bar';this.attachmentBar.setAttribute('role','list');this.attachmentBar.setAttribute('aria-label','待提交附件');container.appendChild(this.attachmentBar);
+  this.attachmentBar=container.createDiv();this.attachmentBar.className='wb-attachment-bar';this.attachmentBar.setAttribute('role','list');this.attachmentBar.setAttribute('aria-label','待提交附件');
   this.updateEmpty();this.syncAttachments();
  }
  get value(){return this.inputEl.textContent||'';}
@@ -130,7 +130,7 @@ export class RecordInput extends AbstractInputSuggest<RecordSuggestion> {
  readyToRender(){return this.composing?new Promise<void>(resolve=>this.compositionWaiters.push(resolve)):Promise.resolve();}
  private finishComposition(){for(const finish of this.compositionWaiters.splice(0))finish();}
  setDisabled(disabled:boolean){if(this.disabled===disabled&&this.inputEl.getAttribute('aria-disabled')===String(disabled))return;this.disabled=disabled;this.inputEl.contentEditable=disabled?'false':'plaintext-only';this.inputEl.setAttribute('aria-disabled',String(disabled));if(disabled)this.dismiss();}
- private updateEmpty(){this.inputEl.classList.toggle('is-empty',!this.value);if(this.value.endsWith('\n')&&this.inputEl.lastChild?.nodeName!=='BR')this.inputEl.appendChild(this.inputEl.ownerDocument.createElement('br'));}
+ private updateEmpty(){this.inputEl.classList.toggle('is-empty',!this.value);if(this.value.endsWith('\n')&&this.inputEl.lastChild?.nodeName!=='BR')this.inputEl.createEl('br');}
  private resetHistory(){this.history=[{text:this.value,selection:{anchor:this.value.length,head:this.value.length}}];this.historyIndex=0;this.lastInputType='';}
  private remember(){
   const previous=this.history[this.historyIndex];const selection=recordSelection(this.inputEl)||{anchor:this.value.length,head:this.value.length};if(previous.text===this.value)return;
@@ -250,13 +250,13 @@ export class RecordInput extends AbstractInputSuggest<RecordSuggestion> {
  override renderSuggestion(value:RecordSuggestion,el:HTMLElement){
   if(value.kind==='quick'&&!value.path&&!value.value){
    el.classList.add('wb-record-suggestion','is-guide');
-   const title=el.ownerDocument.createElement('div');title.textContent=value.label;el.appendChild(title);
-   const hint=el.ownerDocument.createElement('small');hint.textContent='前往「设置 → 记录双链」添加常用笔记';el.appendChild(hint);
+   const title=el.createDiv();title.textContent=value.label;
+   const hint=el.createEl('small');hint.textContent='前往「设置 → 记录双链」添加常用笔记';
    return;
   }
   if(!this.data.allowed(value.path)){el.textContent='来源不可用';return;}
-  el.classList.add('wb-record-suggestion');const title=el.ownerDocument.createElement('div');title.textContent=value.label;el.appendChild(title);
-  if(value.kind!=='tag'){const path=el.ownerDocument.createElement('small');path.textContent=value.path;el.appendChild(path);}
+  el.classList.add('wb-record-suggestion');const title=el.createDiv();title.textContent=value.label;
+  if(value.kind!=='tag'){const path=el.createEl('small');path.textContent=value.path;}
  }
  override selectSuggestion(value:RecordSuggestion,_event:MouseEvent|KeyboardEvent){
   const completion=this.completion;

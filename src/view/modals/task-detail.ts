@@ -219,6 +219,7 @@ export class DetailModal extends Modal {
   this.rebuilding=true;
   el.replaceChildren();
   this.rebuilding=false;
+  if(!this.host)this.modalEl.classList.add('wb-modal-host');
   el.classList.add('wb-modal');el.classList.toggle('wb-detail-editor',!!this.host);
   this.titleEl.textContent='任务详情';this.titleEl.classList.add('wb-modal-title');
   if(this.host){
@@ -238,7 +239,7 @@ export class DetailModal extends Modal {
   if(this.row.state==='done')icon(check,'check');else if(this.row.state==='paused')icon(check,'pause');else if(this.row.state==='abandoned')icon(check,'x');
   const name=node('textarea',titleRow,'wb-insp-title wb-detail-title');name.rows=1;name.setAttribute('aria-label','名称');name.value=this.draftTitle;name.dataset.wbFocus='detail-name';name.disabled=this.locked;
   attachLinkSuggest(this.plugin,name);
-  const grow=()=>{name.classList.add('wb-auto-grow','wb-auto-measure');const h=Math.min((name.scrollHeight||0)+2,160);name.classList.remove('wb-auto-measure');name.classList.toggle('is-overflow',(name.scrollHeight||0)+2>160);name.setCssProps({height:h+'px'});};
+  const grow=()=>{name.classList.add('wb-auto-grow','wb-auto-measure');const h=Math.min((name.scrollHeight||0)+2,160);name.classList.remove('wb-auto-measure');name.classList.toggle('is-overflow',(name.scrollHeight||0)+2>160);name.setCssProps({'--wb-auto-h':h+'px'});};
   name.addEventListener('input',()=>{this.draftTitle=name.value;grow();});
   name.addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.ctrlKey&&!event.metaKey&&!event.isComposing){event.preventDefault();name.blur();}});
   name.addEventListener('paste',event=>{const text=event.clipboardData?.getData('text/plain');if(!text||!/\r?\n/.test(text))return;event.preventDefault();name.setRangeText(text.replace(/\s*[\r\n]+\s*/g,' '),name.selectionStart??name.value.length,name.selectionEnd??name.selectionStart??name.value.length,'end');name.dispatchEvent(new Event('input',{bubbles:true}));});

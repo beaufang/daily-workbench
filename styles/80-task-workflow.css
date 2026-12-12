@@ -182,7 +182,7 @@ body .wb-slot-overflow-popup button.wb-text-button:hover { background:var(--wb-h
 .wb-kcol-add-input { width:100%; box-sizing:border-box; height:32px; padding:0 10px; border:1px solid var(--wb-accent); border-radius:8px; background:var(--wb-card); color:var(--wb-ink); font-family:inherit; font-size:12px; }
 .wb-kcol-add-input:focus { outline:none; box-shadow:0 0 0 2px color-mix(in srgb,var(--wb-accent) 18%,transparent); }
 
-.wb-col-tasks:has(.wb-has-detail) { padding-top:0; padding-bottom:0; }
+.wb-col-tasks.is-has-detail { padding-top:0; padding-bottom:0; }
 .wb-task-layout.wb-has-detail .wb-task-main { padding-top:18px; padding-right:22px; padding-bottom:32px; }
 .wb-task-detail { position:sticky; top:0; align-self:start; height:var(--wb-detail-height,620px); max-height:100%; min-height:240px; min-width:0; background:var(--wb-card); border-left:1px solid var(--wb-line); z-index:8; overflow:hidden; box-shadow:-6px 0 24px rgba(36,42,34,.06); }
 .theme-dark .wb-task-detail { box-shadow:-8px 0 28px rgba(0,0,0,.32); }
@@ -294,8 +294,8 @@ body .wb-slot-overflow-popup button.wb-text-button:hover { background:var(--wb-h
 }
 
 @container pane (max-width:660px) {
- .wb-task-head:has(.wb-task-search-box.is-open) { overflow-x:auto; scrollbar-width:thin; }
- .wb-task-tools:has(.wb-task-search-box.is-open) { flex:none; }
+ .wb-task-head.has-search-open { overflow-x:auto; scrollbar-width:thin; }
+ .wb-task-tools.has-search-open { flex:none; }
  .home-workbench .wb-task-tab { padding-inline:6px; }
 }
 @container pane (max-width:425px) {

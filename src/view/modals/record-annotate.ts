@@ -35,7 +35,7 @@ export class RecordAnnotateModal extends Modal {
  private dismissGate(){this.gate?.remove();this.gate=undefined;}
  private keepEditing(){this.dismissGate();this.input?.inputEl.focus();}
  onOpen(){
-  this.modalEl.classList.add('wb-annotate-modal');
+  this.modalEl.classList.add('wb-modal-host','wb-annotate-modal');
   this.titleEl.classList.add('wb-modal-title');this.titleEl.textContent='批注记录';this.contentEl.classList.add('wb-modal','wb-annotate-modal');
   node('p',this.contentEl,'wb-hint wb-annotate-source','来源：'+this.row.date+(this.row.time?' '+this.row.time:'')+' · '+recordExcerpt(this.row.text));
   const field=node('div',this.contentEl,'wb-field','批注内容');

@@ -33,22 +33,20 @@ class AnnotationBadgeWidget extends WidgetType {
   return this.count===other.count&&this.ids.length===other.ids.length&&this.ids.every((id,i)=>id===other.ids[i]);
  }
  toDOM():HTMLElement {
-  const btn=document.createElement('button');
+  const btn=createEl('button');
   btn.type='button';
   btn.className='wb-note-ann-badge';
   btn.dataset.wbAnnIds=this.ids.join('\n');
   btn.tabIndex=-1;
   btn.setAttribute('aria-label',this.count>1?'查看 '+this.count+' 条工作台批注':'查看工作台批注');
-  const glyph=document.createElement('span');
+  const glyph=btn.createSpan();
   glyph.className='wb-note-ann-badge-icon';
   glyph.setAttribute('aria-hidden','true');
   setIcon(glyph,'message-square');
-  btn.append(glyph);
   if(this.count>1){
-   const num=document.createElement('span');
+   const num=btn.createSpan();
    num.className='wb-note-ann-badge-count';
    num.textContent=String(this.count);
-   btn.append(num);
   }
   return btn;
  }
@@ -187,7 +185,7 @@ class NoteAnnotationPopover {
   const list=this.manager.forNote(notePath);
   const matched=ids.map(id=>list.find(item=>noteRecordId(item.row)===id)).filter((x):x is NoteAnnotation=>!!x);
   if(!matched.length)return;
-  if(!this.card)this.build(anchor.ownerDocument);
+  if(!this.card)this.build();
   const card=this.card!;
   card.classList.toggle('is-record-privacy',this.plugin.recordPrivacy);
   this.resetRender();
@@ -262,8 +260,8 @@ class NoteAnnotationPopover {
   card.style.top=Math.round(top)+'px';
   card.classList.add('is-open');
  }
- private build(doc:Document){
-  const card=doc.createElement('div');
+ private build(){
+  const card=createDiv();
   card.className='wb-hover-card wb-ann-popover';
   card.setAttribute('role','dialog');
   card.setAttribute('aria-label','工作台批注预览');
@@ -574,7 +572,7 @@ export class NoteAnnotationManager {
      countEl.textContent=String(ids.length);
      nextEl.setAttribute('aria-label','查看 '+ids.length+' 条工作台批注');
     }else{
-     const badge=this.createReadingBadge(path,id,el.ownerDocument);
+     const badge=this.createReadingBadge(path,id);
      lastSpan.after(badge);
     }
    }
@@ -591,18 +589,17 @@ export class NoteAnnotationManager {
   return queries;
  }
 
- private createReadingBadge(path:string,id:string,doc:Document):HTMLButtonElement {
-  const badge=doc.createElement('button');
+ private createReadingBadge(path:string,id:string):HTMLButtonElement {
+  const badge=createEl('button');
   badge.type='button';
   badge.className='wb-note-ann-badge';
   badge.dataset.wbAnnIds=id;
   badge.tabIndex=-1;
   badge.setAttribute('aria-label','查看工作台批注');
-  const glyph=doc.createElement('span');
+  const glyph=badge.createSpan();
   glyph.className='wb-note-ann-badge-icon';
   glyph.setAttribute('aria-hidden','true');
   setIcon(glyph,'message-square');
-  badge.append(glyph);
   setTooltip(badge,'查看工作台批注');
   badge.addEventListener('mouseenter',()=>{
    const ids=(badge.dataset.wbAnnIds||'').split('\n').filter(Boolean);
@@ -675,7 +672,7 @@ export class NoteAnnotationManager {
    const target=rawFrom>0?seg.node.splitText(rawFrom):seg.node;
    const len=rawTo-rawFrom;
    if(len<target.data.length)target.splitText(len);
-   const wrap=target.ownerDocument.createElement('span');
+   const wrap=createSpan();
    wrap.className='wb-note-ann-mark';
    wrap.dataset.wbAnnId=id;
    wrap.addEventListener('mouseenter',()=>this.popover.scheduleShow(wrap,path,[id]));

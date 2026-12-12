@@ -114,7 +114,7 @@ export class RecordComposeModal extends Modal {
   this.metricsEl?.remove();
   const right=capture.querySelector<HTMLElement>('.wb-capture-right');
   if(!right)return;
-  const el=this.metricsEl=capture.ownerDocument.createElement('span');
+  const el=this.metricsEl=createSpan();
   el.className='wb-longform-metrics';
   el.setAttribute('aria-live','off');
   right.prepend(el);
@@ -129,7 +129,7 @@ export class RecordComposeModal extends Modal {
    this.focusSelection=this.input.selection;
    field.hidden=true;
    if(!this.previewWrap){
-    this.previewWrap=this.capture.ownerDocument.createElement('div');
+    this.previewWrap=createDiv();
     this.previewWrap.className='wb-longform-preview';
     field.after(this.previewWrap);
    }
@@ -164,7 +164,7 @@ export class RecordComposeModal extends Modal {
   const selection=this.focusSelection??this.input.selection??{anchor:this.input.value.length,head:this.input.value.length};
   this.focusSelection=undefined;
   this.anchor?.remove();
-  this.anchor=capture.ownerDocument.createElement('span');
+  this.anchor=createSpan();
   this.anchor.hidden=true;
   capture.before(this.anchor);
   if(this.capture!==capture)this.capture.remove();

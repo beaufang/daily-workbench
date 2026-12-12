@@ -51,10 +51,10 @@ export class RecordRefCard{
   card.classList.add('is-open');
  }
  private build(){
-  const card=document.createElement('div');card.className='wb-hover-card';card.setAttribute('aria-hidden','true');
+  const card=createDiv();card.className='wb-hover-card';card.setAttribute('aria-hidden','true');
   card.addEventListener('mouseenter',()=>this.cancelHide());
   card.addEventListener('mouseleave',()=>{if(!this.resizing)this.scheduleHide();});
-  const handle=document.createElement('div');handle.className='wb-hover-card-resize';handle.setAttribute('aria-hidden','true');
+  const handle=createDiv();handle.className='wb-hover-card-resize';handle.setAttribute('aria-hidden','true');
   handle.addEventListener('pointerdown',event=>this.startResize(event));
   this.resizeHandle=handle;
   this.card=card;
