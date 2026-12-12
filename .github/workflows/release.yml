@@ -85,6 +85,9 @@ jobs:
           $manifest = Get-Content -Raw -LiteralPath manifest.json | ConvertFrom-Json
           $manifest.version = $env:RELEASE_VERSION
           $manifest | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath manifest.json -Encoding utf8
+          $versions = Get-Content -Raw -LiteralPath versions.json | ConvertFrom-Json -AsHashtable
+          $versions[$manifest.version] = $manifest.minAppVersion
+          $versions | ConvertTo-Json | Set-Content -LiteralPath versions.json -Encoding utf8
 
       - name: Run checks and build
         if: steps.version.outputs.tag != ''
