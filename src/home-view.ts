@@ -387,7 +387,7 @@ export class HomeView extends ItemView {
  }
  private checkDay(){if(this.dayKey===undefined)return;const today=calendarDate(localCalendar(this.plugin.workbench.capture.environment.now()));if(today!==this.dayKey)void this.render();}
  affects(path:string):boolean{
-  return this.plugin.workbench.isDaily(path)||(this.tasks.goalsOpen&&this.plugin.goals.owns(path));
+  return this.plugin.workbench.isDaily(path)||this.plugin.goals.owns(path);
  }
  openLongTermGoals(){this.ensureTasksVisible();this.tasks.openGoals();void this.render(['shell','top','tasks']);}
  renameGoal(from:string,to:string){this.tasks.renameGoal(from,to);}

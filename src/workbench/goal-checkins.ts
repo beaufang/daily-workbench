@@ -7,14 +7,16 @@ import type { RecordEntry } from '../record-service';
 import { hasControlChars, SourceError } from '../source';
 import { weekStartOf } from './query';
 
-export interface GoalCheckinInput {date:string;time?:string;note?:string}
+export interface GoalMetric {name:string;unit:string}
+export interface GoalValue extends GoalMetric {value:number}
+export interface GoalCheckinInput {date:string;time?:string;note?:string;metric?:GoalValue}
+export interface GoalCheckinPatch {note?:string;metric?:GoalValue|null}
 export interface GoalCheckinEntry extends GoalCheckinInput {
  path:string;
  line:number;
  fingerprint:string;
  version:string;
  note:string;
- metric?:{name:string;value:number;unit:string};
  metricRaw?:string;
  metricInvalid?:true;
 }
@@ -45,7 +47,7 @@ function parseLine(row:MarkdownLine,path:string,version:string):GoalCheckinEntry
   entry.note=note.slice(field[0].length).trim();
   const amount=field[2].trim().match(/^([+-]?(?:\d+(?:\.\d+)?|\.\d+))\s*([^\d.,+\-\s].*)?$/);
   const name=field[1].trim();
-  if(amount&&name&&Number.isFinite(Number(amount[1])))entry.metric={name,value:Number(amount[1]),unit:amount[2]??''};
+  if(amount&&name&&positiveValue(Number(amount[1])))entry.metric={name,value:Number(amount[1]),unit:amount[2]??''};
   else entry.metricInvalid=true;
  }
  return entry;
@@ -77,30 +79,59 @@ function shortNote(value:string){
  return value.trim();
 }
 
+function positiveValue(value:number){
+ return Number.isFinite(value)&&value>0;
+}
+
+export function validMetric({name,unit}:GoalMetric){
+ return [name,unit].every(part=>!!part&&part===part.trim()&&!hasControlChars(part)&&!/[[\]:：\u2028\u2029]/.test(part))&&!/^[\d.,+-]/.test(unit);
+}
+
+export function parseGoalValue(raw:string){
+ const value=Number(raw);
+ return /^(?:\d+(?:\.\d+)?|\.\d+)$/.test(raw.trim())&&positiveValue(value)?value:undefined;
+}
+
+function metricField(metric:GoalValue){
+ if(!validMetric(metric)||!positiveValue(metric.value))throw new SourceError('conflict');
+ const [mantissa,exp]=String(metric.value).split('e');
+ let amount=mantissa;
+ if(exp){
+  const digits=mantissa.replace('.','');
+  const point=Number(exp)+1;
+  amount=point<1?'0.'+'0'.repeat(-point)+digits:digits.padEnd(point,'0');
+ }
+ return '['+metric.name+':: '+amount+' '+metric.unit+']';
+}
+
 export function insertCheckin(text:string,path:string,input:GoalCheckinInput,heading:string){
  if(!calendarDay(input.date)||(input.time!==undefined&&!clock.test(input.time)))throw new SourceError('conflict');
- const line=['-',input.date,input.time,shortNote(input.note??'')].filter(Boolean).join(' ');
+ const note=shortNote(input.note??'');
+ const field=input.metric?metricField(input.metric):undefined;
+ const line=['-',input.date,input.time,field,note].filter(Boolean).join(' ');
  const {headings}=scan(text,path);
  if(headings.length>1)throw new SourceError('conflict');
  const anchor=headings[0];
  const nl=text.includes('\r\n')?'\r\n':'\n';
  const next=anchor?text.slice(0,anchor.end)+(text[anchor.end-1]==='\n'?'':nl)+line+nl+text.slice(anchor.end):appendSection(text,heading,line,2);
  const entry=parseGoalCheckins(next,path)[0];
- if(!entry||entry.fingerprint!==line)throw new SourceError('conflict');
+ if(!entry||entry.fingerprint!==line||entry.note!==note||entry.metricRaw!==field)throw new SourceError('conflict');
  return {text:next,entry};
 }
 
-export function changeCheckin(text:string,path:string,original:GoalCheckinEntry,patch?:{note:string}){
+export function changeCheckin(text:string,path:string,original:GoalCheckinEntry,patch?:GoalCheckinPatch){
  if(original.path!==path||original.version!==text)throw new SourceError('conflict');
  const entry=parseGoalCheckins(text,path).find(item=>item.line===original.line&&item.fingerprint===original.fingerprint);
  if(!entry)throw new SourceError('conflict');
  const row=markdownLines(text)[entry.line];
  if(!patch)return {text:text.slice(0,row.start)+text.slice(row.end)};
- const prefix=row.text.trimEnd().slice(0,row.text.trimEnd().length-entry.note.length).trimEnd();
- const note=shortNote(patch.note);
- const next=text.slice(0,row.start)+prefix+(note?' '+note:'')+text.slice(row.start+row.text.length);
+ const field=patch.metric===undefined?entry.metricRaw:patch.metric===null?undefined:metricField(patch.metric);
+ const note=shortNote(patch.note??entry.note);
+ const prefix=row.text.match(/^-[ \t]+\d{4}-\d{2}-\d{2}(?:[ \t]+\d{1,2}:\d{2}(?=\s|$))?/)![0];
+ const line=[prefix,field,note].filter(Boolean).join(' ');
+ const next=text.slice(0,row.start)+line+text.slice(row.start+row.text.length);
  const updated=parseGoalCheckins(next,path).find(item=>item.line===entry.line);
- if(!updated||updated.note!==note)throw new SourceError('conflict');
+ if(!updated||updated.note!==note||updated.metricRaw!==field)throw new SourceError('conflict');
  return {text:next,entry:updated};
 }
 
@@ -142,4 +173,94 @@ export function goalActivity(path:string,checkins:readonly GoalCheckinEntry[],re
   }
  }
  return rows.sort((a,b)=>b.entry.date.localeCompare(a.entry.date)||(b.entry.time??'').localeCompare(a.entry.time??''));
+}
+
+export type GoalRange='week'|'month'|'last90'|'all';
+interface MetricGroup extends GoalMetric {sum:number;filledCount:number}
+interface GoalBucket {key:string;label:string;count:number;primaryValue?:number;missingCount:number;level:number}
+type MetricEntry=Pick<GoalCheckinEntry,'date'|'metric'|'metricInvalid'>;
+
+function metricKey(metric:GoalMetric){
+ return JSON.stringify([metric.name,metric.unit]);
+}
+
+function goalBuckets(range:GoalRange,today:string,entries:readonly MetricEntry[]){
+ const month=today.slice(0,7);
+ const buckets=new Map<string,GoalBucket>();
+ const add=(key:string,label:string)=>buckets.set(key,{key,label,count:0,missingCount:0,primaryValue:undefined,level:0});
+ if(range==='all'){
+  const first=entries.reduce((date,entry)=>entry.date<date?entry.date:date,today);
+  const cursor=new Date(first.slice(0,7)+'-01');
+  for(let key=first.slice(0,7);key<=month;key=cursor.toISOString().slice(0,7)){
+   add(key,key);
+   if(key===month)break;
+   cursor.setUTCMonth(cursor.getUTCMonth()+1);
+  }
+ }else{
+  const start=range==='week'?Date.parse(weekStartOf(today)):range==='month'?Date.parse(month+'-01'):Date.parse(today)-89*dayMs;
+  for(let i=0;i<(range==='week'?7:range==='month'?31:90);i++){
+   const key=new Date(start+i*dayMs).toISOString().slice(0,10);
+   if(range==='month'&&!key.startsWith(month))break;
+   add(key,range==='month'?key.slice(8):key.slice(5));
+  }
+ }
+ return buckets;
+}
+
+export function goalMetricStats(entries:readonly MetricEntry[],range:GoalRange,today:string,activeMetric?:GoalMetric){
+ const buckets=goalBuckets(range,today,entries);
+ const groups=new Map<string,MetricGroup>();
+ const dates=new Set<string>();
+ const values=new Map<GoalBucket,Map<string,MetricGroup>>();
+ let count=0,invalidCount=0;
+ for(const {date,metric,metricInvalid} of entries){
+  const bucket=buckets.get(range==='all'?date.slice(0,7):date);
+  if(!bucket||date>today)continue;
+  dates.add(date);
+  count++;bucket.count++;bucket.missingCount++;bucket.level=Math.min(4,bucket.count);
+  if(metricInvalid||metric&&!positiveValue(metric.value)){invalidCount++;continue;}
+  if(!metric)continue;
+  const key=metricKey(metric);
+  const sums=values.get(bucket)??new Map<string,MetricGroup>();
+  for(const totals of [groups,sums]){
+   const group=totals.get(key)??{name:metric.name,unit:metric.unit,sum:0,filledCount:0};
+   group.filledCount++;group.sum+=metric.value;
+   totals.set(key,group);
+  }
+  values.set(bucket,sums);
+ }
+ const key=activeMetric?metricKey(activeMetric):groups.size===1?groups.keys().next().value:undefined;
+ const primary=key?groups.get(key):undefined;
+ if(key){
+  groups.delete(key);
+  for(const [bucket,sums] of values){
+   const group=sums.get(key);
+   bucket.primaryValue=group?.sum;
+   bucket.missingCount-=group?.filledCount??0;
+  }
+ }
+ const filledCount=primary?.filledCount??0;
+ const metric=activeMetric??(primary?{name:primary.name,unit:primary.unit}:undefined);
+ return {days:dates.size,count,invalidCount,metric,sum:primary?.sum,filledCount,missingCount:count-filledCount,
+  otherGroups:[...groups.values()],buckets:[...buckets.values()]};
+}
+
+export function goalRelatedNotes(progressRecords:readonly RecordEntry[],goalPath:string,data:Pick<HomeDataService,'allowed'|'resolveLink'>){
+ const notes=new Map<string,{path:string;title:string;count:number;records:RecordEntry[]}>();
+ const seen=new Set<string>();
+ if(!data.allowed(goalPath))return [];
+ for(const record of progressRecords){
+  const id=record.path+'#'+record.line;
+  if(!data.allowed(record.path)||seen.has(id))continue;
+  seen.add(id);
+  const paths=new Set(wikiLinks(record.text).map(link=>data.resolveLink(link.target,record.path)?.path));
+  for(const path of paths){
+   if(!path||path===goalPath||path===record.path||!path.endsWith('.md')||!data.allowed(path))continue;
+   const note=notes.get(path)??{path,title:path.split('/').at(-1)!.slice(0,-3),count:0,records:[]};
+   note.records.push(record);note.count++;
+   notes.set(path,note);
+  }
+ }
+ for(const note of notes.values())note.records.sort((a,b)=>b.date.localeCompare(a.date)||b.time.localeCompare(a.time));
+ return [...notes.values()].sort((a,b)=>b.count-a.count||b.records[0].date.localeCompare(a.records[0].date)||b.records[0].time.localeCompare(a.records[0].time));
 }

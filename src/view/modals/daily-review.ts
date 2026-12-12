@@ -4,8 +4,8 @@ import type HomePlugin from '../../main';
 import { recordExcerpt, type RecordEntry } from '../../record-service';
 import type { Priority } from '../../task-view-settings';
 import { applyTaskBatch } from '../../workbench/batch';
-import type { LongTermGoal } from '../../workbench/long-term-goals';
-import { checkinCount } from '../goal-panel';
+import { weeklyGoals, type LongTermGoal } from '../../workbench/long-term-goals';
+import { checkinCount, weeklyGoalLines, weeklyGoalMarkdown } from '../goal-summary';
 import { dueDisplay } from '../../workbench/metadata';
 import { subtreeProgress, unresolvedDescendants, type WorkbenchRecord } from '../../workbench/parse';
 import { dailyTaskSummary } from '../../workbench/query';
@@ -41,6 +41,7 @@ export class DailyReviewModal extends Modal {
  private message='';
  private messageTone:'ok'|'error'='ok';
  private mode:'daily'|'weekly';
+ private contributions:ReturnType<typeof weeklyGoals>=[];
  private checkedGoals:{goal:LongTermGoal;count:number}[]=[];
  private readonly promoted=new Set<string>();
  private readonly distilled=new Set<string>();
@@ -104,6 +105,7 @@ export class DailyReviewModal extends Modal {
    const today=calendarDate(localCalendar(now));
    const tomorrow=calendarDate(calendarShiftParts(now,1));
    const todayRecords=records.items.filter(record=>record.date===today&&this.plugin.data.allowed(record.path));
+   this.contributions=weeklyGoals(goals,today);
    this.checkedGoals=goals.map(goal=>({goal,count:goal.checkins.filter(entry=>entry.date===today).length})).filter(item=>item.count&&item.goal.status!=='invalid');
    const summary=dailyTaskSummary(tasks.items,today);
    const weekly=buildWeeklySummary(tasks.items,records.items,today,this.plugin.settings.staleDays,this.plugin.data);
@@ -310,12 +312,15 @@ export class DailyReviewModal extends Modal {
   (controls.find(control=>control.dataset.wbFocus===focusKey)??(focusKey?copy:undefined))?.focus({preventScroll:true});
  }
  private drawWeekly(el:HTMLElement,weekly:WeeklySummary,focusKey?:string){
+  const contributions=weeklyGoalLines(this.plugin,this.contributions.filter(({goal})=>this.plugin.goals.owns(goal.path)));
+  const heading=this.plugin.t('goalWeekReview');
   const pulse=node('section',el,'wb-review-section wb-review-panel');
   const pulseHead=node('div',pulse,'wb-review-sec-head');
   const title=node('div',pulseHead,'wb-review-sec-title');
   node('h3',title,'','本周脉搏（'+weekly.from+' ~ '+weekly.to+'）');
   const copy=button(pulseHead,'',async()=>{
-   const ok=await copyText(formatWeeklyMarkdown(weekly,row=>this.taskTitle(row)));
+   const visible=contributions.filter(({goal})=>this.plugin.goals.owns(goal.path));
+   const ok=await copyText(formatWeeklyMarkdown(weekly,row=>this.taskTitle(row))+weeklyGoalMarkdown(this.plugin,visible));
    this.setStatus(ok?'已复制本周复盘 Markdown':'复制失败',ok?'ok':'error');
   },'wb-review-pill');
   icon(copy,'copy');node('span',copy,'','复制周报');
@@ -339,6 +344,16 @@ export class DailyReviewModal extends Modal {
    for(const [tag,count] of weekly.topTags)node('span',topics,'wb-chip',tag+' · '+count);
   }
 
+  if(contributions.length){
+   const section=node('section',el,'wb-review-section wb-review-panel wb-goal-weekly');
+   node('h3',section,'',heading);
+   for(const {goal,summary} of contributions){
+    const row=node('div',section,'wb-goal-review');
+    const link=button(row,goal.title,()=>{this.close();this.host.openGoal(goal);},'wb-review-pill');
+    link.dataset.wbFocus='weekly-goal-'+encodeURIComponent(goal.path);
+    node('span',row,'',summary);
+   }
+  }
   const distillSec=node('section',el,'wb-review-section wb-review-panel');
   const distillHead=node('div',distillSec,'wb-review-sec-head');
   const dTitle=node('div',distillHead,'wb-review-sec-title');

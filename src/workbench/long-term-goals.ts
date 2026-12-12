@@ -4,9 +4,11 @@ import type { HomeDataService } from '../data-service';
 import { hasControlChars, normalizePath, SourceError } from '../source';
 import { GOAL_TASK_SECTION, scanWorkbench } from './parse';
 import type { GoalTaskFile } from './service';
+import { weekStartOf } from './query';
 import { walk } from './tree';
-import { changeCheckin, insertCheckin, parseGoalCheckins, type GoalCheckinEntry, type GoalCheckinInput } from './goal-checkins';
+import { changeCheckin, insertCheckin, parseGoalCheckins, goalMetricStats, validMetric, type GoalMetric, type GoalCheckinPatch, type GoalCheckinEntry, type GoalCheckinInput } from './goal-checkins';
 
+export const PIN_LIMIT=3;
 const GOAL_TYPE='long-term-goal';
 export const DEFAULT_GOAL_FOLDER='Notes/长期目标';
 export type GoalStatus='active'|'completed'|'abandoned';
@@ -21,6 +23,10 @@ export interface LongTermGoal {
  done:number;
  total:number;
  version:string;
+ pinned:boolean;
+ metric?:GoalMetric;
+ completedDates:string[];
+ taskDates:string[];
  checkinEnabled:boolean;
  checkins:GoalCheckinEntry[];
 }
@@ -39,7 +45,16 @@ function goalTitle(input:string){
   throw Error('请输入有效的目标名称（最多 120 字）');
  return title;
 }
+export function weeklyGoals(goals:readonly LongTermGoal[],today:string){
+ const from=weekStartOf(today);
+ return goals.filter(goal=>goal.status==='active').map(goal=>({
+  goal,stats:goalMetricStats(goal.checkins,'week',today,goal.metric),
+  completed:goal.completedDates.filter(date=>date>=from&&date<=today).length
+ })).filter(row=>row.stats.count||row.completed);
+}
+
 export class LongTermGoals {
+ private pinQueue=Promise.resolve();
  constructor(private readonly data:HomeDataService,private readonly yaml:YamlCodec,private readonly isDaily:(path:string)=>boolean,private readonly checkinHeading=()=>'打卡'){}
  get folder(){return this.data.settings.longTermGoalsFolder||DEFAULT_GOAL_FOLDER;}
  owns(path:string){
@@ -70,22 +85,31 @@ export class LongTermGoals {
  private serialize(properties:Record<string,unknown>,newline='\n'){
   return '---'+newline+this.yaml.stringify(properties).trimEnd().replace(/\r?\n/g,newline)+newline+'---'+newline;
  }
- async list():Promise<LongTermGoal[]>{
+ async list(pinnedOnly=false){
+  await this.pinQueue;
+  return this.readGoals(pinnedOnly,false);
+ }
+ private async readGoals(pinnedOnly:boolean,strict:boolean):Promise<LongTermGoal[]>{
   const folder=this.folder;
   if(!this.data.allowed(folder))return [];
   const files=await this.data.list(folder);
   const goals:LongTermGoal[]=[];
   for(const file of files){
    if(!this.owns(file.path))continue;
-   const text=await this.data.read(file.path).catch(()=>undefined);
+   const text=await this.data.read(file.path).catch(error=>{if(strict)throw error;return undefined;});
    if(text===undefined||!this.owns(file.path))continue;
    const header=this.header(text);
-   if(!header)continue;
+   if(!header||pinnedOnly&&(header.properties.pinned!==true||header.properties.status!=='active'))continue;
    const nodes=scanWorkbench(text,file.path,GOAL_TASK_SECTION).items.flatMap(row=>[...walk(row)]).filter(row=>row.depth<=3);
    const pending=nodes.filter(row=>row.state==='pending'||row.state==='doing'||row.state==='paused').length;
    const doing=nodes.filter(row=>row.state==='doing').length;
    const done=nodes.filter(row=>row.state==='done').length;
+   const {metric:name,unit,pinned}=header.properties;
+   const metric=typeof name==='string'&&typeof unit==='string'?{name,unit}:undefined;
+   const completedDates=nodes.filter(row=>row.state==='done'&&row.completed).map(row=>row.completed);
+   const taskDates=nodes.flatMap(row=>[row.cancelled,row.paused,row.recordedAt?calendarDate(localCalendar(new Date(row.recordedAt))):goalDate(row.text.match(/➕\uFE0F?\s*(\d{4}-\d{2}-\d{2})/u)?.[1])]).filter((date):date is string=>!!date);
    goals.push({
+    pinned:pinned===true&&header.properties.status==='active',metric:metric&&validMetric(metric)?metric:undefined,completedDates,taskDates,
     path:file.path,title:file.path.split('/').at(-1)!.replace(/\.md$/i,''),
     status:goalStatus(header.properties.status),
     created:goalDate(header.properties.created),
@@ -130,6 +154,57 @@ export class LongTermGoals {
    return apply(text,header);
   });
  }
+ private enqueuePin(apply:()=>Promise<void>){
+  const next=this.pinQueue.then(apply);
+  this.pinQueue=next.catch(()=>undefined);
+  return next;
+ }
+ private async writePin(goal:LongTermGoal,pinned:boolean){
+  let version='';
+  await this.changeActive(goal,goal.version,(text,header)=>{
+   if(pinned)header.properties.pinned=true;
+   else delete header.properties.pinned;
+   version=header.bom+this.serialize(header.properties,header.newline)+text.slice(header.end);
+   return version;
+  });
+  return version;
+ }
+ setPinned(goal:LongTermGoal,pinned:boolean){
+  return this.enqueuePin(async()=>{
+   if(pinned){
+    const current=await this.readGoals(false,true);
+    if(current.filter(item=>item.pinned&&item.path!==goal.path).length>=PIN_LIMIT)throw new SourceError('conflict');
+   }
+   await this.writePin(goal,pinned);
+  });
+ }
+ replacePinned(removeGoal:LongTermGoal,addGoal:LongTermGoal){
+  return this.enqueuePin(async()=>{
+   const goals=await this.readGoals(false,true);
+   const pinned=goals.filter(item=>item.pinned);
+   if(pinned.length>PIN_LIMIT||!pinned.some(item=>item.path===removeGoal.path&&item.version===removeGoal.version)
+    ||!goals.some(item=>item.path===addGoal.path&&item.status==='active'&&!item.pinned&&item.version===addGoal.version))throw new SourceError('conflict');
+   const version=await this.writePin(removeGoal,false);
+   try{await this.writePin(addGoal,true);}
+   catch(error){
+    await this.changeActive(removeGoal,version,()=>removeGoal.version);
+    throw error;
+   }
+  });
+ }
+ async setMetric(goal:LongTermGoal,metric:GoalMetric|null){
+  if(metric&&!validMetric(metric))throw new SourceError('conflict');
+  await this.changeActive(goal,goal.version,(text,header)=>{
+   if(metric){
+    header.properties.metric=metric.name;
+    header.properties.unit=metric.unit;
+   }else{
+    delete header.properties.metric;
+    delete header.properties.unit;
+   }
+   return header.bom+this.serialize(header.properties,header.newline)+text.slice(header.end);
+  });
+ }
  async setCheckinEnabled(goal:LongTermGoal,enabled:boolean){
   await this.changeActive(goal,goal.version,(text,header)=>{
    const properties={...header.properties};
@@ -148,7 +223,7 @@ export class LongTermGoals {
   });
   return saved!;
  }
- async updateCheckin(goal:LongTermGoal,entry:GoalCheckinEntry,patch:{note:string}){
+ async updateCheckin(goal:LongTermGoal,entry:GoalCheckinEntry,patch:GoalCheckinPatch){
   let saved:GoalCheckinEntry|undefined;
   await this.changeActive(goal,entry.version,text=>{
    const result=changeCheckin(text,goal.path,entry,patch);
@@ -164,6 +239,7 @@ export class LongTermGoals {
   await this.change(goal.path,(text,header)=>{
    if(goalStatus(header.properties.status)!==goal.status)throw new SourceError('stale');
    const properties:Record<string,unknown>={...header.properties,status};
+   delete properties.pinned;
    if(status==='active')delete properties.closed_on;
    else properties.closed_on=calendarDate(localCalendar(new Date()));
    return header.bom+this.serialize(properties,header.newline)+text.slice(header.end);

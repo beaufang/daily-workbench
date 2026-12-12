@@ -1,10 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
+import { msg, type MessageKey } from '../src/i18n';
+import { weeklyGoalLines, weeklyGoalMarkdown } from '../src/view/goal-summary';
 import { HomeDataService } from '../src/data-service';
 import { scanRecords } from '../src/record-service';
 import { defaultSettings } from '../src/settings';
 import type { SafeStore } from '../src/source';
-import { currentCheckin, goalActivity, parseGoalCheckins, summarizeCheckins } from '../src/workbench/goal-checkins';
-import { DEFAULT_GOAL_FOLDER, LongTermGoals } from '../src/workbench/long-term-goals';
+import { currentCheckin, goalActivity, goalMetricStats, goalRelatedNotes, parseGoalCheckins, summarizeCheckins } from '../src/workbench/goal-checkins';
+import { DEFAULT_GOAL_FOLDER, LongTermGoals, weeklyGoals } from '../src/workbench/long-term-goals';
 
 const path=DEFAULT_GOAL_FOLDER+'/阅读.md';
 const today='2026-12-07';
@@ -146,5 +148,97 @@ describe('目标统计与动态',()=>{
   expect(goalActivity(path,entries,sources,data,'checkin')).toHaveLength(2);
   expect(goalActivity(path,entries,sources,data,'progress')).toHaveLength(2);
   expect(goalActivity(path,entries,sources,{...data,allowed:()=>false})).toEqual([]);
+ });
+});
+
+describe('常用目标、数值与周报',()=>{
+ const metric={name:'时长',unit:'分钟'};
+ const amount={...metric,value:2.5};
+ it('并发置顶最多三个，替换失败恢复原文，归档重开不占旧位置',async()=>{
+  const f=fixture();
+  for(const name of ['听力','跑步','写作'])await f.goals.create(name);
+  const goals=await f.goals.list();
+  const settled=await Promise.allSettled(goals.map(goal=>f.goals.setPinned(goal,true)));
+  expect(settled.filter(result=>result.status==='fulfilled')).toHaveLength(3);
+  const [a,b,c,d]=await f.goals.list();
+  expect([a.pinned,b.pinned,c.pinned,d.pinned]).toEqual([true,true,true,false]);
+  const process=f.store.process;
+  f.store.process=async(p,apply)=>{if(p===d.path)throw Error();return process(p,apply);};
+  await expect(f.goals.replacePinned(b,d)).rejects.toThrow();
+  expect(f.files[b.path]).toBe(b.version);
+  f.store.process=process;
+  await f.goals.replacePinned(b,d);
+  expect(f.files[b.path]).not.toContain('pinned:');
+  expect(f.files[d.path]).toContain('pinned: true');
+  await f.goals.setStatus(a,'completed');
+  await f.goals.setStatus((await f.goals.list())[0],'active');
+  expect(f.files[a.path]).not.toContain('pinned:');
+  await f.goals.setPinned(c,false);
+  expect((await f.goals.list()).filter(goal=>goal.pinned)).toHaveLength(1);
+ });
+ it('属性与值独立，补填、改写和清空保留原单位和短注',async()=>{
+  const f=fixture();
+  await f.goals.setMetric(await f.goal(),metric);
+  const goal=await f.goal();
+  expect(goal.metric).toEqual(metric);
+  expect(f.files[path]).toContain('metric: 时长\nunit: 分钟');
+  const entry=await f.goals.addCheckin(goal,{...input,note:'晚读',metric:amount});
+  expect(entry.fingerprint).toBe('- 2026-12-07 09:07 [时长:: 2.5 分钟] 晚读');
+  const empty=await f.goals.updateCheckin(goal,entry,{metric:null});
+  expect(empty.fingerprint).toBe('- 2026-12-07 09:07 晚读');
+  const filled=await f.goals.updateCheckin(goal,empty,{metric:amount});
+  expect(filled.fingerprint).toBe(entry.fingerprint);
+  await f.goals.updateCheckin(goal,filled,{metric:{...amount,value:1e-7},note:'改'});
+  await f.goals.setMetric(await f.goal(),null);
+  expect(f.files[path]).not.toMatch(/^(metric|unit):/m);
+  expect(f.files[path]).toContain('[时长:: 0.0000001 分钟] 改');
+  for(const value of [0,-1,NaN,Infinity]){
+   await expect(f.goals.addCheckin(await f.goal(),{...input,metric:{...amount,value}})).rejects.toThrow();
+  }
+  await expect(f.goals.setMetric(await f.goal(),{name:'时长]',unit:'分'})).rejects.toThrow();
+ });
+ it('换单位按原组统计，空桶与全未填没有数值，错误计入未填',()=>{
+  const entries=parseGoalCheckins('## 打卡\n'+['[时长:: 20 分钟]','[时长:: 30 分钟]','','[时长:: 0 分钟]','[时长:: -5 分钟]','[时长:: 半小时]'].map(s=>'- '+today+' '+s).join('\n'),path);
+  const stats=goalMetricStats(entries,'week',today);
+  expect(stats).toMatchObject({count:6,days:1,invalidCount:3,sum:50,filledCount:2,missingCount:4});
+  expect(stats.buckets[0]).toMatchObject({key:today,count:6,level:4,primaryValue:50});
+  expect(stats.buckets[1].primaryValue).toBeUndefined();
+  const hours={name:'时长',unit:'小时'};
+  const next=goalMetricStats(entries,'month',today,hours);
+  expect(next).toMatchObject({sum:undefined,missingCount:6,otherGroups:[{...metric,sum:50,filledCount:2}]});
+  expect(next.buckets[6].primaryValue).toBeUndefined();
+  const changed=[...entries,{date:today,metric:{...hours,value:.25}}];
+  expect(goalMetricStats(changed,'all',today,hours)).toMatchObject({sum:.25,missingCount:6,otherGroups:[{sum:50}]});
+  expect(goalMetricStats(changed,'all',today).otherGroups).toHaveLength(2);
+ });
+ it('完整自然周、闰月、跨年九十天和连续月份',()=>{
+  const entries=['2023-11-30','2023-12-01','2023-12-02','2024-02-25','2024-02-26','2024-02-29','2024-03-01'].map(date=>({date}));
+  const stats=(range:Parameters<typeof goalMetricStats>[1])=>goalMetricStats(entries,range,'2024-02-29');
+  expect(stats('week').buckets).toHaveLength(7);
+  expect(stats('week').buckets.at(-1)?.key).toBe('2024-03-03');
+  expect(stats('week').days).toBe(2);
+  expect(stats('month').buckets).toHaveLength(29);
+  expect(stats('last90').buckets).toHaveLength(90);
+  expect(stats('last90').buckets[0].key).toBe('2023-12-02');
+  expect(stats('last90').count).toBe(4);
+  expect(stats('all').buckets.map(bucket=>[bucket.key,bucket.count])).toEqual([['2023-11',1],['2023-12',2],['2024-01',0],['2024-02',3]]);
+ });
+ it('关联笔记按进展去重，忽略自己、日记、禁用和无效链接',()=>{
+  const records=scanRecords('## 记录\n### 09:30\n[[目标]] [[A]] [[A|别名]] [[B]] [[今日]] [[禁用]] [[无效]]\n### 10:00\n[[目标]] [[A]] [[C]]','今日.md',today);
+  const data={allowed:(p:string)=>p!=='禁用.md',resolveLink:(raw:string)=>raw==='无效'?null:{kind:'note' as const,path:raw==='目标'?path:raw+'.md'}};
+  const related=goalRelatedNotes([...records,records[0]],path,data);
+  expect(related.map(item=>[item.title,item.count])).toEqual([['A',2],['C',1],['B',1]]);
+  expect(related[0].records).toHaveLength(2);
+ });
+ it('周报汇总活动目标，子任务按实际完成日计，排除归档和无活动目标',async()=>{
+  const f=fixture(header+body.replace('- [ ] 读书','- [ ] 读书\n  - [x] 摘录 ✅ '+today+'\n  - [x] 上周 ✅ 2026-12-06'));
+  const goal=await f.goal();
+  const active={...goal,completedDates:[],metric,checkins:parseGoalCheckins('## 打卡\n- '+today+' [时长:: 20 分钟]\n- '+today,path)};
+  const zh={t:(key:MessageKey)=>msg('zh',key)};
+  expect(weeklyGoalMarkdown(zh,weeklyGoalLines(zh,weeklyGoals([active],today)))).toBe('\n### 长期目标本周投入\n- 阅读 · 本周 1 天 · 已记 20 分钟 · 1 次未填 · 完成 0 项任务\n');
+  expect(weeklyGoalMarkdown(zh,[])).toBe('');
+  expect(weeklyGoals([goal,active,{...goal,status:'completed'},{...goal,completedDates:[]}],today)).toMatchObject([
+   {completed:1,stats:{days:0}},{completed:0,stats:{days:1,sum:20,missingCount:1}}
+  ]);
  });
 });

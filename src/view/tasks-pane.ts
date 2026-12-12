@@ -86,6 +86,7 @@ export class TasksPane {
  private goalsCache:LongTermGoal[]=[];
  private readonly goalPanel:GoalPanel;
  private goalFilterText='';
+ private overviewScroll=0;
  private resumeLastGoal=false;
  get scopeKey(){return this.goalSelection?'goal:'+this.goalSelection:viewKey(this.taskScope);}
  private get focusAction(){return this.goalsOpen?'标记关注':'加入今日聚焦';}
@@ -178,7 +179,7 @@ export class TasksPane {
  }
  private peerGoals(goals:LongTermGoal[],archived=this.archivedGoals){
   const rows=goals.filter(goal=>archived?goal.status==='completed'||goal.status==='abandoned':goal.status==='active'||goal.status==='invalid');
-  rows.sort((a,b)=>(archived?(b.closedOn??'').localeCompare(a.closedOn??''):0)||a.title.localeCompare(b.title,'zh-CN'));
+  rows.sort((a,b)=>(archived?(b.closedOn??'').localeCompare(a.closedOn??''):Number(b.pinned)-Number(a.pinned))||a.title.localeCompare(b.title,'zh-CN'));
   return rows;
  }
  openGoals(preferList=false){
@@ -223,6 +224,9 @@ export class TasksPane {
   if(this.session.batchBusy||this.session.quickAdding||this.session.busy.size)return;
   const apply=()=>{
    this.closeFilterPopup(false);
+   const col=this.shell.contentEl.querySelector<HTMLElement>('.wb-col-tasks');
+   if(!this.goalsOpen||this.archivedGoals!==archived)this.overviewScroll=0;
+   else if(!this.goalSelection&&goal)this.overviewScroll=col?.scrollTop??0;
    this.goalPanel.reset();
    this.goalsOpen=true;this.goalSelection=goal;this.archivedGoals=archived;
    if(goal)this.resumeLastGoal=false;
@@ -230,7 +234,9 @@ export class TasksPane {
    this.activeGoal=undefined;this.goalSource=goal?this.plugin.goalTasks(goal):undefined;
    this.clearSourceSession();
    this.session.pendingFocus=focus;
-   void this.shell.render();
+   void this.shell.render().then(()=>{
+    if(col?.isConnected&&this.goalsOpen&&this.goalSelection===goal)col.scrollTop=goal?0:this.overviewScroll;
+   });
   };
   if(this.detail)this.detail.requestClose(apply);else apply();
  }
@@ -279,7 +285,7 @@ export class TasksPane {
   const wrap=node('div',parent,'wb-goal-progress');
   const track=node('span',wrap,'wb-goal-bar');
   const fill=node('span',track,'wb-goal-bar-fill');
-  fill.style.width=pct+'%';
+  fill.setCssProps({'--wb-bar':pct+'%'});
   node('span',wrap,'wb-goal-ratio',goal.done+'/'+goal.total);
   setTooltip(wrap,'已完成 '+goal.done+' / '+goal.total+' 项任务（'+pct+'%）');
  }
@@ -341,19 +347,13 @@ export class TasksPane {
    button(empty,'清除筛选',()=>{this.goalFilterText='';void this.shell.render();},'wb-text-button');
    return;
   }
+  const dates=this.goalPanel.progressDates(today);
   const list=node('ul',panel,'wb-goal-list');
   for(const goal of rows){
    const row=node('li',list,'wb-goal-row');
    const pick=button(row,'',()=>this.selectGoal(goal.path,this.archivedGoals,'goal-switch'),'wb-goal-pick');
    pick.dataset.wbGoalPath=goal.path;
-   const main=node('div',pick,'wb-goal-pick-main');
-   node('span',main,'wb-goal-title',goal.title);
-   const meta=node('div',main,'wb-goal-pick-meta');
-   if(goal.status==='active'&&goal.doing>0)node('span',meta,'wb-badge wb-badge-doing',goal.doing+' 进行中');
-   const state=goal.status==='active'?goal.pending+' 项待办':goal.status==='invalid'?'状态无效':(goal.status==='completed'?'已完成':'已废弃')+(goal.closedOn?' · '+goal.closedOn:'');
-   node('span',meta,'wb-goal-count',state);
-   this.renderGoalBar(pick,goal);
-   this.goalPanel.dot(row,goal,today);
+   this.goalPanel.overview(pick,row,goal,today,dates.get(goal.path));
    this.renderGoalMenu(row,goal,true);
   }
  }
@@ -500,7 +500,7 @@ export class TasksPane {
    const items=new Menu();
    items.addItem(item=>item.setTitle('打开原笔记').setIcon('file-text').onClick(()=>this.plugin.openTarget({kind:'note',path:goal.path})));
    if(goal.status==='active'){
-    this.goalPanel.toggleMenu(items,goal);
+    this.goalPanel.toggleMenu(items,goal,this.goalsCache);
     items.addItem(item=>item.setTitle('完成目标').setIcon('check').onClick(()=>change('completed')));
     items.addItem(item=>item.setTitle('废弃目标').setIcon('archive').onClick(()=>change('abandoned')));
    }else if(goal.status!=='invalid')items.addItem(item=>item.setTitle('重新开启目标').setIcon('rotate-ccw').onClick(()=>change('active')));
@@ -556,13 +556,16 @@ export class TasksPane {
      }
     }
     goal=goals.find(item=>item.path===targetPath);
-    if(goal&&this.goalPanel.activity)await this.plugin.data.ensureLinkCandidates().catch(()=>undefined);
-    snapshot=goal&&!this.goalPanel.activity?await this.goalSource?.snapshot():undefined;
+    if(!goal||this.goalPanel.activity)await this.plugin.data.ensureLinkCandidates().catch(()=>undefined);
+    snapshot=goal&&this.goalPanel.tasks?await this.goalSource?.snapshot():undefined;
    }catch(caught){goalError=errorText(caught);snapshot=undefined;}
    if(!current()||!this.goalsOpen||(requestedGoal&&this.goalSelection!==requestedGoal))return;
    if(this.activeGoal?.status!==goal?.status&&this.detail){this.detail.dispose();this.detail=undefined;}
    this.activeGoal=goal;
    if(!goal&&!goalError){this.goalSelection=undefined;this.goalSource=undefined;}
+  }else{
+   goals=await this.plugin.goals.list(true).catch(()=>[]);
+   if(!current()||this.goalsOpen)return;
   }
   this.pickerAbort=new AbortController();
   const layout=node('section',page,'wb-tasks wb-task-layout');layout.classList.toggle('wb-has-detail',!!this.detail);page.closest('.wb-col-tasks')?.classList.toggle('is-has-detail',!!this.detail);
@@ -666,7 +669,7 @@ export class TasksPane {
   if(goalMode&&!goal){this.renderGoalList(panel,goals,goalError,today);return;}
   if(goal){
    this.renderGoalHeading(panel,goal,goals,today);
-   if(this.goalPanel.activity)return;
+   if(!this.goalPanel.tasks)return;
   }
   const tools=node('div',head,'wb-task-tools');
   if(!goalMode){
@@ -746,6 +749,9 @@ export class TasksPane {
   const boardMode=button(display,'',()=>setDisplay('board'),'wb-display-btn'+(isBoard?' is-active':''));
   icon(boardMode,'kanban');setTooltip(boardMode,'看板视图');boardMode.dataset.wbFocus='smart-board';boardMode.setAttribute('aria-pressed',String(isBoard));
 
+  if(!goalMode)this.goalPanel.shortcuts(panel,this.peerGoals(goals,false),today,path=>{
+   if(path)this.selectGoal(path,false,'goal-switch');else this.openGoals(true);
+  });
   const readError=goalMode?goalError:error;
   if(readError)recoveryNotice(panel,readError,{stale:!goalMode&&staleView.stale,retry:()=>this.retryTasks(),settings:()=>this.plugin.openSettings()});
   if(!snapshot)return;
