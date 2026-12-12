@@ -4,6 +4,7 @@ import type HomePlugin from '../../main';
 import { recordExcerpt, type RecordEntry } from '../../record-service';
 import type { Priority } from '../../task-view-settings';
 import { applyTaskBatch } from '../../workbench/batch';
+import { GoalReviewModal } from './goal-review';
 import { weeklyGoals, type LongTermGoal } from '../../workbench/long-term-goals';
 import { checkinCount, weeklyGoalLines, weeklyGoalMarkdown } from '../goal-summary';
 import { dueDisplay } from '../../workbench/metadata';
@@ -352,6 +353,7 @@ export class DailyReviewModal extends Modal {
     const link=button(row,goal.title,()=>{this.close();this.host.openGoal(goal);},'wb-review-pill');
     link.dataset.wbFocus='weekly-goal-'+encodeURIComponent(goal.path);
     node('span',row,'',summary);
+    button(row,this.plugin.t('reviewWrite'),()=>{this.close();new GoalReviewModal(this.plugin,goal).open();},'wb-text-button').dataset.wbFocus='weekly-write-'+encodeURIComponent(goal.path);
    }
   }
   const distillSec=node('section',el,'wb-review-section wb-review-panel');

@@ -7,6 +7,9 @@ import type { GoalTaskFile } from './service';
 import { weekStartOf } from './query';
 import { walk } from './tree';
 import { changeCheckin, insertCheckin, parseGoalCheckins, goalMetricStats, validMetric, type GoalMetric, type GoalCheckinPatch, type GoalCheckinEntry, type GoalCheckinInput } from './goal-checkins';
+import { insertGoalReview, parseGoalReviews, readGoalPlan, type GoalPlan, type GoalReviewSnapshot } from './goal-reviews';
+
+export class ReviewNoteExists extends Error {}
 
 export const PIN_LIMIT=3;
 const GOAL_TYPE='long-term-goal';
@@ -25,6 +28,8 @@ export interface LongTermGoal {
  version:string;
  pinned:boolean;
  metric?:GoalMetric;
+ plan?:GoalPlan;
+ reviews:GoalReviewSnapshot[];
  completedDates:string[];
  taskDates:string[];
  checkinEnabled:boolean;
@@ -115,6 +120,7 @@ export class LongTermGoals {
     created:goalDate(header.properties.created),
     closedOn:goalDate(header.properties.closed_on),
     pending,doing,done,total:pending+done,version:text,
+    plan:readGoalPlan(header.properties),reviews:parseGoalReviews(text,file.path),
     checkinEnabled:header.properties.checkin===true,checkins:parseGoalCheckins(text,file.path)
    });
   }
@@ -191,6 +197,51 @@ export class LongTermGoals {
     throw error;
    }
   });
+ }
+ async setPlan(goal:LongTermGoal,plan:GoalPlan|null){
+  const fields=plan?{plan_cadence:plan.cadence,plan_kind:plan.kind,plan_target:plan.target,plan_since:plan.since}:{};
+  if(plan&&(!readGoalPlan(fields)||plan.kind==='metric'&&!goal.metric))throw new SourceError('conflict');
+  await this.changeActive(goal,goal.version,(text,header)=>{
+   const source=text.slice(0,header.end);
+   const clean=source.replace(/^plan_(?:cadence|kind|target|since)[ \t]*:[^\r\n]*\r?\n/gm,'');
+   const lines=Object.entries(fields).map(([key,value])=>key+': '+value+header.newline).join('');
+   const next=clean.replace(/(?:---|\.\.\.)[ \t]*(?:\r?\n)?$/,line=>lines+line);
+   const updated=next+text.slice(header.end);
+   const parsed=this.header(updated);
+   if(!parsed)throw new SourceError('conflict');
+   const expected={...header.properties};
+   for(const key of ['plan_cadence','plan_kind','plan_target','plan_since'])delete expected[key];
+   Object.assign(expected,fields);
+   if(Object.keys(parsed.properties).length!==Object.keys(expected).length)throw new SourceError('conflict');
+   for(const [key,value] of Object.entries(expected)){
+    const actual=key==='plan_target'?Number(parsed.properties[key]):parsed.properties[key];
+    if(JSON.stringify(actual)!==JSON.stringify(value))throw new SourceError('conflict');
+   }
+   return updated;
+  });
+ }
+ async appendGoalReview(goal:LongTermGoal,markdownSection:string,heading='阶段复盘'){
+  let line=0;
+  await this.changeActive(goal,goal.version,text=>{
+   const result=insertGoalReview(text,goal.path,markdownSection,heading);
+   line=result.line;
+   return result.text;
+  });
+  return line;
+ }
+ reviewPath(goal:LongTermGoal,from:string,to:string){
+  if(!calendarDay(from)||!calendarDay(to)||from>to)throw new SourceError('conflict');
+  return goal.path.slice(0,-3)+' · '+from+' ~ '+to+'.md';
+ }
+ async createGoalReview(goal:LongTermGoal,from:string,to:string,markdown:string){
+  const path=this.reviewPath(goal,from,to);
+  if(!this.owns(goal.path)||!this.owns(path))throw new SourceError('forbidden');
+  if(await this.data.stat(path))throw new ReviewNoteExists(path);
+  this.data.invalidate(goal.path);
+  if(goal.status!=='active'||await this.data.read(goal.path)!==goal.version)throw new SourceError('conflict');
+  if(!this.owns(goal.path)||!this.owns(path))throw new SourceError('forbidden');
+  await this.data.create(path,'[['+goal.title+']]\n\n'+markdown.trim()+'\n');
+  return path;
  }
  async setMetric(goal:LongTermGoal,metric:GoalMetric|null){
   if(metric&&!validMetric(metric))throw new SourceError('conflict');

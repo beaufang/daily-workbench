@@ -9,6 +9,9 @@ import { currentCheckin, goalActivity, goalMetricStats, goalRelatedNotes, parseG
 import { PIN_LIMIT, type LongTermGoal } from '../workbench/long-term-goals';
 import { button, errorText, icon, node, showMenuAt } from './dom';
 import { checkinCount, metricSummary, quantity, weekSummary } from './goal-summary';
+import { evaluateGoalPlan, planPeriodBounds, planProgress } from '../workbench/goal-reviews';
+import { GoalPlanModal } from './modals/goal-plan';
+import { GoalReviewModal } from './modals/goal-review';
 import { ProposalModal } from './modals/confirm';
 import { canCheckin, GoalFormModal, goalValueInput } from './modals/goal-checkin';
 
@@ -85,6 +88,8 @@ export class GoalPanel {
      new GoalFormModal(this.plugin).replace(goal,pinned,previous=>this.write(goal,()=>this.plugin.goals.replacePinned(previous,goal)));
     }else void this.write(goal,()=>this.plugin.goals.setPinned(goal,!goal.pinned)).catch(failed);
    }));
+  menu.addItem(item=>item.setTitle(this.t('planSetup')).setIcon('calendar-days').onClick(()=>new GoalPlanModal(this.plugin,goal).open()));
+  menu.addItem(item=>item.setTitle(this.t('reviewWrite')).setIcon('notebook-pen').onClick(()=>new GoalReviewModal(this.plugin,goal).open()));
   if(goal.checkinEnabled)menu.addItem(item=>item.setTitle(this.t('goalMetricSetup')).setIcon('ruler').onClick(()=>{
    new GoalFormModal(this.plugin).metric(goal,metric=>this.write(goal,async()=>{
     await this.plugin.goals.setMetric(goal,metric);
@@ -135,6 +140,11 @@ export class GoalPanel {
   }
   return dates;
  }
+ private plan(goal:LongTermGoal,today:string,compact=false){
+  if(!goal.plan||goal.status!=='active')return '';
+  const range=planPeriodBounds(goal.plan.cadence,today);
+  return planProgress(evaluateGoalPlan(goal.checkins,goal.plan,{...range,kind:'custom'},goal.metric,today),this.plugin.resolvedLocale(),compact);
+ }
  overview(pick:HTMLElement,row:HTMLElement,goal:LongTermGoal,today:string,progress?:string){
   const main=node('div',pick,'wb-goal-pick-main');
   if(goal.pinned)icon(main,'pin');
@@ -153,6 +163,8 @@ export class GoalPanel {
   const meta=node('div',pick,'wb-goal-pick-meta');
   const summary=goal.checkinEnabled?weekSummary(this.plugin,goalMetricStats(goal.checkins,'week',today,goal.metric)):this.t('goalTasks')+' '+goal.done+'/'+goal.total;
   node('span',meta,'',summary);
+  const plan=this.plan(goal,today,true);
+  if(plan)node('span',meta,'wb-goal-plan-state',(goal.plan?.cadence==='monthly'?this.t('goalMonth')+' ':'')+plan);
   if(goal.status!=='active')node('span',meta,'',this.t(goal.status==='invalid'?'goalBadStatus':goal.status==='completed'?'goalFinished':'goalAbandoned'));
   this.dot(row,goal,today);
   if(goal.status==='active'){
@@ -278,9 +290,21 @@ export class GoalPanel {
    tab.dataset.wbFocus='goal-'+key;
    tab.setAttribute('aria-pressed',String(selected));
   }
+  const progress=this.plan(goal,today);
+  if(progress)node('strong',row,'wb-goal-plan-state',progress);
+  if(goal.status==='active')button(row,this.t('reviewWrite'),()=>new GoalReviewModal(this.plugin,goal).open(),'wb-text-button').dataset.wbFocus='goal-review-write';
   if(this.tab==='stats')this.statistics(panel,goal,today);
   else if(history)this.rhythm(row,goal,today);
   if(this.activity)this.timeline(panel,goal);
+  if(goal.reviews.length){
+   const list=node('details',panel,'wb-goal-history');
+   list.open=!this.tasks;
+   node('summary',list,'',this.t('reviewSection')+' · '+goal.reviews.length);
+   for(const review of [...goal.reviews].sort((a,b)=>b.to.localeCompare(a.to)||b.line-a.line)){
+    const open=button(list,review.heading,()=>this.plugin.openTarget({kind:'note',path:goal.path,line:review.line}),'wb-text-button');
+    if(review.nextAdjustment)node('span',open,'',review.nextAdjustment);
+   }
+  }
  }
  private statistics(panel:HTMLElement,goal:LongTermGoal,today:string){
   const ranges=node('div',panel,'wb-goal-filters');
