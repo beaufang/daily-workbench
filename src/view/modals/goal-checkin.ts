@@ -1,6 +1,7 @@
 import { FuzzySuggestModal, Modal, Notice } from 'obsidian';
 import { calendarDay } from '../../calendar';
 import type HomePlugin from '../../main';
+import { calendarDate, calendarShiftParts } from '../../capture-service';
 import { currentCheckin, parseGoalValue, validMetric, type GoalCheckinInput, type GoalMetric } from '../../workbench/goal-checkins';
 import type { LongTermGoal } from '../../workbench/long-term-goals';
 import { button, errorText, node } from '../dom';
@@ -91,20 +92,28 @@ export class GoalFormModal extends Modal {
    };
   });
  }
- checkin(today:string,save:(entry:GoalCheckinInput)=>Promise<void>,metric?:GoalMetric){
+ checkin(today:string,save:(entry:GoalCheckinInput)=>Promise<void>,options?:{metric?:GoalMetric;requireMetric?:boolean;initialDate?:string;title?:string}){
   const t=this.plugin.t.bind(this.plugin);
-  this.form(t(metric?'goalWithValue':'goalBackdate'),t('goalCheck'),form=>{
+  const metric=options?.metric;
+  const requireMetric=!!(options?.requireMetric&&metric);
+  const yesterday=calendarDate(calendarShiftParts(this.plugin.capture.environment.now(),-1));
+  const title=options?.title??t(requireMetric?'goalWithValue':'goalBackdate');
+  this.form(title,t('goalCheck'),form=>{
    const date=node('input',node('label',form,'wb-field',t('goalDate')));
    date.type='date';date.required=true;date.max=today;
-   if(metric)date.value=today;
-   const amount=metric?goalValueInput(node('label',form,'wb-field',metric.name+' · '+metric.unit),metric):undefined;
-   const note=metric?node('input',node('label',form,'wb-field',t('goalComment'))):undefined;
+   date.value=options?.initialDate??(requireMetric?today:yesterday);
+   const amountLabel=metric?metric.name+' · '+metric.unit+(requireMetric?'':' ('+t('goalOptional')+')'):'';
+   const amount=metric?goalValueInput(node('label',form,'wb-field',amountLabel),metric):undefined;
+   const note=node('input',node('label',form,'wb-field',t('goalComment')));
+   note.type='text';
    return async()=>{
     if(!calendarDay(date.value)||date.value>today)throw Error(t('goalInvalidDate'));
-    const value=parseGoalValue(amount?.value??'');
-    if(metric&&!value)throw Error(t('goalInvalidValue'));
-    const input=metric&&date.value===today?currentCheckin(this.plugin.capture.environment.now()):{date:date.value};
-    await save({...input,note:note?.value,metric:metric&&value?{...metric,value}:undefined});
+    const rawAmount=amount?.value.trim()??'';
+    const value=parseGoalValue(rawAmount);
+    if(requireMetric&&!value)throw Error(t('goalInvalidValue'));
+    if(!requireMetric&&rawAmount&&!value)throw Error(t('goalInvalidValue'));
+    const input=date.value===today?currentCheckin(this.plugin.capture.environment.now()):{date:date.value};
+    await save({...input,note:note.value,metric:metric&&value?{...metric,value}:undefined});
    };
   });
  }

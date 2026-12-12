@@ -93,7 +93,8 @@ export class HomeView extends ItemView {
    openTriage:()=>this.openTaskTriage(),
    activeRecordDate:()=>this.activeRecordDate(),
    promoteRecordDrop:(recordId,overrides)=>this.promoteRecordDrop(recordId,overrides),
-   notify:(text,tone)=>this.notify(text,tone)
+   notify:(text,tone)=>this.notify(text,tone),
+   notifyUndo:(text,undo)=>{this.session.undoAction={label:this.plugin.t('goalUndo'),run:undo};this.session.flash(text,'ok',undefined,true);}
   });
   this.records=new RecordsPane(plugin,this.session,{
    contentEl:this.contentEl,render:()=>this.renderRecordsTrigger(),scheduleSearchRender:()=>this.scheduleSearchRender('records'),

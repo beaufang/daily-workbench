@@ -18,6 +18,7 @@ import { canCheckin, GoalFormModal, goalValueInput } from './modals/goal-checkin
 export interface GoalPanelHost {
  render():Promise<void>;
  notify(text:string,tone?:FlashTone):void;
+ notifyUndo?(text:string,undo:()=>Promise<void>):void;
  focusAfterRender(key:string):void;
  goalProgress(goal:LongTermGoal):Promise<void>;
  goalRecords():RecordSnapshot|undefined;
@@ -68,10 +69,65 @@ export class GoalPanel {
  private add(goal:LongTermGoal,controls?:HTMLElement,input?:GoalCheckinInput,quick=false){
   return this.write(goal,async()=>{
    const entry=await this.plugin.goals.addCheckin(goal,input??currentCheckin(this.plugin.capture.environment.now()));
-   if(quick)this.host.notify(goal.title+' · '+this.t('goalChecked'));
+   if(quick){
+    const label=goal.title+' · '+(input&&input.date!==currentCheckin(this.plugin.capture.environment.now()).date?input.date+' '+this.t('goalAdded'):this.t('goalChecked'));
+    const undo=async()=>{
+     await this.plugin.goals.removeCheckin(goal,entry);
+     if(this.receipt?.path===goal.path&&this.receipt.line===entry.line)this.receipt=undefined;
+    };
+    if(this.host.notifyUndo)this.host.notifyUndo(label,undo);
+    else this.host.notify(label);
+   }
    this.receipt=entry;this.edit=undefined;
    if(this.activity){this.day=undefined;this.relatedPath=undefined;this.filter='all';}
   },controls);
+ }
+ private openBackdate(goal:LongTermGoal,today:string,controls?:HTMLElement,options?:{requireMetric?:boolean;initialDate?:string;quick?:boolean}){
+  const title=options?.initialDate?this.t('goalBackdateDay').replace('{date}',options.initialDate):undefined;
+  new GoalFormModal(this.plugin).checkin(today,input=>this.add(goal,controls,input,!!options?.quick),{
+   metric:goal.metric,
+   requireMetric:options?.requireMetric,
+   initialDate:options?.initialDate,
+   title
+  });
+ }
+ private undoToday(goal:LongTermGoal,today:string,controls?:HTMLElement){
+  const entries=goal.checkins.filter(item=>item.date===today);
+  const target=entries[0];
+  if(!target)return;
+  const run=()=>this.write(goal,async()=>{
+   await this.plugin.goals.removeCheckin(goal,target);
+   if(this.receipt?.path===goal.path&&this.receipt.line===target.line)this.receipt=undefined;
+   this.edit=undefined;
+   this.host.notify(goal.title+' · '+this.t('goalUndone'));
+  },controls);
+  if(target.note||target.metric||target.metricInvalid){
+   const detail=[target.date,target.time,target.metric?target.metric.name+' '+quantity(target.metric.value,target.metric.unit):'',target.note].filter(Boolean).join(' · ');
+   new ProposalModal(this.plugin,{
+    title:this.t(entries.length>1?'goalUndoLatest':'goalUndoToday'),
+    body:goal.title+' · '+detail,
+    confirm:this.t('goalUndo'),
+    danger:true,
+    onConfirm:run
+   }).open();
+  }else void run().catch(error=>this.host.notify(errorText(error),'error'));
+ }
+ private openCheckinMenu(anchor:HTMLElement,goal:LongTermGoal,today:string,controls?:HTMLElement,quick=false){
+  const menu=new Menu();
+  const failed=(error:unknown)=>this.host.notify(errorText(error),'error');
+  const run=(date?:string)=>void this.add(goal,controls,date?{date}:undefined,quick).catch(failed);
+  const todayEntries=goal.checkins.filter(item=>item.date===today);
+  const checked=todayEntries.length>0;
+  if(!checked)menu.addItem(item=>item.setTitle(this.t('goalCheck')).setIcon('circle-check').onClick(()=>run()));
+  if(goal.metric)menu.addItem(item=>item.setTitle(this.t('goalWithValue')).setIcon('hash').onClick(()=>this.openBackdate(goal,today,controls,{requireMetric:true,quick})));
+  if(checked)menu.addItem(item=>item.setTitle(this.t('goalAgain')).setIcon('plus').onClick(()=>run()));
+  menu.addItem(item=>item.setTitle(this.t('goalYesterday')).setIcon('history').onClick(()=>run(calendarDate(calendarShiftParts(this.plugin.capture.environment.now(),-1)))));
+  menu.addItem(item=>item.setTitle(this.t('goalBackdate')).setIcon('calendar-plus').onClick(()=>this.openBackdate(goal,today,controls,{quick})));
+  if(checked){
+   menu.addSeparator();
+   menu.addItem(item=>item.setTitle(this.t(todayEntries.length>1?'goalUndoLatest':'goalUndoToday')).setIcon('undo-2').onClick(()=>this.undoToday(goal,today,controls)));
+  }
+  showMenuAt(anchor,menu);
  }
  quickMenu(menu:Menu,goals:LongTermGoal[]){
   const enabled=goals.filter(canCheckin);
@@ -90,12 +146,22 @@ export class GoalPanel {
    }));
   menu.addItem(item=>item.setTitle(this.t('planSetup')).setIcon('calendar-days').onClick(()=>new GoalPlanModal(this.plugin,goal).open()));
   menu.addItem(item=>item.setTitle(this.t('reviewWrite')).setIcon('notebook-pen').onClick(()=>new GoalReviewModal(this.plugin,goal).open()));
-  if(goal.checkinEnabled)menu.addItem(item=>item.setTitle(this.t('goalMetricSetup')).setIcon('ruler').onClick(()=>{
-   new GoalFormModal(this.plugin).metric(goal,metric=>this.write(goal,async()=>{
-    await this.plugin.goals.setMetric(goal,metric);
-    this.receipt=undefined;this.edit=undefined;
+  if(goal.checkinEnabled){
+   const today=calendarDate(calendarShiftParts(this.plugin.capture.environment.now(),0));
+   const yesterday=calendarDate(calendarShiftParts(this.plugin.capture.environment.now(),-1));
+   menu.addItem(item=>item.setTitle(this.t('goalYesterday')).setIcon('history')
+    .setDisabled(this.busy.has(goal.path)).onClick(()=>void this.add(goal,undefined,{date:yesterday},true).catch(failed)));
+   menu.addItem(item=>item.setTitle(this.t('goalBackdate')).setIcon('calendar-plus')
+    .setDisabled(this.busy.has(goal.path)).onClick(()=>this.openBackdate(goal,today,undefined,{quick:true})));
+   if(goal.checkins.some(item=>item.date===today))menu.addItem(item=>item.setTitle(this.t('goalUndoToday')).setIcon('undo-2')
+    .setDisabled(this.busy.has(goal.path)).onClick(()=>this.undoToday(goal,today)));
+   menu.addItem(item=>item.setTitle(this.t('goalMetricSetup')).setIcon('ruler').onClick(()=>{
+    new GoalFormModal(this.plugin).metric(goal,metric=>this.write(goal,async()=>{
+     await this.plugin.goals.setMetric(goal,metric);
+     this.receipt=undefined;this.edit=undefined;
+    }));
    }));
-  }));
+  }
   menu.addItem(item=>item.setTitle(this.t(goal.checkinEnabled?'goalDisable':'goalEnable')).setIcon('calendar-check')
    .setDisabled(this.busy.has(goal.path)).onClick(()=>void this.write(goal,async()=>{
     await this.plugin.goals.setCheckinEnabled(goal,!goal.checkinEnabled);
@@ -211,10 +277,17 @@ export class GoalPanel {
  dot(row:HTMLElement,goal:LongTermGoal,today:string){
   if(!canCheckin(goal))return;
   const checked=goal.checkins.some(entry=>entry.date===today);
-  const dot=button(row,'',()=>this.add(goal,row,undefined,true),'wb-goal-dot'+(checked?' is-checked':''));
+  const dot=button(row,'',()=>{
+   if(checked){this.openCheckinMenu(dot,goal,today,row,true);return;}
+   return this.add(goal,row,undefined,true);
+  },'wb-goal-dot'+(checked?' is-checked':''));
   dot.dataset.wbFocus='goal-dot-'+encodeURIComponent(goal.path);
-  dot.disabled=checked||this.busy.has(goal.path);
-  hint(dot,goal.title+' · '+this.t(checked?'goalChecked':'goalCheck'));
+  dot.disabled=this.busy.has(goal.path);
+  dot.addEventListener('contextmenu',event=>{
+   event.preventDefault();
+   if(!this.busy.has(goal.path))this.openCheckinMenu(dot,goal,today,row,true);
+  });
+  hint(dot,goal.title+' · '+this.t(checked?'goalCheckedHint':'goalCheck'));
  }
  actions(parent:HTMLElement,goal:LongTermGoal,today:string){
   if(goal.status!=='active')return;
@@ -222,18 +295,13 @@ export class GoalPanel {
   if(!canCheckin(goal))return;
   const group=node('div',parent,'wb-goal-check-actions');
   const checked=goal.checkins.some(item=>item.date===today);
-  const main=button(group,this.t(checked?'goalChecked':'goalCheck'),()=>this.add(goal,group),checked?'wb-review-pill is-accent':'wb-primary');
-  main.dataset.wbFocus='goal-checkin';main.disabled=checked||this.busy.has(goal.path);
-  const more=button(group,'',()=>{
-   const menu=new Menu();
-   const run=(date?:string)=>void this.add(goal,group,date?{date}:undefined).catch(error=>this.host.notify(errorText(error),'error'));
-   const open=(withValue:boolean)=>new GoalFormModal(this.plugin).checkin(today,input=>this.add(goal,group,input),withValue?goal.metric:undefined);
-   if(goal.metric)menu.addItem(item=>item.setTitle(this.t('goalWithValue')).onClick(()=>open(true)));
-   menu.addItem(item=>item.setTitle(this.t('goalAgain')).onClick(()=>run()));
-   menu.addItem(item=>item.setTitle(this.t('goalYesterday')).onClick(()=>run(calendarDate(calendarShiftParts(this.plugin.capture.environment.now(),-1)))));
-   menu.addItem(item=>item.setTitle(this.t('goalBackdate')).onClick(()=>open(false)));
-   showMenuAt(more,menu);
-  },'wb-icon-button');
+  const main=button(group,this.t(checked?'goalChecked':'goalCheck'),()=>{
+   if(checked){this.openCheckinMenu(main,goal,today,group);return;}
+   return this.add(goal,group);
+  },checked?'wb-review-pill is-accent':'wb-primary');
+  main.dataset.wbFocus='goal-checkin';main.disabled=this.busy.has(goal.path);
+  if(checked)hint(main,this.t('goalCheckedHint'));
+  const more=button(group,'',()=>this.openCheckinMenu(more,goal,today,group),'wb-icon-button');
   icon(more,'chevron-down');hint(more,this.t('goalMore'));more.setAttribute('aria-haspopup','menu');
   more.dataset.wbFocus='goal-checkin-more';more.disabled=this.busy.has(goal.path);
  }
@@ -291,21 +359,38 @@ export class GoalPanel {
   if(!entry||entry.path!==goal.path||goal.status!=='active')return;
   const bar=node('div',panel,'wb-goal-feedback');
   bar.setAttribute('role','status');
-  node('span',bar,'',entry.date===today?this.t('goalChecked'):entry.date+' '+this.t('goalAdded'));
+  const badge=node('span',bar,'wb-goal-feedback-badge');
+  icon(badge,'check');
+  node('span',badge,'',entry.date===today?this.t('goalChecked'):entry.date+' '+this.t('goalAdded'));
   this.editor(bar,goal,entry,true);
   button(bar,this.t('goalWrite'),()=>this.host.goalProgress(goal),'wb-text-button').dataset.wbFocus='goal-write-progress';
   button(bar,this.t('goalUndo'),()=>this.remove(goal,entry,bar),'wb-text-button').dataset.wbFocus='goal-undo';
   const close=button(bar,'',()=>{this.receipt=undefined;if(this.edit?.inline)this.edit=undefined;bar.remove();},'wb-icon-button');
   icon(close,'x');hint(close,this.t('goalDismiss'));
  }
+ private dayMenu(anchor:HTMLElement,goal:LongTermGoal,today:string,date:string,count:number){
+  const menu=new Menu();
+  if(canCheckin(goal))menu.addItem(item=>item.setTitle(this.t('goalBackdateDay').replace('{date}',date)).setIcon('calendar-plus')
+   .onClick(()=>this.openBackdate(goal,today,undefined,{initialDate:date})));
+  if(count>0)menu.addItem(item=>item.setTitle(this.t('goalViewDay')).setIcon('list').onClick(()=>this.show('activity',date,'checkin')));
+  showMenuAt(anchor,menu);
+ }
  private rhythm(parent:HTMLElement,goal:LongTermGoal,today:string){
   const stats=summarizeCheckins(goal.checkins,today);
   const strip=node('div',parent,'wb-goal-rhythm');
   for(const {date,count} of stats.rhythm14){
-   const cell=button(strip,'',()=>this.show('activity',this.day===date?undefined:date),'wb-goal-day is-heat-'+Math.min(count,4));
+   const backdate=count===0&&canCheckin(goal);
+   const cell=button(strip,'',()=>{
+    if(backdate){this.openBackdate(goal,today,undefined,{initialDate:date});return;}
+    this.show('activity',this.day===date?undefined:date);
+   },'wb-goal-day is-heat-'+Math.min(count,4));
    cell.dataset.wbFocus='goal-day-'+date;
    cell.setAttribute('aria-pressed',String(date===this.day));
-   hint(cell,date+' · '+checkinCount(this.plugin,count));
+   if(canCheckin(goal))cell.addEventListener('contextmenu',event=>{
+    event.preventDefault();
+    this.dayMenu(cell,goal,today,date,count);
+   });
+   hint(cell,date+' · '+checkinCount(this.plugin,count)+(backdate?' · '+this.t('goalBackdateTap'):''));
   }
   const days=stats.daysSinceLast;
   const last=days===undefined?'':days===0?this.t('goalToday'):days===1?this.t('goalPrevious'):this.t('goalAgo').replace('{n}',String(days));
@@ -326,10 +411,21 @@ export class GoalPanel {
    tab.setAttribute('aria-pressed',String(selected));
   }
   const progress=this.plan(goal,today);
-  if(progress)node('strong',row,'wb-goal-plan-state',progress);
-  if(goal.status==='active')button(row,this.t('reviewWrite'),()=>new GoalReviewModal(this.plugin,goal).open(),'wb-text-button').dataset.wbFocus='goal-review-write';
+  if(progress||goal.status==='active'){
+   const end=node('div',row,'wb-goal-summary-end');
+   if(progress)node('strong',end,'wb-goal-plan-state',progress);
+   if(goal.status==='active'){
+    const review=button(end,'',()=>new GoalReviewModal(this.plugin,goal).open(),'wb-goal-review-btn');
+    review.dataset.wbFocus='goal-review-write';
+    icon(review,'notebook-pen');
+    node('span',review,'',this.t('reviewWrite'));
+   }
+  }
   if(this.tab==='stats')this.statistics(panel,goal,today);
-  else if(history)this.rhythm(row,goal,today);
+  else if(history){
+   const rhythmRow=node('div',panel,'wb-goal-rhythm-row');
+   this.rhythm(rhythmRow,goal,today);
+  }
   if(this.activity)this.timeline(panel,goal);
   if(goal.reviews.length){
    const list=node('details',panel,'wb-goal-history');
@@ -369,10 +465,20 @@ export class GoalPanel {
   const plot=node('div',chart,heat?'wb-goal-heatmap':'wb-goal-bars is-'+this.range);
   const max=stats.buckets.reduce((n,bucket)=>Math.max(n,bucket.count),1);
   for(const [i,bucket] of stats.buckets.entries()){
-   const cell=button(plot,'',()=>this.show('activity',bucket.key,'checkin'),heat?'wb-goal-heat-cell is-heat-'+bucket.level:'wb-goal-column');
+   const canBackdate=this.range!=='all'&&bucket.key<=today&&canCheckin(goal);
+   const backdate=bucket.count===0&&canBackdate;
+   const cell=button(plot,'',()=>{
+    if(backdate){this.openBackdate(goal,today,undefined,{initialDate:bucket.key});return;}
+    this.show('activity',bucket.key,'checkin');
+   },heat?'wb-goal-heat-cell is-heat-'+bucket.level:'wb-goal-column');
    cell.dataset.wbFocus='goal-bucket-'+bucket.key;
    let label=bucket.key+' · '+checkinCount(this.plugin,bucket.count);
    if(stats.metric&&bucket.count)label+=' · '+metricSummary(this.plugin,{metric:stats.metric,sum:bucket.primaryValue,missingCount:bucket.missingCount});
+   if(backdate)label+=' · '+this.t('goalBackdateTap');
+   if(canBackdate)cell.addEventListener('contextmenu',event=>{
+    event.preventDefault();
+    this.dayMenu(cell,goal,today,bucket.key,bucket.count);
+   });
    hint(cell,label);
    if(!heat){
     const track=node('span',cell,'wb-goal-track');
