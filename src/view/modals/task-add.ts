@@ -1,9 +1,8 @@
-import { Modal, Notice } from 'obsidian';
+import { Modal } from 'obsidian';
 import { calendarDate, localCalendar } from '../../capture-service';
 import type { Target } from '../../settings';
 import type HomePlugin from '../../main';
 import { readLists, visibleLists } from '../../workbench/lists';
-import { priorities } from '../../workbench/metadata';
 import type { WorkbenchService } from '../../workbench/service';
 import type { Priority } from '../../task-view-settings';
 import { button, errorText, modalGate, node, shortcutHint } from '../dom';

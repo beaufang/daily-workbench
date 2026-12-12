@@ -18,10 +18,12 @@
 .wb-modal :is(input:not([type=checkbox]):not([type=radio]),select) { height:var(--wb-control-height); padding:0 12px; }
 .wb-modal textarea { min-height:84px; padding:9px 12px; resize:vertical; }
 .wb-modal .wb-record-input { min-height:132px; max-height:360px; padding:9px 12px; overflow:auto; }
-.wb-modal select { display:flex; align-items:center; width:100%; margin-top:6px; box-sizing:border-box; font:inherit; font-size:13px; color:var(--text-normal); background-color:var(--wb-field-bg); border:1px solid var(--wb-field-border); border-radius:8px; box-shadow:none; padding-right:30px; appearance:none; appearance:base-select; background-image:var(--wb-chevron); background-repeat:no-repeat; background-position:right 10px center; background-size:12px; }
+.wb-modal select { display:flex; align-items:center; width:100%; margin-top:6px; box-sizing:border-box; font:inherit; font-size:13px; color:var(--text-normal); background-color:var(--wb-field-bg); border:1px solid var(--wb-field-border); border-radius:8px; box-shadow:none; padding-right:30px; appearance:none; background-image:var(--wb-chevron); background-repeat:no-repeat; background-position:right 10px center; background-size:12px; }
+@supports (appearance:base-select) { .wb-modal select { appearance:base-select; } }
 .wb-modal select::picker-icon { display:none; }
 .wb-follow-obsidian .wb-modal { --wb-field-bg:var(--background-modifier-form-field,var(--background-primary)); }
-.wb-follow-obsidian .wb-modal select { appearance:auto; appearance:base-select; padding-right:12px; background-image:none; }
+.wb-follow-obsidian .wb-modal select { appearance:auto; padding-right:12px; background-image:none; }
+@supports (appearance:base-select) { .wb-follow-obsidian .wb-modal select { appearance:base-select; } }
 .wb-follow-obsidian .wb-modal select::picker-icon { display:block; color:var(--wb-muted); }
 .wb-modal ::picker(select) { appearance:base-select; border:1px solid var(--wb-field-border); background:var(--wb-field-bg); border-radius:10px; padding:4px; box-shadow:0 12px 32px rgba(0,0,0,.35); }
 .wb-modal ::picker(select) option { min-height:30px; padding:6px 12px; border-radius:6px; color:var(--text-normal); font-size:13px; }

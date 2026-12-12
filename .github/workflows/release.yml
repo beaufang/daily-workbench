@@ -20,6 +20,8 @@ jobs:
   release:
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     runs-on: windows-2025
     timeout-minutes: 20
     defaults:
@@ -68,6 +70,15 @@ jobs:
           npm run check
           npm run build
           Get-Content -LiteralPath build-info.json
+
+      - name: Attest release artifacts
+        if: steps.version.outputs.publish == 'true'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            main.js
+            manifest.json
+            styles.css
 
       - name: Publish GitHub release
         if: steps.version.outputs.publish == 'true'

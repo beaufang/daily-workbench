@@ -77,7 +77,7 @@ export class RecordInput extends AbstractInputSuggest<RecordSuggestion> {
     else this.travel(redo);
     return;
    }
-   if(mod&&key.key==='Enter'){key.preventDefault();key.stopImmediatePropagation();this.dismiss();const pending=this.pendingLink;this.pendingLink=undefined;const submit=()=>{if(!this.inactive&&!this.disabled)this.options.onSubmit();};if(pending)void Promise.race([pending,new Promise<null>(resolve=>setTimeout(resolve,3000))]).then(submit);else submit();return;}
+   if(mod&&key.key==='Enter'){key.preventDefault();key.stopImmediatePropagation();this.dismiss();const pending=this.pendingLink;this.pendingLink=undefined;const submit=()=>{if(!this.inactive&&!this.disabled)this.options.onSubmit();};if(pending)void Promise.race([pending,new Promise<null>(resolve=>window.setTimeout(resolve,3000))]).then(submit);else submit();return;}
    if(this.markdownEditing&&!mod&&!key.altKey&&!this.completion&&['Enter','Tab'].includes(key.key)){
     const action=key.key==='Tab'?(key.shiftKey?'outdent':'indent'):(key.shiftKey?'break':'enter');
     if(this.editMarkdown(action)){key.preventDefault();key.stopImmediatePropagation();return;}

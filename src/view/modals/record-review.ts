@@ -1,7 +1,6 @@
 import { Component, MarkdownRenderer, Modal, Notice } from 'obsidian';
 import { calendarDate, calendarShiftParts, localCalendar } from '../../capture-service';
 import type HomePlugin from '../../main';
-import { markdownTags } from '../../markdown-tokens';
 import { sampleNoteHighlights, scanNoteHighlights, type NoteHighlight } from '../../note-highlights';
 import { extractReadingSelectionContext, extractSelectionContext, stripHighlightMarks } from '../../note-annotations';
 import { NoteAnnotateModal } from './note-annotate';

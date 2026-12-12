@@ -212,7 +212,7 @@ export class RecordsPane {
   this.session.announce(this.captureError||this.captureMessage);
   await this.shell.render();this.captureRoot().querySelector<HTMLElement>('[data-wb-focus="capture-input"]')?.focus();
  }
- grow(input:HTMLElement){const max=240;input.classList.add('wb-auto-measure');const height=Math.min(Math.max(62,(input.scrollHeight||0)+2),max);input.classList.remove('wb-auto-measure');input.setCssProps({height:height+'px','overflow-y':(input.scrollHeight||0)+2>max?'auto':'hidden'});}
+ grow(input:HTMLElement){const max=240;input.classList.add('wb-auto-grow','wb-auto-measure');const height=Math.min(Math.max(62,(input.scrollHeight||0)+2),max);input.classList.remove('wb-auto-measure');input.classList.toggle('is-overflow',(input.scrollHeight||0)+2>max);input.setCssProps({height:height+'px'});}
  private syncCaptureSubmit(){
   const submit=this.captureRoot().querySelector<HTMLButtonElement>('[data-wb-focus="capture-submit"]');if(!submit)return;
   const draft=this.captureDraft();submit.disabled=!this.captureText.trim()||!!draft.error||!draft.target||draft.busy;

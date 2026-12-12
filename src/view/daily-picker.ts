@@ -186,7 +186,7 @@ export class DailyPicker {
   input.type='text';input.placeholder='如 2026-05-01 / 10-12 / 昨天';
   input.setAttribute('aria-label','输入日期跳转日记');
   input.autocomplete='off';input.spellcheck=false;
-  const go=button(jumpRow,'跳转',()=>{submitJump();},'wb-daily-jump-go');
+  button(jumpRow,'跳转',()=>{submitJump();},'wb-daily-jump-go');
   const errorEl=node('p',jump,'wb-daily-jump-error');errorEl.setAttribute('role','status');errorEl.setAttribute('aria-live','polite');
   const submitJump=()=>{
    const resolved=parseDateJump(input.value,today);

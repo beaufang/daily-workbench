@@ -4,7 +4,7 @@ import type HomePlugin from '../../main';
 import { recordExcerpt, type RecordEntry } from '../../record-service';
 import type { Priority } from '../../task-view-settings';
 import { applyTaskBatch } from '../../workbench/batch';
-import { dueDisplay, priorities } from '../../workbench/metadata';
+import { dueDisplay } from '../../workbench/metadata';
 import { subtreeProgress, unresolvedDescendants, type WorkbenchRecord } from '../../workbench/parse';
 import { dailyTaskSummary } from '../../workbench/query';
 import { buildWeeklySummary, formatWeeklyMarkdown, type WeeklySummary } from '../../workbench/triage';

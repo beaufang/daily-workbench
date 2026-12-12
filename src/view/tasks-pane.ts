@@ -387,7 +387,7 @@ export class TasksPane {
    const next=event.key==='Home'?0:event.key==='End'?items.length-1:ringStep(idx,event.key==='ArrowRight',items.length);
    items[next].focus();
   });
-  if(activeEl)requestAnimationFrame(()=>{activeEl?.scrollIntoView({inline:'nearest',block:'nearest'});});
+  if(activeEl)window.requestAnimationFrame(()=>{activeEl?.scrollIntoView({inline:'nearest',block:'nearest'});});
  }
  private openGoalSwitchPopover(anchor:HTMLElement,current:LongTermGoal,goals:LongTermGoal[]){
   const activeRows=this.peerGoals(goals,false);
@@ -453,7 +453,7 @@ export class TasksPane {
    icon(addBtn,'plus');node('span',addBtn,'','新建目标');
    const allBtn=button(foot,'',()=>{this.closeFilterPopup(false);this.selectGoal(undefined,this.archivedGoals,'long-term-goals');},'wb-tfp-act');
    icon(allBtn,'layout-list');node('span',allBtn,'','全部目标');
-   requestAnimationFrame(()=>input.focus({preventScroll:true}));
+   window.requestAnimationFrame(()=>input.focus({preventScroll:true}));
   },'left');
  }
  private renderGoalHeading(panel:HTMLElement,goal:LongTermGoal,goals:LongTermGoal[]){
