@@ -121,6 +121,9 @@
   await click(()=>form2.querySelector('button[type="submit"]'),'提交第二个目标');
   await wait(()=>status()==='active'&&root().querySelector('.wb-goal-switch')?.textContent.includes('插件体验'),'进入第二个目标');
   assert(root().querySelectorAll('.wb-goal-strip .wb-goal-pill[data-wb-goal-path]').length===2,'目标切换栏展示两个进行中目标');
+  const rail=root().querySelector('.wb-goal-strip-rail');
+  assert(rail.scrollWidth<=rail.clientWidth+1&&![...root().querySelectorAll('.wb-goal-step')].some(el=>el.offsetWidth)
+   &&getComputedStyle(rail).maskImage==='none'&&rail.dispatchEvent(new WheelEvent('wheel',{deltaY:40,bubbles:true,cancelable:true})),'目标未溢出时隐藏箭头和遮罩，保留页面滚轮');
   await act('goal-switch');
   const switchInput=await wait(()=>document.querySelector('.wb-goal-switch-popup .wb-goal-switch-search'),'目标快速切换浮层');
   type(switchInput,'副业');key(switchInput,'Enter');

@@ -102,7 +102,41 @@ export class GoalPanel {
     if(this.receipt?.path===goal.path)this.receipt=undefined;
    }).catch(error=>this.host.notify(errorText(error),'error'))));
  }
- shortcuts(parent:HTMLElement,goals:LongTermGoal[],today:string,select:(path?:string)=>void){
+ enhanceRail(bar:HTMLElement,rail:HTMLElement,signal:AbortSignal,active?:HTMLElement){
+  const win=rail.win;
+  const sync=()=>{
+   const remaining=rail.scrollWidth-rail.clientWidth;
+   bar.classList.toggle('has-left',remaining>1&&rail.scrollLeft>1);
+   bar.classList.toggle('has-right',remaining>1&&rail.scrollLeft<remaining-1);
+  };
+  for(const side of ['left','right'] as const){
+   const left=side==='left';
+   const step=button(bar,'',()=>rail.scrollBy({
+    left:rail.clientWidth*.65*(left?-1:1),
+    behavior:win.matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'
+   }),'wb-goal-step is-'+side);
+   if(left)rail.before(step);
+   icon(step,'chevron-'+side);
+   hint(step,this.t(left?'goalScrollLeft':'goalScrollRight'));
+  }
+  rail.addEventListener('wheel',event=>{
+   if(rail.scrollWidth<=rail.clientWidth+1||Math.abs(event.deltaY)<=Math.abs(event.deltaX))return;
+   event.preventDefault();
+   rail.scrollLeft+=event.deltaY;
+  },{passive:false,signal});
+  rail.addEventListener('scroll',sync,{passive:true,signal});
+  const observer=new ResizeObserver(sync);
+  observer.observe(rail);
+  const frame=win.requestAnimationFrame(()=>{
+   active?.scrollIntoView({inline:'nearest',block:'nearest'});
+   sync();
+  });
+  signal.addEventListener('abort',()=>{
+   win.cancelAnimationFrame(frame);
+   observer.disconnect();
+  },{once:true});
+ }
+ shortcuts(parent:HTMLElement,goals:LongTermGoal[],today:string,signal:AbortSignal,select:(path?:string)=>void){
   const pinned=goals.filter(goal=>goal.status==='active'&&goal.pinned).slice(0,PIN_LIMIT);
   if(!pinned.length)return;
   const bar=node('nav',parent,'wb-goal-shortcuts');
@@ -127,6 +161,7 @@ export class GoalPanel {
    node('span',pick,'wb-goal-quick-meta',summary);
    hint(pick,goal.title+' '+summary);
   }
+  this.enhanceRail(bar,rail,signal);
   button(bar,this.t('goalOverview'),()=>select(),'wb-text-button').dataset.wbFocus='goal-overview';
  }
  progressDates(today:string){

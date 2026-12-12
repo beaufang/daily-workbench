@@ -118,7 +118,7 @@ export class TasksPane {
  private detailObserver?:ResizeObserver;
  private detailScope?:Scope;
  private detailReturnId?:string;
- private pickerAbort?:AbortController;
+ private renderAbort?:AbortController;
  private boardAddCol?:string;
  private boardDrafts=new Map<string,string>();
  private boardDragId?:string;
@@ -357,11 +357,11 @@ export class TasksPane {
    this.renderGoalMenu(row,goal,true);
   }
  }
- private renderGoalSwitcherStrip(panel:HTMLElement,goals:LongTermGoal[],current:LongTermGoal){
+ private renderGoalSwitcherStrip(panel:HTMLElement,goals:LongTermGoal[],current:LongTermGoal,signal:AbortSignal){
   const peers=this.peerGoals(goals,this.archivedGoals);
   if(!peers.length)return;
   const strip=node('nav',panel,'wb-goal-strip');
-  strip.setAttribute('aria-label','快速切换目标');
+  strip.setAttribute('aria-label',this.plugin.t('goalSwitchQuick'));
   const rail=node('div',strip,'wb-goal-strip-rail');
   let activeEl:HTMLElement|undefined;
   for(const item of peers){
@@ -380,10 +380,12 @@ export class TasksPane {
    }
    setTooltip(pill,item.title+(item.total?' · 已完成 '+item.done+'/'+item.total:' · '+item.pending+' 项待办'));
   }
+  this.goalPanel.enhanceRail(strip,rail,signal,activeEl);
   if(!this.archivedGoals){
-   const add=button(rail,'',()=>this.openNewGoalModal(),'wb-goal-pill wb-goal-pill-add');
+   const add=button(strip,'',()=>this.openNewGoalModal(),'wb-goal-pill wb-goal-pill-add');
    icon(add,'plus');add.dataset.wbFocus='goal-quick-create';
-   add.setAttribute('aria-label','新建目标');setTooltip(add,'新建目标');
+   const label=this.plugin.t('goalCreate');
+   add.setAttribute('aria-label',label);setTooltip(add,label);
   }
   rail.addEventListener('keydown',event=>{
    if(event.isComposing||event.altKey||event.ctrlKey||event.metaKey||!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;
@@ -392,9 +394,9 @@ export class TasksPane {
    if(idx<0)return;
    event.preventDefault();
    const next=event.key==='Home'?0:event.key==='End'?items.length-1:ringStep(idx,event.key==='ArrowRight',items.length);
-   items[next].focus();
-  });
-  if(activeEl)window.requestAnimationFrame(()=>{activeEl?.scrollIntoView({inline:'nearest',block:'nearest'});});
+   items[next].focus({preventScroll:true});
+   items[next].scrollIntoView({inline:'nearest',block:'nearest'});
+  },{signal});
  }
  private openGoalSwitchPopover(anchor:HTMLElement,current:LongTermGoal,goals:LongTermGoal[]){
   const activeRows=this.peerGoals(goals,false);
@@ -463,8 +465,8 @@ export class TasksPane {
    window.requestAnimationFrame(()=>input.focus({preventScroll:true}));
   },'left');
  }
- private renderGoalHeading(panel:HTMLElement,goal:LongTermGoal,goals:LongTermGoal[],today:string){
-  this.renderGoalSwitcherStrip(panel,goals,goal);
+ private renderGoalHeading(panel:HTMLElement,goal:LongTermGoal,goals:LongTermGoal[],today:string,signal:AbortSignal){
+  this.renderGoalSwitcherStrip(panel,goals,goal,signal);
   const head=node('div',panel,'wb-goal-heading');
   const crumb=node('div',head,'wb-goal-crumb');
   const back=button(crumb,'',()=>{this.resumeLastGoal=false;this.selectGoal(undefined,this.archivedGoals,'long-term-goals');},'wb-text-button wb-goal-back');
@@ -519,7 +521,7 @@ export class TasksPane {
   window.clearTimeout(this.justAddedTimer);this.justAddedTimer=undefined;
   this.hoverCard.dispose();this.receiptFlash.clear();this.receiptFlash.dispose();
   this.detailObserver?.disconnect();this.detailObserver=undefined;this.clearDetailScope();
-  this.pickerAbort?.abort();this.pickerAbort=undefined;
+  this.renderAbort?.abort();this.renderAbort=undefined;
   this.detail?.dispose();this.detail=undefined;
   this.taskRender?.unload();this.taskRender=undefined;this.renderCache.clear();
   return this.preferences.flush();
@@ -528,7 +530,7 @@ export class TasksPane {
   this.closeFilterPopup(false);
   this.taskDragId=undefined;
   this.detailObserver?.disconnect();this.detailObserver=undefined;this.clearDetailScope();this.batch=undefined;
-  this.pickerAbort?.abort();this.pickerAbort=undefined;
+  this.renderAbort?.abort();this.renderAbort=undefined;
   this.hoverCard.close();
   this.taskRender?.unload();this.taskRender=undefined;
  }
@@ -567,7 +569,7 @@ export class TasksPane {
    goals=await this.plugin.goals.list(true).catch(()=>[]);
    if(!current()||this.goalsOpen)return;
   }
-  this.pickerAbort=new AbortController();
+  this.renderAbort=new AbortController();
   const layout=node('section',page,'wb-tasks wb-task-layout');layout.classList.toggle('wb-has-detail',!!this.detail);page.closest('.wb-col-tasks')?.classList.toggle('is-has-detail',!!this.detail);
   const panel=node('div',layout,'wb-task-main');const controlsId=paneId?'wb-pane-body-'+paneId:'wb-task-panel-'+this.shell.viewId;
   const lists=goalMode?[{name:GOAL_TASK_SECTION.heading,hidden:false}]:visibleLists(readLists(this.plugin.settings));
@@ -668,7 +670,7 @@ export class TasksPane {
 
   if(goalMode&&!goal){this.renderGoalList(panel,goals,goalError,today);return;}
   if(goal){
-   this.renderGoalHeading(panel,goal,goals,today);
+   this.renderGoalHeading(panel,goal,goals,today,this.renderAbort.signal);
    if(!this.goalPanel.tasks)return;
   }
   const tools=node('div',head,'wb-task-tools');
@@ -749,7 +751,7 @@ export class TasksPane {
   const boardMode=button(display,'',()=>setDisplay('board'),'wb-display-btn'+(isBoard?' is-active':''));
   icon(boardMode,'kanban');setTooltip(boardMode,'看板视图');boardMode.dataset.wbFocus='smart-board';boardMode.setAttribute('aria-pressed',String(isBoard));
 
-  if(!goalMode)this.goalPanel.shortcuts(panel,this.peerGoals(goals,false),today,path=>{
+  if(!goalMode)this.goalPanel.shortcuts(panel,this.peerGoals(goals,false),today,this.renderAbort.signal,path=>{
    if(path)this.selectGoal(path,false,'goal-switch');else this.openGoals(true);
   });
   const readError=goalMode?goalError:error;
@@ -1467,7 +1469,7 @@ export class TasksPane {
   };
   push(root);return out;
  }
- bindHover(el:HTMLElement,row:WorkbenchRecord,name:string){const signal=this.pickerAbort?.signal;if(signal)this.hoverCard.bind(el,signal,row,name);}
+ bindHover(el:HTMLElement,row:WorkbenchRecord,name:string){const signal=this.renderAbort?.signal;if(signal)this.hoverCard.bind(el,signal,row,name);}
  pendingProblems(row:WorkbenchRecord){return descendants(row).filter(child=>!!child.problem).length;}
  canAddChildren(row:WorkbenchRecord){return !this.goalReadOnly&&canHostChildren(row);}
  foldSlot(parent:HTMLElement,row:WorkbenchRecord,needle:string){

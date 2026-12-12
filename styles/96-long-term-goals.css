@@ -1,15 +1,56 @@
-.wb-goal-strip {
+.home-workbench .wb-goal-strip {
+ display:grid;
+ grid-template:"rail add" auto / minmax(0,1fr) auto;
+ align-items:center;
+ gap:6px;
  margin:0 0 10px;
  min-width:0;
+}
+.wb-goal-strip-rail,.wb-goal-quick-rail {
+ grid-area:rail;
+ min-width:0;
+ overflow-x:auto;
+ scrollbar-width:none;
+ scroll-padding-inline:min(48px,15%);
+}
+.wb-goal-strip-rail::-webkit-scrollbar,.wb-goal-quick-rail::-webkit-scrollbar {
+ display:none;
 }
 .wb-goal-strip-rail {
  display:flex;
  align-items:center;
  gap:6px;
- overflow-x:auto;
- padding:2px 1px 4px;
- scrollbar-width:thin;
+ padding:3px 1px;
 }
+:is(.wb-goal-strip,.wb-goal-shortcuts).has-left { --wb-rail-left:transparent; }
+:is(.wb-goal-strip,.wb-goal-shortcuts).has-right { --wb-rail-right:transparent; }
+:is(.has-left,.has-right) > :is(.wb-goal-strip-rail,.wb-goal-quick-rail) {
+ mask-image:linear-gradient(to right,var(--wb-rail-left,black) 20px,black 48px,black calc(100% - 48px),var(--wb-rail-right,black) calc(100% - 20px));
+}
+.home-workbench button.wb-goal-step {
+ grid-area:rail;
+ justify-self:start;
+ z-index:1;
+ display:none;
+ align-items:center;
+ justify-content:center;
+ width:24px;
+ height:24px;
+ border:1px solid var(--wb-line);
+ border-radius:var(--wb-r-pill);
+ background:var(--wb-card);
+ box-shadow:var(--wb-shadow-sm);
+ color:var(--wb-muted);
+}
+.home-workbench button.wb-goal-step.is-right { justify-self:end; }
+.home-workbench .has-left > button.wb-goal-step.is-left,
+.home-workbench .has-right > button.wb-goal-step.is-right { display:inline-flex; }
+.home-workbench button.wb-goal-step:hover:not(:disabled) {
+ color:var(--wb-accent);
+ background:var(--wb-wash);
+ border-color:var(--wb-grip);
+}
+.wb-goal-step .wb-icon svg { stroke-width:2; }
 .home-workbench .wb-goal-pill {
  display:inline-flex;
  align-items:center;
@@ -56,6 +97,7 @@
  color:var(--wb-accent);
 }
 .home-workbench .wb-goal-pill-add {
+ grid-area:add;
  width:28px;
  padding:0;
  justify-content:center;
@@ -638,16 +680,16 @@ body .wb-goal-switch-popup button.wb-tfp-act .wb-icon svg {
  font-size:12px;
  font-variant-numeric:tabular-nums;
 }
-.wb-goal-shortcuts {
+.home-workbench .wb-goal-shortcuts {
+ display:grid;
+ grid-template:"toggle rail overview" 100% / auto minmax(0,1fr) auto;
  height:34px;
  margin:-6px 0 6px;
 }
-.wb-goal-shortcuts > button { flex:none; }
+.wb-goal-shortcuts > .wb-icon-button { grid-area:toggle; }
+.wb-goal-shortcuts > .wb-text-button { grid-area:overview; }
 .wb-goal-quick-rail {
- flex:1;
  height:100%;
- overflow-x:auto;
- scrollbar-width:none;
 }
 .wb-goal-quick {
  flex:0 0 auto;
