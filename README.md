@@ -8,7 +8,7 @@ Daily Workbench 把每天的记录和跨天的任务放在同一个窗口。左�
 
 ![https://www.bilibili.com/video/BV1snywzkEsL/?vd_source=70323f4efc9d124201f32505adee5c99]
 
-[![Daily Workbench 宣传片《让每一条记录都有下文》。点击封面打开视频。](resouces/封面海报.png)][demo]
+![Daily Workbench 宣传片《让每一条记录都有下文》。点击封面打开视频。](resouces/封面海报.png)][demo]
 
 [demo]: resouces/Daily%20Workbench｜让每一条记录都有下文.mp4
 
