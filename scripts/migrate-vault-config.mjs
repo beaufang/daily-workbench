@@ -38,7 +38,7 @@ function run(){
  if(!values.vault)throw Error('请提供 --vault <库目录>。默认仅预览。');
  const folders=values['review-folder'].map(folder=>folder.trim().replace(/\\/g,'/').replace(/\/$/,''));
  if(folders.some(folder=>!folder||folder.split('/').some(part=>!part||part.startsWith('.')||/^(private|node_modules)$/i.test(part)||/[\x00-\x1f:]/.test(part))||/\.mdenc$/i.test(folder)))throw Error('回顾目录必须是库内允许的相对路径');
- const path=join(resolve(values.vault),'.obsidian','plugins','obsidian-home','data.json');
+ const path=join(resolve(values.vault),'.obsidian','plugins','daily-workbench','data.json');
  const original=readFileSync(path);
  const sha256=fingerprint(original);
  const settings=JSON.parse(original.toString('utf8').replace(/^\uFEFF/,''));

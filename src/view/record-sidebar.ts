@@ -20,7 +20,7 @@ import { RecordInput } from './record-input';
 import { saveRecordFiles } from './record-files';
 import { FlashText } from './flash';
 
-export const RECORD_SIDEBAR_VIEW='obsidian-home-record';
+export const RECORD_SIDEBAR_VIEW='daily-workbench-record';
 export class RecordSidebarView extends ItemView {
  private state:RecordDraftState={text:'',attachments:[]};
  private input?:RecordInput;
@@ -91,7 +91,7 @@ export class RecordSidebarView extends ItemView {
   };
  }
  async onOpen(){
-  this.closed=false;const el=this.contentEl;el.replaceChildren();el.classList.add('obsidian-home','home-workbench','wb-record-sidebar');
+  this.closed=false;const el=this.contentEl;el.replaceChildren();el.classList.add('daily-workbench','home-workbench','wb-record-sidebar');
   el.addEventListener('keydown',this.onKeyDown,true);
   this.unbindPrivacy=this.plugin.onRecordPrivacy(enabled=>this.syncPrivacy(enabled));
   this.syncPrivacy(this.plugin.recordPrivacy);

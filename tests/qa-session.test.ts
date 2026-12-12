@@ -54,7 +54,7 @@ foreach($path in @(${quote(repo)},${quote(join(repo, 'Notes'))},${quote(join(rep
   }, 30_000);
 
   it('源码改变但构建未变时，收尾仍能识别验收漂移', () => {
-    const root=temp(), build=join(root,'build'), vault=join(root,'vault'), deployed=join(vault,'.obsidian/plugins/obsidian-home');
+    const root=temp(), build=join(root,'build'), vault=join(root,'vault'), deployed=join(vault,'.obsidian/plugins/daily-workbench');
     mkdirSync(join(build,'src'),{recursive:true});mkdirSync(deployed,{recursive:true});
     for(const name of ['main.js','manifest.json','styles.css']){writeFileSync(join(build,name),name);writeFileSync(join(deployed,name),name);}
     writeFileSync(join(build,'src/one.ts'),'const a=1;');
@@ -142,7 +142,7 @@ $rejected=@();$raw=$true;foreach($text in (${quote(JSON.stringify(invalid))}|Con
 
   it('三件套核对能发现同一 main.js 下的样式与 manifest 漂移', () => {
     const root = temp(), build = join(root, 'build'), vault = join(root, 'vault');
-    const deployed = join(vault, '.obsidian/plugins/obsidian-home');
+    const deployed = join(vault, '.obsidian/plugins/daily-workbench');
     mkdirSync(build, { recursive: true }); mkdirSync(deployed, { recursive: true });
     for (const name of ['main.js', 'manifest.json', 'styles.css']) { writeFileSync(join(build, name), name); writeFileSync(join(deployed, name), name); }
     writeFileSync(join(deployed, 'styles.css'), 'old style'); writeFileSync(join(deployed, 'manifest.json'), 'old manifest');

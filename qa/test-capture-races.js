@@ -1,11 +1,11 @@
 (async()=>{
  if(app.vault.adapter.basePath.replaceAll('\\','/')!==globalThis.qaExpectedVault)throw Error('Refusing non-QA vault');
- const fs=require('fs'),p=app.plugins.plugins['obsidian-home'],original=structuredClone(p.settings),checks=[],made=[],pending=[];
+ const fs=require('fs'),p=app.plugins.plugins['daily-workbench'],original=structuredClone(p.settings),checks=[],made=[],pending=[];
  const pause=ms=>new Promise(r=>setTimeout(r,ms));const wait=async(test,label)=>{for(let i=0;i<160;i++){if(await test())return;await pause(50);}throw Error('Timeout: '+label);};
  const check=(label,pass)=>checks.push({label,pass:!!pass});const ui=eval(fs.readFileSync(globalThis.qaScriptRoot+'/qa-modal.js','utf8'));
  const field=()=>[...document.querySelectorAll('.wb-record-input[aria-label="记录内容"]')].at(-1);const modal=()=>field().closest('.modal-content');const button=label=>[...modal().querySelectorAll('button')].find(el=>el.textContent.trim()===label);
  const caret=(el,offset)=>{const locate=start=>{const walker=document.createTreeWalker(el,NodeFilter.SHOW_TEXT);let node;let last=el;let remaining=start;while((node=walker.nextNode())){last=node;if(remaining<=(node.textContent||'').length)return [node,remaining];remaining-=(node.textContent||'').length;}return [last,last===el?0:(last.textContent||'').length];};const a=locate(offset);document.getSelection().setBaseAndExtent(a[0],a[1],a[0],a[1]);};
- const input=text=>{field().focus();field().textContent=text;caret(field(),text.length);field().dispatchEvent(new Event('input',{bubbles:true}));};const open=async()=>{app.commands.executeCommandById('obsidian-home:capture');await wait(()=>field(),'capture open');await pause(60);};
+ const input=text=>{field().focus();field().textContent=text;caret(field(),text.length);field().dispatchEvent(new Event('input',{bubbles:true}));};const open=async()=>{app.commands.executeCommandById('daily-workbench:capture');await wait(()=>field(),'capture open');await pause(60);};
  const locked=()=>field().getAttribute('aria-disabled')==='true';
  const chips=()=>modal().querySelectorAll('.wb-attachment-chip');
  const paste=()=>{const bytes=Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='),c=>c.charCodeAt(0));const transfer=new DataTransfer();transfer.items.add(new File([bytes],'异步回归截图.png',{type:'image/png'}));field().focus();caret(field(),(field().textContent||'').length);field().dispatchEvent(new ClipboardEvent('paste',{clipboardData:transfer,bubbles:true,cancelable:true}));};

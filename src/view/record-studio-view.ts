@@ -10,7 +10,7 @@ import { formatMetricsLabel, renderFormatToolbar, renderMarkdownPreview, syncPri
 import { saveRecordFiles } from './record-files';
 import { RecordInput, restoreRecordSelection, type RecordSelection } from './record-input';
 
-export const RECORD_STUDIO_VIEW='obsidian-home-record-studio';
+export const RECORD_STUDIO_VIEW='daily-workbench-record-studio';
 const CALM_DELAY_MS=1500;
 const SAVE_STATE_DELAY_MS=250;
 
@@ -198,7 +198,7 @@ export class RecordStudioView extends ItemView {
   this.opened=true;
   const root=this.contentEl;
   root.replaceChildren();
-  root.classList.add('obsidian-home','home-workbench','wb-record-studio');
+  root.classList.add('daily-workbench','home-workbench','wb-record-studio');
   root.addEventListener('keydown',this.onKeyDown,true);
   root.addEventListener('pointermove',event=>{
    const target=event.target as HTMLElement|null;

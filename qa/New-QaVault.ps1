@@ -127,4 +127,4 @@ Write-Host ''
 Write-Host '接下来（先部署一个构建，doctor 才会绿）：'
 Write-Host "  & '$PSScriptRoot/New-Track.ps1' -Slug <轨道> -Note '<做什么>'   # 开轨道时 -QaVault auto 会挑到它"
 Write-Host "  & '$PSScriptRoot/Deploy-Plugin.ps1' -VaultName $Name -VaultPath '$targetPath' -BuildDirectory '<插件目录>' -Track <轨道>"
-Write-Host "  & '$PSScriptRoot/../.agents/skills/verify-obsidian-home/scripts/doctor.ps1' -VaultName $Name -VaultPath '$targetPath'"
+Write-Host "  & '$PSScriptRoot/../.agents/skills/verify-daily-workbench/scripts/doctor.ps1' -VaultName $Name -VaultPath '$targetPath'"

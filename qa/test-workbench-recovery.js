@@ -1,7 +1,7 @@
 (async()=>{
  const expected=globalThis.qaExpectedVault;
  if(app.vault.adapter.basePath.replaceAll('\\','/')!==expected)throw Error('Refusing non-QA vault');
- const p=app.plugins.plugins['obsidian-home'];if(!p?.workbench||!p?.records||!p?.iterations||!p?.courses)throw Error('Workbench build not loaded');
+ const p=app.plugins.plugins['daily-workbench'];if(!p?.workbench||!p?.records||!p?.iterations||!p?.courses)throw Error('Workbench build not loaded');
  const win=require('@electron/remote').getCurrentWindow();const throttle=win.webContents.getBackgroundThrottling();win.webContents.setBackgroundThrottling(false);
  const results=[];const assert=(value,name)=>{if(!value)throw Error(name);results.push(name);};
  const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -37,9 +37,9 @@
   await write(catalogPath,['---','course: 恢复课程','type: catalog','created: 2026-10-01','---','# 恢复课程 课程目录','','1. [[Notes/Workbench/Learning/恢复课程-第01课|01 · 恢复第一课]] —— 恢复断言。',''].join('\n'));
   await write(courseRecordPath,['---','course: 恢复课程','type: record','created: 2026-10-01','---','# 恢复课程 学习记录','','## 当前路线','','1. **恢复第一课** — 讲义。','','## 下一次从哪里开始','','先读 [[Notes/Workbench/Learning/恢复课程-第01课|0001 · 恢复第一课]]。','','- 恢复检查一：说出一个要点。',''].join('\n'));
   p.data.invalidate();p.workbench.resetIndex();p.records.resetIndex();
-  let leaf=app.workspace.getLeavesOfType('obsidian-home')[0];if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:'obsidian-home',active:false});}
+  let leaf=app.workspace.getLeavesOfType('daily-workbench')[0];if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:'daily-workbench',active:false});}
   app.workspace.setActiveLeaf?.(leaf,{focus:false});
-  view=app.workspace.getLeavesOfType('obsidian-home')[0].view;
+  view=app.workspace.getLeavesOfType('daily-workbench')[0].view;
   const root=()=>view.contentEl;
   const pane=mod=>root().querySelector('.wb-pane[data-wb-mod="'+mod+'"]');
   const live=()=>view.containerEl.querySelector('.wb-live');
@@ -222,7 +222,7 @@
   if(attachment)await remove(attachment);
   for(const target of demoFiles)await remove(target);
   p.data.invalidate();p.workbench.resetIndex();p.records.resetIndex();
-  const current=app.workspace.getLeavesOfType('obsidian-home')[0]?.view;
+  const current=app.workspace.getLeavesOfType('daily-workbench')[0]?.view;
   if(current){current.recordText='';current.recordRange='all';current.recordLimit=20;current.recordMessage='';current.recordUndo=undefined;current.taskScope={scope:'list',list:'工作'};current.taskViews.clear();current.filtersOpen={};current.pendingFocus=undefined;current.rowError=undefined;current.message='';current.deletion=undefined;current.gate=undefined;current.module='records';window.clearTimeout(current.searchTimer);current.searchTimer=undefined;current.lastSearch=undefined;await current.render();}
   win.webContents.setBackgroundThrottling(throttle);
  }

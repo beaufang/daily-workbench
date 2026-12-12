@@ -1,9 +1,9 @@
 (async()=>{
  if(!globalThis.qaExpectedVault||app.vault.adapter.basePath.replaceAll('\\','/')!==globalThis.qaExpectedVault)throw Error('Refusing non-QA vault');
- let p=app.plugins.plugins['obsidian-home'];const settings=structuredClone(p.settings);const results=[];let view;let target;let backup;
+ let p=app.plugins.plugins['daily-workbench'];const settings=structuredClone(p.settings);const results=[];let view;let target;let backup;
  const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));const wait=async(fn,label)=>{for(let i=0;i<120;i++){if(await fn())return;await pause(50);}throw Error('Timeout: '+label);};
  const assert=(ok,label)=>{if(!ok)throw Error(label);results.push(label);};const root=()=>view.contentEl;const rows=()=>[...root().querySelectorAll('.wb-list > .wb-item')];const titles=()=>rows().map(el=>{const title=el.querySelector('.wb-item-title');if(!title)return undefined;const clone=title.cloneNode(true);for(const chip of clone.querySelectorAll('.wb-list-chip'))chip.remove();return clone.textContent;});
- const qaHome=async()=>{let leaf=app.workspace.getLeavesOfType('obsidian-home')[0];if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:'obsidian-home',active:false});}await leaf.loadIfDeferred();app.workspace.setActiveLeaf(leaf,{focus:false});await leaf.view.render();return leaf.view;};
+ const qaHome=async()=>{let leaf=app.workspace.getLeavesOfType('daily-workbench')[0];if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:'daily-workbench',active:false});}await leaf.loadIfDeferred();app.workspace.setActiveLeaf(leaf,{focus:false});await leaf.view.render();return leaf.view;};
  const write=async text=>{const file=app.vault.getAbstractFileByPath(target.path);if(file)await app.vault.modify(file,text);else await app.vault.create(target.path,text);p.data.invalidate(target.path);p.workbench.markDirty(target.path);};
  const render=async()=>{await view.render();await wait(()=>!view.renderQueued,'render');};
  const select=async(label,value)=>{const el=root().querySelector('[aria-label="'+label+'"]');if(!el)throw Error('Missing '+label);el.value=value;el.dispatchEvent(new Event('change',{bubbles:true}));await render();};
@@ -27,7 +27,7 @@
   const latest=(await p.workbench.snapshot()).items.find(row=>row.title==='排序第三项');const title=rows()[0].querySelector('.wb-item-title');title.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowUp',altKey:true,bubbles:true,cancelable:true}));
   await wait(async()=>{const node=(await p.workbench.snapshot(true)).byId.get(latest.id);return node.line<latest.line;},'manual move');await render();
   assert(root().querySelector('.wb-filter-chip')?.textContent.includes('原日记顺序'),'根任务手动排序后切换到原日记顺序');
-  await app.plugins.disablePlugin('obsidian-home');await app.plugins.enablePlugin('obsidian-home');p=app.plugins.plugins['obsidian-home'];view=await qaHome();view.module='tasks';view.taskScope={scope:'smart',smart:'all'};view.taskViews.clear();await render();
+  await app.plugins.disablePlugin('daily-workbench');await app.plugins.enablePlugin('daily-workbench');p=app.plugins.plugins['daily-workbench'];view=await qaHome();view.module='tasks';view.taskScope={scope:'smart',smart:'all'};view.taskViews.clear();await render();
   assert(titles().slice(0,3).join('|')==='排序第三项|排序第二项|排序第一项','插件重载后从日记恢复创建顺序');
   assert((await p.workbench.snapshot()).byId.get(latest.id).recordedAt===latest.recordedAt,'手动移动和重载保留原创建时间');
   assert((await app.vault.adapter.read(target.path)).includes('<!-- wb:created='),'日记正本保留创建时间标记');

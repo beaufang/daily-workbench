@@ -3,7 +3,7 @@ import type HomePlugin from '../main';
 import type { RecordEntry } from '../record-service';
 import { errorText } from './dom';
 
-const RECORD_DRAG='application/x-obsidian-home-record';
+const RECORD_DRAG='application/x-daily-workbench-record';
 const SIDEBAR='.workspace-split.mod-right-split,.workspace-ribbon.mod-right,.side-dock-ribbon.mod-right,.wb-record-sidebar';
 export class RecordDrag {
  private active?:{token:string;row:RecordEntry};

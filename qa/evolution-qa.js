@@ -2,7 +2,7 @@
  const appDoc=document;
  const expected=globalThis.qaExpectedVault;
  if(!expected||app.vault.adapter.basePath.replaceAll('\\','/')!==expected)throw Error('Refusing non-QA vault');
- const plugin=app.plugins.plugins['obsidian-home'];
+ const plugin=app.plugins.plugins['daily-workbench'];
  const results=[];
  const backups=new Map();
  const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
@@ -34,8 +34,8 @@
   }
  };
  const home=async()=>{
-  let leaf=app.workspace.getLeavesOfType('obsidian-home')[0];
-  if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:'obsidian-home',active:false});}
+  let leaf=app.workspace.getLeavesOfType('daily-workbench')[0];
+  if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:'daily-workbench',active:false});}
   await leaf.loadIfDeferred();
   app.workspace.setActiveLeaf(leaf,{focus:false});
   await leaf.view.render();

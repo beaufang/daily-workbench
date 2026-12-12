@@ -1,7 +1,7 @@
 (async()=>{
  const expected=globalThis.qaExpectedVault;
  if(app.vault.adapter.basePath.replaceAll('\\','/')!==expected)throw Error('Refusing non-QA vault');
- const p=app.plugins.plugins['obsidian-home'];if(!p?.workbench||!p?.records)throw Error('Workbench build not loaded');
+ const p=app.plugins.plugins['daily-workbench'];if(!p?.workbench||!p?.records)throw Error('Workbench build not loaded');
  const results=[];const assert=(value,name)=>{if(!value)throw Error(name);results.push(name);};
  const selectAppearance=CSS.supports('appearance','base-select')?'base-select':'none';
  const wait=async(predicate,name)=>{for(let i=0;i<120;i++){if(predicate())return;await new Promise(r=>setTimeout(r,50));}throw Error('Timeout: '+name);};
@@ -23,8 +23,8 @@
   p.settings.shortcuts=[{id:'qa-ux-menu',name:'QA菜单入口',target:{kind:'url',path:'https://example.invalid/qa'}}];await p.save();
   for(const b of document.querySelectorAll('.wb-modal button'))if(b.textContent.trim()==='取消')b.click();await delay();
   setTheme(false);await delay();
-const qaHome=async()=>{let leaf=app.workspace.getLeavesOfType('obsidian-home')[0];if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:'obsidian-home',active:false});}app.workspace.setActiveLeaf?.(leaf,{focus:false});};
-  await qaHome();view=app.workspace.getLeavesOfType('obsidian-home')[0].view;
+const qaHome=async()=>{let leaf=app.workspace.getLeavesOfType('daily-workbench')[0];if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:'daily-workbench',active:false});}app.workspace.setActiveLeaf?.(leaf,{focus:false});};
+  await qaHome();view=app.workspace.getLeavesOfType('daily-workbench')[0].view;
   p.data.invalidate();
   for(const row of (await p.workbench.snapshot()).items.filter(r=>isQaTask(r.title)))await p.workbench.remove(row);
   for(const row of (await p.records.snapshot()).items.filter(r=>r.text.includes(demoRecord)))await p.records.remove(row);
@@ -88,8 +88,8 @@ const qaHome=async()=>{let leaf=app.workspace.getLeavesOfType('obsidian-home')[0
   assert(document.querySelector('.wb-shortcuts').textContent.includes('Ctrl / Cmd')&&document.querySelector('.wb-shortcuts').textContent.includes('保存任务详情或记录编辑')&&document.querySelector('.wb-shortcuts').textContent.includes('Esc'),'总览覆盖保存与关闭快捷键');
   mbutton('关闭').click();await wait(()=>!document.querySelector('.wb-shortcuts'),'shortcut modal closed');
   assert(document.activeElement===refresh,'关闭总览后焦点回到原元素');
-  assert(app.commands.commands['obsidian-home:shortcuts']?.name.includes('查看工作台快捷键'),'命令面板提供快捷键总览');
-  app.commands.executeCommandById('obsidian-home:shortcuts');await wait(()=>document.querySelector('.wb-shortcuts'),'shortcut modal via command');
+  assert(app.commands.commands['daily-workbench:shortcuts']?.name.includes('查看工作台快捷键'),'命令面板提供快捷键总览');
+  app.commands.executeCommandById('daily-workbench:shortcuts');await wait(()=>document.querySelector('.wb-shortcuts'),'shortcut modal via command');
   [...document.querySelectorAll('.modal-container .modal-header-button, .modal-container .modal-close-button')].forEach(el=>el.click());
   await wait(()=>!document.querySelector('.wb-shortcuts'),'command modal closed');
   if(window.qaHomeAccess?.hookRenders)window.qaHomeAccess.hookRenders();
@@ -116,7 +116,7 @@ const qaHome=async()=>{let leaf=app.workspace.getLeavesOfType('obsidian-home')[0
   await wait(()=>document.activeElement?.dataset?.wbFocus==='pane-mod-'+firstPaneId+'-records','Home 聚焦首位页签');
   await wait(()=>firstPane().dataset.wbMod==='records','Home 切回记录模块');
   view.module='tasks';view.taskScope={scope:'list',list:'工作'};p.settings.taskViews={};view.taskViews.clear();view.filtersOpen={};view.pendingFocus=undefined;view.rowError=undefined;await view.render();await delay(400);
-  app.commands.executeCommandById('obsidian-home:add-task');await wait(()=>modal(),'add modal');
+  app.commands.executeCommandById('daily-workbench:add-task');await wait(()=>modal(),'add modal');
   const addHint=modal().querySelector('.wb-modal-actions .wb-kbd-hint');assert(addHint,'添加模态有快捷键提示');
   assert(addHint.textContent==='Ctrl + Enter 保存','提示文案 Ctrl + Enter 保存');
   assert(getComputedStyle(addHint).fontSize==='12px','提示 12px 同「有未保存的修改」风格');
@@ -163,7 +163,7 @@ const qaHome=async()=>{let leaf=app.workspace.getLeavesOfType('obsidian-home')[0
   const filterStyle=getComputedStyle(filterBar.querySelector('select'));
   assert(filterStyle.appearance===selectAppearance&&filterStyle.backgroundImage.includes('data:image/svg+xml'),'筛选排序下拉使用主题化外观与内联 SVG chevron');
   view.module='tasks';view.taskScope={scope:'list',list:'工作'};p.settings.taskViews={};view.taskViews.clear();view.filtersOpen={};view.pendingFocus=undefined;view.rowError=undefined;view.message='';await view.render();await delay(350);
-  const addNamedTask=async name=>{app.commands.executeCommandById('obsidian-home:add-task');await wait(()=>modal(),'add modal');const field=[...document.querySelectorAll('.modal-content.wb-modal input')].find(i=>i.getAttribute('aria-label')==='名称');field.value=name;field.dispatchEvent(new Event('input',{bubbles:true}));await until(()=>{const b=mbutton('添加任务');return b&&!b.disabled;},'add ready');mbutton('添加任务').click();await wait(()=>!modal(),'add closed');};
+  const addNamedTask=async name=>{app.commands.executeCommandById('daily-workbench:add-task');await wait(()=>modal(),'add modal');const field=[...document.querySelectorAll('.modal-content.wb-modal input')].find(i=>i.getAttribute('aria-label')==='名称');field.value=name;field.dispatchEvent(new Event('input',{bubbles:true}));await until(()=>{const b=mbutton('添加任务');return b&&!b.disabled;},'add ready');mbutton('添加任务').click();await wait(()=>!modal(),'add closed');};
   for(const name of [demoBatch,demoBatch2,demoBatch3])await addNamedTask(name);
   await until(async()=>{const snapshot=await p.workbench.snapshot();return [demoBatch,demoBatch2,demoBatch3].every(title=>snapshot.items.some(row=>row.title===title));},'batch tasks created');
   const taskSearch=()=>view.contentEl.querySelector('[data-wb-focus="search"]');
@@ -297,7 +297,7 @@ const qaHome=async()=>{let leaf=app.workspace.getLeavesOfType('obsidian-home')[0
   p.data.invalidate();
   for(const row of (await p.workbench.snapshot()).items.filter(r=>isQaTask(r.title)))await p.workbench.remove(row);
   for(const row of (await p.records.snapshot()).items.filter(r=>r.text.includes(demoRecord)))await p.records.remove(row);
-  const current=app.workspace.getLeavesOfType('obsidian-home')[0]?.view;
+  const current=app.workspace.getLeavesOfType('daily-workbench')[0]?.view;
   if(current){current.recordText='';current.recordRange='all';current.recordLimit=20;current.recordMessage='';current.recordUndo=undefined;current.iterationText='';current.iterationFilter='all';current.taskScope={scope:'list',list:'工作'};current.taskViews.clear();current.filtersOpen={};current.pendingFocus=undefined;current.rowError=undefined;current.message='';current.deletion=undefined;current.module='records';window.clearTimeout(current.searchTimer);current.searchTimer=undefined;current.lastSearch=undefined;await current.render();}
  }
 })().catch(error=>({error:error.message,stack:error.stack}));

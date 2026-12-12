@@ -8,7 +8,7 @@
   const previous=owner[name];
   owner[name]=function qaWrapped(...args){
    const direct=(new Error()).stack?.split('\n')[2]||'';
-   const isHome=/plugin:obsidian-home|\/obsidian-home\/main\.js/.test(direct);
+   const isHome=/plugin:daily-workbench|\/daily-workbench\/main\.js/.test(direct);
    if(isHome){
     counters.calls++;
     const first=args[0];const path=typeof first==='string'?first:first?.path;
@@ -28,7 +28,7 @@
  for(const name of ['read','stat','list'])wrap(app.vault.adapter,name,{read:name==='read'});
  wrap(app.metadataCache,'getFileCache');
  const hookRenders=()=>{
-  const view=app.workspace.getLeavesOfType('obsidian-home')[0]?.view;
+  const view=app.workspace.getLeavesOfType('daily-workbench')[0]?.view;
   if(!view||view.__qaRenderHook)return false;
   const original=view.render.bind(view);
   view.render=(...args)=>{counters.renders++;return original(...args);};

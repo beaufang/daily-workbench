@@ -1,7 +1,7 @@
 (async()=>{
  const expected=globalThis.qaExpectedVault;
  if(app.vault.adapter.basePath.replaceAll('\\','/')!==expected)throw Error('Refusing non-QA vault');
- const p=app.plugins.plugins['obsidian-home'];if(!p?.records||!p?.workbench)throw Error('Workbench build not loaded');
+ const p=app.plugins.plugins['daily-workbench'];if(!p?.records||!p?.workbench)throw Error('Workbench build not loaded');
  const original=structuredClone(p.settings);
  const win=require('@electron/remote').getCurrentWindow();const size=win.getSize();const maximized=win.isMaximized();const throttle=win.webContents.getBackgroundThrottling();win.webContents.setBackgroundThrottling(false);
  const results=[];const assert=(value,name)=>{if(!value)throw Error(name);results.push(name);};
@@ -21,8 +21,8 @@
   await write(taskDay,['## 工作台','','### 工作','- [ ] '+prefix+' 高优先任务 ⏫ <!-- wb:id=qa-review-high -->','- [ ] '+prefix+' 逾期未完成 📅 '+day(todayDate,-9)+' <!-- wb:id=qa-review-overdue -->','- [ ] '+prefix+' 其他任务 <!-- wb:id=qa-review-other -->','- [x] '+prefix+' 今天完成 ✅ '+todayDate+' <!-- wb:id=qa-review-today -->','- [x] '+prefix+' 上周完成 ✅ '+day(todayDate,-7)+' <!-- wb:id=qa-review-old -->','- [x] '+prefix+' 无完成日期 <!-- wb:id=qa-review-none -->','### 阅读','- [ ] '+prefix+' 待读条目 <!-- wb:id=qa-review-read -->',''].join('\n'));demoFiles.push(taskDay);
   p.data.invalidate();p.workbench.resetIndex();
   if(maximized)win.unmaximize();win.setSize(1440,1024);app.workspace.leftSplit.collapse();app.workspace.rightSplit.collapse();
-const qaHome=async()=>{let leaf=app.workspace.getLeavesOfType('obsidian-home')[0];if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:'obsidian-home',active:false});}app.workspace.setActiveLeaf?.(leaf,{focus:false});};
-  await qaHome();view=app.workspace.getLeavesOfType('obsidian-home')[0].view;
+const qaHome=async()=>{let leaf=app.workspace.getLeavesOfType('daily-workbench')[0];if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:'daily-workbench',active:false});}app.workspace.setActiveLeaf?.(leaf,{focus:false});};
+  await qaHome();view=app.workspace.getLeavesOfType('daily-workbench')[0].view;
   view.module='tasks';view.taskScope={scope:'list',list:'工作'};p.settings.taskViews={};view.taskViews.clear();view.filtersOpen={};view.pendingFocus=undefined;view.rowError=undefined;view.message='';
   view.recordText='';view.recordRange='all';view.recordLimit=20;view.recordMessage='';view.recordUndo=undefined;
   const root=()=>view.contentEl;
@@ -154,7 +154,7 @@ const qaHome=async()=>{let leaf=app.workspace.getLeavesOfType('obsidian-home')[0
   p.settings=original;await p.save();
   for(const path of demoFiles){const file=app.vault.getAbstractFileByPath(path);if(file)await app.vault.delete(file);}
   p.data.invalidate();p.workbench.resetIndex();
-  const current=app.workspace.getLeavesOfType('obsidian-home')[0]?.view;
+  const current=app.workspace.getLeavesOfType('daily-workbench')[0]?.view;
   if(current){current.recordText='';current.recordRange='all';current.recordLimit=20;current.recordMessage='';current.recordUndo=undefined;current.module='records';current.taskScope={scope:'list',list:'工作'};current.taskViews.clear();current.filtersOpen={};current.pendingFocus=undefined;current.rowError=undefined;current.message='';current.deletion=undefined;await current.render();}
   win.setSize(...size);if(maximized&&!win.isMinimized())win.maximize();win.webContents.setBackgroundThrottling(throttle);
  }

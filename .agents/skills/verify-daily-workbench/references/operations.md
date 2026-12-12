@@ -4,7 +4,7 @@
 
 QA 使用 PowerShell 7.3 或以上版本，通过 `pwsh -NoProfile -File <脚本>` 启动。`powershell.exe` 5.1 会在入口被拒绝，避免原生 CLI 参数丢引号与管道编码变化。
 
-`qa/track-lib.ps1` 是本机路径解析入口。CLI 按 `OBSIDIAN_CLI`、常见安装位置、PATH 探测；测试库从本机轨道注册表解析。工作台登记默认位于源码仓库上级的 `.wb-tree/obsidian-home/tracks.json`。不要从主库复制正文或配置。
+`qa/track-lib.ps1` 是本机路径解析入口。CLI 按 `OBSIDIAN_CLI`、常见安装位置、PATH 探测；测试库从本机轨道注册表解析。工作台登记默认位于源码仓库上级的 `.wb-tree/daily-workbench/tracks.json`。已有 `.wb-tree/obsidian-home/tracks.json` 的机器沿用旧登记，避免丢失在用工作树。不要从主库复制正文或配置。
 
 从仓库根用 `qa/Attach-QaVault.ps1 -Name codex-home-qa` 准备合成库。用 `-Path` 指定库外目录，或用 `-ExistingDir` 登记已经建立的合成库。需要 Tasks 参与验收时，用 `-TasksPluginPath` 指定 Tasks 的独立构建产物目录。登记后用 `qa/New-Track.ps1 -Slug <轨道名> -QaVault codex-home-qa` 创建带合成库的轨道，并在该工作树运行 [验收步骤](../SKILL.md#执行)。
 

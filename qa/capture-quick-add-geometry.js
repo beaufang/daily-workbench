@@ -1,7 +1,7 @@
 (async()=>{
  const expected=globalThis.qaExpectedVault;
  if(app.vault.adapter.basePath.replaceAll('\\','/')!==expected)throw Error('Refusing non-QA vault');
- const p=app.plugins.plugins['obsidian-home'];if(!p?.workbench)throw Error('Workbench build not loaded');
+ const p=app.plugins.plugins['daily-workbench'];if(!p?.workbench)throw Error('Workbench build not loaded');
  const nativeImage=(()=>{try{return require('electron').nativeImage;}catch{}return require('@electron/remote').require('electron').nativeImage;})();
  const fs=require('fs');fs.mkdirSync(globalThis.qaCaptureRoot,{recursive:true});
  const win=require('@electron/remote').getCurrentWindow();
@@ -75,7 +75,7 @@
   return out;
  };
  const closeModals=async()=>{for(let i=0;i<10;i++){const gate=[...document.querySelectorAll('.wb-modal .wb-gate button')].find(b=>b.textContent.trim()==='放弃修改');if(gate){gate.click();await sleep(200);continue;}const panel=view?.contentEl.querySelector('.wb-detail-editor [aria-label="关闭任务详情"],.wb-task-detail [aria-label="关闭任务详情"]');if(panel){panel.click();await sleep(250);continue;}const close=document.querySelectorAll('.modal-container .modal-close-button, .modal-container .modal-header-button');if(!close.length)break;close[close.length-1].click();await sleep(200);}await sleep(250);};
- const openAdd=async()=>{app.commands.executeCommandById('obsidian-home:add-task');await wait(()=>document.querySelector('.modal-container .modal-content.wb-modal'),'添加任务模态');await sleep(350);};
+ const openAdd=async()=>{app.commands.executeCommandById('daily-workbench:add-task');await wait(()=>document.querySelector('.modal-container .modal-content.wb-modal'),'添加任务模态');await sleep(350);};
  const setValue=(el,value)=>{const proto=el.tagName==='TEXTAREA'?window.HTMLTextAreaElement.prototype:window.HTMLInputElement.prototype;Object.getOwnPropertyDescriptor(proto,'value').set.call(el,value);el.dispatchEvent(new Event('input',{bubbles:true}));};
  const fillByLabel=(content,values)=>{for(const [aria,value] of Object.entries(values)){const el=content.querySelector('[aria-label="'+aria+'"]');if(el&&!el.readOnly)setValue(el,value);}};
  const fillValues={'名称':'几何基线名称','链接或笔记（可选）':'[[Notes/Growth]]','子任务（可选）':'第一步\n第二步','截止日期':'2026-11-02','备注':'备注基线正文'};
@@ -89,7 +89,7 @@
   originalToday=await app.vault.adapter.exists(todayPath)?await app.vault.adapter.read(todayPath):null;
   await write(todayPath,'---\ncreated: '+todayPath.split('/').pop().slice(0,-3)+'\ntags: [daily]\n---\n\n## 工作台\n\n### 工作\n- [ ] 几何基线任务 <!-- wb:id='+taskId+' -->\n\n## 记录\n基线几何合成正文。\n');
   p.data.invalidate();p.workbench.resetIndex();
-  let leaf=app.workspace.getLeavesOfType('obsidian-home')[0];if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:'obsidian-home',active:false});}app.workspace.setActiveLeaf?.(leaf,{focus:false});view=leaf.view;
+  let leaf=app.workspace.getLeavesOfType('daily-workbench')[0];if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:'daily-workbench',active:false});}app.workspace.setActiveLeaf?.(leaf,{focus:false});view=leaf.view;
   view.contentEl.querySelector('[data-wb-focus="preset-write"]')?.click();await sleep(400);
   view.module='tasks';view.taskScope={scope:'list',list:'工作'};await view.render();await sleep(300);
   await wait(()=>view.contentEl.querySelector('.wb-item[data-wb-id="'+taskId+'"]'),'基线任务行');

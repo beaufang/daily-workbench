@@ -1,9 +1,10 @@
 {
-  "id": "obsidian-home",
+  "id": "daily-workbench",
   "name": "Daily Workbench",
-  "version": "0.66.0",
+  "version": "0.67.0",
   "minAppVersion": "1.8.0",
-  "description": "A local home for safe sources and original notes.",
-  "author": "Local",
-  "isDesktopOnly": true
+  "description": "Capture notes, turn them into linked tasks, and review your week directly in your daily notes.",
+  "author": "beaufang",
+  "isDesktopOnly": true,
+  "authorUrl": "https://github.com/beaufang"
 }

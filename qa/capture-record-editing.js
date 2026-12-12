@@ -1,6 +1,6 @@
 (async()=>{
  if(!globalThis.qaExpectedVault||app.vault.adapter.basePath.replaceAll('\\','/')!==globalThis.qaExpectedVault)throw Error('Refusing non-QA vault');
- const p=app.plugins.plugins['obsidian-home'],fs=require('fs'),win=require('@electron/remote').getCurrentWindow(),checks=[],shots=[];
+ const p=app.plugins.plugins['daily-workbench'],fs=require('fs'),win=require('@electron/remote').getCurrentWindow(),checks=[],shots=[];
  const settings=structuredClone(p.settings),layout=structuredClone(app.workspace.getLayout()),dark=document.body.classList.contains('theme-dark'),reveal=app.workspace.revealLeaf,bounds=win.getBounds(),maximized=win.isMaximized();
  const path='Daily/Workbench/2026-10-05.md',backup=await app.vault.adapter.exists(path)?await app.vault.adapter.read(path):null;
  const wait=async(test,name)=>{for(let n=0;n<120;n++){if(await test())return;await new Promise(r=>setTimeout(r,50));}throw Error('Timeout: '+name);};
@@ -14,7 +14,7 @@
   fs.mkdirSync(globalThis.qaCaptureRoot,{recursive:true});check('Minimal 主题与主库一致',app.customCss.theme==='Minimal');
   const content='## 记录\n### 09:20\nQA视觉编辑：阅读一段材料后，补充自己的理解。\n第二段：中文长正文可以持续修改，保留 **加粗**、[[笔记关联]] 和 #阅读 标签。\n';
   const file=app.vault.getAbstractFileByPath(path);if(file)await app.vault.modify(file,content);else await app.vault.create(path,content);p.data.invalidate(path);p.records.markDirty(path);
-  home=app.workspace.getLeavesOfType('obsidian-home')[0];await home.loadIfDeferred();home.view.recordText='QA视觉编辑';home.view.recordRange='all';await home.view.render();const row=()=>[...home.view.contentEl.querySelectorAll('.wb-record')].find(el=>el.textContent.includes('QA视觉编辑'));await wait(row,'视觉记录');
+  home=app.workspace.getLeavesOfType('daily-workbench')[0];await home.loadIfDeferred();home.view.recordText='QA视觉编辑';home.view.recordRange='all';await home.view.render();const row=()=>[...home.view.contentEl.querySelectorAll('.wb-record')].find(el=>el.textContent.includes('QA视觉编辑'));await wait(row,'视觉记录');
   if(maximized){win.unmaximize();await wait(()=>!win.isMaximized(),'窗口退出最大化');}
   row().querySelector('.wb-record-menu').click();
   const editItem=()=>[...document.querySelectorAll('.menu-item')].find(item=>item.textContent.trim()==='弹窗长文编辑');
@@ -43,7 +43,7 @@
   win.setBounds(bounds);if(maximized&&!win.isMinimized())win.maximize();await home.view.render();await wait(row,'还原记录流');row().dispatchEvent(new MouseEvent('dblclick',{bubbles:true,cancelable:true}));
   for(const value of [false,true]){theme(value);const el=home.view.contentEl.querySelector('.wb-record-editor');await settle(el);check('原位编辑无横向溢出 '+value,el.scrollWidth<=el.clientWidth+1);await capture(el,'record-inline-'+(value?'dark':'light'));}
   const cancel=[...home.view.contentEl.querySelectorAll('.wb-record-editor button')].find(el=>el.textContent==='取消');cancel.click();await wait(()=>row()?.querySelector('.wb-record-menu'),'原位关闭');row().querySelector('.wb-record-menu').click();await wait(()=>[...document.querySelectorAll('.menu-item')].some(el=>el.textContent.trim()==='在侧边栏编辑'),'侧栏菜单');[...document.querySelectorAll('.menu-item')].find(el=>el.textContent.trim()==='在侧边栏编辑').click();
-  await wait(()=>app.workspace.getLeavesOfType('obsidian-home-record-editor').length,'历史侧栏');side=app.workspace.getLeavesOfType('obsidian-home-record-editor')[0];await side.loadIfDeferred();app.workspace.setActiveLeaf(side,{focus:false});app.workspace.rightSplit.expand();
+  await wait(()=>app.workspace.getLeavesOfType('daily-workbench-record-editor').length,'历史侧栏');side=app.workspace.getLeavesOfType('daily-workbench-record-editor')[0];await side.loadIfDeferred();app.workspace.setActiveLeaf(side,{focus:false});app.workspace.rightSplit.expand();
   for(const width of [340,240])for(const value of [false,true]){
    dock.style.width=width+'px';dock.style.flexBasis=width+'px';theme(value);const root=side.view.contentEl;await settle(root);
    check(width+' '+value+' 侧栏无横向溢出',root.scrollWidth<=root.clientWidth+1);check(width+' '+value+' 正文自然换行',root.querySelector('.wb-record-input').scrollWidth<=root.querySelector('.wb-record-input').clientWidth+1);check(width+' '+value+' 操作和键位提示完整可见',[...root.querySelectorAll('button,.wb-kbd-hint')].filter(el=>el.getBoundingClientRect().width>0).every(el=>el.getBoundingClientRect().left>=root.getBoundingClientRect().left-1&&el.getBoundingClientRect().right<=root.getBoundingClientRect().right+1));await capture(root,'record-edit-sidebar-'+width+'-'+(value?'dark':'light'));

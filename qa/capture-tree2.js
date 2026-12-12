@@ -1,12 +1,12 @@
 (async()=>{
  const expected=globalThis.qaExpectedVault;
  if(app.vault.adapter.basePath.replaceAll('\\','/')!==expected)throw Error('Refusing non-QA vault');
- const root=globalThis.qaCaptureRoot?String(globalThis.qaCaptureRoot).replace(/\/+$/,''):require('os').tmpdir()+'/obsidian-home-verify';
+ const root=globalThis.qaCaptureRoot?String(globalThis.qaCaptureRoot).replace(/\/+$/,''):require('os').tmpdir()+'/daily-workbench-verify';
  const output=root+'/.scratch/obsidian-home-tree/verify';const fs=require('fs');fs.mkdirSync(output,{recursive:true});
  const win=require('@electron/remote').getCurrentWindow();const throttled=win.webContents.getBackgroundThrottling();win.webContents.setBackgroundThrottling(false);
  const delay=(ms=420)=>new Promise(r=>setTimeout(r,ms));
  const wait=async(predicate,name)=>{for(let i=0;i<140;i++){if(await predicate())return;await delay(50);}throw Error('Timeout: '+name);};
- const p=app.plugins.plugins['obsidian-home'];if(!p?.workbench)throw Error('Workbench build not loaded');const original=structuredClone(p.settings);
+ const p=app.plugins.plugins['daily-workbench'];if(!p?.workbench)throw Error('Workbench build not loaded');const original=structuredClone(p.settings);
  const save=async(path,buffer)=>{for(let attempt=0;;attempt++){try{fs.writeFileSync(path,buffer);return;}catch(error){if(attempt>=4)throw error;await delay(200);}}};
  const {modal,mbutton,closeModals}=eval(require('fs').readFileSync(globalThis.qaScriptRoot+'/qa-modal.js','utf8'));
  const write=async(target,text)=>{const parts=target.split('/');for(let i=1;i<parts.length;i++){const folder=parts.slice(0,i).join('/');if(!app.vault.getAbstractFileByPath(folder))await app.vault.createFolder(folder);}const found=app.vault.getAbstractFileByPath(target);if(found)await app.vault.modify(found,text);else await app.vault.create(target,text);};
@@ -35,8 +35,8 @@
   await closeModals();
   await p.save();
   await write(day+'.md',lines);p.workbench.resetIndex();p.data.invalidate();
-  const qaHome=async()=>{let leaf=app.workspace.getLeavesOfType('obsidian-home')[0];if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:'obsidian-home',active:false});}app.workspace.setActiveLeaf?.(leaf,{focus:false});};
-  await qaHome();view=app.workspace.getLeavesOfType('obsidian-home')[0].view;
+  const qaHome=async()=>{let leaf=app.workspace.getLeavesOfType('daily-workbench')[0];if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:'daily-workbench',active:false});}app.workspace.setActiveLeaf?.(leaf,{focus:false});};
+  await qaHome();view=app.workspace.getLeavesOfType('daily-workbench')[0].view;
   view.contentEl.querySelector('[data-wb-focus="preset-write"]')?.click();await delay(500);
   view.module='tasks';view.taskScope={scope:'list',list:'工作'};view.taskViews.clear();view.filtersOpen={};view.searchOpen={};view.collapsedSteps=new Set();view.stepAdd=undefined;view.selecting=undefined;view.gate=undefined;
   await view.render();await delay(600);

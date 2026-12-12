@@ -2,8 +2,8 @@
  const expected=globalThis.qaExpectedVault;
  if(app.vault.adapter.basePath.replaceAll('\\','/')!==expected)throw Error('Refusing non-QA vault');
  const out = { steps: [], skipped: [], errors: [] };
- const plugin = app.plugins.plugins['obsidian-home'];
- const leaf = app.workspace.getLeavesOfType('obsidian-home')[0];
+ const plugin = app.plugins.plugins['daily-workbench'];
+ const leaf = app.workspace.getLeavesOfType('daily-workbench')[0];
  if(leaf)await leaf.loadIfDeferred();
  const view = leaf && leaf.view;
 

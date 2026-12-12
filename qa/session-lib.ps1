@@ -113,7 +113,7 @@ function Test-QaArtifactMatch {
   $hashes = [ordered]@{}
   foreach ($name in @('main.js', 'manifest.json', 'styles.css')) {
     $built = Join-Path $BuildDirectory $name
-    $deployed = Join-Path $vault ".obsidian/plugins/obsidian-home/$name"
+    $deployed = Join-Path $vault ".obsidian/plugins/daily-workbench/$name"
     if (-not (Test-Path -LiteralPath $built -PathType Leaf)) { $findings.Add("缺少构建产物：$name"); continue }
     if (-not (Test-Path -LiteralPath $deployed -PathType Leaf)) { $findings.Add("缺少已部署产物：$name"); continue }
     $hash = (Get-FileHash -LiteralPath $built -Algorithm SHA256).Hash

@@ -149,7 +149,7 @@ export default class HomePlugin extends Plugin implements FeatureHost {
   this.registerEvent(this.app.vault.on('delete',file=>{this.data.onDelete(file.path);this.workbench.dropPath(file.path);this.records.dropPath(file.path);void this.save();}));
   this.registerEvent(this.app.workspace.on('file-open',file=>{if(file&&this.data.allowed(file.path)){this.data.recordOpen(file.path);void this.persistHistory();this.refresh();}}));
   this.app.workspace.onLayoutReady(()=>{
-   this.app.workspace.detachLeavesOfType('obsidian-home-long-term-goals');
+   this.app.workspace.detachLeavesOfType('daily-workbench-long-term-goals');
    if(this.settings.openOnStartup)void this.openHome();
   });
  }

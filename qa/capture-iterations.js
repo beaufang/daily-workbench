@@ -1,9 +1,9 @@
 (async()=>{
  const expected=globalThis.qaExpectedVault;
  if(app.vault.adapter.basePath.replaceAll('\\','/')!==expected)throw Error('Refusing non-QA vault');
- const output=(globalThis.qaCaptureRoot||require('os').tmpdir()+'/obsidian-home-verify')+'/.scratch/obsidian-home-redesign/requirements';const fs=require('fs');fs.mkdirSync(output,{recursive:true});
+ const output=(globalThis.qaCaptureRoot||require('os').tmpdir()+'/daily-workbench-verify')+'/.scratch/obsidian-home-redesign/requirements';const fs=require('fs');fs.mkdirSync(output,{recursive:true});
  const win=require('@electron/remote').getCurrentWindow();const size=win.getSize();const maximized=win.isMaximized();const dark=document.body.classList.contains('theme-dark');const throttled=win.webContents.getBackgroundThrottling();win.webContents.setBackgroundThrottling(false);
- const delay=(ms=420)=>new Promise(r=>setTimeout(r,ms));const p=app.plugins.plugins['obsidian-home'];const original=structuredClone(p.settings);
+ const delay=(ms=420)=>new Promise(r=>setTimeout(r,ms));const p=app.plugins.plugins['daily-workbench'];const original=structuredClone(p.settings);
  const shot=async(name,rect)=>{document.activeElement?.blur();await delay();fs.writeFileSync(output+'/'+name+'.png',(await win.webContents.capturePage(rect)).toPNG());};
  const theme=isDark=>{document.body.classList.toggle('theme-dark',isDark);document.body.classList.toggle('theme-light',!isDark);};
  const write=async(path,text)=>{const parts=path.split('/');for(let i=1;i<parts.length;i++){const folder=parts.slice(0,i).join('/');if(!app.vault.getAbstractFileByPath(folder))await app.vault.createFolder(folder);}const file=app.vault.getAbstractFileByPath(path);if(file)await app.vault.modify(file,text);else await app.vault.create(path,text);};
@@ -27,8 +27,8 @@
   p.data.invalidate();
   const until=async(predicate,name)=>{for(let i=0;i<90;i++){if(await predicate())return;await new Promise(r=>setTimeout(r,50));}throw Error('Timeout: '+name);};
   await until(async()=>(await p.iterations.snapshot()).items.length===demo.length,'fixtures indexed');
-const qaHome=async()=>{let leaf=app.workspace.getLeavesOfType('obsidian-home')[0];if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:'obsidian-home',active:false});}app.workspace.setActiveLeaf?.(leaf,{focus:false});};
-  await qaHome();view=app.workspace.getLeavesOfType('obsidian-home')[0].view;
+const qaHome=async()=>{let leaf=app.workspace.getLeavesOfType('daily-workbench')[0];if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:'daily-workbench',active:false});}app.workspace.setActiveLeaf?.(leaf,{focus:false});};
+  await qaHome();view=app.workspace.getLeavesOfType('daily-workbench')[0].view;
   if(maximized)win.unmaximize();win.setSize(1440,1024);app.workspace.leftSplit.collapse();app.workspace.rightSplit.collapse();theme(false);
   view.module='requirements';view.iterationView='board';view.iterationText='';view.iterationFilter='all';view.iterationMessage='';view.iterationError='';view.iterationPatch.clear();await view.render();await delay(520);
   view.contentEl.scrollTop=0;await shot('requirements-board-light');const report={board:layout(),checks:[]};
@@ -54,7 +54,7 @@ const qaHome=async()=>{let leaf=app.workspace.getLeavesOfType('obsidian-home')[0
   fs.writeFileSync(output+'/layout.json',JSON.stringify(report,null,2));return report;
  }finally{
   for(const el of document.querySelectorAll('.modal-container .modal-header-button, .modal-container .modal-close-button'))el.click();
-  const current=app.workspace.getLeavesOfType('obsidian-home')[0]?.view;if(current){current.contentEl.style.removeProperty('width');current.contentEl.style.removeProperty('flex');current.iterationView='board';current.iterationText='';current.iterationFilter='all';}
+  const current=app.workspace.getLeavesOfType('daily-workbench')[0]?.view;if(current){current.contentEl.style.removeProperty('width');current.contentEl.style.removeProperty('flex');current.iterationView='board';current.iterationText='';current.iterationFilter='all';}
   p.settings=original;await p.save();
   for(const path of demoFiles){const file=app.vault.getAbstractFileByPath(path);if(file)await app.vault.delete(file);}
   const folderFile=app.vault.getAbstractFileByPath(folder);if(folderFile)await app.vault.delete(folderFile,true).catch(()=>{});

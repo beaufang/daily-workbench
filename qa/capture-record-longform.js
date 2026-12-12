@@ -1,6 +1,6 @@
 (async()=>{
  const win=require('@electron/remote').getCurrentWindow(),fs=require('fs'),checks=[],shots=[],bounds=win.getBounds(),maximized=win.isMaximized(),dark=document.body.classList.contains('theme-dark');
- const home=app.workspace.getLeavesOfType('obsidian-home')[0];await home.loadIfDeferred();const state=structuredClone(home.view.getState());
+ const home=app.workspace.getLeavesOfType('daily-workbench')[0];await home.loadIfDeferred();const state=structuredClone(home.view.getState());
  const wait=async(test,name)=>{for(let i=0;i<120;i++){if(await test())return;await new Promise(resolve=>setTimeout(resolve,50));}throw Error('Timeout: '+name);};
  const check=(label,pass)=>{checks.push({label,pass:!!pass});if(!pass)throw Error(label);};
  const theme=value=>{document.body.classList.toggle('theme-dark',value);document.body.classList.toggle('theme-light',!value);};

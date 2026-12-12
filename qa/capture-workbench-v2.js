@@ -5,7 +5,7 @@
  const qaWindow=require('@electron/remote').getCurrentWindow();
  const wasMax=qaWindow.isMaximized();
  const origBounds=qaWindow.getBounds();
- const outDir=globalThis.qaCaptureRoot||path.join(require('os').tmpdir(),'obsidian-home-v2-shots');
+ const outDir=globalThis.qaCaptureRoot||path.join(require('os').tmpdir(),'daily-workbench-v2-shots');
  fs.mkdirSync(outDir,{recursive:true});
  const sleep=ms=>new Promise(r=>setTimeout(r,ms));
  const wait=async(pred,name,tries=80)=>{for(let i=0;i<tries;i++){if(pred())return;await sleep(50);}throw Error('Timeout: '+name);};
@@ -16,8 +16,8 @@
  try{
   if(wasMax)qaWindow.unmaximize();
   qaWindow.setBounds({x:origBounds.x,y:origBounds.y,width:1400,height:880});await sleep(250);
-  let leaf=app.workspace.getLeavesOfType('obsidian-home')[0];
-  if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:'obsidian-home',active:true});}
+  let leaf=app.workspace.getLeavesOfType('daily-workbench')[0];
+  if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:'daily-workbench',active:true});}
   app.workspace.setActiveLeaf?.(leaf,{focus:true});
   const view=leaf.view;const root=()=>view.contentEl;
 

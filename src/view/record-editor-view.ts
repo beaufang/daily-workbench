@@ -4,7 +4,7 @@ import { recordEditState, type RecordEditState } from '../record-edit-state';
 import { button, node } from './dom';
 import { RecordEditor } from './record-editor';
 
-export const RECORD_EDITOR_VIEW='obsidian-home-record-editor';
+export const RECORD_EDITOR_VIEW='daily-workbench-record-editor';
 export class RecordEditorView extends ItemView {
  private state?:RecordEditState;
  private editor?:RecordEditor;
@@ -19,7 +19,7 @@ export class RecordEditorView extends ItemView {
   const state=recordEditState(value);this.state=state&&this.plugin.data.allowed(state.row.path)?state:undefined;
   if(this.opened)this.render();await super.setState(this.getState(),result);
  }
- async onOpen(){this.opened=true;this.contentEl.classList.add('obsidian-home','home-workbench','wb-record-sidebar','wb-record-edit-sidebar');this.unbindPrivacy=this.plugin.onRecordPrivacy(enabled=>{this.contentEl.classList.toggle('is-record-privacy',enabled);if(enabled&&this.contentEl.ownerDocument.activeElement===this.editor?.input.inputEl)this.editor?.input.inputEl.blur();});this.contentEl.classList.toggle('is-record-privacy',this.plugin.recordPrivacy);this.render();}
+ async onOpen(){this.opened=true;this.contentEl.classList.add('daily-workbench','home-workbench','wb-record-sidebar','wb-record-edit-sidebar');this.unbindPrivacy=this.plugin.onRecordPrivacy(enabled=>{this.contentEl.classList.toggle('is-record-privacy',enabled);if(enabled&&this.contentEl.ownerDocument.activeElement===this.editor?.input.inputEl)this.editor?.input.inputEl.blur();});this.contentEl.classList.toggle('is-record-privacy',this.plugin.recordPrivacy);this.render();}
  private render(){
   this.editor?.destroy();this.editor=undefined;this.contentEl.replaceChildren();
   if(!this.state||!this.plugin.data.allowed(this.state.row.path)){node('p',this.contentEl,'wb-warning','这条记录来源不可用，请从工作台重新打开。');return;}

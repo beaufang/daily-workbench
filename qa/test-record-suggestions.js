@@ -1,7 +1,7 @@
 (async()=>{
  const expected=globalThis.qaExpectedVault;
  if(app.vault.adapter.basePath.replaceAll('\\','/')!==expected)throw Error('Refusing non-QA vault');
- const p=app.plugins.plugins['obsidian-home'];const original=structuredClone(p.settings);const results=[];
+ const p=app.plugins.plugins['daily-workbench'];const original=structuredClone(p.settings);const results=[];
  const assert=(value,name)=>{if(!value)throw Error(name);results.push(name);};
  const wait=async(predicate,name)=>{for(let i=0;i<100;i++){if(await predicate())return;await new Promise(resolve=>setTimeout(resolve,50));}throw Error('Timeout: '+name);};
  const suffix=Date.now().toString(36);const label='QS-'+suffix;const alias='唯一别名'+suffix;const folder='Notes/Workbench/Suggest-'+suffix;
@@ -22,10 +22,10 @@
   await write(paths[1],'# 同名合成笔记\n');await write(paths[2],'---\naliases: [禁止候选'+suffix+']\n---\n#qa-suggest/forbidden\n');
   p.settings.policy.excludePaths=[...new Set([...p.settings.policy.excludePaths,paths[2]])];await p.save();
   await wait(()=>app.metadataCache.getFileCache(app.vault.getAbstractFileByPath(paths[0]))?.tags?.length,'合成元数据就绪');
-  app.metadataCache.getFileCache=function(file){const direct=(new Error()).stack?.split('\n')[2]||'';if(file?.path===paths[2]&&/plugin:obsidian-home|\/obsidian-home\/main\.js/.test(direct)){forbiddenAccess++;throw Error('Excluded metadata accessed');}return originalGetCache.apply(this,arguments);};
+  app.metadataCache.getFileCache=function(file){const direct=(new Error()).stack?.split('\n')[2]||'';if(file?.path===paths[2]&&/plugin:daily-workbench|\/daily-workbench\/main\.js/.test(direct)){forbiddenAccess++;throw Error('Excluded metadata accessed');}return originalGetCache.apply(this,arguments);};
   const target=await p.capture.preview('daily');todayPath=target.path;const today=app.vault.getAbstractFileByPath(todayPath);todayExisted=!!today;if(today)todayOriginal=await app.vault.read(today);
   if(maximized)win.unmaximize();win.setSize(1440,900);
-  let leaf=app.workspace.getLeavesOfType('obsidian-home')[0];if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:'obsidian-home',active:false});}app.workspace.setActiveLeaf(leaf,{focus:false});view=leaf.view;
+  let leaf=app.workspace.getLeavesOfType('daily-workbench')[0];if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:'daily-workbench',active:false});}app.workspace.setActiveLeaf(leaf,{focus:false});view=leaf.view;
   view.contentEl.querySelector('[data-wb-focus="preset-write"]')?.click();view.recordText='';view.recordRange='all';await view.render();
   const root=()=>view.contentEl;const field=()=>root().querySelector('[data-wb-focus="capture-input"]');currentInput=field();
   assert(currentInput?.tagName==='DIV'&&currentInput.contentEditable==='plaintext-only','记录框使用受支持的纯文本 contenteditable div');

@@ -1,6 +1,6 @@
 (async()=>{
- await app.plugins.disablePlugin('obsidian-home');
- await app.plugins.enablePlugin('obsidian-home');
- const p=app.plugins.plugins['obsidian-home'];
- return {enabled:!!p, version:p?.manifest?.version, homeCommand:!!app.commands.commands['obsidian-home:open-home']};
+ await app.plugins.disablePlugin('daily-workbench');
+ await app.plugins.enablePlugin('daily-workbench');
+ const p=app.plugins.plugins['daily-workbench'];
+ return {enabled:!!p, version:p?.manifest?.version, homeCommand:!!app.commands.commands['daily-workbench:open-home']};
 })()

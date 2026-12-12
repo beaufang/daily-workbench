@@ -1,5 +1,5 @@
 ---
-name: Obsidian Home 工作台
+name: Daily Workbench 工作台
 description: Obsidian 内的本地日记、记录与任务工作台
 colors:
   paper: "#f6f5f0"
@@ -94,7 +94,7 @@ components:
     rounded: "{rounded.popup}"
 ---
 
-# Obsidian Home 工作台
+# Daily Workbench 工作台
 
 ## Overview
 

@@ -1,7 +1,7 @@
 (async()=>{
  const expected=globalThis.qaExpectedVault;
  if(app.vault.adapter.basePath.replaceAll('\\','/')!==expected)throw Error('Refusing non-QA vault');
- const p=app.plugins.plugins['obsidian-home'];if(!p?.workbench||!p?.records)throw Error('Workbench build not loaded');
+ const p=app.plugins.plugins['daily-workbench'];if(!p?.workbench||!p?.records)throw Error('Workbench build not loaded');
  const original=structuredClone(p.settings);
  const win=require('@electron/remote').getCurrentWindow();const size=win.getSize();const maximized=win.isMaximized();const throttle=win.webContents.getBackgroundThrottling();win.webContents.setBackgroundThrottling(false);
  const results=[];const assert=(value,name)=>{if(!value)throw Error(name);results.push(name);};
@@ -20,8 +20,8 @@
   await write('Notes/Workbench/示例笔记.md','# 合成阅读笔记\n这是独立测试资料。\n');
   p.data.invalidate();p.workbench.resetIndex();
   if(maximized)win.unmaximize();win.setSize(1440,1024);app.workspace.leftSplit.collapse();app.workspace.rightSplit.collapse();
-const qaHome=async()=>{let leaf=app.workspace.getLeavesOfType('obsidian-home')[0];if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:'obsidian-home',active:false});}app.workspace.setActiveLeaf?.(leaf,{focus:false});};
-  await qaHome();view=app.workspace.getLeavesOfType('obsidian-home')[0].view;
+const qaHome=async()=>{let leaf=app.workspace.getLeavesOfType('daily-workbench')[0];if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:'daily-workbench',active:false});}app.workspace.setActiveLeaf?.(leaf,{focus:false});};
+  await qaHome();view=app.workspace.getLeavesOfType('daily-workbench')[0].view;
   view.module='tasks';view.taskScope={scope:'list',list:'工作'};p.settings.taskViews={};view.taskViews.clear();view.filtersOpen={};
   view.pendingFocus=undefined;view.rowError=undefined;view.message='';
   view.module='records';view.quickOpen=false;view.recordText='';view.recordRange='all';view.recordLimit=20;view.recordMessage='';view.recordUndo=undefined;
@@ -80,11 +80,11 @@ const qaHome=async()=>{let leaf=app.workspace.getLeavesOfType('obsidian-home')[0
   await until(async()=>(await p.data.read(today.path)).includes(buttonText),'button capture written');
   assert(!root().querySelector('[data-wb-focus="capture"]'),'记录页不再显示闪记图标');
   assert(!root().querySelector('[data-wb-focus="capture-inbox"]'),'记录框不再提供记到 Inbox 入口');
-  const recallCommand=app.commands.commands['obsidian-home:capture'];
+  const recallCommand=app.commands.commands['daily-workbench:capture'];
   assert(!!recallCommand&&recallCommand.name.includes('快速记录'),'快速记录注册为宿主命令（命令面板可按名称搜到「快速记录」）');
-  assert(recallCommand.name===app.commands.commands['obsidian-home:open-home'].name.replace('打开工作台','')+'快速记录','快速记录使用宿主前缀，命令 ID 保持 obsidian-home:capture');
+  assert(recallCommand.name===app.commands.commands['daily-workbench:open-home'].name.replace('打开工作台','')+'快速记录','快速记录使用宿主前缀，命令 ID 保持 daily-workbench:capture');
   assert(!recallCommand.hotkeys?.length,'闪记不带默认热键（使用者自行绑定，避免与宿主默认热键冲突）');
-  await app.commands.executeCommandById('obsidian-home:capture');
+  await app.commands.executeCommandById('daily-workbench:capture');
   await wait(()=>document.querySelector('.modal-content.wb-modal')?.querySelector('.wb-record-input[aria-label="记录内容"]'),'闪记模态打开');
   const recallModal=document.querySelector('.modal-content.wb-modal');
   assert(document.querySelector('.modal-container .modal-title')?.textContent==='闪记','执行命令打开闪记模态');
@@ -230,7 +230,7 @@ const qaHome=async()=>{let leaf=app.workspace.getLeavesOfType('obsidian-home')[0
    else await write(path,text);
    p.data.invalidate(path);p.records.resetIndex();
   }
-  const current=app.workspace.getLeavesOfType('obsidian-home')[0]?.view;
+  const current=app.workspace.getLeavesOfType('daily-workbench')[0]?.view;
   if(current){current.captureText='';current.captureMessage='';current.captureError='';current.quickOpen=false;current.recordText='';current.recordRange='all';current.recordLimit=20;current.recordMessage='';current.recordUndo=undefined;current.taskScope={scope:'list',list:'工作'};current.taskViews.clear();current.filtersOpen={};current.pendingFocus=undefined;current.rowError=undefined;current.message='';current.deletion=undefined;current.contentEl.style.removeProperty('width');current.contentEl.style.removeProperty('flex');await current.render();}
   win.setSize(...size);if(maximized&&!win.isMinimized())win.maximize();win.webContents.setBackgroundThrottling(throttle);
  }

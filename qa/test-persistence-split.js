@@ -1,10 +1,10 @@
 (async()=>{
  if(!globalThis.qaExpectedVault||app.vault.adapter.basePath.replaceAll('\\','/')!==globalThis.qaExpectedVault)throw Error('Refusing non-QA vault');
- const dir='.obsidian/plugins/obsidian-home';const dataFile=dir+'/data.json';const historyFile=dir+'/history.json';
+ const dir='.obsidian/plugins/daily-workbench';const dataFile=dir+'/data.json';const historyFile=dir+'/history.json';
  const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
  const wait=async(fn,label)=>{for(let i=0;i<120;i++){if(await fn())return;await pause(50);}throw Error('Timeout: '+label);};
  const results=[];const assert=(ok,label)=>{if(!ok)throw Error(label);results.push(label);};
- let p=app.plugins.plugins['obsidian-home'];
+ let p=app.plugins.plugins['daily-workbench'];
  const dataBackup=await app.vault.adapter.read(dataFile);
  const hadHistory=await app.vault.adapter.exists(historyFile);
  const historyBackup=hadHistory?await app.vault.adapter.read(historyFile):null;
@@ -17,11 +17,11 @@
   const fixture=await app.vault.create(path,'持久化拆分验收夹具\n');
   assert(p.data.allowed(path),'夹具路径在允许范围内');
   const seeded=JSON.parse(dataBackup);
-  await app.plugins.disablePlugin('obsidian-home');await pause(200);
+  await app.plugins.disablePlugin('daily-workbench');await pause(200);
   seeded.history=[{path,openedAt:1700000000000},{path,openedAt:1700000000002},{path:7},{openedAt:5}];
   await app.vault.adapter.write(dataFile,JSON.stringify(seeded));
   if(await app.vault.adapter.exists(historyFile))await app.vault.adapter.remove(historyFile);
-  await app.plugins.enablePlugin('obsidian-home');p=app.plugins.plugins['obsidian-home'];
+  await app.plugins.enablePlugin('daily-workbench');p=app.plugins.plugins['daily-workbench'];
   await wait(async()=>{if(!await app.vault.adapter.exists(historyFile))return false;return !('history' in JSON.parse(await app.vault.adapter.read(dataFile)));},'迁移写两份文件');
   assert(JSON.stringify(JSON.parse(await app.vault.adapter.read(historyFile)))===JSON.stringify([{path,openedAt:1700000000000}]),'旧 data.json 的 history 迁移到 history.json 且去重剔非法');
   assert(!('history' in JSON.parse(await app.vault.adapter.read(dataFile))),'迁移后 data.json 不再含 history 键');
@@ -45,11 +45,11 @@
   try{
    if(leaf)leaf.detach();
    for(const path of paths){const file=app.vault.getAbstractFileByPath(path);if(file)await app.vault.delete(file);}
-   await app.plugins.disablePlugin('obsidian-home');await pause(200);
+   await app.plugins.disablePlugin('daily-workbench');await pause(200);
    await app.vault.adapter.write(dataFile,dataBackup);
    if(historyBackup===null){if(await app.vault.adapter.exists(historyFile))await app.vault.adapter.remove(historyFile);}
    else await app.vault.adapter.write(historyFile,historyBackup);
-   await app.plugins.enablePlugin('obsidian-home');
+   await app.plugins.enablePlugin('daily-workbench');
   }catch(error){outcome=outcome||{results};outcome.errors=[...(outcome.errors||[]),'teardown: '+String(error)];}
  }
  return outcome;

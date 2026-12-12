@@ -1,6 +1,6 @@
 # 工作台桌面验收
 
-执行入口是 [verify-obsidian-home](../.agents/skills/verify-obsidian-home/SKILL.md)。先 check、build、部署到独立合成库、doctor，再跑套件。在独立源码仓库开发，在合成测试库验收。一个测试库只有一个驱动者，窗口保持后台。
+执行入口是 [verify-daily-workbench](../.agents/skills/verify-daily-workbench/SKILL.md)。先 check、build、部署到独立合成库、doctor，再跑套件。在独立源码仓库开发，在合成测试库验收。一个测试库只有一个驱动者，窗口保持后台。
 
 ## 运行
 
@@ -45,7 +45,7 @@ reset-state 是全部旅程共享的基线：除按设计跳过（skipped）外�
 
 新机器可用 `Attach-QaVault.ps1 -TasksPluginPath <Tasks 构建目录>`；第二个驱动者用 `New-QaVault.ps1` 分配另一库；开发轨道遵守 [AGENTS.md](../AGENTS.md)。只向测试库写合成夹具，`Create-Fixtures.ps1` 只用于新库初始化，不用于清理现有会话。
 
-后台节流、宿主设置独立窗口、失焦伪类、超时脚本仍在应用内运行、租约占用与窗口恢复、剪贴板卡死处置，统一见 [operations.md](../.agents/skills/verify-obsidian-home/references/operations.md)。界面句柄与新驱动写法见 [ui-contract.md](../.agents/skills/verify-obsidian-home/references/ui-contract.md)；各功能的可观察完成标准见 [功能地图](../.agents/skills/verify-obsidian-home/features/README.md)。
+后台节流、宿主设置独立窗口、失焦伪类、超时脚本仍在应用内运行、租约占用与窗口恢复、剪贴板卡死处置，统一见 [operations.md](../.agents/skills/verify-daily-workbench/references/operations.md)。界面句柄与新驱动写法见 [ui-contract.md](../.agents/skills/verify-daily-workbench/references/ui-contract.md)；各功能的可观察完成标准见 [功能地图](../.agents/skills/verify-daily-workbench/features/README.md)。
 
 诊断性探针（运行期补丁）必须用 finally 恢复，并以 delete 移除自有属性；Scope 绑定的 modifiers 可能是字符串而不是数组，拼接键名前用 String()。探针崩溃后先重启测试库 Obsidian 再继续套件，避免污染共享 realm。探针不得落在 qa/ 参与提交。
 

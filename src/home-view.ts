@@ -26,7 +26,7 @@ import { RenderQueue } from './view/render-queue';
 import { type FlashTone } from './view/flash';
 import { DEFAULT_SPLIT, MODES, MODE_LABELS, clampSplit, normalizeLayout, type WorkbenchLayout, type WorkspaceMode } from './workbench/layout';
 
-export const HOME_VIEW='obsidian-home';
+export const HOME_VIEW='daily-workbench';
 export type RenderTarget='shell'|'top'|'records'|'tasks';
 const NARROW_WIDTH=920;
 const DAY_CHECK_MS=300000;
@@ -303,7 +303,7 @@ export class HomeView extends ItemView {
  private switchView(scope:TaskScope,focus:string){
   this.tasks.taskScope=scope;this.session.gate=undefined;this.session.echo=undefined;this.session.selecting=undefined;this.session.selectAnchor=undefined;this.session.pendingFocus=focus;void this.render(['top','tasks']);
  }
- private loading(){const root=this.contentEl;root.classList.add('obsidian-home','home-workbench');const body=node('div',root,'wb-loading');icon(body,'loader');node('p',body,'wb-hint','正在读取日记…');}
+ private loading(){const root=this.contentEl;root.classList.add('daily-workbench','home-workbench');const body=node('div',root,'wb-loading');icon(body,'loader');node('p',body,'wb-hint','正在读取日记…');}
  async show(tab:Domain){const name=tab==='learning'?'学习':tab==='reading'?'阅读':'工作';this.tasks.taskScope={scope:'list',list:name};this.ensureTasksVisible();await this.render();this.contentEl.querySelector<HTMLElement>('[data-wb-focus="list-summary"]')?.focus();}
  private ensureTasksVisible(){const layout=this.ensureLayout();if(layout.mode==='records')layout.mode='dual';this.narrowTab='tasks';this.persistLayout();}
  private ensureRecordsVisible(){
@@ -438,7 +438,7 @@ export class HomeView extends ItemView {
   const taskScroll=renderTasksNow?this.shellTaskCol?.scrollTop??0:0;
 
   if(mount){
-   root.querySelector('.wb-loading')?.remove();root.classList.add('obsidian-home','home-workbench');
+   root.querySelector('.wb-loading')?.remove();root.classList.add('daily-workbench','home-workbench');
    const page=node('div',root,'wb-page');this.shellPage=page;this.shellTop=node('header',page,'wb-top');
    this.shellOnboarding=node('div',page,'wb-onboarding-slot');this.shellNarrow=node('div',page,'wb-narrow-slot');
    this.shellStudio=node('main',page,'wb-studio');

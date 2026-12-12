@@ -11,7 +11,9 @@ function Get-HostWorkspaceRoot {
 }
 function Get-TrackRootDefault {
   if ($env:WB_TRACK_ROOT) { return $env:WB_TRACK_ROOT.Replace('\', '/').TrimEnd('/') }
-  return ((Get-HostWorkspaceRoot) + '/.wb-tree/obsidian-home')
+  $root = (Get-HostWorkspaceRoot) + '/.wb-tree'
+  if (Test-Path -LiteralPath "$root/obsidian-home/tracks.json") { return "$root/obsidian-home" }
+  return "$root/daily-workbench"
 }
 function Get-QaVaultRootDefault {
   if ($env:WB_QA_VAULT_ROOT) { return $env:WB_QA_VAULT_ROOT.Replace('\', '/').TrimEnd('/') }
@@ -20,7 +22,7 @@ function Get-QaVaultRootDefault {
 function Get-EvidenceRootDefault {
   if ($env:WB_EVIDENCE_ROOT) { return $env:WB_EVIDENCE_ROOT.Replace('\', '/').TrimEnd('/') }
   $temp = if ($env:TEMP) { $env:TEMP } elseif ($env:TMPDIR) { $env:TMPDIR } else { [System.IO.Path]::GetTempPath() }
-  return ([System.IO.Path]::GetFullPath((Join-Path $temp 'obsidian-home-verify'))).Replace('\', '/').TrimEnd('/')
+  return ([System.IO.Path]::GetFullPath((Join-Path $temp 'daily-workbench-verify'))).Replace('\', '/').TrimEnd('/')
 }
 function Get-DefaultQaVaults {
   return @(@{ name = 'codex-home-qa'; path = ((Get-QaVaultRootDefault) + '/codex-home-qa') })
@@ -42,7 +44,7 @@ $script:DefaultIntegratorOnly = @(
   'SURFACE.md',
   'GLOSSARY.md',
   'docs/adr',
-  '.agents/skills/verify-obsidian-home/features'
+  '.agents/skills/verify-daily-workbench/features'
 )
 $script:LeaseTtlMinutesDefault = 30
 

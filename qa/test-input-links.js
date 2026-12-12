@@ -1,11 +1,11 @@
 (async()=>{
  if(app.vault.adapter.basePath.replaceAll('\\','/')!==globalThis.qaExpectedVault)throw Error('Refusing non-QA vault');
- let p=app.plugins.plugins['obsidian-home'];const original=structuredClone(p.settings);const results=[];const screenshots=[];
+ let p=app.plugins.plugins['daily-workbench'];const original=structuredClone(p.settings);const results=[];const screenshots=[];
  const fs=require('fs'),win=require('@electron/remote').getCurrentWindow(),sidebarCollapsed=app.workspace.rightSplit.collapsed;
  const path='Notes/Workbench/关于双链测试.md',taskPath='Daily/Workbench/2026-10-05.md';let view,side,today,backupToday,backupTask,saveMethod,settingWindow,settingSize,settingDoc,settingDark;
  const assert=(passed,name)=>{if(!passed)throw Error(name);results.push(name);};
  const wait=async(predicate,label)=>{for(let i=0;i<120;i++){if(await predicate())return;await new Promise(resolve=>setTimeout(resolve,30));}throw Error('Timeout: '+label);};
- const qaHome=async()=>{let leaf=app.workspace.getLeavesOfType('obsidian-home')[0];if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:'obsidian-home',active:false});}await leaf.loadIfDeferred();app.workspace.setActiveLeaf(leaf,{focus:false});await leaf.view.render();return leaf.view;};
+ const qaHome=async()=>{let leaf=app.workspace.getLeavesOfType('daily-workbench')[0];if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:'daily-workbench',active:false});}await leaf.loadIfDeferred();app.workspace.setActiveLeaf(leaf,{focus:false});await leaf.view.render();return leaf.view;};
  const read=async path=>await app.vault.adapter.exists(path)?await app.vault.adapter.read(path):null;
  const write=async(path,text)=>{const file=app.vault.getFileByPath(path);if(text===null){if(file)await app.vault.delete(file);}else if(file)await app.vault.modify(file,text);else await app.vault.create(path,text);};
  const caret=el=>{if(el.tagName==='INPUT')el.setSelectionRange(el.value.length,el.value.length);else{const range=el.ownerDocument.createRange();range.selectNodeContents(el);range.collapse(false);const selection=el.ownerDocument.getSelection();selection.removeAllRanges();selection.addRange(range);}};
@@ -60,7 +60,7 @@
   fill('record-link-new-path',path);saveMethod=p.save;p.save=async()=>{throw Error('QA save failure');};control('record-link-new-save').click();await settled();
   assert(p.settings.recordLinks.length===0&&control('record-link-new-name').value==='关于','配置保存失败回退更改并保留草稿');p.save=saveMethod;saveMethod=undefined;
   control('record-link-new-save').click();await settled();assert(p.settings.recordLinks[0]?.name==='关于','从设置界面新增快捷双链');
-  let disk=JSON.parse(await app.vault.adapter.read('.obsidian/plugins/obsidian-home/data.json'));assert(disk.recordLinks[0].path===path,'快捷双链配置实际保存到插件设置');
+  let disk=JSON.parse(await app.vault.adapter.read('.obsidian/plugins/daily-workbench/data.json'));assert(disk.recordLinks[0].path===path,'快捷双链配置实际保存到插件设置');
   fill('record-link-new-name','关于');fill('record-link-new-path',path);control('record-link-new-save').click();
   assert(settings().querySelector('#record-link-new-error').textContent.includes('同名')&&p.settings.recordLinks.length===1,'同名快捷双链拒绝保存并说明原因');
   const encoded=encodeURIComponent('关于');fill('record-link-'+encoded+'-name','常用知识');control('record-link-'+encoded+'-save').click();await settled();
@@ -95,17 +95,17 @@
   input(record(),'QL快捷写回 @常用');await wait(()=>suggestions().length===1,'persist quick link');suggestions()[0].click();view.contentEl.querySelector('[data-wb-focus="capture-submit"]').click();
   await wait(async()=>(await read(today.path))?.includes('QL快捷写回 [[关于双链测试]]'),'quick link saved');
   assert((await read(today.path)).includes('QL快捷写回 [[关于双链测试]]'),'快捷双链按标准 Markdown 写回日记正本');
-  app.commands.executeCommandById('obsidian-home:capture');await wait(()=>document.querySelector('.wb-modal .wb-record-input'),'capture modal');field=document.querySelector('.wb-modal .wb-record-input');input(field,'@常用');
+  app.commands.executeCommandById('daily-workbench:capture');await wait(()=>document.querySelector('.wb-modal .wb-record-input'),'capture modal');field=document.querySelector('.wb-modal .wb-record-input');input(field,'@常用');
   await wait(()=>suggestions().length===1,'capture quick link');suggestions()[0].click();assert(field.textContent==='[[关于双链测试]]','快速记录弹窗复用快捷双链');closeModal();
-  side=app.workspace.getRightLeaf(false);await side.setViewState({type:'obsidian-home-record',active:false});await side.loadIfDeferred();app.workspace.rightSplit.expand();app.workspace.setActiveLeaf(side,{focus:false});field=side.view.contentEl.querySelector('.wb-record-input');compose(field,'@关于');
+  side=app.workspace.getRightLeaf(false);await side.setViewState({type:'daily-workbench-record',active:false});await side.loadIfDeferred();app.workspace.rightSplit.expand();app.workspace.setActiveLeaf(side,{focus:false});field=side.view.contentEl.querySelector('.wb-record-input');compose(field,'@关于');
   await wait(()=>suggestions().length===1,'sidebar quick link');suggestions()[0].click();assert(field.textContent==='[[关于双链测试]]','独立侧边栏复用中文快捷双链');await side.detach();side=undefined;
-  await app.plugins.disablePlugin('obsidian-home');await app.plugins.enablePlugin('obsidian-home');p=app.plugins.plugins['obsidian-home'];view=await qaHome();
+  await app.plugins.disablePlugin('daily-workbench');await app.plugins.enablePlugin('daily-workbench');p=app.plugins.plugins['daily-workbench'];view=await qaHome();
   assert(p.settings.recordLinks[0]?.name==='常用知识'&&p.settings.recordLinks[0]?.path===path,'插件重载恢复快捷双链配置');
   input(record(),'@常用');await wait(()=>suggestions().length===1,'reload quick link');suggestions()[0].click();assert(record().textContent==='[[关于双链测试]]','重载后快捷双链仍可检索和插入');
   assert((await read(today.path)).includes('QL快捷写回 [[关于双链测试]]'),'重载后日记中的标准双链保持原样');
   p.openSettings();await wait(()=>control('tab-entries'),'reloaded settings tabs');control('tab-entries').click();await wait(()=>control('record-link-'+encodeURIComponent('常用知识')+'-remove'),'remove configuration');control('record-link-'+encodeURIComponent('常用知识')+'-remove').click();await settled();
   assert(p.settings.recordLinks.length===0,'快捷双链可以从设置界面移除');
-  disk=JSON.parse(await app.vault.adapter.read('.obsidian/plugins/obsidian-home/data.json'));assert(disk.recordLinks.length===0,'移除结果实际保存到插件设置');
+  disk=JSON.parse(await app.vault.adapter.read('.obsidian/plugins/daily-workbench/data.json'));assert(disk.recordLinks.length===0,'移除结果实际保存到插件设置');
   return {passed:results.length,results,screenshots};
  }catch(error){return {error:String(error),stack:error.stack,results,screenshots};}
  finally{

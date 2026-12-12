@@ -41,7 +41,7 @@ foreach ($qaRelativePath in $qaFixtures.Keys) {
 [System.IO.File]::WriteAllText((Join-Path $qaVault '.obsidian/core-plugins.json'), '["file-explorer","daily-notes","templates","command-palette"]')
 [System.IO.File]::WriteAllText((Join-Path $qaVault '.obsidian/community-plugins.json'), '["obsidian-tasks-plugin"]')
 [System.IO.File]::WriteAllText((Join-Path $qaVault '.obsidian/app.json'), '{"communityPluginEnabled":true}')
-$qaSettingsDir = Join-Path $qaVault '.obsidian/plugins/obsidian-home'
+$qaSettingsDir = Join-Path $qaVault '.obsidian/plugins/daily-workbench'
 [System.IO.Directory]::CreateDirectory($qaSettingsDir) | Out-Null
 $qaSettingsPath = Join-Path $qaSettingsDir 'data.json'
 if (-not (Test-Path -LiteralPath $qaSettingsPath)) {

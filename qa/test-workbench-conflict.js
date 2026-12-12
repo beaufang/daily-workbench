@@ -1,7 +1,7 @@
 (async()=>{
  const expected=globalThis.qaExpectedVault;
  if(app.vault.adapter.basePath.replaceAll('\\','/')!==expected)throw Error('Refusing non-QA vault');
- const p=app.plugins.plugins['obsidian-home'];if(!p?.workbench||!p?.records)throw Error('Workbench build not loaded');
+ const p=app.plugins.plugins['daily-workbench'];if(!p?.workbench||!p?.records)throw Error('Workbench build not loaded');
  const win=require('@electron/remote').getCurrentWindow();const size=win.getSize(),maximized=win.isMaximized();
  const results=[];const assert=(value,name)=>{if(!value)throw Error(name);results.push(name);};
  const wait=async(predicate,name)=>{for(let i=0;i<120;i++){if(predicate())return;await new Promise(r=>setTimeout(r,50));}throw Error('Timeout: '+name);};
@@ -15,14 +15,14 @@
  try{
   if(maximized)win.unmaximize();win.setSize(1440,900);
   for(const el of document.querySelectorAll('.modal-container .modal-close-button, .modal-container .modal-header-button'))el.click();await delay();
-const qaHome=async()=>{let leaf=app.workspace.getLeavesOfType('obsidian-home')[0];if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:'obsidian-home',active:false});}app.workspace.setActiveLeaf?.(leaf,{focus:false});};
-  await qaHome();view=app.workspace.getLeavesOfType('obsidian-home')[0].view;
+const qaHome=async()=>{let leaf=app.workspace.getLeavesOfType('daily-workbench')[0];if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:'daily-workbench',active:false});}app.workspace.setActiveLeaf?.(leaf,{focus:false});};
+  await qaHome();view=app.workspace.getLeavesOfType('daily-workbench')[0].view;
   p.data.invalidate();p.workbench.resetIndex();
   for(const row of (await p.workbench.snapshot()).items.filter(r=>/QA (冲突|撤销条)/.test(r.title)))await p.workbench.remove(row);
   for(const row of (await p.records.snapshot()).items.filter(r=>/QA (冲突|撤销条)/.test(r.text)))await p.records.remove(row);
   view.module='tasks';view.taskScope={scope:'list',list:'工作'};p.settings.taskViews={};view.taskViews.clear();view.filtersOpen={};view.pendingFocus=undefined;view.rowError=undefined;view.message='';
   await view.render();await delay(400);
-  app.commands.executeCommandById('obsidian-home:add-task');await wait(()=>modal(),'add modal');
+  app.commands.executeCommandById('daily-workbench:add-task');await wait(()=>modal(),'add modal');
   const nameField=[...document.querySelectorAll('.modal-content.wb-modal input')].find(i=>i.getAttribute('aria-label')==='名称');
   nameField.value='QA 冲突验证';nameField.dispatchEvent(new Event('input',{bubbles:true}));
   await until(()=>{const b=mbutton('添加任务');return b&&!b.disabled;},'add ready');
@@ -104,7 +104,7 @@ const qaHome=async()=>{let leaf=app.workspace.getLeavesOfType('obsidian-home')[0
   for(const row of (await p.workbench.snapshot()).items.filter(r=>/QA (冲突|撤销条)/.test(r.title)))await p.workbench.remove(row);
   for(const row of (await p.records.snapshot()).items.filter(r=>/QA (冲突|撤销条)/.test(r.text)))await p.records.remove(row);
   for(const path of demoFiles){const file=app.vault.getAbstractFileByPath(path);if(file)await app.vault.delete(file);}
-  const current=app.workspace.getLeavesOfType('obsidian-home')[0]?.view;
+  const current=app.workspace.getLeavesOfType('daily-workbench')[0]?.view;
   if(current){current.recordText='';current.recordRange='all';current.recordLimit=20;current.recordMessage='';current.recordUndo=undefined;current.module='records';current.taskScope={scope:'list',list:'工作'};current.taskViews.clear();current.filtersOpen={};current.pendingFocus=undefined;current.rowError=undefined;current.message='';current.deletion=undefined;await current.render();}
   win.setSize(...size);if(maximized)win.maximize();
  }

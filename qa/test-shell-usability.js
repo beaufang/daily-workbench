@@ -1,7 +1,7 @@
 (async()=>{
  const expected=globalThis.qaExpectedVault;
  if(!expected||app.vault.adapter.basePath.replaceAll('\\','/')!==expected)throw Error('Refusing non-QA vault');
- const p=app.plugins.plugins['obsidian-home'];const original=structuredClone(p.settings);const results=[],shots=[];
+ const p=app.plugins.plugins['daily-workbench'];const original=structuredClone(p.settings);const results=[],shots=[];
  const win=require('@electron/remote').getCurrentWindow(),size=win.getSize(),maximized=win.isMaximized(),dark=document.body.classList.contains('theme-dark');
  const pause=(ms=80)=>new Promise(resolve=>setTimeout(resolve,ms));
  const wait=async(test,label)=>{for(let i=0;i<120;i++){if(await test())return;await pause(50);}throw Error('Timeout: '+label);};
@@ -14,7 +14,7 @@
  const theme=value=>{document.body.classList.toggle('theme-dark',value);document.body.classList.toggle('theme-light',!value);};
  const shot=async name=>{await pause(180);const fs=require('fs');fs.mkdirSync(globalThis.qaCaptureRoot,{recursive:true});const path=globalThis.qaCaptureRoot+'/'+name+'.png';fs.writeFileSync(path,(await win.webContents.capturePage()).toPNG());shots.push(path);};
  try{
-  let leaf=app.workspace.getLeavesOfType('obsidian-home')[0];if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:'obsidian-home',active:false});}await leaf.loadIfDeferred();app.workspace.setActiveLeaf(leaf,{focus:false});view=leaf.view;
+  let leaf=app.workspace.getLeavesOfType('daily-workbench')[0];if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:'daily-workbench',active:false});}await leaf.loadIfDeferred();app.workspace.setActiveLeaf(leaf,{focus:false});view=leaf.view;
   if(maximized)win.unmaximize();win.setSize(1440,1000);app.workspace.leftSplit.collapse();app.workspace.rightSplit.collapse();theme(false);await pause(350);
   await preset('write');assert(feedback()==='已应用「写作」布局','应用布局显示具体结果');
   const top=root().querySelector('.wb-top'),presets=top.querySelector('.wb-presets'),utilities=top.querySelector('.wb-utilities');

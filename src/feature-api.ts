@@ -9,6 +9,7 @@ interface FeatureContext {
  text(parent:HTMLElement,text:string,className?:string):HTMLElement;
 }
 export interface FeatureHost extends FeatureContext {
+ readonly manifest:{id:string};
  capture:CaptureService;
  registerAction(id:string,label:string,action:()=>unknown):void;
  registerCommand(id:string,name:string,callback:()=>unknown):void;

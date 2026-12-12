@@ -1,6 +1,6 @@
 let checks=[];
 (async()=>{
- const p=app.plugins.plugins['obsidian-home'];
+ const p=app.plugins.plugins['daily-workbench'];
  if(app.vault.adapter.basePath.replaceAll('\\','/')!==globalThis.qaExpectedVault)throw Error('Refusing non-QA vault');
  const {boundedRetry}=eval(require('fs').readFileSync(globalThis.qaScriptRoot+'/journey-lib.js','utf8'));
  const settings=structuredClone(p.settings),layout=structuredClone(app.workspace.getLayout()),reveal=app.workspace.revealLeaf;
@@ -13,7 +13,7 @@ let checks=[];
  const rowText=el=>(el.querySelector('.wb-record-text')?.textContent||'').trim();
  const annotationRow=()=>rows().find(el=>rowText(el).includes('QA批注内容第一行'));
  const originalRow=()=>rows().find(el=>{const t=rowText(el);return t.includes('QA批注历史原文')&&!t.includes('批注 [');});
- const home=()=>app.workspace.getLeavesOfType('obsidian-home')[0];
+ const home=()=>app.workspace.getLeavesOfType('daily-workbench')[0];
  const rangeSelect=()=>home().view.contentEl.querySelector('.wb-record-range');
  const menuOn=async(getRow,label)=>{const r=getRow();if(!r)throw Error('Missing row for menu '+label);r.querySelector('.wb-record-menu').click();await wait(()=>[...document.querySelectorAll('.menu-item')].some(el=>el.textContent.trim()===label),'菜单 '+label);[...document.querySelectorAll('.menu-item')].find(el=>el.textContent.trim()===label).click();};
  const confirmButton=async label=>{await wait(()=>[...document.querySelectorAll('.wb-modal button')].some(el=>el.textContent.trim()===label),'按钮 '+label);[...document.querySelectorAll('.wb-modal button')].find(el=>el.textContent.trim()===label).click();};
@@ -30,7 +30,7 @@ let checks=[];
  try{
   await write(oldPath,seed);p.data.invalidate(oldPath);p.records.markDirty(oldPath);
   p.settings.recordView={text:'',range:'all',limit:200};await p.save();
-  const leaf=home()??app.workspace.getLeaf('tab');if(!home())await leaf.setViewState({type:'obsidian-home',active:false});
+  const leaf=home()??app.workspace.getLeaf('tab');if(!home())await leaf.setViewState({type:'daily-workbench',active:false});
   await leaf.loadIfDeferred();app.workspace.setActiveLeaf(leaf,{focus:false});app.workspace.revealLeaf=async()=>{};
   home().view.recordText='';home().view.recordRange='all';home().view.recordLimit=200;await home().view.render();
   await wait(()=>originalRow(),'历史记录可见');

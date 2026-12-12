@@ -12,7 +12,7 @@
 - `work-query`：搜索名称/备注/标签/关联笔记路径 + 优先级、日期筛选 + 记录日期/完成日期/截止/优先级/名称排序；只影响展示，不改日记顺序。搜索与筛选条件按分类各自保存，切换分类不互相影响；空列表旁的“清除全部筛选”连同搜索文本一起清除（已完成视图保留按完成日期回顾）。
 - `work-source`：省略号或详情里“打开原日记”，按行号跳回原条目；行右侧记录日期按钮直接打开所在日记。
 - `work-focus`：顶部模块与分类页签补齐 `tab` / `tabpanel` 关联，方向键切换后焦点跟随新页签；删除事项后焦点移到相邻条目（行尾省略号）。
-- `work-ids`：手写 checkbox 约 1 秒后由编辑事务补 `<!-- wb:id=… -->` 且保留光标；命令 `obsidian-home:assign-current-task-ids`（“为当前日记补充任务 ID”）可手动补；外部写入的日记由 vault 事件触发的后台补写（同为约 1 秒窗口），不是读取路径写入。
+- `work-ids`：手写 checkbox 约 1 秒后由编辑事务补 `<!-- wb:id=… -->` 且保留光标；命令 `daily-workbench:assign-current-task-ids`（“为当前日记补充任务 ID”）可手动补；外部写入的日记由 vault 事件触发的后台补写（同为约 1 秒窗口），不是读取路径写入。
 
 ## How to get to it (user POV)
 
@@ -30,7 +30,7 @@
 - 手动示例（先加载 `qa-ui.js`）：
 
   ```powershell
-  & $cli 'vault=codex-home-qa' eval 'code=(async()=>{const p=app.plugins.plugins["obsidian-home"];await p.openHome();const v=app.workspace.getLeavesOfType("obsidian-home")[0].view;await v.show("work");return "ok"})()'
+  & $cli 'vault=codex-home-qa' eval 'code=(async()=>{const p=app.plugins.plugins["daily-workbench"];await p.openHome();const v=app.workspace.getLeavesOfType("daily-workbench")[0].view;await v.show("work");return "ok"})()'
   ```
 
   完成第一项：在 `view.contentEl` 找到 `[data-wb-id]` 行的 `.wb-checkbox` 并点击（`change` 事件触发写回）。

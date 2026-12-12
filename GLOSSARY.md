@@ -1,11 +1,11 @@
-# Obsidian Vault
+# Daily Workbench 术语表
 
-本库为个人知识库。本术语表只收录 obsidian-home 工作台相关、且已在协作中确认含义的词汇。
+本表说明工作台中的记录、任务和日记如何关联。
 
 ## 当前实现中的概念
 
 **工作台（Home 视图）**:
-obsidian-home 插件提供的本地工作区。记录和任务在宽窗中可以同时显示，窄窗用页签切换。
+daily-workbench 插件提供的本地工作区。记录和任务在宽窗中可以同时显示，窄窗用页签切换。
 _Avoid_: 首页、Dashboard、Home（与 Home.md 混淆）
 
 **Home.md**:

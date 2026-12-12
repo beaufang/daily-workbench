@@ -1,5 +1,5 @@
 (async()=>{
- const p=app.plugins.plugins['obsidian-home'],results=[],fs=require('fs');
+ const p=app.plugins.plugins['daily-workbench'],results=[],fs=require('fs');
  const assert=(ok,name)=>{if(!ok)throw Error(name);results.push(name);};
  const wait=async(test,name)=>{for(let n=0;n<120;n++){if(await test())return;await new Promise(r=>setTimeout(r,50));}throw Error('Timeout: '+name);};
  const matrix=JSON.parse(fs.readFileSync(globalThis.qaScriptRoot+'/../tests/fixtures/record-format.json','utf8').replace(/^\uFEFF/,''));
@@ -11,7 +11,7 @@
  const press=(el,key,extra={})=>{const e=new KeyboardEvent('keydown',{key,code:key.length===1?'Key'+key.toUpperCase():key,bubbles:true,cancelable:true,...extra});el.dispatchEvent(e);return e;};
  let home,native,file,daily,backup,failure;const original=structuredClone(p.settings);const modalUi=eval(fs.readFileSync(globalThis.qaScriptRoot+'/qa-modal.js','utf8'));
  try{
-  const qaHome=async()=>{let leaf=app.workspace.getLeavesOfType('obsidian-home')[0];if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:'obsidian-home',active:false});}await leaf.loadIfDeferred();app.workspace.setActiveLeaf(leaf,{focus:false});return leaf.view;};
+  const qaHome=async()=>{let leaf=app.workspace.getLeavesOfType('daily-workbench')[0];if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:'daily-workbench',active:false});}await leaf.loadIfDeferred();app.workspace.setActiveLeaf(leaf,{focus:false});return leaf.view;};
   home=await qaHome();
   const recordsMode=()=>home.contentEl.querySelector('[data-wb-focus="mode-records"]');assert(!!recordsMode(),'顶栏提供记录模式');recordsMode().click();
   await wait(()=>recordsMode()?.getAttribute('aria-pressed')==='true'&&home.contentEl.querySelector('[data-wb-focus="capture-input"]'),'记录模式已生效');
@@ -33,7 +33,7 @@
   editor.setValue('hello 中文');editor.setSelection(editor.offsetToPos(2));editor.focus();press(native.view.contentEl.querySelector('.cm-content'),'b',{ctrlKey:true});const expected={text:editor.getValue(),selection:editor.listSelections().map(s=>({anchor:editor.posToOffset(s.anchor),head:editor.posToOffset(s.head)}))[0]};assert(expected.text==='**hello** 中文','原生 Markdown 编辑器 DOM 键盘事件触发加粗');
   app.workspace.setActiveLeaf(home.leaf,{focus:false});input(el,'hello 中文',2);press(el,'b',{ctrlKey:true});const actual={text:el.textContent,selection:selection(el)};assert(actual.text===expected.text&&JSON.stringify(actual.selection)===JSON.stringify(expected.selection),'原生编辑器与 RecordInput 同一输入序列结果一致');
   await native.view.save();native.detach();native=undefined;await app.vault.delete(file);file=undefined;
-  app.commands.executeCommandById('obsidian-home:capture');await wait(()=>document.querySelector('.wb-modal .wb-record-input'),'闪记');const flash=document.querySelector('.wb-modal .wb-record-input');input(flash,'闪记中文',0,4);press(flash,'b',{ctrlKey:true});assert(flash.textContent==='**闪记中文**','闪记无宿主修改继承格式键');input(flash,'');await modalUi.closeModals();
+  app.commands.executeCommandById('daily-workbench:capture');await wait(()=>document.querySelector('.wb-modal .wb-record-input'),'闪记');const flash=document.querySelector('.wb-modal .wb-record-input');input(flash,'闪记中文',0,4);press(flash,'b',{ctrlKey:true});assert(flash.textContent==='**闪记中文**','闪记无宿主修改继承格式键');input(flash,'');await modalUi.closeModals();
   daily=await p.capture.preview('daily');backup=await app.vault.adapter.exists(daily.path)?await app.vault.adapter.read(daily.path):null;
   const text='QA 格式编辑 '+Date.now();input(el,text);home.contentEl.querySelector('[data-wb-focus="capture-submit"]').click();await wait(()=>[...home.contentEl.querySelectorAll('.wb-record')].some(row=>row.textContent.includes(text)),'记录写回');
   const row=[...home.contentEl.querySelectorAll('.wb-record')].find(row=>row.textContent.includes(text));row.querySelector('.wb-record-menu').click();await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));[...document.querySelectorAll('.menu-item')].find(el=>el.textContent.trim()==='弹窗长文编辑').click();await wait(()=>document.querySelector('.wb-modal .wb-record-input'),'记录编辑');const edit=document.querySelector('.wb-modal .wb-record-input');input(edit,'编辑中文',0,4);press(edit,'b',{ctrlKey:true});assert(edit.textContent==='**编辑中文**','记录编辑模态无宿主修改继承格式键');await modalUi.closeModals();

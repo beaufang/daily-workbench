@@ -1,6 +1,6 @@
-.obsidian-home { padding: var(--size-4-4); color: var(--text-normal); container-type: inline-size; }
-.obsidian-home header, .obsidian-home nav { display: flex; flex-wrap: wrap; align-items: center; gap: var(--size-4-2); margin-bottom: var(--size-4-3); }
-.obsidian-home button:focus-visible, .obsidian-home input:focus-visible, .obsidian-home select:focus-visible { outline: 2px solid var(--wb-accent,var(--interactive-accent)); outline-offset: 3px; }
+.daily-workbench { padding: var(--size-4-4); color: var(--text-normal); container-type: inline-size; }
+.daily-workbench header, .daily-workbench nav { display: flex; flex-wrap: wrap; align-items: center; gap: var(--size-4-2); margin-bottom: var(--size-4-3); }
+.daily-workbench button:focus-visible, .daily-workbench input:focus-visible, .daily-workbench select:focus-visible { outline: 2px solid var(--wb-accent,var(--interactive-accent)); outline-offset: 3px; }
 
 .home-state { color: var(--text-muted); font-size: var(--font-smallest); }
 
@@ -55,7 +55,7 @@
  --wb-toast-err-bg:var(--wb-alert-bg); --wb-toast-err-ink:var(--wb-alert);
 }
 .wb-follow-obsidian :is(.home-workbench,.wb-toast-wrap,.wb-modal,.modal-title.wb-modal-title,.wb-topics-popup,.wb-task-filter-popup,.wb-slot-overflow-popup,.wb-stale-popover,.wb-goal-switch-popup) { font-family:var(--font-interface,system-ui); }
-.workspace-leaf-content .view-content.obsidian-home.home-workbench { background:var(--wb-paper); color:var(--wb-ink); padding:0; }
+.workspace-leaf-content .view-content.daily-workbench.home-workbench { background:var(--wb-paper); color:var(--wb-ink); padding:0; }
 .home-workbench select { appearance:none; appearance:base-select; align-items:center; }
 .home-workbench select option { color:var(--wb-muted); }
 .home-workbench select::picker-icon { display:none; }

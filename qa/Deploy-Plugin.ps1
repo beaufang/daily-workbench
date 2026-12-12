@@ -15,7 +15,7 @@ $qaHasTrackLib = Test-Path -LiteralPath $qaTrackLib
 if ($qaHasTrackLib) { . $qaTrackLib }
 
 $null = & (Join-Path $PSScriptRoot 'Invoke-QaObsidian.ps1') -Command 'version' -VaultName $VaultName -VaultPath $VaultPath
-$qaPluginDir = Join-Path $VaultPath '.obsidian/plugins/obsidian-home'
+$qaPluginDir = Join-Path $VaultPath '.obsidian/plugins/daily-workbench'
 $qaSourcePath = [System.IO.Path]::GetFullPath($BuildDirectory).Replace('\', '/').TrimEnd('/')
 
 $qaLease = $null
@@ -38,7 +38,7 @@ try {
 
   $qaVersion = (Get-Content -Raw -LiteralPath (Join-Path $BuildDirectory 'manifest.json') | ConvertFrom-Json).version
 
-  $qaReloadCode = '(async()=>{const p=app.plugins;await p.loadManifests();const disk=JSON.parse(await app.vault.adapter.read(''.obsidian/plugins/obsidian-home/manifest.json''));const cur=p.manifests[''obsidian-home''];if(cur){Object.assign(cur,disk);}else{p.manifests[''obsidian-home'']={...disk,dir:''.obsidian/plugins/obsidian-home''};}if(!p.enabledPlugins.has(''obsidian-home'')){await p.enablePluginAndSave(''obsidian-home'');}else{await p.disablePlugin(''obsidian-home'');await p.enablePlugin(''obsidian-home'');}for(const leaf of app.workspace.getLeavesOfType(''obsidian-home'')){await leaf.loadIfDeferred();if(typeof leaf.view.render!==''function'')throw Error(''QA home view is not ready'');}const q=p.plugins[''obsidian-home''];return {enabled:!!q,version:q?.manifest?.version,command:!!app.commands.commands[''obsidian-home:open-home'']};})()'
+  $qaReloadCode = '(async()=>{const p=app.plugins;if(p.enabledPlugins.has(''obsidian-home''))await p.disablePluginAndSave(''obsidian-home'');await p.loadManifests();const disk=JSON.parse(await app.vault.adapter.read(''.obsidian/plugins/daily-workbench/manifest.json''));const cur=p.manifests[''daily-workbench''];if(cur){Object.assign(cur,disk);}else{p.manifests[''daily-workbench'']={...disk,dir:''.obsidian/plugins/daily-workbench''};}if(!p.enabledPlugins.has(''daily-workbench'')){await p.enablePluginAndSave(''daily-workbench'');}else{await p.disablePlugin(''daily-workbench'');await p.enablePlugin(''daily-workbench'');}for(const leaf of app.workspace.getLeavesOfType(''daily-workbench'')){await leaf.loadIfDeferred();if(typeof leaf.view.render!==''function'')throw Error(''QA home view is not ready'');}const q=p.plugins[''daily-workbench''];return {enabled:!!q,version:q?.manifest?.version,command:!!app.commands.commands[''daily-workbench:open-home'']};})()'
   $qaState = Invoke-QaEval -Code $qaReloadCode -Label 'deploy-reload' -VaultName $VaultName -VaultPath $VaultPath
   if (-not $qaState.Value.enabled -or -not $qaState.Value.command -or $qaState.Value.version -ne $qaVersion) {
     throw "部署重载未就绪：$($qaState.Output)"

@@ -1,6 +1,6 @@
 let checks=[];
 (async()=>{
- const p=app.plugins.plugins['obsidian-home'];
+ const p=app.plugins.plugins['daily-workbench'];
  if(app.vault.adapter.basePath.replaceAll('\\','/')!==globalThis.qaExpectedVault)throw Error('Refusing non-QA vault');
  const settings=structuredClone(p.settings),layout=structuredClone(app.workspace.getLayout()),reveal=app.workspace.revealLeaf;
  const win=require('@electron/remote').getCurrentWindow(),size=win.getSize(),maximized=win.isMaximized(),dark=document.body.classList.contains('theme-dark'),shots=[];
@@ -13,7 +13,7 @@ let checks=[];
  const contrast=(a,b)=>{const lum=value=>{const rgb=value.match(/[\d.]+/g).slice(0,3).map(n=>{const c=+n/255;return c<=.04045?c/12.92:((c+.055)/1.055)**2.4;});return rgb[0]*.2126+rgb[1]*.7152+rgb[2]*.0722;};const x=lum(a),y=lum(b);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05);};
  const write=async(path,text)=>{const parts=path.split('/');for(let i=1;i<parts.length;i++){const folder=parts.slice(0,i).join('/');if(!app.vault.getAbstractFileByPath(folder))await app.vault.createFolder(folder);}const file=app.vault.getAbstractFileByPath(path);if(file)await app.vault.modify(file,text);else await app.vault.create(path,text);};
  const read=async path=>await app.vault.adapter.exists(path)?await app.vault.adapter.read(path):null;
- const root=()=>app.workspace.getLeavesOfType('obsidian-home')[0].view.contentEl;
+ const root=()=>app.workspace.getLeavesOfType('daily-workbench')[0].view.contentEl;
  const rows=()=>[...root().querySelectorAll('.wb-record')];
  const rowText=el=>(el.querySelector('.wb-record-text')?.textContent||'').trim();
  const toggle=()=>root().querySelector('.wb-record-calendar');
@@ -35,8 +35,8 @@ let checks=[];
   await write(todayPath,'## 记录\n### 08:00\nQA日历今日样本\n');
   p.data.invalidate(oldPath);p.data.invalidate(todayPath);p.records.markDirty(oldPath);p.records.markDirty(todayPath);
   p.settings.recordView={text:'',range:'all',limit:200};await p.save();
-  const homeLeaf=app.workspace.getLeavesOfType('obsidian-home')[0]??app.workspace.getLeaf('tab');
-  if(!app.workspace.getLeavesOfType('obsidian-home').length)await homeLeaf.setViewState({type:'obsidian-home',active:false});
+  const homeLeaf=app.workspace.getLeavesOfType('daily-workbench')[0]??app.workspace.getLeaf('tab');
+  if(!app.workspace.getLeavesOfType('daily-workbench').length)await homeLeaf.setViewState({type:'daily-workbench',active:false});
   await homeLeaf.loadIfDeferred();app.workspace.setActiveLeaf(homeLeaf,{focus:false});app.workspace.revealLeaf=async()=>{};
   homeLeaf.view.recordText='';homeLeaf.view.recordRange='all';homeLeaf.view.recordLimit=200;await homeLeaf.view.render();
   const stableWindow=async width=>{let previous='',stable=0;await wait(()=>{const box=root().getBoundingClientRect(),value=[innerWidth,innerHeight,box.width,box.height,root().querySelectorAll('.wb-pane').length].join(',');stable=value===previous&&!homeLeaf.view.renderQueued?stable+1:0;previous=value;return innerWidth===width&&stable>=3;},'窗口与渲染稳定：'+width);};

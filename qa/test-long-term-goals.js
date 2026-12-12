@@ -41,7 +41,7 @@
   plugin.settings.vaultTasks={enabled:true,folders:[directory]};
   await plugin.save();
   view=await home();
-  const leafCount=app.workspace.getLeavesOfType('obsidian-home').length;
+  const leafCount=app.workspace.getLeavesOfType('daily-workbench').length;
   await act('long-term-goals');
   await wait(()=>control('goal-create'),'目标列表');
   assert(!app.vault.getAbstractFileByPath(directory)&&!control('goal-create').disabled,'未配置目录时可直接新建目标');
@@ -59,7 +59,7 @@
   assert(/^created: ['"]?\d{4}-\d{2}-\d{2}/m.test(initial),'目标笔记写入创建日期');
   assert(!initial.includes('## 进展'),'新建目标正文只初始化任务段落');
   assert(!root().textContent.includes('记录进展'),'目标任务区域没有进展卡片入口');
-  assert(app.workspace.getLeavesOfType('obsidian-home').length===leafCount&&app.workspace.getLeavesOfType('obsidian-home-long-term-goals').length===0,'目标进入当前工作台');
+  assert(app.workspace.getLeavesOfType('daily-workbench').length===leafCount&&app.workspace.getLeavesOfType('daily-workbench-long-term-goals').length===0,'目标进入当前工作台');
 
   await enter('quick-add','验证需求 !高 @今天');
   await wait(()=>row('验证需求'),'快速添加任务行');
@@ -193,11 +193,11 @@
   assert(!aggregated.textContent.includes('验证副业需求')&&!title('验证副业需求'),'长期目标任务与日常聚合独立');
   await act('long-term-goals');await click(goalLink,'返回目标工作区');
   await changeStatus('完成目标','completed');
-  await app.plugins.disablePlugin('obsidian-home');
-  await app.plugins.enablePlugin('obsidian-home');
-  assert(app.plugins.plugins['obsidian-home'].goals.folder===directory,'重载后继续使用默认目标目录');
+  await app.plugins.disablePlugin('daily-workbench');
+  await app.plugins.enablePlugin('daily-workbench');
+  assert(app.plugins.plugins['daily-workbench'].goals.folder===directory,'重载后继续使用默认目标目录');
   view=await home();
-  app.commands.executeCommandById('obsidian-home:long-term-goals');
+  app.commands.executeCommandById('daily-workbench:long-term-goals');
   await act('goals-archive');await click(goalLink,'重载后从原笔记打开归档目标');
   await wait(()=>status()==='completed','重载后恢复归档状态');
   assert((await read(goal)).includes('原笔记的自由记录。'),'重载后自由正文可查');
@@ -216,7 +216,7 @@
    if(await fs.realpath(target)!==target||await fs.realpath(base)!==base)throw Error('目标测试目录解析到其他路径');
    await fs.rmdir(target);
   }
-  const current=app.plugins.plugins['obsidian-home'];
+  const current=app.plugins.plugins['daily-workbench'];
   if(current){current.settings.longTermGoalsFolder=baseline.folder;current.settings.lastGoalPath=baseline.lastGoalPath;current.settings.vaultTasks=baseline.vaultTasks;await current.save();await current.savePrefs();}
  }
  return {passed:results.length,results};

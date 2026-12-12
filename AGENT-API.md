@@ -1,11 +1,11 @@
 # 工作台 Agent 草稿接口
 
-Obsidian 内运行的插件或集成可以使用已经加载的 `obsidian-home` 实例的 `agentApi`。接口版本为 `1`。调用前检查工作台是否启用。针对外部工具，由相应 Obsidian 集成将草稿交给该接口。
+Obsidian 内运行的插件或集成可以使用已经加载的 `daily-workbench` 实例的 `agentApi`。接口版本为 `1`。调用前检查工作台是否启用。针对外部工具，由相应 Obsidian 集成将草稿交给该接口。
 
 ## 查询摘要
 
 ```js
-const api = app.plugins.plugins['obsidian-home']?.agentApi
+const api = app.plugins.plugins['daily-workbench']?.agentApi
 const today = await api?.summary({ range: 'today' })
 const day = await api?.summary({ range: 'day', date: '2026-11-29' })
 ```

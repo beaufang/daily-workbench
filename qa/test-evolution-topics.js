@@ -45,8 +45,8 @@
   await click(()=>control('records-topics'),'收起主题浮层');
   await wait(()=>!document.querySelector('.wb-topics-popup'),'主题浮层收起');
   await p.savePrefs();
-  const shared=JSON.parse(await read('.obsidian/plugins/obsidian-home/data.json'));
-  const device=JSON.parse(await read('.obsidian/plugins/obsidian-home/view-state.json'));
+  const shared=JSON.parse(await read('.obsidian/plugins/daily-workbench/data.json'));
+  const device=JSON.parse(await read('.obsidian/plugins/daily-workbench/view-state.json'));
   assert(shared.savedRecordFilters.some(item=>item.name==='QA AI 复盘')&&device.recordView.tags.length===2&&!shared.recordView,'筛选器与临时标签按不同文件落盘');
   await click(()=>q('.wb-col-records button[aria-label="清除标签筛选 #ai"]'),'逐项清除标签');
   await wait(()=>record('QA 其他标签'),'取消一级标签后恢复其他复盘记录');

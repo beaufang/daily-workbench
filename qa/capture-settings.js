@@ -1,6 +1,6 @@
 (async()=>{
  if(app.vault.adapter.basePath.replaceAll('\\','/')!==globalThis.qaExpectedVault)throw Error('Refusing non-QA vault');
- const p=app.plugins.plugins['obsidian-home'],original=structuredClone(p.settings),fs=require('fs'),path=require('path');
+ const p=app.plugins.plugins['daily-workbench'],original=structuredClone(p.settings),fs=require('fs'),path=require('path');
  const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms)),results=[],shots=[],alignments=[];
  const assert=(ok,label)=>{if(!ok)throw Error(label);results.push(label);};
  const wait=async(test,label)=>{for(let i=0;i<100;i++){if(test())return;await pause(80);}throw Error('Timeout: '+label);};

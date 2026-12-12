@@ -1,6 +1,6 @@
-.obsidian-home { padding: var(--size-4-4); color: var(--text-normal); container-type: inline-size; }
-.obsidian-home header, .obsidian-home nav { display: flex; flex-wrap: wrap; align-items: center; gap: var(--size-4-2); margin-bottom: var(--size-4-3); }
-.obsidian-home button:focus-visible, .obsidian-home input:focus-visible, .obsidian-home select:focus-visible { outline: 2px solid var(--wb-accent,var(--interactive-accent)); outline-offset: 3px; }
+.daily-workbench { padding: var(--size-4-4); color: var(--text-normal); container-type: inline-size; }
+.daily-workbench header, .daily-workbench nav { display: flex; flex-wrap: wrap; align-items: center; gap: var(--size-4-2); margin-bottom: var(--size-4-3); }
+.daily-workbench button:focus-visible, .daily-workbench input:focus-visible, .daily-workbench select:focus-visible { outline: 2px solid var(--wb-accent,var(--interactive-accent)); outline-offset: 3px; }
 
 .home-state { color: var(--text-muted); font-size: var(--font-smallest); }
 

@@ -2,7 +2,7 @@
  const expected=globalThis.qaExpectedVault;
  if(!expected||app.vault.adapter.basePath.replaceAll('\\','/')!==expected)throw Error('Refusing non-QA vault');
  const fs=require('fs');const win=require('@electron/remote').getCurrentWindow();const size=win.getSize();const maximized=win.isMaximized();const dark=document.body.classList.contains('theme-dark');
- const plugin=app.plugins.plugins['obsidian-home'];const settings=structuredClone(plugin.settings);const results=[];const shots=[];
+ const plugin=app.plugins.plugins['daily-workbench'];const settings=structuredClone(plugin.settings);const results=[];const shots=[];
  const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));const wait=async(predicate,label)=>{for(let n=0;n<120;n++){if(await predicate())return;await pause(50);}throw Error('Timeout: '+label);};
  const assert=(ok,label)=>{if(!ok)throw Error(label);results.push(label);};
  const format=date=>date.getFullYear()+'-'+String(date.getMonth()+1).padStart(2,'0')+'-'+String(date.getDate()).padStart(2,'0');const today=format(new Date());
@@ -27,7 +27,7 @@
  try{
   await plugin.save();await write(path,text);plugin.data.invalidate(path);plugin.workbench.markDirty(path);
   target=await plugin.workbench.preview();todayBackup=await app.vault.adapter.exists(target.path)?await app.vault.adapter.read(target.path):null;
-  let leaf=app.workspace.getLeavesOfType('obsidian-home')[0];if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:'obsidian-home',active:false});}app.workspace.setActiveLeaf(leaf,{focus:false});view=leaf.view;
+  let leaf=app.workspace.getLeavesOfType('daily-workbench')[0];if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:'daily-workbench',active:false});}app.workspace.setActiveLeaf(leaf,{focus:false});view=leaf.view;
   view.module='tasks';view.taskScope={scope:'smart',smart:'focus'};view.taskViews.clear();await view.render();await wait(()=>row('wf-child'),'focus rows');
   assert(visible(viewSummary())&&!viewPicker().open&&viewSummary().getAttribute('aria-label')==='任务视图：当前关注','任务视图以具名当前范围摘要显示');
   const nav=[...viewPicker().querySelectorAll('.wb-smart-tab')];assert(nav.length===3&&nav[0].textContent.includes('当前关注')&&nav[1].textContent.includes('全部任务')&&nav[2].textContent.includes('截止日期')&&nav.every(el=>!visible(el)),'三个范围选项收在关闭的视图菜单内');

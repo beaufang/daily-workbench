@@ -1,6 +1,6 @@
 (async()=>{
  if(!globalThis.qaExpectedVault||app.vault.adapter.basePath.replaceAll('\\','/')!==globalThis.qaExpectedVault)throw Error('Refusing non-QA vault');
- const id='obsidian-home',readPlugin=()=>app.plugins.plugins[id];
+ const id='daily-workbench',readPlugin=()=>app.plugins.plugins[id];
  let plugin=readPlugin();
  const results=[],shots=[];
  const assert=(value,label)=>{if(!value)throw Error(label);results.push(label);};

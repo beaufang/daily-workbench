@@ -1,7 +1,7 @@
 (async()=>{
  const expected=globalThis.qaExpectedVault;
  if(app.vault.adapter.basePath.replaceAll('\\','/')!==expected)throw Error('Refusing non-QA vault');
- const p=app.plugins.plugins['obsidian-home'];if(!p?.courses)throw Error('Courses build not loaded');
+ const p=app.plugins.plugins['daily-workbench'];if(!p?.courses)throw Error('Courses build not loaded');
  const original=structuredClone(p.settings);
  const win=require('@electron/remote').getCurrentWindow();const size=win.getSize();const maximized=win.isMaximized();const throttle=win.webContents.getBackgroundThrottling();win.webContents.setBackgroundThrottling(false);
  const results=[];const assert=(value,name)=>{if(!value)throw Error(name);results.push(name);};
@@ -49,8 +49,8 @@
   for(const path of demoFiles)await write(path,files[path]);
   p.data.invalidate();
   if(maximized)win.unmaximize();win.setSize(1440,1024);app.workspace.leftSplit.collapse();app.workspace.rightSplit.collapse();
-const qaHome=async()=>{let leaf=app.workspace.getLeavesOfType('obsidian-home')[0];if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:'obsidian-home',active:false});}app.workspace.setActiveLeaf?.(leaf,{focus:false});};
-  await qaHome();view=app.workspace.getLeavesOfType('obsidian-home')[0].view;
+const qaHome=async()=>{let leaf=app.workspace.getLeavesOfType('daily-workbench')[0];if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:'daily-workbench',active:false});}app.workspace.setActiveLeaf?.(leaf,{focus:false});};
+  await qaHome();view=app.workspace.getLeavesOfType('daily-workbench')[0].view;
   const root=()=>view.contentEl;
   const untilRows=async(count,name)=>{for(let i=0;i<90;i++){if(root().querySelectorAll('.wb-course-row').length===count)return;p.data.invalidate();await view.render();await new Promise(r=>setTimeout(r,80));}throw Error('Timeout: '+name);};
   view.courseDetail=undefined;view.courseMessage='';
@@ -145,7 +145,7 @@ const qaHome=async()=>{let leaf=app.workspace.getLeavesOfType('obsidian-home')[0
   p.settings=original;await p.save();
   for(const path of demoFiles){const file=app.vault.getAbstractFileByPath(path);if(file)await app.vault.delete(file);}
   const folderFile=app.vault.getAbstractFileByPath('Learning');if(folderFile)await app.vault.delete(folderFile,true).catch(()=>{});
-  const current=app.workspace.getLeavesOfType('obsidian-home')[0]?.view;
+  const current=app.workspace.getLeavesOfType('daily-workbench')[0]?.view;
   if(current){current.contentEl.style.removeProperty('width');current.contentEl.style.removeProperty('flex');current.courseDetail=undefined;current.courseMessage='';}
   p.data.invalidate();
   win.setSize(...size);if(maximized&&!win.isMinimized())win.maximize();win.webContents.setBackgroundThrottling(throttle);

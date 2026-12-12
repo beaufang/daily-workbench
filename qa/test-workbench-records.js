@@ -1,7 +1,7 @@
 (async()=>{
  const expected=globalThis.qaExpectedVault;
  if(app.vault.adapter.basePath.replaceAll('\\','/')!==expected)throw Error('Refusing non-QA vault');
- const p=app.plugins.plugins['obsidian-home'];if(!p?.records)throw Error('Records build not loaded');
+ const p=app.plugins.plugins['daily-workbench'];if(!p?.records)throw Error('Records build not loaded');
  const original=structuredClone(p.settings);
  const win=require('@electron/remote').getCurrentWindow();const size=win.getSize();const maximized=win.isMaximized();const throttle=win.webContents.getBackgroundThrottling();win.webContents.setBackgroundThrottling(false);
  const results=[];const skipped=[];const assert=(value,name)=>{if(!value)throw Error(name);results.push(name);};
@@ -29,8 +29,8 @@
   await write(oldDay,'## 记录\n\n### 08:00\n八天前的记录\n\n### 07:30\n长记录（收敛断言）：'+longBody+'\n');demoFiles.push(oldDay);
   p.data.invalidate();
   if(maximized)win.unmaximize();win.setSize(1440,1024);app.workspace.leftSplit.collapse();app.workspace.rightSplit.collapse();
-const qaHome=async()=>{let leaf=app.workspace.getLeavesOfType('obsidian-home')[0];if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:'obsidian-home',active:false});}app.workspace.setActiveLeaf?.(leaf,{focus:false});};
-  await qaHome();view=app.workspace.getLeavesOfType('obsidian-home')[0].view;view.module='records';view.recordText='';view.recordRange='all';view.recordLimit=20;view.recordMessage='';await view.render();
+const qaHome=async()=>{let leaf=app.workspace.getLeavesOfType('daily-workbench')[0];if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:'daily-workbench',active:false});}app.workspace.setActiveLeaf?.(leaf,{focus:false});};
+  await qaHome();view=app.workspace.getLeavesOfType('daily-workbench')[0].view;view.module='records';view.recordText='';view.recordRange='all';view.recordLimit=20;view.recordMessage='';await view.render();
   const root=()=>view.contentEl;
   const records=()=>[...root().querySelectorAll('.wb-record')];
   const rowOf=text=>records().find(el=>el.textContent.includes(text));
@@ -417,12 +417,12 @@ const qaHome=async()=>{let leaf=app.workspace.getLeavesOfType('obsidian-home')[0
   const prefsMatch=value=>value?.text===searched&&value?.range==='week'&&value?.limit===40;
   for(let i=0;i<40&&!prefsMatch(p.settings.recordView);i++)await sleep(50);
   assert(prefsMatch(p.settings.recordView),'搜索词 / 时间范围 / 已加载条数合并写入 settings.recordView（不重建界面）');
-  const viewStatePath=app.vault.configDir+'/plugins/obsidian-home/view-state.json';
+  const viewStatePath=app.vault.configDir+'/plugins/daily-workbench/view-state.json';
   let onDisk=false;for(let i=0;i<60&&!onDisk;i++){try{onDisk=prefsMatch(JSON.parse(await app.vault.adapter.read(viewStatePath)).recordView);}catch{}if(!onDisk)await sleep(50);}
   assert(onDisk,'记录偏好落到设备本地 view-state.json（重载前已经在磁盘上）');
-  await app.plugins.disablePlugin('obsidian-home');await app.plugins.enablePlugin('obsidian-home');await sleep(400);
-  const p2=app.plugins.plugins['obsidian-home'];await qaHome();
-  const view2=app.workspace.getLeavesOfType('obsidian-home')[0].view;
+  await app.plugins.disablePlugin('daily-workbench');await app.plugins.enablePlugin('daily-workbench');await sleep(400);
+  const p2=app.plugins.plugins['daily-workbench'];await qaHome();
+  const view2=app.workspace.getLeavesOfType('daily-workbench')[0].view;
   assert(p2.settings.recordView?.text===searched&&p2.settings.recordView?.range==='week'&&p2.settings.recordView?.limit===40,'重载后 settings.recordView 从 view-state.json 恢复');
   assert(view2!==view,'重载后工作台是新视图实例（记录偏好走的是视图打开时的恢复路径）');
   assert(view2.recordText===searched&&view2.recordRange==='week'&&view2.recordLimit===40,'重开后记录屏的搜索词 / 时间范围 / 已加载条数都回到上次的值');
@@ -441,10 +441,10 @@ const qaHome=async()=>{let leaf=app.workspace.getLeavesOfType('obsidian-home')[0
    for(const el of document.querySelectorAll('.modal-container .modal-header-button, .modal-container .modal-close-button'))el.click();
    await new Promise(resolve=>setTimeout(resolve,200));
   }
-  const live=app.plugins.plugins['obsidian-home']||p;
+  const live=app.plugins.plugins['daily-workbench']||p;
   live.settings=original;await live.save();
   for(const path of demoFiles){const file=app.vault.getAbstractFileByPath(path);if(file)await app.vault.delete(file);}
-  const current=app.workspace.getLeavesOfType('obsidian-home')[0]?.view;
+  const current=app.workspace.getLeavesOfType('daily-workbench')[0]?.view;
   if(current){current.recordText='';current.recordRange='all';current.recordLimit=20;current.recordMessage='';current.recordUndo=undefined;current.expandedRecords?.clear?.();await current.render();}
   win.setSize(...size);if(maximized&&!win.isMinimized())win.maximize();win.webContents.setBackgroundThrottling(throttle);
  }

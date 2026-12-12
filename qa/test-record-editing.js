@@ -1,5 +1,5 @@
 (async()=>{
- const p=app.plugins.plugins['obsidian-home'],results=[],type='obsidian-home-record-editor',path='Daily/Workbench/2026-10-04.md',fs=require('fs');
+ const p=app.plugins.plugins['daily-workbench'],results=[],type='daily-workbench-record-editor',path='Daily/Workbench/2026-10-04.md',fs=require('fs');
  const settings=structuredClone(p.settings),layout=structuredClone(app.workspace.getLayout()),reveal=app.workspace.revealLeaf;
  const backup=await app.vault.adapter.exists(path)?await app.vault.adapter.read(path):null;
  const assert=(ok,name)=>{if(!ok)throw Error(name);results.push(name);};
@@ -15,7 +15,7 @@
   const source='## 记录\n### 09:20\nQA历史原文\n第二行\n\n### 08:30\nQA相邻旧记录\n\n## 其他\n保留正文\n';
   const file=app.vault.getAbstractFileByPath(path);if(file)await app.vault.modify(file,source);else await app.vault.create(path,source);
   p.data.invalidate(path);p.records.markDirty(path);p.settings.recordView={text:'',range:'all',limit:200};await p.save();
-  home=app.workspace.getLeavesOfType('obsidian-home')[0];if(!home){home=app.workspace.getLeaf('tab');await home.setViewState({type:'obsidian-home',active:false});}await home.loadIfDeferred();app.workspace.setActiveLeaf(home,{focus:false});home.view.recordText='';home.view.recordRange='all';home.view.recordLimit=200;await home.view.render();
+  home=app.workspace.getLeavesOfType('daily-workbench')[0];if(!home){home=app.workspace.getLeaf('tab');await home.setViewState({type:'daily-workbench',active:false});}await home.loadIfDeferred();app.workspace.setActiveLeaf(home,{focus:false});home.view.recordText='';home.view.recordRange='all';home.view.recordLimit=200;await home.view.render();
   await wait(()=>row('QA历史原文'),'历史记录可见');
   const historyRow=()=>row('QA历史原文');
   const selectToggle=()=>home.view.contentEl.querySelector('[data-wb-focus="records-select"]');
@@ -61,10 +61,10 @@
   home.view.recordText='';await home.view.render();press(field(editor()),'Enter',{ctrlKey:true});await wait(()=>!editor(),'原位保存');
   let text=await p.data.read(path);assert(text.includes('### 09:20\nQA原位改写\n新增一行'),'原位保存只替换标题以下正文，标题保持冻结');assert(text.includes('QA相邻旧记录')&&text.includes('## 其他\n保留正文'),'原位保存保留相邻记录及其他章节');
   await wait(()=>row('QA原位改写'),'保存后记录流');row('QA原位改写').dispatchEvent(new MouseEvent('dblclick',{bubbles:true,cancelable:true}));input(field(editor()),'QA未保存草稿');row('QA相邻旧记录').dispatchEvent(new MouseEvent('dblclick',{bubbles:true,cancelable:true}));assert(!!editor().querySelector('.wb-gate')&&field(editor()).textContent==='QA未保存草稿','切换编辑记录先保护已有草稿');click(editor(),'继续编辑');click(editor(),'取消');click(editor(),'放弃修改');await wait(()=>!editor(),'放弃原位草稿');assert(!(await p.data.read(path)).includes('QA未保存草稿'),'放弃草稿不写入日记');
-  await p.openRecordSidebar();composer=app.workspace.getLeavesOfType('obsidian-home-record')[0];await composer.loadIfDeferred();input(composer.view.contentEl.querySelector('.wb-record-input'),'QA独立新增草稿');
+  await p.openRecordSidebar();composer=app.workspace.getLeavesOfType('daily-workbench-record')[0];await composer.loadIfDeferred();input(composer.view.contentEl.querySelector('.wb-record-input'),'QA独立新增草稿');
   await home.view.render();await wait(()=>row('QA原位改写'),'侧栏打开后记录行就绪');
   const dragRow=row('QA原位改写'),transfer=new DataTransfer();dragRow.dispatchEvent(new DragEvent('dragstart',{dataTransfer:transfer,bubbles:true,cancelable:true}));
-  const dock=document.querySelector('.workspace-split.mod-right-split');assert(!!dock&&transfer.types.includes('application/x-obsidian-home-record'),'历史记录提供专用拖拽类型');dock.dispatchEvent(new DragEvent('dragover',{dataTransfer:transfer,bubbles:true,cancelable:true}));assert(dock.classList.contains('wb-record-drop-target'),'右侧栏给出拖入反馈');dock.dispatchEvent(new DragEvent('drop',{dataTransfer:transfer,bubbles:true,cancelable:true}));
+  const dock=document.querySelector('.workspace-split.mod-right-split');assert(!!dock&&transfer.types.includes('application/x-daily-workbench-record'),'历史记录提供专用拖拽类型');dock.dispatchEvent(new DragEvent('dragover',{dataTransfer:transfer,bubbles:true,cancelable:true}));assert(dock.classList.contains('wb-record-drop-target'),'右侧栏给出拖入反馈');dock.dispatchEvent(new DragEvent('drop',{dataTransfer:transfer,bubbles:true,cancelable:true}));
   await wait(()=>app.workspace.getLeavesOfType(type).length,'历史编辑侧栏');side=app.workspace.getLeavesOfType(type)[0];await side.loadIfDeferred();const root=()=>side.view.contentEl;
   assert(side.getRoot()===app.workspace.rightSplit,'历史记录拖入后在原生右侧栏编辑');assert(field(root()).textContent.includes('QA原位改写'),'侧栏加载完整多行原文');assert([...root().querySelectorAll('button')].find(el=>el.textContent.trim()==='保存修改').disabled,'侧栏内容未变时禁止重复保存');assert(composer.view.contentEl.querySelector('.wb-record-input').textContent==='QA独立新增草稿','打开历史编辑不覆盖新增记录草稿');
   input(field(root()),'QA侧栏第一版');click(root(),'保存修改');await wait(()=>side.view.getState().row.text==='QA侧栏第一版','侧栏首次保存');assert(!!field(root())&&field(root()).textContent==='QA侧栏第一版','侧栏保存后保留编辑界面');

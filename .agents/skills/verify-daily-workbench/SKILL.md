@@ -1,15 +1,15 @@
 ---
-name: verify-obsidian-home
-description: 在独立合成测试库中驱动真实 Obsidian，验证 obsidian-home 工作台的界面行为、日记写回、重载恢复和访问范围。插件行为改动后使用；逻辑单测不能替代此验收。
+name: verify-daily-workbench
+description: 在独立合成测试库中驱动真实 Obsidian，验证 daily-workbench 工作台的界面行为、日记写回、重载恢复和访问范围。插件行为改动后使用；逻辑单测不能替代此验收。
 ---
 
 # 验证工作台
 
-工程在当前仓库根目录（插件 ID `obsidian-home`）。任务与记录以日记 Markdown 为正本。清单与来源规则保存在共享设置，布局和视图偏好保存在设备本地。验收从真实界面触发，再读回对应正本。
+工程在当前仓库根目录（插件 ID `daily-workbench`）。任务与记录以日记 Markdown 为正本。清单与来源规则保存在共享设置，布局和视图偏好保存在设备本地。验收从真实界面触发，再读回对应正本。
 
 ## 隔离与窗口
 
-- 在独立 obsidian-home 源码仓库构建，使用该轨道登记的独立合成测试库验收。默认库名为 `codex-home-qa`。
+- 在独立 daily-workbench 源码仓库构建，使用该轨道登记的独立合成测试库验收。默认库名为 `codex-home-qa`。
 - 所有命令显式传 `-VaultName` 和 `-VaultPath`。`session-lib.ps1` 在写租约或证据前核对绝对路径，解析路径别名并拒绝 Git 检出及其子目录。CLI 包装再核对实际打开的库。
 - 一个测试库只有一个驱动者。套件整批持有租约，单脚本与部署共用同一租约；不要用 `-NoLease` 抢其他驱动者的锁。
 - 测试库保持后台。打开视图用旅程内的 `qaHome()`。运行器注入窗口守卫并记录违规调用。计划含窗口尺寸或悬停旅程时，测试窗口须可见、未最小化。共享夹具需要工作台内容区超过 920px，同时显示记录与任务两栏。窗口调整与清理见 [环境准备与后台窗口](references/operations.md)。
@@ -21,7 +21,7 @@ description: 在独立合成测试库中驱动真实 Obsidian，验证 obsidian-
 
 ```powershell
 $plugin = $PWD.Path
-$skill = Join-Path $plugin '.agents/skills/verify-obsidian-home'
+$skill = Join-Path $plugin '.agents/skills/verify-daily-workbench'
 . "$plugin/qa/track-lib.ps1"
 . "$plugin/qa/session-lib.ps1"
 $track = 'verification' # 改为当前轨道名

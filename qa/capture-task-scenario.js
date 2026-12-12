@@ -3,7 +3,7 @@
  if(!globalThis.qaExpectedVault||app.vault.adapter.basePath.replaceAll('\\','/')!==globalThis.qaExpectedVault)throw Error('Refusing non-QA vault');
  if(!globalThis.qaCaptureRoot)throw Error('Missing capture root');
  const output=path.join(globalThis.qaCaptureRoot,'task-scenarios',name);fs.mkdirSync(output,{recursive:true});
- const plugin=app.plugins.plugins['obsidian-home'];if(!plugin?.workbench)throw Error('Workbench unavailable');
+ const plugin=app.plugins.plugins['daily-workbench'];if(!plugin?.workbench)throw Error('Workbench unavailable');
  const original=structuredClone(plugin.settings);const win=require('@electron/remote').getCurrentWindow();
  const size=win.getSize();const maximized=win.isMaximized();const dark=document.body.classList.contains('theme-dark');
  const report={scenario,checks:[],shots:[],skipped:[]};
@@ -53,8 +53,8 @@
   lines.push('- [x] '+prefix+' 已完成 ✅ '+today+' <!-- wb:id='+id+'-done -->','- [-] '+prefix+' 已取消 <!-- wb:id='+id+'-cancelled -->','');
   await app.vault.create(fixture,lines.join('\n'));createdFixture=true;
   plugin.data.invalidate();plugin.workbench.resetIndex();
-  let leaf=app.workspace.getLeavesOfType('obsidian-home')[0];
-  if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:'obsidian-home',active:false});}
+  let leaf=app.workspace.getLeavesOfType('daily-workbench')[0];
+  if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:'daily-workbench',active:false});}
    await leaf.loadIfDeferred();app.workspace.setActiveLeaf?.(leaf,{focus:false});view=leaf.view;style=view.contentEl.style.cssText;narrowTab=view.narrowTab;
   if(maximized)win.unmaximize();win.setSize(1440,1080);theme(false);
    const taskMode=()=>view.contentEl.querySelector('[data-wb-focus="mode-tasks"]');

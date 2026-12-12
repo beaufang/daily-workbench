@@ -1,7 +1,7 @@
 (async()=>{
  if(!globalThis.qaExpectedVault||app.vault.adapter.basePath.replaceAll('\\','/')!==globalThis.qaExpectedVault)throw Error('Refusing non-QA vault');
- const pluginId='obsidian-home';
- const studioType='obsidian-home-record-studio';
+ const pluginId='daily-workbench';
+ const studioType='daily-workbench-record-studio';
  const fs=require('fs');
  const dir=app.vault.configDir+'/plugins/'+pluginId;
  const dataPath=dir+'/data.json';

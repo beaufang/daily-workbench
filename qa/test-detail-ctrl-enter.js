@@ -1,6 +1,6 @@
 (async()=>{
  const expected=globalThis.qaExpectedVault;if(app.vault.adapter.basePath.replaceAll('\\','/')!==expected)throw Error('Refusing non-QA vault');
- const p=app.plugins.plugins['obsidian-home'];if(!p?.workbench)throw Error('Workbench build not loaded');const original=structuredClone(p.settings);
+ const p=app.plugins.plugins['daily-workbench'];if(!p?.workbench)throw Error('Workbench build not loaded');const original=structuredClone(p.settings);
  const win=require('@electron/remote').getCurrentWindow();const throttle=win.webContents.getBackgroundThrottling();win.webContents.setBackgroundThrottling(false);
  const results=[];const assert=(value,name)=>{if(!value)throw Error(name);results.push(name);};
  const wait=async(predicate,name)=>{for(let i=0;i<80;i++){if(predicate())return;await new Promise(r=>setTimeout(r,50));}throw Error('Timeout: '+name)};
@@ -12,8 +12,8 @@
   fixtureExisted=await app.vault.adapter.exists(fixture);
   if(fixtureExisted)fixturePrevious=await app.vault.adapter.read(fixture);
   await write(fixture,'## 工作台\n### 工作\n- [ ] Ctrl+Enter 原始任务 <!-- wb:id=qa-ctrlenter-row -->\n');p.data.invalidate();p.workbench.resetIndex();
-  let leaf=app.workspace.getLeavesOfType('obsidian-home')[0];
-  if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:'obsidian-home',active:false});}
+  let leaf=app.workspace.getLeavesOfType('daily-workbench')[0];
+  if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:'daily-workbench',active:false});}
   app.workspace.setActiveLeaf?.(leaf,{focus:false});
   const view=leaf.view;
   view.module='tasks';view.taskScope={scope:'list',list:'工作'};p.settings.taskViews={};view.taskViews.clear();view.taskView('list:工作').limit=200;view.filtersOpen={};view.pendingFocus=undefined;view.rowError=undefined;view.message='';await view.render();

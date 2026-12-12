@@ -141,12 +141,12 @@
 
   p.settings.reviewVaultFolders=[emptyFolder];
   await p.save();
-  assert(app.commands.executeCommandById('obsidian-home:highlight-review'),'命令面板注册回顾笔记高亮');
+  assert(app.commands.executeCommandById('daily-workbench:highlight-review'),'命令面板注册回顾笔记高亮');
   await wait(()=>control('review-mode-highlights')?.getAttribute('aria-pressed')==='true'&&modal().textContent.includes('暂无可回顾的高亮'),'命令直达高亮并展示空目录状态');
   await closeModal(modal(),'关闭空目录回顾');
   p.settings.reviewVaultFolders=[];
   await p.save();
-  app.commands.executeCommandById('obsidian-home:highlight-review');
+  app.commands.executeCommandById('daily-workbench:highlight-review');
   await wait(()=>qa.btn(modal(),'前往设置'),'未配置范围时展示设置入口');
   assert(control('review-highlights-next').disabled,'范围为空时暂停抽样');
  }catch(error){failures.push(error);}

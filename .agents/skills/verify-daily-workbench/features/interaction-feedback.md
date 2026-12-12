@@ -10,7 +10,7 @@
 
 - `test-workbench-v2.js` 拖动卡片到进行中，点击底部 `.wb-toast-undo` 恢复，再验证记录转任务的悬浮提示。
 - `test-workbench-tooltips.js` 在可见后台窗验证单条提示、记录完整时间、任务与子任务预览，并留存截图。
-- 从任务页签派发 `?`，核对五组标题与关闭后 DOM 焦点，或用命令 ID `obsidian-home:shortcuts` 打开总览。系统焦点下的视觉轮廓需单独验证。
+- 从任务页签派发 `?`，核对五组标题与关闭后 DOM 焦点，或用命令 ID `daily-workbench:shortcuts` 打开总览。系统焦点下的视觉轮廓需单独验证。
 - `capture-settings.js` 验证浅、深色下设置页的强调色与复选框色，并保存截图。提示的完整寿命还有 `tests/view-session.test.ts` 的逻辑断言。
 
 实现入口在 `src/home-view.ts`、`src/view/flash.ts`、`src/view/session.ts`、`src/shortcut-help.ts` 与 `styles/50-panes.css`。

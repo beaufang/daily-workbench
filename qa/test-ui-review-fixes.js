@@ -1,6 +1,6 @@
 (async()=>{
  if(!globalThis.qaExpectedVault||app.vault.adapter.basePath.replaceAll('\\','/')!==globalThis.qaExpectedVault)throw Error('Refusing non-QA vault');
- const p=app.plugins.plugins['obsidian-home'],fs=require('fs'),path=require('path');
+ const p=app.plugins.plugins['daily-workbench'],fs=require('fs'),path=require('path');
  const settings=structuredClone(p.settings),win=require('@electron/remote').getCurrentWindow(),size=win.getSize(),maximized=win.isMaximized(),dark=document.body.classList.contains('theme-dark');
  const results=[],shots=[],backups=new Map(),metrics={};let view,style,hostTab;
  const output=path.join(globalThis.qaCaptureRoot,'ui-review-fixes');fs.mkdirSync(output,{recursive:true});
@@ -20,7 +20,7 @@
  const lessonPath='Notes/Workbench/'+longTitle+'.md';
  const next='先完成中文与 English 混排的长说明，再核对末尾的关键动作：记录实际结果并继续下一讲。';
  try{
-  let leaf=app.workspace.getLeavesOfType('obsidian-home')[0];if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:'obsidian-home',active:false});}app.workspace.setActiveLeaf(leaf,{focus:false});view=leaf.view;style=root().getAttribute('style');
+  let leaf=app.workspace.getLeavesOfType('daily-workbench')[0];if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:'daily-workbench',active:false});}app.workspace.setActiveLeaf(leaf,{focus:false});view=leaf.view;style=root().getAttribute('style');
   await p.save();
   await write(taskPath,'## 工作台\n### 工作\n- [ ] UI验收焦点任务 <!-- wb:id=ui-review-root -->\n  - [ ] UI验收子任务 <!-- wb:id=ui-review-child -->\n- [ ] UI验收长标题根任务在窄屏保留完整操作上下文 ⏫ 📅 2026-11-09 <!-- wb:id=ui-read-root -->\n  - [ ] UI验收长标题子任务在窄屏保留完整操作上下文 🔼 📅 2026-11-09 <!-- wb:id=ui-read-child -->\n    - [ ] UI验收长标题孙任务在窄屏保留完整操作上下文 📅 2026-11-09 <!-- wb:id=ui-read-grand -->\n');
   await write(reqPath,'---\ncategories:\n  - "[[需求迭代]]"\n状态: 待开始\n转测日期: 2026-10-27\n上线日期: 2026-10-30\n---\n合成数据。\n');

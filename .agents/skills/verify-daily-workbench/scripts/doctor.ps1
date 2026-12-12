@@ -1,5 +1,5 @@
 # 只读健康检查：确认指定的合成测试库（默认 codex-home-qa）处于可驱动状态。
-# 在工作树根执行：& ./.agents/skills/verify-obsidian-home/scripts/doctor.ps1 -VaultName $vaultName -VaultPath $vault
+# 在工作树根执行：& ./.agents/skills/verify-daily-workbench/scripts/doctor.ps1 -VaultName $vaultName -VaultPath $vault
 # 多测试库并行时，每个库各跑一次自己的体检。
 # 批量跑旅程前加 -RequireBaseline，要求默认双栏和足够的工作台内容区宽度。
 # 退出码：0 = 可以驱动；1 = 需要按输出处理后重试。本脚本不写入任何状态。
@@ -101,7 +101,7 @@ if (-not (Test-Path -LiteralPath $leasePath)) {
 # 3. 窗口 eval 通道 + 插件状态（带超时，避免窗口未就绪时挂起）
 $status = $null
 if ($issues.Count -eq 0) {
-  $evalCode = "code=(()=>{const p=app.plugins.plugins['obsidian-home'];const dn=app.internalPlugins.getPluginById('daily-notes');const o=dn?.instance?.options||{};const folder=o.folder||'';const w=require('@electron/remote').getCurrentWindow();const leaf=app.workspace.getLeavesOfType('obsidian-home')[0];const contentWidth=leaf?.view?.contentEl?.getBoundingClientRect().width||app.workspace.rootSplit?.containerEl?.getBoundingClientRect().width||0;return JSON.stringify({contentWidth,vault:app.vault.getName(),plugin:!!p,version:p?.manifest?.version||'',workbench:!!p?.workbench,dailyEnabled:!!dn?.enabled&&!!folder,folder,format:o.format||'',folderAllowed:p?.data?.allowed?.(folder)??false,windowOnTop:w.isAlwaysOnTop(),windowMinimized:w.isMinimized(),layoutMode:p?.settings?.layout?.mode||''})})()"
+  $evalCode = "code=(()=>{const p=app.plugins.plugins['daily-workbench'];const dn=app.internalPlugins.getPluginById('daily-notes');const o=dn?.instance?.options||{};const folder=o.folder||'';const w=require('@electron/remote').getCurrentWindow();const leaf=app.workspace.getLeavesOfType('daily-workbench')[0];const contentWidth=leaf?.view?.contentEl?.getBoundingClientRect().width||app.workspace.rootSplit?.containerEl?.getBoundingClientRect().width||0;return JSON.stringify({contentWidth,vault:app.vault.getName(),plugin:!!p,version:p?.manifest?.version||'',workbench:!!p?.workbench,dailyEnabled:!!dn?.enabled&&!!folder,folder,format:o.format||'',folderAllowed:p?.data?.allowed?.(folder)??false,windowOnTop:w.isAlwaysOnTop(),windowMinimized:w.isMinimized(),layoutMode:p?.settings?.layout?.mode||''})})()"
   $job = Start-Job -ScriptBlock { param($cli, $vault, $code) & $cli "vault=$vault" eval $code | Out-String } -ArgumentList $ObsidianCli, $VaultName, $evalCode
   $finished = Wait-Job $job -Timeout $EvalTimeoutSeconds
   if ($finished) { $evalOut = (Receive-Job $job | Out-String).Trim() } else { Stop-Job $job; $evalOut = '' }
@@ -120,7 +120,7 @@ if ($issues.Count -eq 0) {
       } elseif (-not $status.workbench) {
         $issues.Add("已装载的构建缺少工作台服务：重新 npm run build 并部署")
       } else {
-        $oks.Add("插件已装载：obsidian-home $($status.version)（workbench 服务可用）")
+        $oks.Add("插件已装载：daily-workbench $($status.version)（workbench 服务可用）")
         $manifestPath = Join-Path $pluginRoot 'manifest.json'
         if (Test-Path -LiteralPath $manifestPath) {
           $manifestVersion = (Get-Content -Raw -LiteralPath $manifestPath | ConvertFrom-Json).version

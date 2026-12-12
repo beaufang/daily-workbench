@@ -1,8 +1,8 @@
 (async()=>{
  const expected=globalThis.qaExpectedVault;
  if(app.vault.adapter.basePath.replaceAll('\\','/')!==expected)throw Error('Refusing non-QA vault');
- const p=app.plugins.plugins['obsidian-home'];if(!p?.workbench)throw Error('Workbench build not loaded');
- const output=(globalThis.qaCaptureRoot?String(globalThis.qaCaptureRoot).replace(/\/+$/,''):require('os').tmpdir()+'/obsidian-home-verify')+'/.scratch/obsidian-home-narrow-topbar';
+ const p=app.plugins.plugins['daily-workbench'];if(!p?.workbench)throw Error('Workbench build not loaded');
+ const output=(globalThis.qaCaptureRoot?String(globalThis.qaCaptureRoot).replace(/\/+$/,''):require('os').tmpdir()+'/daily-workbench-verify')+'/.scratch/obsidian-home-narrow-topbar';
  const fs=require('fs');fs.mkdirSync(output,{recursive:true});
  const win=require('@electron/remote').getCurrentWindow();const size=win.getSize();const maximized=win.isMaximized();const throttled=win.webContents.getBackgroundThrottling();win.webContents.setBackgroundThrottling(false);
  const delay=(ms=350)=>new Promise(resolve=>setTimeout(resolve,ms));
@@ -13,7 +13,7 @@
  const dark=document.body.classList.contains('theme-dark');
  const theme=isDark=>{document.body.classList.toggle('theme-dark',isDark);document.body.classList.toggle('theme-light',!isDark);};
  const save=async(path,buffer)=>{for(let attempt=0;;attempt++){try{fs.writeFileSync(path,buffer);return;}catch(error){if(attempt>=4)throw error;await delay(200);}}};
- const openHome=async()=>{let leaf=app.workspace.getLeavesOfType('obsidian-home')[0];if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:'obsidian-home',active:false});}app.workspace.setActiveLeaf?.(leaf,{focus:false});return leaf.view;};
+ const openHome=async()=>{let leaf=app.workspace.getLeavesOfType('daily-workbench')[0];if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:'daily-workbench',active:false});}app.workspace.setActiveLeaf?.(leaf,{focus:false});return leaf.view;};
  let view;
  const shotTop=async name=>{await delay(300);const image=await win.webContents.capturePage();const scale=image.getSize().width/(window.innerWidth||1);const box=view.contentEl.querySelector('header.wb-top').getBoundingClientRect();const cropped=image.crop({x:Math.round(box.x*scale),y:Math.round(box.y*scale),width:Math.round(box.width*scale),height:Math.round(box.height*scale)});await save(output+'/'+name+'.png',cropped.toPNG());shots.push(name);};
  try{

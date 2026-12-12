@@ -1,6 +1,6 @@
 (async()=>{
  if(!globalThis.qaExpectedVault||app.vault.adapter.basePath.replaceAll('\\','/')!==globalThis.qaExpectedVault)throw Error('Refusing non-QA vault');
- let p=app.plugins.plugins['obsidian-home'];const settings=structuredClone(p.settings);const results=[];const shots=[];
+ let p=app.plugins.plugins['daily-workbench'];const settings=structuredClone(p.settings);const results=[];const shots=[];
  const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
  const assert=(ok,label)=>{if(!ok)throw Error(label);results.push(label);};
  const fs=require('fs');const path=require('path');const win=require('@electron/remote').getCurrentWindow();
@@ -9,7 +9,7 @@
  const throttled=win.webContents.getBackgroundThrottling();
  const save=(file,buffer)=>{for(let attempt=0;;attempt++){try{fs.writeFileSync(file,buffer);return;}catch(error){if(attempt>=4)throw error;}}};
  const shot=async name=>{await pause(250);win.webContents.invalidate();await pause(500);const image=await win.webContents.capturePage();save(path.join(output,name+'.png'),image.toPNG());shots.push(name);};
- const qaHome=async()=>{let leaf=app.workspace.getLeavesOfType('obsidian-home')[0];if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:'obsidian-home',active:false});}await leaf.loadIfDeferred();app.workspace.setActiveLeaf(leaf,{focus:false});await leaf.view.render();return leaf.view;};
+ const qaHome=async()=>{let leaf=app.workspace.getLeavesOfType('daily-workbench')[0];if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:'daily-workbench',active:false});}await leaf.loadIfDeferred();app.workspace.setActiveLeaf(leaf,{focus:false});await leaf.view.render();return leaf.view;};
  let view;let target;let backup;
  const write=async text=>{const file=app.vault.getAbstractFileByPath(target.path);if(file)await app.vault.modify(file,text);else await app.vault.create(target.path,text);p.data.invalidate(target.path);p.workbench.markDirty(target.path);};
  const render=async()=>{await view.render();await pause(400);};

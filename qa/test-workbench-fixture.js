@@ -12,7 +12,7 @@
  const shift=days=>{const date=new Date();date.setDate(date.getDate()+days);return fmt(date);};
  const todayIso=fmt(new Date());const yesterdayIso=shift(-1);const tomorrowIso=shift(1);
  const write=async(path,text)=>{const parts=path.split('/');for(let i=1;i<parts.length;i++){const folder=parts.slice(0,i).join('/');if(!app.vault.getAbstractFileByPath(folder))await app.vault.createFolder(folder);}const file=app.vault.getAbstractFileByPath(path);if(file)await app.vault.modify(file,text);else await app.vault.create(path,text);};
- const p=app.plugins.plugins['obsidian-home'];if(!p?.workbench)throw Error('Workbench build not loaded');
+ const p=app.plugins.plugins['daily-workbench'];if(!p?.workbench)throw Error('Workbench build not loaded');
  qaOriginalSettings=structuredClone(p.settings);
  window.qaHomeAccess?.reset();
  const closeStrays=doc=>{for(const el of doc.querySelectorAll('.modal-container .modal-close-button, .modal-container .modal-header-button'))el.click();};
@@ -33,13 +33,13 @@
  await write('Daily/Workbench/2026-10-13.md',fixture);
  const todayTarget=await p.workbench.preview();
  await write(todayTarget.path,'---\ncreated: '+todayTarget.path.split('/').pop().slice(0,-3)+'\ntags: [daily]\n---\n\n## 记录\n### 09:05\n工作台升级为温润纸墨 2.0，专注记录流与任务管理双支柱。 #设计 #工作台\n\n### 10:20\n看板直接复用日记任务正本，拖拽切换待开始、进行中与已完成。 #任务管理\n');
- const qaHome=async()=>{let leaf=app.workspace.getLeavesOfType('obsidian-home')[0];if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:'obsidian-home',active:false});}app.workspace.setActiveLeaf?.(leaf,{focus:false});};
- let view=null;const home=async()=>{await qaHome();view=app.workspace.getLeavesOfType('obsidian-home')[0].view;return view;};
+ const qaHome=async()=>{let leaf=app.workspace.getLeavesOfType('daily-workbench')[0];if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:'daily-workbench',active:false});}app.workspace.setActiveLeaf?.(leaf,{focus:false});};
+ let view=null;const home=async()=>{await qaHome();view=app.workspace.getLeavesOfType('daily-workbench')[0].view;return view;};
  p.data.invalidate();p.workbench.resetIndex();p.records.resetIndex();
  await home();
  view.mode='dual';view.boardGroup='stage';view.taskScope={scope:'smart',smart:'all'};p.settings.taskViews={};view.taskViews.clear();view.filtersOpen={};view.pendingFocus=undefined;view.rowError=undefined;view.message='';view.stepAdd=undefined;
  await view.render();await sleep(200);
- let root=()=>view.containerEl.querySelector('.obsidian-home')||view.contentEl;
+ let root=()=>view.containerEl.querySelector('.daily-workbench')||view.contentEl;
  await wait(()=>root().querySelector('.wb-tasks')&&root().querySelector('.wb-records-col'),'dual columns ready');
  assert(root().querySelector('.wb-col-records')&&root().querySelector('.wb-col-tasks'),'夹具：双栏工作台（记录＋任务）就绪');
  await wait(()=>root().querySelector('.wb-item[data-wb-id="qa-work"]'),'夹具日记已入索引');
@@ -47,5 +47,5 @@
  const access=window.qaHomeAccess?.summary();
  if(access){assert(access.blocked===0,'没有禁止访问');assert(access.broadEnumeration===0,'没有全库枚举');}
  return {passed:results.length,results,access};
- }finally{qaWindow.webContents.setBackgroundThrottling(true);if(qaOriginalSettings){const plugin=app.plugins.plugins['obsidian-home'];plugin.settings=qaOriginalSettings;plugin.data.updateSettings(plugin.settings);await plugin.save();plugin.data.invalidate();}}
+ }finally{qaWindow.webContents.setBackgroundThrottling(true);if(qaOriginalSettings){const plugin=app.plugins.plugins['daily-workbench'];plugin.settings=qaOriginalSettings;plugin.data.updateSettings(plugin.settings);await plugin.save();plugin.data.invalidate();}}
 })().catch(error=>({error:error.message,stack:error.stack}))

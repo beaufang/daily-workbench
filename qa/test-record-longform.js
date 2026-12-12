@@ -1,5 +1,5 @@
 (async()=>{
- const p=app.plugins.plugins['obsidian-home'],results=[],settings=structuredClone(p.settings),layout=structuredClone(app.workspace.getLayout());
+ const p=app.plugins.plugins['daily-workbench'],results=[],settings=structuredClone(p.settings),layout=structuredClone(app.workspace.getLayout());
  const assert=(ok,name)=>{if(!ok)throw Error(name);results.push(name);};
  const wait=async(test,name)=>{for(let n=0;n<120;n++){if(await test())return;await new Promise(r=>setTimeout(r,50));}throw Error('Timeout: '+name);};
  const press=(el,key,extra={})=>{const event=new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true,...extra});el.dispatchEvent(event);return event;};
@@ -12,7 +12,7 @@
  try{
   await p.save();daily=await p.capture.preview('daily');backup=await app.vault.adapter.exists(daily.path)?await app.vault.adapter.read(daily.path):null;
   if(backup===null)await app.vault.create(daily.path,'## 记录\n');
-  home=app.workspace.getLeavesOfType('obsidian-home')[0];await home.loadIfDeferred();app.workspace.setActiveLeaf(home,{focus:false});
+  home=app.workspace.getLeavesOfType('daily-workbench')[0];await home.loadIfDeferred();app.workspace.setActiveLeaf(home,{focus:false});
   const recordsMode=()=>home.view.contentEl.querySelector('[data-wb-focus="mode-records"]');assert(!!recordsMode(),'顶栏提供记录模式');recordsMode().click();
   await wait(()=>recordsMode()?.getAttribute('aria-pressed')==='true'&&home.view.contentEl.querySelector('[data-wb-focus="capture-input"]'),'记录模式已生效');
   const compact=home.view.contentEl.querySelector('[data-wb-focus="capture-input"]');input(compact,'第一段\n第二段',3);assert(!!toggle(),'记录框提供展开入口');const pointer=new MouseEvent('mousedown',{bubbles:true,cancelable:true});toggle().dispatchEvent(pointer);assert(pointer.defaultPrevented,'鼠标点击展开按钮不夺取正文焦点');toggle().focus();toggle().click();await wait(()=>field()&&document.activeElement===field(),'展开并聚焦');
@@ -41,11 +41,11 @@
   assert(attachment?.path===attachmentPath&&attachment.extension==='png'&&attachment.stat.size===imageBytes.byteLength,'附件元数据对应已保存的图片文件');
   close();await wait(()=>!root(),'附件收起');assert(home.view.contentEl.querySelector('.wb-attachment-chip'),'收起保留附件条');
   app.workspace.requestSaveLayout();await app.workspace.requestSaveLayout.run();const disk=JSON.parse(await app.vault.adapter.read(app.vault.configDir+'/workspace.json'));assert(JSON.stringify(disk).includes('附件草稿'),'草稿实际写入原生工作区状态');
-  clone=app.workspace.createLeafBySplit(home,'vertical');await clone.setViewState({type:'obsidian-home',state,active:false});await clone.loadIfDeferred();await clone.view.render();const restored=clone.view.contentEl.querySelector('[data-wb-focus="capture-input"]');assert(restored.textContent===state.capture.text,'新工作台从工作区状态恢复全文');assert(clone.view.contentEl.querySelector('.wb-attachment-chip'),'恢复后附件条完整');input(restored,'另一实例草稿');assert(compact.textContent===state.capture.text,'两个工作台草稿独立');clone.detach();clone=undefined;
+  clone=app.workspace.createLeafBySplit(home,'vertical');await clone.setViewState({type:'daily-workbench',state,active:false});await clone.loadIfDeferred();await clone.view.render();const restored=clone.view.contentEl.querySelector('[data-wb-focus="capture-input"]');assert(restored.textContent===state.capture.text,'新工作台从工作区状态恢复全文');assert(clone.view.contentEl.querySelector('.wb-attachment-chip'),'恢复后附件条完整');input(restored,'另一实例草稿');assert(compact.textContent===state.capture.text,'两个工作台草稿独立');clone.detach();clone=undefined;
   toggle().click();await wait(field,'失败展开');input(field(),'QA长文失败草稿');p.capture.submit=async()=>{throw Error('QA failed write');};press(field(),'Enter',{ctrlKey:true});await wait(()=>root().querySelector('.wb-capture-status.is-error'),'失败提示');assert(field().textContent==='QA长文失败草稿','提交失败保留全文');assert(!field().getAttribute('aria-disabled')||field().getAttribute('aria-disabled')==='false','提交失败恢复编辑');p.capture.submit=submit;
   input(field(),'QA长文成功记录\n\n第二段\n- 条目一\n- 条目二');press(field(),'Enter',{ctrlKey:true});await wait(()=>field()?.textContent==='','成功提交');
   const text=await app.vault.adapter.read(daily.path);assert(text.includes('QA长文成功记录')&&text.includes('\n第二段\n')&&text.includes('- 条目二'),'多段正文与列表写回当日日记（标题化格式正文不再缩进续行）');assert((text.match(/QA长文成功记录/g)||[]).length===1,'长文提交只生成一条记录');assert(!text.includes('QA长文失败草稿'),'失败尝试不写入日记');assert(root()&&home.view.getState().capture.text==='','成功后留在大编辑区并清空草稿状态');assert(!root().querySelector('.wb-attachment-chip'),'成功后清空附件条');close();await wait(()=>!root(),'结束收起');
-  const savedState={capture:{text:'QA关闭恢复草稿',attachments:[]}};await home.view.setState(savedState,{history:false});const recovery=structuredClone(home.view.getState());const reopened=app.workspace.getLeaf('tab');home.detach();home=reopened;await home.setViewState({type:'obsidian-home',state:recovery,active:false});await home.loadIfDeferred();await home.view.render();assert(home.view.contentEl.querySelector('[data-wb-focus="capture-input"]').textContent===savedState.capture.text,'关闭并重建工作台可恢复草稿');
+  const savedState={capture:{text:'QA关闭恢复草稿',attachments:[]}};await home.view.setState(savedState,{history:false});const recovery=structuredClone(home.view.getState());const reopened=app.workspace.getLeaf('tab');home.detach();home=reopened;await home.setViewState({type:'daily-workbench',state:recovery,active:false});await home.loadIfDeferred();await home.view.render();assert(home.view.contentEl.querySelector('[data-wb-focus="capture-input"]').textContent===savedState.capture.text,'关闭并重建工作台可恢复草稿');
   return {passed:results.length,results,manual:['未重启整个 Obsidian；已验证 workspace.json 落盘与关闭后重建视图','真实中文 IME 手感未手工验证；组合事件守卫已验证']};
  }catch(error){failure=error;throw error;}
  finally{

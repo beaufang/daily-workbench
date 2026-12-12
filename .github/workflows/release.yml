@@ -7,6 +7,7 @@ on:
       - 'src/**'
       - 'styles/**'
       - 'manifest.json'
+      - 'versions.json'
       - 'package.json'
       - 'package-lock.json'
       - 'tsconfig.json'
@@ -43,6 +44,10 @@ jobs:
           $manifest = Get-Content -Raw -LiteralPath manifest.json | ConvertFrom-Json
           if ($manifest.version -notmatch $versionPattern) {
             throw "Expected a numeric major.minor.patch version in manifest.json, got $($manifest.version)."
+          }
+          $versions = Get-Content -Raw -LiteralPath versions.json | ConvertFrom-Json -AsHashtable
+          if ($manifest.id -ne 'daily-workbench' -or $versions[$manifest.version] -ne $manifest.minAppVersion) {
+            throw 'Verify the daily-workbench ID and the minimum app version in versions.json.'
           }
           $version = [version]$manifest.version
           $latestTag = git tag --sort=-version:refname | Where-Object { $_ -match $versionPattern } | Select-Object -First 1

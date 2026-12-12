@@ -1,7 +1,7 @@
 (async()=>{
  const expected=globalThis.qaExpectedVault;
  if(app.vault.adapter.basePath.replaceAll('\\','/')!==expected)throw Error('Refusing non-QA vault');
- const p=app.plugins.plugins['obsidian-home'];const original=structuredClone(p.settings);const results=[];
+ const p=app.plugins.plugins['daily-workbench'];const original=structuredClone(p.settings);const results=[];
  const assert=(value,name)=>{if(!value)throw Error(name);results.push(name);};
  const wait=async(predicate,name)=>{for(let i=0;i<100;i++){if(await predicate())return;await new Promise(resolve=>setTimeout(resolve,50));}throw Error('Timeout: '+name);};
  const screenshots=[];const made=[];
@@ -33,7 +33,7 @@
   app.vault.setConfig('attachmentFolderPath','Attachments');
   const target=await p.capture.preview('daily');todayPath=target.path;const today=app.vault.getAbstractFileByPath(todayPath);todayExisted=!!today;if(today)todayOriginal=await app.vault.read(today);
   if(maximized)win.unmaximize();win.setSize(1440,900);
-  leaf=app.workspace.getLeavesOfType('obsidian-home')[0];if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:'obsidian-home',active:false});}app.workspace.setActiveLeaf(leaf,{focus:false});view=leaf.view;
+  leaf=app.workspace.getLeavesOfType('daily-workbench')[0];if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:'daily-workbench',active:false});}app.workspace.setActiveLeaf(leaf,{focus:false});view=leaf.view;
   view.contentEl.querySelector('[data-wb-focus="preset-write"]')?.click();view.recordText='';view.recordRange='all';await view.render();
   const root=()=>view.contentEl;const field=()=>root().querySelector('[data-wb-focus="capture-input"]');const bar=()=>root().querySelector('.wb-attachment-bar');
   const input=(el,text)=>{el.focus();el.textContent=text;el.dispatchEvent(new Event('input',{bubbles:true}));};
@@ -63,7 +63,7 @@
   made.push(embedIn(field().textContent)[1]);
   input(field(),field().textContent.replace(embedIn(field().textContent)[0],''));
   await wait(()=>!bar()?.querySelector('.wb-attachment-chip'),'手动删除正文引用后预览片同步消失');
-  const cmdId=Object.keys(app.commands.commands).find(id=>app.commands.commands[id].name.includes('闪记'))||'obsidian-home:capture';
+  const cmdId=Object.keys(app.commands.commands).find(id=>app.commands.commands[id].name.includes('闪记'))||'daily-workbench:capture';
   app.commands.executeCommandById(cmdId);
   const flash=()=>document.querySelector('.modal-container .wb-record-input[aria-label="记录内容"]');
   const flashBar=()=>document.querySelector('.modal-container .wb-attachment-bar');

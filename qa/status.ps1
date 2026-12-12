@@ -17,8 +17,8 @@ if (-not $QaVaultPath) {
     $QaVaultPath = if ($env:WB_QA_VAULT_ROOT) { "$($env:WB_QA_VAULT_ROOT.Replace('\','/').TrimEnd('/'))/codex-home-qa" } else { "$workspaceRoot/codex-home-qa" }
   }
 }
-$mainVaultPlugin = if ($MainVaultPath) { Join-Path $MainVaultPath '.obsidian/plugins/obsidian-home' }
-$qaVaultPlugin = Join-Path $QaVaultPath '.obsidian/plugins/obsidian-home'
+$mainVaultPlugin = if ($MainVaultPath) { Join-Path $MainVaultPath '.obsidian/plugins/daily-workbench' }
+$qaVaultPlugin = Join-Path $QaVaultPath '.obsidian/plugins/daily-workbench'
 
 $warns = New-Object System.Collections.Generic.List[string]
 $issues = New-Object System.Collections.Generic.List[string]

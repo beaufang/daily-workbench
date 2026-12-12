@@ -1,7 +1,7 @@
 (async()=>{
  const expected=globalThis.qaExpectedVault;
  if(app.vault.adapter.basePath.replaceAll('\\','/')!==expected)throw Error('Refusing non-QA vault');
- const root=globalThis.qaCaptureRoot?String(globalThis.qaCaptureRoot).replace(/\/+$/,''):require('os').tmpdir()+'/obsidian-home-verify';
+ const root=globalThis.qaCaptureRoot?String(globalThis.qaCaptureRoot).replace(/\/+$/,''):require('os').tmpdir()+'/daily-workbench-verify';
  const output=root+'/.scratch/obsidian-home-tree/verify';const fs=require('fs');fs.mkdirSync(output,{recursive:true});
  const win=require('@electron/remote').getCurrentWindow();const throttled=win.webContents.getBackgroundThrottling();win.webContents.setBackgroundThrottling(false);
  const results=[];const assert=(value,name)=>{if(!value)throw Error(name);results.push(name);};
@@ -9,7 +9,7 @@
  const wait=async(predicate,name)=>{for(let i=0;i<100;i++){if(await predicate())return;await sleep(60);}throw Error('Timeout: '+name);};
  const write=async(target,text)=>{const parts=target.split('/');for(let i=1;i<parts.length;i++){const folder=parts.slice(0,i).join('/');if(!app.vault.getAbstractFileByPath(folder))await app.vault.createFolder(folder);}const found=app.vault.getAbstractFileByPath(target);if(found)await app.vault.modify(found,text);else await app.vault.create(target,text);};
  const shot=async name=>{try{const image=await win.webContents.capturePage();fs.writeFileSync(output+'/'+name+'.png',image.toPNG());}catch(error){results.push('screenshot skipped: '+name+' ('+String(error?.message||error)+')');}};
- const p=app.plugins.plugins['obsidian-home'];if(!p?.workbench)throw Error('Workbench build not loaded');
+ const p=app.plugins.plugins['daily-workbench'];if(!p?.workbench)throw Error('Workbench build not loaded');
  const {boundedRetry}=eval(require('fs').readFileSync(globalThis.qaScriptRoot+'/journey-lib.js','utf8'));
  const fmt=date=>date.getFullYear()+'-'+String(date.getMonth()+1).padStart(2,'0')+'-'+String(date.getDate()).padStart(2,'0');
  const todayIso=fmt(new Date());
@@ -49,9 +49,9 @@
   assert([...editor.getValue().matchAll(/<!-- wb:id=/g)].length===3,'补 ID 覆盖手写第 1–3 层');
   assert(editor.getValue().includes('- [ ] 手写四层\n')&&!/wb:id/.test(editor.getValue().split('\n').at(-2)),'第 4 层不补 ID');
   const handText=editor.getValue();await wait(async()=>await app.vault.adapter.read(handPath)===handText,'handwritten tree persisted');p.data.invalidate(handPath);p.workbench.markDirty(handPath);
-  let viewLeaf=app.workspace.getLeavesOfType('obsidian-home')[0];if(!viewLeaf){viewLeaf=app.workspace.getLeaf('tab');await viewLeaf.setViewState({type:'obsidian-home',active:false});}
+  let viewLeaf=app.workspace.getLeavesOfType('daily-workbench')[0];if(!viewLeaf){viewLeaf=app.workspace.getLeaf('tab');await viewLeaf.setViewState({type:'daily-workbench',active:false});}
   app.workspace.setActiveLeaf?.(viewLeaf,{focus:false});
-  const view=app.workspace.getLeavesOfType('obsidian-home')[0].view;
+  const view=app.workspace.getLeavesOfType('daily-workbench')[0].view;
   view.module='tasks';view.taskScope={scope:'list',list:'工作'};p.settings.taskViews={};view.taskViews.clear();view.taskView('list:工作').limit=40;view.filtersOpen={};view.searchOpen={};view.collapsedSteps=new Set();view.stepAdd=undefined;view.selecting=undefined;view.echo=undefined;view.gate=undefined;view.undoAction=undefined;view.message='';view.rowError=undefined;await view.render();
   const body=()=>view.contentEl.querySelector('.wb-pane[data-wb-mod="tasks"] .wb-pane-body');
   const item=id=>body().querySelector('.wb-item[data-wb-id="'+id+'"]');

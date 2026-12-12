@@ -1,6 +1,6 @@
 (async()=>{
  if(app.vault.adapter.basePath.replaceAll('\\','/')!==globalThis.qaExpectedVault)throw Error('Refusing non-QA vault');
- const p=app.plugins.plugins['obsidian-home'],original=structuredClone(p.settings),fs=require('fs'),win=require('@electron/remote').getCurrentWindow();
+ const p=app.plugins.plugins['daily-workbench'],original=structuredClone(p.settings),fs=require('fs'),win=require('@electron/remote').getCurrentWindow();
  const dark=document.body.classList.contains('theme-dark'),checks=[],shots=[],made=[];const output=globalThis.qaCaptureRoot+'/capture-draft';fs.mkdirSync(output,{recursive:true});
  const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));const wait=async(test,label)=>{for(let i=0;i<120;i++){if(await test())return;await pause(50);}throw Error('Timeout: '+label);};
  const check=(label,pass)=>checks.push({label,pass:!!pass});
@@ -10,7 +10,7 @@
  const caret=(el,offset)=>{const locate=start=>{const walker=document.createTreeWalker(el,NodeFilter.SHOW_TEXT);let node;let last=el;let remaining=start;while((node=walker.nextNode())){last=node;if(remaining<=(node.textContent||'').length)return [node,remaining];remaining-=(node.textContent||'').length;}return [last,last===el?0:(last.textContent||'').length];};const a=locate(offset);document.getSelection().setBaseAndExtent(a[0],a[1],a[0],a[1]);};
  const offset=el=>{const sel=document.getSelection();if(!sel.anchorNode||!el.contains(sel.anchorNode))return -1;const range=sel.getRangeAt(0).cloneRange();range.selectNodeContents(el);range.setEnd(sel.anchorNode,sel.anchorOffset);return range.toString().length;};
  const input=text=>{field().focus();field().textContent=text;caret(field(),text.length);field().dispatchEvent(new Event('input',{bubbles:true}));};
- const open=async()=>{app.commands.executeCommandById('obsidian-home:capture');await wait(()=>field()&&!submit().disabled,'capture ready');};
+ const open=async()=>{app.commands.executeCommandById('daily-workbench:capture');await wait(()=>field()&&!submit().disabled,'capture ready');};
  const shot=async name=>{await pause(400);const file=output+'/'+name+'.png';fs.writeFileSync(file,(await win.webContents.capturePage()).toPNG());shots.push(file);};
  const paste=async()=>{const bytes=Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='),c=>c.charCodeAt(0));const transfer=new DataTransfer();transfer.items.add(new File([bytes],'草稿截图.png',{type:'image/png'}));field().focus();caret(field(),(field().textContent||'').length);field().dispatchEvent(new ClipboardEvent('paste',{clipboardData:transfer,bubbles:true,cancelable:true}));await wait(()=>bar()?.querySelector('.wb-attachment-chip'),'attachment preview');const path=/!\[\[(Attachments\/[^\]]+)\]\]/.exec(field().textContent)?.[1];if(!path)throw Error('Missing attachment embed');made.push(path);return path;};
  const rgb=value=>{const numbers=value.match(/[\d.]+/g)?.map(Number);if(!numbers||numbers.length<3)throw Error('Unknown color: '+value);return numbers;};
@@ -34,7 +34,7 @@
   input('');await modalUi.closeModals();await open();check('移除附件后重开没有幽灵预览',bar().querySelectorAll('.wb-attachment-chip').length===0);
   const saved=await paste();submit().click();await wait(async()=>(await app.vault.adapter.exists(daily.path)?await app.vault.adapter.read(daily.path):'').includes(saved)&&!field().textContent,'attachment saved');
   check('提交附件后预览清空',bar().querySelectorAll('.wb-attachment-chip').length===0);await modalUi.closeModals();await open();check('附件提交后重开正文与预览均为空',field().textContent===''&&bar().querySelectorAll('.wb-attachment-chip').length===0);await modalUi.closeModals();
-  let leaf=app.workspace.getLeavesOfType('obsidian-home')[0];if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:'obsidian-home',active:false});}app.workspace.setActiveLeaf(leaf,{focus:false});root=leaf.view.contentEl;rootStyle=root.getAttribute('style');await leaf.view.render();
+  let leaf=app.workspace.getLeavesOfType('daily-workbench')[0];if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:'daily-workbench',active:false});}app.workspace.setActiveLeaf(leaf,{focus:false});root=leaf.view.contentEl;rootStyle=root.getAttribute('style');await leaf.view.render();
   for(const theme of ['light','dark','dark-main']){
    document.body.classList.toggle('theme-dark',theme!=='light');document.body.classList.toggle('theme-light',theme==='light');
    if(theme==='dark-main'){root.style.setProperty('--background-primary','#100F0F');root.style.setProperty('--text-normal','#CECDC3');root.style.setProperty('--text-muted','#878580');root.style.setProperty('--text-faint','#575653');}

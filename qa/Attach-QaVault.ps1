@@ -178,7 +178,7 @@ $state.qaVaults = @(@(@($state.qaVaults) | Where-Object { $_.name -ne $Name }) +
 Write-TrackState -Root $Root -State $state
 Write-Step "已登记进本机测试库池：$(Get-TrackStatePath -Root $Root)"
 
-$doctorPath = Join-Path $mainCheckout '.agents/skills/verify-obsidian-home/scripts/doctor.ps1'
+$doctorPath = Join-Path $mainCheckout '.agents/skills/verify-daily-workbench/scripts/doctor.ps1'
 if ($alreadyOpen -and -not $SkipDeploy -and (Test-Path -LiteralPath $doctorPath)) {
   Write-Host ''
   Write-Step '体检（doctor.ps1）…'

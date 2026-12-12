@@ -1,7 +1,7 @@
 (async()=>{
  const expected=globalThis.qaExpectedVault;
  if(app.vault.adapter.basePath.replaceAll('\\','/')!==expected)throw Error('Refusing non-QA vault');
- const p=app.plugins.plugins['obsidian-home'];if(!p?.workbench)throw Error('Workbench build not loaded');
+ const p=app.plugins.plugins['daily-workbench'];if(!p?.workbench)throw Error('Workbench build not loaded');
  const nativeImage=(()=>{try{return require('electron').nativeImage;}catch{}return require('@electron/remote').require('electron').nativeImage;})();
  const results=[];const assert=(value,name)=>{if(!value)throw Error(name);results.push(name);};
  const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -81,10 +81,10 @@
   const preview=await p.workbench.preview();todayPath=preview.path;
   const todayFile=app.vault.getAbstractFileByPath(todayPath);todayExisted=!!todayFile;if(todayFile)todayOriginal=await app.vault.read(todayFile);
   if(maximized)win.unmaximize();win.setSize(1440,900);
-  let leaf=app.workspace.getLeavesOfType('obsidian-home')[0];if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:'obsidian-home',active:false});}app.workspace.setActiveLeaf?.(leaf,{focus:false});view=leaf.view;
+  let leaf=app.workspace.getLeavesOfType('daily-workbench')[0];if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:'daily-workbench',active:false});}app.workspace.setActiveLeaf?.(leaf,{focus:false});view=leaf.view;
   view.contentEl.querySelector('[data-wb-focus="preset-write"]')?.click();await sleep(200);
   view.module='tasks';view.taskScope={scope:'list',list:'工作'};await view.render();await sleep(150);
-  const openAdd=async()=>{app.commands.executeCommandById('obsidian-home:add-task');await wait(()=>modal()?.textContent.includes('写入：'),'添加任务模态');await sleep(150);};
+  const openAdd=async()=>{app.commands.executeCommandById('daily-workbench:add-task');await wait(()=>modal()?.textContent.includes('写入：'),'添加任务模态');await sleep(150);};
   const openDetail=async title=>{
    const row=[...view.contentEl.querySelectorAll('.wb-item-title')].find(el=>el.textContent.includes(title));row.click();
    await wait(()=>view?.contentEl.querySelector('.wb-detail-editor.wb-modal'),'任务详情面板');

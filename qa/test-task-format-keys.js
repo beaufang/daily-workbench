@@ -1,12 +1,12 @@
 (async()=>{
  if(app.vault.adapter.basePath.replaceAll('\\','/')!==globalThis.qaExpectedVault)throw Error('Refusing non-QA vault');
- let plugin=app.plugins.plugins['obsidian-home'],view;
+ let plugin=app.plugins.plugins['daily-workbench'],view;
  const manager=app.hotkeyManager,linkCommand='editor:insert-link';
  const saved=['editor:toggle-bold','editor:toggle-italics',linkCommand].map(id=>[id,manager.getHotkeys(id)]);
  const original=structuredClone(plugin.settings),results=[];
  const assert=(passed,name)=>{if(!passed)throw Error(name);results.push(name);};
  const wait=async(predicate,name)=>{for(let i=0;i<100;i++){const value=await predicate();if(value)return value;await new Promise(resolve=>setTimeout(resolve,50));}throw Error('Timeout: '+name);};
- const openHome=async()=>{let leaf=app.workspace.getLeavesOfType('obsidian-home')[0];if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:'obsidian-home',active:false});}await leaf.loadIfDeferred();app.workspace.setActiveLeaf(leaf,{focus:false});leaf.view.taskScope={scope:'list',list:'工作'};await leaf.view.render();return leaf.view;};
+ const openHome=async()=>{let leaf=app.workspace.getLeavesOfType('daily-workbench')[0];if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:'daily-workbench',active:false});}await leaf.loadIfDeferred();app.workspace.setActiveLeaf(leaf,{focus:false});leaf.view.taskScope={scope:'list',list:'工作'};await leaf.view.render();return leaf.view;};
  const modalUi=eval(require('fs').readFileSync(globalThis.qaScriptRoot+'/qa-modal.js','utf8'));
  const daily=await plugin.workbench.preview();
  const read=async()=>await app.vault.adapter.exists(daily.path)?await app.vault.adapter.read(daily.path):'';
@@ -48,7 +48,7 @@
   press(child,'Enter');await wait(async()=>(await read()).includes('QA *内联子任务*'),'行内子任务写回');
   assert((await read()).includes('  - [ ] QA *内联子任务*'),'格式化的子任务保留日记层级');
 
-  app.commands.executeCommandById('obsidian-home:add-task');await wait(form,'新增任务表单');
+  app.commands.executeCommandById('daily-workbench:add-task');await wait(form,'新增任务表单');
   const title=field('名称'),steps=field('子任务（可选）'),note=field('备注');
   set(title,'');press(title,'k',mod);
   assert(title.value==='[]()'&&title.selectionStart===1&&title.selectionEnd===1,'无选区时插入链接语法，光标停在链接文字位置');
@@ -136,8 +136,8 @@
   await realKey('Enter','Enter',13);
   await wait(async()=>(await read()).includes('QA [更新]('+url+')')&&view.contentEl.querySelector('.wb-insp-sync.is-saved'),'详情快捷键保存');
   assert(!!get('detail-note'),'详情即时同步后保持打开');
-  await app.plugins.disablePlugin('obsidian-home');await app.plugins.enablePlugin('obsidian-home');
-  plugin=app.plugins.plugins['obsidian-home'];view=await openHome();
+  await app.plugins.disablePlugin('daily-workbench');await app.plugins.enablePlugin('daily-workbench');
+  plugin=app.plugins.plugins['daily-workbench'];view=await openHome();
   await wait(()=>get('title-'+added.id),'重载后任务入口');get('title-'+added.id).click();
   assert((await wait(()=>get('detail-note'),'重载后备注')).value==='QA [更新]('+url+')','重载后从日记恢复已保存的备注链接');
   const commitEdit=plugin.workbench.edit;let resumeClose;

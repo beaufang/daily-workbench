@@ -1,6 +1,6 @@
 (async()=>{
  if(app.vault.adapter.basePath.replaceAll('\\','/')!==globalThis.qaExpectedVault)throw Error('Refusing non-QA vault');
- const p=app.plugins.plugins['obsidian-home'],original=structuredClone(p.settings),saveData=p.saveData;
+ const p=app.plugins.plugins['daily-workbench'],original=structuredClone(p.settings),saveData=p.saveData;
  let release;
  const noteText=await app.vault.adapter.read('Notes/Workbench/示例笔记.md');
  const results=[],assert=(value,label)=>{if(!value)throw Error(label);results.push(label);};
@@ -13,7 +13,7 @@
  const settled=()=>wait(()=>root()?.getAttribute('aria-busy')==='false','save completed');
  const tabTo=async id=>{const button=()=>control('tab-'+id);await wait(()=>!!button(),'tab '+id);if(button().getAttribute('aria-selected')!=='true'){button().click();await pause(120);}await wait(()=>button().getAttribute('aria-selected')==='true','tab '+id+' active');};
  const open=async id=>{p.openSettings();await wait(()=>!!root()?.querySelector('.wb-settings-tabs'),'settings open');await pause(250);await tabTo(id||'general');};
- const disk=async()=>JSON.parse(await app.vault.adapter.read('.obsidian/plugins/obsidian-home/data.json'));
+ const disk=async()=>JSON.parse(await app.vault.adapter.read('.obsidian/plugins/daily-workbench/data.json'));
  const message=()=>root().querySelector('.wb-settings-feedback').textContent;
  try{
   app.setting.close();p.settings.recordLinks=[];p.settings.longTermGoalsFolder='';p.settings.policy.excludePaths=['Notes/qa-excluded.md'];await p.save();

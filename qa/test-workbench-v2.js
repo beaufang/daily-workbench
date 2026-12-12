@@ -6,9 +6,9 @@
  const sleep=ms=>new Promise(r=>setTimeout(r,ms));
  const wait=async(pred,name,tries=80)=>{for(let i=0;i<tries;i++){if(pred())return;await sleep(50);}throw Error('Timeout: '+name);};
  try{
-  const p=app.plugins.plugins['obsidian-home'];if(!p?.workbench)throw Error('Plugin not loaded');
-  let leaf=app.workspace.getLeavesOfType('obsidian-home')[0];
-  if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:'obsidian-home',active:true});}
+  const p=app.plugins.plugins['daily-workbench'];if(!p?.workbench)throw Error('Plugin not loaded');
+  let leaf=app.workspace.getLeavesOfType('daily-workbench')[0];
+  if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:'daily-workbench',active:true});}
   app.workspace.setActiveLeaf?.(leaf,{focus:false});
   const view=leaf.view;
   const root=()=>view.contentEl;

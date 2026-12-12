@@ -1,5 +1,5 @@
 (async()=>{
- const p=app.plugins.plugins['obsidian-home'];
+ const p=app.plugins.plugins['daily-workbench'];
  if(app.vault.adapter.basePath.replaceAll('\\','/')!==globalThis.qaExpectedVault)throw Error('Refusing non-QA vault');
  const settings=structuredClone(p.settings),layout=structuredClone(app.workspace.getLayout()),reveal=app.workspace.revealLeaf;
  const results=[];
@@ -33,7 +33,7 @@
  let noteLeaf,sideLeaf;
 
  try{
-  for(const l of app.workspace.getLeavesOfType('obsidian-home-record'))l.detach();
+  for(const l of app.workspace.getLeavesOfType('daily-workbench-record'))l.detach();
   await write(notePath,initialArticle);
   const noteFile=app.vault.getAbstractFileByPath(notePath);
   assert(!!noteFile,'合成测试文章已创建');
@@ -49,7 +49,7 @@
   const idx1=initialArticle.indexOf(q1);
   const editor=noteLeaf.view.editor;
   editor.setSelection(editor.offsetToPos(idx1),editor.offsetToPos(idx1+q1.length));
-  app.commands.executeCommandById('obsidian-home:annotate-selection');
+  app.commands.executeCommandById('daily-workbench:annotate-selection');
 
   await wait(()=>document.querySelector('.wb-note-annotate-modal [aria-label="批注内容"]'),'批注弹窗打开');
   const saveBtn=()=>document.querySelector('[data-wb-focus="note-annotate-save"]');
@@ -98,9 +98,9 @@
   await noteLeaf.setViewState({type:'markdown',state:{file:notePath,mode:'source'}});
   await wait(()=>noteLeaf.view.editor.getValue()===initialArticle,'恢复初始文章内容');
 
-  app.commands.executeCommandById('obsidian-home:open-record-sidebar');
-  await wait(()=>app.workspace.getLeavesOfType('obsidian-home-record').length,'右侧记录侧栏打开');
-  sideLeaf=app.workspace.getLeavesOfType('obsidian-home-record')[0];
+  app.commands.executeCommandById('daily-workbench:open-record-sidebar');
+  await wait(()=>app.workspace.getLeavesOfType('daily-workbench-record').length,'右侧记录侧栏打开');
+  sideLeaf=app.workspace.getLeavesOfType('daily-workbench-record')[0];
   await sideLeaf.loadIfDeferred();
   app.workspace.rightSplit.expand();
   app.workspace.setActiveLeaf(noteLeaf,{focus:true});
@@ -108,7 +108,7 @@
   const q2='高亮摘录与工作台批注各司其职，互相联动';
   const idx2=initialArticle.indexOf(q2);
   noteLeaf.view.editor.setSelection(noteLeaf.view.editor.offsetToPos(idx2),noteLeaf.view.editor.offsetToPos(idx2+q2.length));
-  app.commands.executeCommandById('obsidian-home:annotate-selection');
+  app.commands.executeCommandById('daily-workbench:annotate-selection');
 
   await wait(()=>sideLeaf.view.contentEl.querySelector('.wb-sidebar-quote')?.textContent.includes(q2),'侧栏打开时直接接管引文而不弹窗');
   assert(!document.querySelector('.wb-note-annotate-modal'),'侧栏接管时不弹出模态窗');
@@ -143,8 +143,8 @@
   await wait(()=>app.workspace.getActiveFile()?.path===notePath&&noteLeaf.view.contentEl.querySelector('.wb-note-ann-pulse'),'点击侧栏引文跳回原文并触发脉冲高亮');
   assert(!!noteLeaf.view.contentEl.querySelector('.wb-note-ann-pulse'),'侧栏引文回跳触发脉冲高亮');
 
-  let home=app.workspace.getLeavesOfType('obsidian-home')[0];
-  if(!home){home=app.workspace.getLeaf('tab');await home.setViewState({type:'obsidian-home',active:false});}
+  let home=app.workspace.getLeavesOfType('daily-workbench')[0];
+  if(!home){home=app.workspace.getLeaf('tab');await home.setViewState({type:'daily-workbench',active:false});}
   await home.loadIfDeferred();
   app.workspace.setActiveLeaf(home,{focus:false});
   home.view.recordRange='today';home.view.recordText='';
@@ -193,7 +193,7 @@
   const quoteOnly='第一句核心原理描述';
   const idx3=initialArticle.indexOf(quoteOnly);
   noteLeaf.view.editor.setSelection(noteLeaf.view.editor.offsetToPos(idx3),noteLeaf.view.editor.offsetToPos(idx3+quoteOnly.length));
-  app.commands.executeCommandById('obsidian-home:annotate-selection');
+  app.commands.executeCommandById('daily-workbench:annotate-selection');
   await wait(()=>sideLeaf.view.contentEl.querySelector('.wb-sidebar-quote')?.textContent.includes(quoteOnly),'侧栏带入待保存引文');
   await wait(()=>sideSubmit()?.disabled===false,'有引文时侧栏正文可留空');
   sideSubmit().click();
@@ -208,7 +208,7 @@
   document.querySelectorAll('.modal-close-button').forEach(btn=>btn.click());
   noteLeaf?.detach();
   sideLeaf?.detach();
-  for(const l of app.workspace.getLeavesOfType('obsidian-home-record'))l.detach();
+  for(const l of app.workspace.getLeavesOfType('daily-workbench-record'))l.detach();
   if(noteBackup===null){const f=app.vault.getAbstractFileByPath(notePath);if(f)await app.vault.delete(f);}
   else await write(notePath,noteBackup);
   if(todayBackup===null){const f=app.vault.getAbstractFileByPath(todayPath);if(f)await app.vault.delete(f);}

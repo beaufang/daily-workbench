@@ -1,7 +1,7 @@
 (async()=>{
  const expected=globalThis.qaExpectedVault;
  if(!expected||app.vault.adapter.basePath.replaceAll('\\','/')!==expected)throw Error('Refusing non-QA vault');
- const p=app.plugins.plugins['obsidian-home'];const settings=structuredClone(p.settings);const results=[];const shots=[];const submit=p.capture.submit;
+ const p=app.plugins.plugins['daily-workbench'];const settings=structuredClone(p.settings);const results=[];const shots=[];const submit=p.capture.submit;
  const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
  const wait=async(predicate,label)=>{for(let n=0;n<100;n++){if(await predicate())return;await pause(50);}throw Error('Timeout: '+label);};
  const assert=(ok,label)=>{if(!ok)throw Error(label);results.push(label);};
@@ -17,7 +17,7 @@
  const shot=async name=>{const fs=require('fs');const out=globalThis.qaCaptureRoot;const image=await require('@electron/remote').getCurrentWindow().webContents.capturePage();fs.writeFileSync(out+'/'+name+'.png',image.toPNG());shots.push(out+'/'+name+'.png');};
  try{
   await p.save();await write(fixture);
-  let leaf=app.workspace.getLeavesOfType('obsidian-home')[0];if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:'obsidian-home',active:false});}app.workspace.setActiveLeaf(leaf,{focus:false});view=leaf.view;
+  let leaf=app.workspace.getLeavesOfType('daily-workbench')[0];if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:'daily-workbench',active:false});}app.workspace.setActiveLeaf(leaf,{focus:false});view=leaf.view;
   view.module='tasks';view.taskScope={scope:'list',list:'工作'};view.taskViews.clear();view.filtersOpen={};view.message='';view.undoAction=undefined;await view.render();
   const search=pane('tasks').querySelector('[aria-label="搜索任务"]');search.value='反馈寿命任务';search.dispatchEvent(new Event('input',{bubbles:true}));
   await wait(task,'fixture task');const page=root().querySelector('.wb-page');

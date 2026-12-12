@@ -1,12 +1,12 @@
 (async()=>{
  const expected=globalThis.qaExpectedVault;
  if(app.vault.adapter.basePath.replaceAll('\\','/')!==expected)throw Error('Refusing non-QA vault');
- const root=globalThis.qaCaptureRoot?String(globalThis.qaCaptureRoot).replace(/\/+$/,''):require('os').tmpdir()+'/obsidian-home-verify';
+ const root=globalThis.qaCaptureRoot?String(globalThis.qaCaptureRoot).replace(/\/+$/,''):require('os').tmpdir()+'/daily-workbench-verify';
  const output=root+'/.scratch/obsidian-home-record-polish/verify/capture-0.24.0';const fs=require('fs');fs.mkdirSync(output,{recursive:true});
  const win=require('@electron/remote').getCurrentWindow();const size=win.getSize();const maximized=win.isMaximized();const dark=document.body.classList.contains('theme-dark');const throttled=win.webContents.getBackgroundThrottling();win.webContents.setBackgroundThrottling(false);
  const delay=(ms=420)=>new Promise(r=>setTimeout(r,ms));
  const wait=async(predicate,name)=>{for(let i=0;i<140;i++){if(await predicate())return;await delay(50);}throw Error('Timeout: '+name);};
- const p=app.plugins.plugins['obsidian-home'];if(!p?.records)throw Error('Records build not loaded');const original=structuredClone(p.settings);
+ const p=app.plugins.plugins['daily-workbench'];if(!p?.records)throw Error('Records build not loaded');const original=structuredClone(p.settings);
  const save=async(path,buffer)=>{for(let attempt=0;;attempt++){try{fs.writeFileSync(path,buffer);return;}catch(error){if(attempt>=4)throw error;await delay(200);}}};
  const stable=async()=>{for(let i=0;i<60;i++){const canvas=view.contentEl.querySelector('.wb-canvas');const pane=canvas?.querySelector('.wb-pane');const ready=document.visibilityState==='visible'&&!view.renderQueued&&canvas&&canvas.getBoundingClientRect().height>100&&pane&&pane.getBoundingClientRect().height>100;if(ready)return;await delay(60);}};
  const settle=async(ms=460)=>{await stable();await delay(ms);await stable();};
@@ -56,8 +56,8 @@
   const linesB=['## 记录',''];for(let i=0;i<6;i++)linesB.push('### 1'+i+':00','记录屏留档·次日分组 '+String(i+1),'');linesB.push('');
   await write(dayB,linesB.join('\n'));demoFiles.push(dayB);
   p.records.resetIndex();p.data.invalidate();
-  const qaHome=async()=>{let leaf=app.workspace.getLeavesOfType('obsidian-home')[0];if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:'obsidian-home',active:false});}app.workspace.setActiveLeaf?.(leaf,{focus:false});};
-  await qaHome();view=app.workspace.getLeavesOfType('obsidian-home')[0].view;
+  const qaHome=async()=>{let leaf=app.workspace.getLeavesOfType('daily-workbench')[0];if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:'daily-workbench',active:false});}app.workspace.setActiveLeaf?.(leaf,{focus:false});};
+  await qaHome();view=app.workspace.getLeavesOfType('daily-workbench')[0].view;
   if(maximized)win.unmaximize();win.setSize(1440,1024);app.workspace.leftSplit.collapse();app.workspace.rightSplit.collapse();theme(false);
   view.contentEl.querySelector('[data-wb-focus="preset-write"]')?.click();await delay(500);
   view.module='records';view.recordText='';view.recordRange='all';view.recordLimit=200;view.recordMessage='';view.recordUndo=undefined;view.expandedRecords?.clear?.();
@@ -188,9 +188,9 @@
   const anchor=()=>{try{if(typeof activeDocument!=='undefined'&&activeDocument!==document){activeWindow=window;activeDocument=document;}}catch{}};
   anchor();
   ok('宿主命令面板可用（command-palette:open 已注册）',!!app.commands.commands['command-palette:open'],String(!!app.commands.commands['command-palette:open']));
-  const captureCommand=app.commands.commands['obsidian-home:capture'];
-  ok('快速记录已注册为宿主命令（obsidian-home:capture，命令名含「快速记录」）',!!captureCommand&&String(captureCommand.name).includes('快速记录'),JSON.stringify({id:'obsidian-home:capture',name:captureCommand?.name}));
-  let defaultHotkeys='n/a';try{defaultHotkeys=app.hotkeyManager?.getDefaultHotkeys?.('obsidian-home:capture');}catch{}
+  const captureCommand=app.commands.commands['daily-workbench:capture'];
+  ok('快速记录已注册为宿主命令（daily-workbench:capture，命令名含「快速记录」）',!!captureCommand&&String(captureCommand.name).includes('快速记录'),JSON.stringify({id:'daily-workbench:capture',name:captureCommand?.name}));
+  let defaultHotkeys='n/a';try{defaultHotkeys=app.hotkeyManager?.getDefaultHotkeys?.('daily-workbench:capture');}catch{}
   report.defaultHotkeys=defaultHotkeys===undefined?null:defaultHotkeys;
   ok('闪记没有预置默认热键（交使用者自行绑定，不与宿主默认热键冲突）',!report.defaultHotkeys||report.defaultHotkeys.length===0,JSON.stringify(report.defaultHotkeys));
   let paletteUi=false;
@@ -215,7 +215,7 @@
   }catch(error){report.paletteError=String(error?.message||error);report.skipped.push('命令面板 UI 路径（'+report.paletteError+'）：退回命令清单 API 与直接执行命令核对');}
   report.paletteUi=paletteUi;
   if(!paletteUi){
-   try{app.commands.executeCommandById('obsidian-home:capture');await wait(()=>!!document.querySelector('.modal-content.wb-modal'),'capture modal from command id');ok('执行命令 obsidian-home:capture 打开闪记模态（面板 UI 驱动失败时的回退口径）',document.querySelector('.modal-title')?.textContent==='闪记',String(document.querySelector('.modal-title')?.textContent));}catch(error){ok('执行命令 obsidian-home:capture 打开闪记模态',false,String(error?.message||error));}
+   try{app.commands.executeCommandById('daily-workbench:capture');await wait(()=>!!document.querySelector('.modal-content.wb-modal'),'capture modal from command id');ok('执行命令 daily-workbench:capture 打开闪记模态（面板 UI 驱动失败时的回退口径）',document.querySelector('.modal-title')?.textContent==='闪记',String(document.querySelector('.modal-title')?.textContent));}catch(error){ok('执行命令 daily-workbench:capture 打开闪记模态',false,String(error?.message||error));}
   }
   await closeModals();
 
@@ -226,8 +226,8 @@
  }finally{
   theme(dark);
   await closeModals();
-  const live=app.plugins.plugins['obsidian-home']||p;
-  const current=app.workspace.getLeavesOfType('obsidian-home')[0]?.view;
+  const live=app.plugins.plugins['daily-workbench']||p;
+  const current=app.workspace.getLeavesOfType('daily-workbench')[0]?.view;
   if(current){current.recordText='';current.recordRange='all';current.recordLimit=20;current.recordMessage='';current.recordUndo=undefined;current.expandedRecords?.clear?.();await current.render();}
   live.settings=original;await live.save();
   for(const path of demoFiles){const file=app.vault.getAbstractFileByPath(path);if(file)await app.vault.delete(file);}

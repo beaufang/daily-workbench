@@ -12,7 +12,7 @@
   const shift=days=>{const date=new Date();date.setDate(date.getDate()+days);return fmt(date);};
   const todayIso=fmt(new Date());const yesterdayIso=shift(-1);
   const write=async(path,text)=>{const parts=path.split('/');for(let i=1;i<parts.length;i++){const folder=parts.slice(0,i).join('/');if(!app.vault.getAbstractFileByPath(folder))await app.vault.createFolder(folder);}const file=app.vault.getAbstractFileByPath(path);if(file)await app.vault.modify(file,text);else await app.vault.create(path,text);};
-  const p=app.plugins.plugins['obsidian-home'];if(!p?.workbench)throw Error('Workbench build not loaded');
+  const p=app.plugins.plugins['daily-workbench'];if(!p?.workbench)throw Error('Workbench build not loaded');
   qaOriginalSettings=structuredClone(p.settings);
   const closeStrays=doc=>{for(const el of doc.querySelectorAll('.modal-container .modal-close-button, .modal-container .modal-header-button'))el.click();};
   closeStrays(document);try{if(app.setting.popout?.win?.document)closeStrays(app.setting.popout.win.document);}catch{}
@@ -30,8 +30,8 @@
   p.settings.layout={preset:'plan',tree:{t:'split',dir:'row',size:'560px',a:{t:'pane',id:'pane-1',mod:'tasks'},b:{t:'pane',id:'pane-2',mod:'requirements'}}};
   await p.save();
 
- const qaHome0=async()=>{let leaf=app.workspace.getLeavesOfType('obsidian-home')[0];if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:'obsidian-home',active:false});}app.workspace.setActiveLeaf?.(leaf,{focus:false});};
- await qaHome0();const preView=app.workspace.getLeavesOfType('obsidian-home')[0].view;
+ const qaHome0=async()=>{let leaf=app.workspace.getLeavesOfType('daily-workbench')[0];if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:'daily-workbench',active:false});}app.workspace.setActiveLeaf?.(leaf,{focus:false});};
+ await qaHome0();const preView=app.workspace.getLeavesOfType('daily-workbench')[0].view;
  p.settings.taskViews={};preView.taskViews.clear();preView.taskScope={scope:'list',list:'阅读'};await preView.render();await sleep(250);
  const preSearch=preView.contentEl.querySelector('[data-wb-focus="search"]');preSearch.value='并发';preSearch.dispatchEvent(new Event('input',{bubbles:true}));
  for(let i=0;i<40&&p.settings.taskViews['list:阅读']?.query?.text!=='并发';i++)await sleep(50);
@@ -39,21 +39,21 @@
  assert(typeof p.settings.taskViews['list:阅读']?.limit==='number','已加载条数一并落盘');
  await p.save();
 
-  await app.plugins.disablePlugin('obsidian-home');
-  await app.plugins.enablePlugin('obsidian-home');
+  await app.plugins.disablePlugin('daily-workbench');
+  await app.plugins.enablePlugin('daily-workbench');
   await sleep(300);
-  const p2=app.plugins.plugins['obsidian-home'];
+  const p2=app.plugins.plugins['daily-workbench'];
   assert(p2&&p2.workbench&&p2.records,'重载后插件重新启用且服务可用');
   assert(p2.manifest.version===version,'重载前后版本一致（'+version+'）');
-  assert(!!app.commands.commands['obsidian-home:open-home'],'重载后命令重新注册');
-  assert(!!app.commands.commands['obsidian-home:add-task']&&!!app.commands.commands['obsidian-home:task-search']&&!!app.commands.commands['obsidian-home:tasks-due-today'],'重载后新增三条命令（添加任务 / 搜索任务 / 查看今天到期的任务）已注册');
-  assert(!!app.commands.commands['obsidian-home:capture']&&app.commands.commands['obsidian-home:capture'].name.includes('快速记录'),'重载后快速记录仍是宿主命令（命令面板可搜到「快速记录」）');
+  assert(!!app.commands.commands['daily-workbench:open-home'],'重载后命令重新注册');
+  assert(!!app.commands.commands['daily-workbench:add-task']&&!!app.commands.commands['daily-workbench:task-search']&&!!app.commands.commands['daily-workbench:tasks-due-today'],'重载后新增三条命令（添加任务 / 搜索任务 / 查看今天到期的任务）已注册');
+  assert(!!app.commands.commands['daily-workbench:capture']&&app.commands.commands['daily-workbench:capture'].name.includes('快速记录'),'重载后快速记录仍是宿主命令（命令面板可搜到「快速记录」）');
   const names=p2.settings.featureSettings.lists.map(list=>list.name);
   assert(['工作','阅读','学习'].every(name=>names.includes(name))&&names.indexOf('工作')<names.indexOf('阅读')&&names.indexOf('阅读')<names.indexOf('学习'),'清单注册表在 data.json 中保留（内置三清单按序在前）');
   assert(p2.settings.policy.excludePaths.includes('Daily/Workbench/Skip.md'),'排除范围在 data.json 中保留');
-  const viewState=JSON.parse(await app.vault.adapter.read(app.vault.configDir+'/plugins/obsidian-home/view-state.json'));
+  const viewState=JSON.parse(await app.vault.adapter.read(app.vault.configDir+'/plugins/daily-workbench/view-state.json'));
   assert(viewState.layout?.preset==='plan'&&viewState.layout.tree?.b?.mod==='requirements','分屏布局与预设键在设备本地 view-state.json 中保留');
-  assert(!('layout' in JSON.parse(await app.vault.adapter.read(app.vault.configDir+'/plugins/obsidian-home/data.json'))),'重载后 data.json 不再携带布局');
+  assert(!('layout' in JSON.parse(await app.vault.adapter.read(app.vault.configDir+'/plugins/daily-workbench/data.json'))),'重载后 data.json 不再携带布局');
 
   const snapshot=await p2.workbench.snapshot();
   const find=id=>snapshot.byId.get(id);
@@ -67,11 +67,11 @@
   assert(find('qa-step-2')?.state==='pending'&&find('qa-step-2')?.parentId==='qa-goal','子任务 qa-step-2 保持未完成并挂在父任务下');
   assert(find('qa-side')?.list==='副业'&&snapshot.lists.includes('副业'),'手写副业章节重载后仍被识别并入清单');
 
-const qaHome=async()=>{let leaf=app.workspace.getLeavesOfType('obsidian-home')[0];if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:'obsidian-home',active:false});}app.workspace.setActiveLeaf?.(leaf,{focus:false});};
+const qaHome=async()=>{let leaf=app.workspace.getLeavesOfType('daily-workbench')[0];if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:'daily-workbench',active:false});}app.workspace.setActiveLeaf?.(leaf,{focus:false});};
   await qaHome();
-  const view=app.workspace.getLeavesOfType('obsidian-home')[0].view;
+  const view=app.workspace.getLeavesOfType('daily-workbench')[0].view;
   view.module='tasks';view.taskScope={scope:'list',list:'学习'};await view.render();
-  const root=()=>view.containerEl.querySelector('.obsidian-home')||view.contentEl;
+  const root=()=>view.containerEl.querySelector('.daily-workbench')||view.contentEl;
   await wait(()=>root().querySelector('.wb-item[data-wb-id="qa-goal"]'),'重载后 qa-goal 行');
   assert(root().querySelector('.wb-item[data-wb-id="qa-goal"]'),'重载后列表按稳定 ID 渲染任务行');
   assert(root().querySelector('.wb-subtask[data-wb-id="qa-step-2"]'),'重载后列表按稳定 ID 渲染子任务行');
@@ -79,14 +79,14 @@ const qaHome=async()=>{let leaf=app.workspace.getLeavesOfType('obsidian-home')[0
   assert(root().querySelector('.wb-preset[aria-pressed="true"]')?.dataset.wbFocus==='preset-plan','重载后预设高亮为排期');
  view.taskScope={scope:'list',list:'阅读'};await view.render();await sleep(250);
  assert(view.contentEl.querySelector('[data-wb-focus="search"]')?.value==='并发','重载后同一视图的搜索文本从 settings.taskViews 恢复');
- const originalReveal=app.workspace.revealLeaf;try{app.workspace.revealLeaf=async()=>{};app.commands.executeCommandById('obsidian-home:tasks-due-today');await sleep(500);
+ const originalReveal=app.workspace.revealLeaf;try{app.workspace.revealLeaf=async()=>{};app.commands.executeCommandById('daily-workbench:tasks-due-today');await sleep(500);
   assert(view.taskScope.scope==='smart'&&view.taskScope.smart==='today','「查看今天到期的任务」把任务屏切到智能清单「今天到期」');
   assert(view.contentEl.querySelector('[data-wb-focus="smart-today"]')?.getAttribute('aria-pressed')==='true','今天到期页签处于选中态');
-  app.commands.executeCommandById('obsidian-home:task-search');await sleep(500);
+  app.commands.executeCommandById('daily-workbench:task-search');await sleep(500);
   assert(document.activeElement?.dataset?.wbFocus==='search','「搜索任务」把焦点交给任务搜索框');}finally{app.workspace.revealLeaf=originalReveal;}
    delete p2.settings.layout;p2.settings.taskViews={};await p2.save();
 
   window.qaReloadResults={passed:results.length,results};
   return window.qaReloadResults;
- }finally{qaWindow.webContents.setBackgroundThrottling(true);if(qaOriginalSettings){const plugin=app.plugins.plugins['obsidian-home'];plugin.settings=qaOriginalSettings;plugin.data.updateSettings(plugin.settings);await plugin.save();plugin.data.invalidate();}}
+ }finally{qaWindow.webContents.setBackgroundThrottling(true);if(qaOriginalSettings){const plugin=app.plugins.plugins['daily-workbench'];plugin.settings=qaOriginalSettings;plugin.data.updateSettings(plugin.settings);await plugin.save();plugin.data.invalidate();}}
 })().catch(error=>({error:error.message,stack:error.stack}))

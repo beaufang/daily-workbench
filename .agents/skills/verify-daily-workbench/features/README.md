@@ -1,4 +1,4 @@
-# obsidian-home（工作台）验证地图
+# daily-workbench（工作台）验证地图
 
 先按 [验证工作台](../SKILL.md) 固定构建、部署并体检，再用下表选择旅程。界面驱动见 [界面契约](../references/ui-contract.md)。脚本类型、归属、依赖与断言下限以 [qa/journeys.json](../../../../qa/journeys.json) 为准。
 

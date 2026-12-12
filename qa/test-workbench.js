@@ -14,7 +14,7 @@
  const todayIso=fmt(new Date());const yesterdayIso=shift(-1);const tomorrowIso=shift(1);const due3Iso=shift(3);
  const write=async(path,text)=>{const parts=path.split('/');for(let i=1;i<parts.length;i++){const folder=parts.slice(0,i).join('/');if(!app.vault.getAbstractFileByPath(folder))await app.vault.createFolder(folder);}const file=app.vault.getAbstractFileByPath(path);if(file)await app.vault.modify(file,text);else await app.vault.create(path,text);};
  const readFile=path=>app.vault.adapter.read(path);
- const p=app.plugins.plugins['obsidian-home'];if(!p?.workbench)throw Error('Workbench build not loaded');
+ const p=app.plugins.plugins['daily-workbench'];if(!p?.workbench)throw Error('Workbench build not loaded');
  qaOriginalSettings=structuredClone(p.settings);
  const snap=()=>p.workbench.snapshot();const findRec=async force=>{const s=force?await p.workbench.snapshot(true):await snap();return id=>s.byId.get(id);};const rec=async id=>{let found=(await findRec(false))(id);if(!found)found=(await findRec(true))(id);return found;};
  window.qaHomeAccess?.reset();
@@ -26,14 +26,14 @@
  Object.assign(daily.instance.options,{folder:'Daily/Workbench',format:'YYYY-MM-DD',template:'Templates/Workbench'});
  p.settings.policy.excludePaths=['Notes/qa-excluded.md'];p.settings.featureSettings.lists=[{name:'工作',hidden:false},{name:'阅读',hidden:false},{name:'学习',hidden:false}];await p.save();
  const todayTarget=await p.workbench.preview();
-const qaHome=async()=>{let leaf=app.workspace.getLeavesOfType('obsidian-home')[0];if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:'obsidian-home',active:false});}app.workspace.setActiveLeaf?.(leaf,{focus:false});};
- let view=null;const home=async()=>{await qaHome();view=app.workspace.getLeavesOfType('obsidian-home')[0].view;return view;};
+const qaHome=async()=>{let leaf=app.workspace.getLeavesOfType('daily-workbench')[0];if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:'daily-workbench',active:false});}app.workspace.setActiveLeaf?.(leaf,{focus:false});};
+ let view=null;const home=async()=>{await qaHome();view=app.workspace.getLeavesOfType('daily-workbench')[0].view;return view;};
  p.data.invalidate();p.workbench.resetIndex();
  await home();
  view.contentEl.querySelector('[data-wb-focus="preset-write"]')?.click();await wait(()=>view.contentEl.querySelector('.wb-pane[data-wb-mod="records"]')&&view.contentEl.querySelector('.wb-pane[data-wb-mod="tasks"]'),'reset layout to write preset');
  view.module='tasks';view.taskScope={scope:'list',list:'工作'};p.settings.taskViews={};view.taskViews.clear();view.filtersOpen={};view.pendingFocus=undefined;view.rowError=undefined;view.message='';view.stepAdd=undefined;
  await view.render();await sleep(200);
- let root=()=>view.containerEl.querySelector('.obsidian-home')||view.contentEl;
+ let root=()=>view.containerEl.querySelector('.daily-workbench')||view.contentEl;
  const modal=title=>{const containers=[...document.querySelectorAll('.modal-container')].filter(container=>{const content=container.querySelector('.modal-content.wb-modal');if(!content)return false;return !title||container.querySelector('.modal-title')?.textContent===title;});return containers.at(-1)?.querySelector('.modal-content.wb-modal')||(!title||title==='任务详情'?root().querySelector('.wb-detail-editor'):undefined);};
  const clickText=(scope,label)=>{const b=[...scope.querySelectorAll('button')].find(x=>x.textContent.trim()===label);if(!b)throw Error('Missing button '+label);b.click();return b;};
  const clickFocus=(name,scope=root())=>qaShell.click('[data-wb-focus="'+name+'"]',scope);
@@ -165,7 +165,7 @@ const qaHome=async()=>{let leaf=app.workspace.getLeavesOfType('obsidian-home')[0
  await chooseTab('list-工作');await wait(()=>rowEl('qa-work'),'回到工作清单');
 
  const beforeAdd=await readFile(todayTarget.path);
- const openAddForm=async()=>{app.commands.executeCommandById('obsidian-home:add-task');await wait(()=>modal('添加任务'),'添加任务模态');};
+ const openAddForm=async()=>{app.commands.executeCommandById('daily-workbench:add-task');await wait(()=>modal('添加任务'),'添加任务模态');};
  await openAddForm();
  await wait(()=>modal()?.textContent.includes('写入：'),'写入位置预览');
  assert(!modal().querySelector('details'),'添加表单不折叠');
@@ -499,5 +499,5 @@ const qaHome=async()=>{let leaf=app.workspace.getLeavesOfType('obsidian-home')[0
  if(access){assert(access.blocked===0,'没有禁止访问');assert(access.broadEnumeration===0,'没有全库枚举');}
  window.qaWorkbenchResults={passed:results.length,results,access};
  return window.qaWorkbenchResults;
- }finally{qaWindow.webContents.setBackgroundThrottling(true);if(qaOriginalSettings){const plugin=app.plugins.plugins['obsidian-home'];plugin.settings=qaOriginalSettings;plugin.data.updateSettings(plugin.settings);await plugin.save();plugin.data.invalidate();}}
+ }finally{qaWindow.webContents.setBackgroundThrottling(true);if(qaOriginalSettings){const plugin=app.plugins.plugins['daily-workbench'];plugin.settings=qaOriginalSettings;plugin.data.updateSettings(plugin.settings);await plugin.save();plugin.data.invalidate();}}
 })().catch(error=>({error:error.message,stack:error.stack}))

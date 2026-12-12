@@ -1,6 +1,6 @@
 let checks=[];
 (async()=>{
- const p=app.plugins.plugins['obsidian-home'];
+ const p=app.plugins.plugins['daily-workbench'];
  if(app.vault.adapter.basePath.replaceAll('\\','/')!==globalThis.qaExpectedVault)throw Error('Refusing non-QA vault');
  const settings=structuredClone(p.settings),reveal=app.workspace.revealLeaf;
  const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
@@ -16,7 +16,7 @@ let checks=[];
  const submit=()=>[...(capture()?.querySelectorAll('button')??[])].find(el=>el.textContent.trim()==='记录');
  const receipt=()=>capture()?.querySelector('.wb-capture-status')?.textContent||'';
  const type=text=>{field().focus();field().textContent=text;field().dispatchEvent(new Event('input',{bubbles:true}));};
- const open=async()=>{app.commands.executeCommandById('obsidian-home:capture');await wait(()=>field()&&submit()&&submit().disabled,'闪记弹窗就绪且空输入禁用提交');};
+ const open=async()=>{app.commands.executeCommandById('daily-workbench:capture');await wait(()=>field()&&submit()&&submit().disabled,'闪记弹窗就绪且空输入禁用提交');};
  const todayPath=(await p.capture.preview('daily')).path;
  const todayBackup=await read(todayPath);
  try{

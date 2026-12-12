@@ -100,7 +100,7 @@ class CaptureModal extends Modal {
   recovery.hidden=true;
   const refresh=this.host.button(recovery,'刷新写入位置',async()=>{if(!this.draft.busy){await this.draft.select('daily');show();}});refresh.classList.add('wb-text-button');
   const dailyBtn=this.host.button(recovery,'核心日记设置',()=>openSettings(this.host.app,'daily-notes'));dailyBtn.classList.add('wb-text-button');
-  const excludeBtn=this.host.button(recovery,'排除目录设置',()=>openSettings(this.host.app,'obsidian-home'));excludeBtn.classList.add('wb-text-button');
+  const excludeBtn=this.host.button(recovery,'排除目录设置',()=>openSettings(this.host.app,this.host.manifest.id));excludeBtn.classList.add('wb-text-button');
 
   const show=(receipt='')=>{
    const target=this.draft.target;

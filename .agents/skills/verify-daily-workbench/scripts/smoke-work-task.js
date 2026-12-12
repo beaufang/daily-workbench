@@ -12,7 +12,7 @@
  const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
  const wait=async(predicate,name)=>{for(let i=0;i<80;i++){if(await predicate())return;await sleep(50);}throw Error('Timeout: '+name);};
  const closeModals=()=>{for(const b of document.querySelectorAll('.wb-modal button'))if(b.textContent.trim()==='取消')b.click();for(const b of document.querySelectorAll('.modal-header-button'))b.click();};
- const p=app.plugins.plugins['obsidian-home'];if(!p?.workbench)throw Error('Workbench build not loaded');
+ const p=app.plugins.plugins['daily-workbench'];if(!p?.workbench)throw Error('Workbench build not loaded');
  const daily=app.internalPlugins.getPluginById('daily-notes');if(!daily?.enabled)throw Error('Core daily notes disabled in QA vault');
  const title='QA 冒烟 '+new Date().toTimeString().slice(0,8);
  const file=path=>app.vault.getAbstractFileByPath(path);
@@ -32,8 +32,8 @@
   // 1) 打开工作台并停在“工作任务”
 /* 后台驱动：不走 plugin.openHome()（revealLeaf 会抬窗口），用 setActiveLeaf 把工作台切成当前页签——
    后台标签 clientWidth 为 0，布局断言需要它可见；Obsidian 切页签内部会调 win.focus()，由 qa-window-guard.js 挡掉。 */
-const qaHome=async()=>{let leaf=app.workspace.getLeavesOfType('obsidian-home')[0];if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:'obsidian-home',active:false});}app.workspace.setActiveLeaf?.(leaf,{focus:false});};
-  await qaHome();const view=app.workspace.getLeavesOfType('obsidian-home')[0].view;await view.show('work');const root=view.contentEl;
+const qaHome=async()=>{let leaf=app.workspace.getLeavesOfType('daily-workbench')[0];if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:'daily-workbench',active:false});}app.workspace.setActiveLeaf?.(leaf,{focus:false});};
+  await qaHome();const view=app.workspace.getLeavesOfType('daily-workbench')[0].view;await view.show('work');const root=view.contentEl;
   const rowNow=()=>[...root.querySelectorAll('.wb-item')].find(el=>el.textContent.includes(title));
   const click=async(label,scope=root)=>{const b=[...scope.querySelectorAll('button')].find(x=>x.textContent.trim()===label);if(!b)throw Error('Missing button '+label);b.click();await sleep(120);};
   // 2) 通过“添加任务”表单新增（真实用户路径）
@@ -64,7 +64,7 @@ const qaHome=async()=>{let leaf=app.workspace.getLeavesOfType('obsidian-home')[0
  }finally{
   try{
    closeModals();
-   const back=document.querySelector('.obsidian-home [data-wb-focus="state-active"]');if(back)back.click();
+   const back=document.querySelector('.daily-workbench [data-wb-focus="state-active"]');if(back)back.click();
    if(!todayPath){cleanup='not-needed (no target)';}
    else if(!file(todayPath)){cleanup='target file missing';}
    else{
@@ -72,7 +72,7 @@ const qaHome=async()=>{let leaf=app.workspace.getLeavesOfType('obsidian-home')[0
     if(kept!==text){await app.vault.modify(file(todayPath),kept);p.data.invalidate(todayPath);}
     cleanup=(await app.vault.read(file(todayPath))).includes(title)?'still present':'removed';
    }
-   const view=app.workspace.getLeavesOfType('obsidian-home')[0]?.view;if(view)await view.render();
+   const view=app.workspace.getLeavesOfType('daily-workbench')[0]?.view;if(view)await view.render();
   }catch(error){cleanup='cleanup error: '+error.message;}
   win.webContents.setBackgroundThrottling(throttled);
  }
