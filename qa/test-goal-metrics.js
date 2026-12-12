@@ -55,7 +55,7 @@
     &&!!step('left').offsetWidth===left&&!!step('right').offsetWidth===right;
    const max=rail.scrollWidth-rail.clientWidth;
    await wait(()=>edges(false,true),label+' 起点');
-   assert(max>1&&getComputedStyle(rail).scrollbarWidth==='none'&&rail.offsetHeight===rail.clientHeight&&getComputedStyle(rail).maskImage!=='none',label+' 溢出渐隐且滚动条不占位');
+   assert(max>1&&getComputedStyle(rail).scrollbarWidth==='none'&&rail.offsetHeight===rail.clientHeight&&getComputedStyle(host,'::after').backgroundImage!=='none',label+' 溢出渐隐且滚动条不占位');
    assert(wheel(rail,60,2)&&rail.scrollLeft===0,label+' 横向手势交给宿主');
    const delta=Math.min(40,max);
    assert(!wheel(rail,0,delta)&&Math.abs(rail.scrollLeft-delta)<=1,label+' 纵向滚轮转为横移');

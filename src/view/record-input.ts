@@ -168,10 +168,16 @@ export class RecordInput extends AbstractInputSuggest<RecordSuggestion> {
  private insert(text:string,start?:number,end?:number,selection?:RecordSelection){
   if(this.disabled||this.inactive)return;
   const position=recordSelection(this.inputEl);if(start===undefined){if(!position)return;start=Math.min(position.anchor,position.head);end=Math.max(position.anchor,position.head);}
-  this.inputEl.focus({preventScroll:true});restoreRecordSelection(this.inputEl,{anchor:start,head:end??start});
-  this.beforeSelection=selection&&position?position:{anchor:start,head:end??start};this.inputType='replacement';this.inserting=true;
-  const html=text.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\n/g,'&#10;')+(text.endsWith('\n')&&end===this.value.length?'<br>':'');
-  try{this.inputEl.ownerDocument.execCommand('insertHTML',false,html);restoreRecordSelection(this.inputEl,selection??{anchor:start+text.length,head:start+text.length});}finally{this.inserting=false;}
+  this.inputEl.focus({preventScroll:true});
+  const to=end??start;
+  this.beforeSelection=selection&&position?position:{anchor:start,head:to};this.inputType='replacement';this.inserting=true;
+  const before=this.value;
+  const next=before.slice(0,start)+text+before.slice(to);
+  try{
+   this.inputEl.textContent=next;
+   if(next.endsWith('\n'))this.inputEl.createEl('br');
+   restoreRecordSelection(this.inputEl,selection??{anchor:start+text.length,head:start+text.length});
+  }finally{this.inserting=false;}
   this.remember();this.options.onChange(this.value);this.updateEmpty();
  }
  private takePlainPaste(){

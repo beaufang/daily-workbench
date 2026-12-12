@@ -22,13 +22,25 @@ export async function openSource(plugin:HomePlugin,row:{path:string;line:number}
  return plugin.openTarget(target);
 }
 export function attachTaskFormatKeys(app:App,input:HTMLInputElement|HTMLTextAreaElement,reference?:HTMLInputElement){
- const doc=input.ownerDocument,win=doc.defaultView;
+ const win=input.ownerDocument.defaultView;
  let composing=false;
+ const formatUndo:{before:string;start:number;end:number;dir:'forward'|'backward'|'none';after:string}[]=[];
  const stop=()=>{composing=false;win?.removeEventListener('keydown',keydown,true);};
  const keydown=(event:KeyboardEvent)=>{
   if(!input.isConnected){stop();return;}
   if(event.target!==input||composing||event.isComposing||input.disabled||input.readOnly)return;
   if(['Enter','Escape','Tab','ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End'].includes(event.key))return;
+  if((event.ctrlKey||event.metaKey)&&!event.altKey&&!event.shiftKey&&event.key.toLowerCase()==='z'){
+   const top=formatUndo.at(-1);
+   if(top&&top.after===input.value){
+    formatUndo.pop();
+    event.preventDefault();event.stopImmediatePropagation();
+    input.setRangeText(top.before,0,input.value.length);
+    input.setSelectionRange(top.start,top.end,top.dir);
+    input.dispatchEvent(new Event('input',{bubbles:true}));
+   }
+   return;
+  }
   if((event.ctrlKey||event.metaKey)&&['z','y'].includes(event.key.toLowerCase()))return;
   const command=EDITOR_FORMATS.find(item=>effectiveFormatKeys(app,item.id,item.defaults).some(binding=>matchesHotkey(event,binding,Platform.isMacOS)));
   const start=input.selectionStart,end=input.selectionEnd;
@@ -36,17 +48,18 @@ export function attachTaskFormatKeys(app:App,input:HTMLInputElement|HTMLTextArea
   event.preventDefault();event.stopImmediatePropagation();
   if(command.format.kind==='link'&&reference?.value.trim()){reference.focus();reference.select();return;}
   const backward=input.selectionDirection==='backward';
-  const result=formatText(input.value,backward?{anchor:end,head:start}:{anchor:start,head:end},command.format);
-  if(result.text!==input.value){
-   input.select();
-   if(!doc.execCommand('insertText',false,result.text)){
-    input.setRangeText(result.text,0,input.value.length);
-    input.dispatchEvent(new Event('input',{bubbles:true}));
-   }
+  const before=input.value;
+  const result=formatText(before,backward?{anchor:end,head:start}:{anchor:start,head:end},command.format);
+  if(result.text!==before){
+   formatUndo.push({before,start,end,dir:input.selectionDirection??'none',after:result.text});
+   if(formatUndo.length>20)formatUndo.shift();
+   input.setRangeText(result.text,0,before.length);
+   input.dispatchEvent(new Event('input',{bubbles:true}));
   }
   const {anchor,head}=result.selection;
   input.setSelectionRange(Math.min(anchor,head),Math.max(anchor,head),anchor>head?'backward':'forward');
  };
+ input.addEventListener('input',()=>{const top=formatUndo.at(-1);if(top&&top.after!==input.value)formatUndo.length=0;});
  input.addEventListener('focus',()=>win?.addEventListener('keydown',keydown,true));
  input.addEventListener('blur',stop);
  input.addEventListener('compositionstart',()=>{composing=true;});

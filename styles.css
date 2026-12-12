@@ -1666,15 +1666,27 @@ body .wb-slot-overflow-popup button.wb-text-button:hover { background:var(--wb-h
  gap:6px;
  padding:3px 1px;
 }
-:is(.wb-goal-strip,.wb-goal-shortcuts).has-left { --wb-rail-left:transparent; }
-:is(.wb-goal-strip,.wb-goal-shortcuts).has-right { --wb-rail-right:transparent; }
-:is(.has-left,.has-right) > :is(.wb-goal-strip-rail,.wb-goal-quick-rail) {
- mask-image:linear-gradient(to right,var(--wb-rail-left,black) 20px,black 48px,black calc(100% - 48px),var(--wb-rail-right,black) calc(100% - 20px));
+:is(.wb-goal-strip,.wb-goal-shortcuts).has-left::before,
+:is(.wb-goal-strip,.wb-goal-shortcuts).has-right::after {
+ content:'';
+ grid-area:rail;
+ align-self:stretch;
+ width:48px;
+ pointer-events:none;
+ z-index:1;
+}
+:is(.wb-goal-strip,.wb-goal-shortcuts).has-left::before {
+ justify-self:start;
+ background:linear-gradient(to right,var(--wb-paper) 20px,transparent);
+}
+:is(.wb-goal-strip,.wb-goal-shortcuts).has-right::after {
+ justify-self:end;
+ background:linear-gradient(to left,var(--wb-paper) 20px,transparent);
 }
 .home-workbench button.wb-goal-step {
  grid-area:rail;
  justify-self:start;
- z-index:1;
+ z-index:2;
  display:none;
  align-items:center;
  justify-content:center;

@@ -1,4 +1,4 @@
-import { MarkdownView, Plugin, PluginSettingTab, Notice, TFile, TFolder, getLanguage, moment, parseYaml, stringifyYaml, type App, type Editor } from 'obsidian';
+import { MarkdownView, Plugin, PluginSettingTab, Notice, TFile, TFolder, getLanguage, moment, parseYaml, stringifyYaml, type App, type Editor, type SettingDefinitionItem } from 'obsidian';
 import { HomeDataService } from './data-service';
 import { normalizePath } from './source';
 import { applyViewState, defaultSettings, legacyViewSnapshot, normalizeHistory, restoreSettings, sharedSettingsSnapshot, viewStateSnapshot, type HomeSettings, type LegacyViewSnapshot, type OpenHistory, type Target, type WorkbenchTheme } from './settings';
@@ -428,5 +428,7 @@ export default class HomePlugin extends Plugin implements FeatureHost {
 }
 class HomeSettingsTab extends PluginSettingTab {
  constructor(app:App,readonly plugin:HomePlugin){super(app,plugin);}
- display(){renderHomeSettings(this.containerEl,this.plugin,()=>this.display());}
+ private paint(){renderHomeSettings(this.containerEl,this.plugin,()=>this.paint());}
+ getSettingDefinitions():SettingDefinitionItem[]{return [];}
+ display(){this.paint();}
 }
