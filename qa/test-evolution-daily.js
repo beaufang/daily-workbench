@@ -78,7 +78,7 @@
 
   type(control('capture-input'),'QA 用户原有草稿');
   await click(()=>control('title-qa-evolve-doing'),'任务详情');
-  await click(()=>control('detail-progress'),'记一条进展');
+  await click(()=>control('detail-progress'),'记一笔');await menu('记进展');
   await wait(()=>control('capture-input')?.textContent.includes('#工作台|QA 支持进展]]'),'进展草稿追加');
   const capture=control('capture-input');
   assert(capture.textContent.startsWith('QA 用户原有草稿'),'进展入口保留已有草稿');

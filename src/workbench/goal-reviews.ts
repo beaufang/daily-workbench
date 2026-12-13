@@ -8,6 +8,7 @@ import { SourceError } from '../source';
 import { goalActivity, goalMetricStats, goalRelatedNotes, type GoalMetric } from './goal-checkins';
 import type { LongTermGoal } from './long-term-goals';
 import type { WorkbenchRecord } from './parse';
+import { scopedDescendants } from './tree';
 import { weekStartOf } from './query';
 
 export interface GoalPlan {
@@ -22,6 +23,10 @@ export interface GoalReviewSnapshot {
  from:string;
  to:string;
  line:number;
+ body:string;
+ status?:string;
+ useful?:string;
+ blocker?:string;
  nextAdjustment?:string;
  summaryLine?:string;
 }
@@ -67,28 +72,54 @@ export function evaluateGoalPlan(entries:Entries,plan:GoalPlan|undefined,range:R
 }
 
 const section=/^(阶段复盘|Stage Reviews)$/i;
+const reviewFields={
+ '有效做法':'useful','what worked':'useful',
+ '问题与卡点':'blocker','blockers & issues':'blocker',
+ '下次怎么改':'nextAdjustment','next adjustment':'nextAdjustment'
+} as const;
 export function parseGoalReviews(text:string,path:string){
  const reviews:GoalReviewSnapshot[]=[];
- let inside=false,current:GoalReviewSnapshot|undefined;
+ let inside=false,current:GoalReviewSnapshot|undefined,start=0;
+ let field:typeof reviewFields[keyof typeof reviewFields]|undefined;
  for(const row of markdownLines(text)){
   if(!row.active)continue;
   if(row.heading&&row.heading.level<=3){
-   current=undefined;
+   if(current)current.body=text.slice(start,row.start).trim();
+   current=undefined;field=undefined;
    const {level,text:heading}=row.heading;
    if(level<=2)inside=level===2&&section.test(heading);
    else if(inside){
     const dates=heading.match(/^(\d{4}-\d{2}-\d{2})\s*(?:至|to|~)\s*(\d{4}-\d{2}-\d{2})$/i);
     if(dates&&calendarDay(dates[1])&&calendarDay(dates[2])&&dates[1]<=dates[2]){
-     current={path,heading,from:dates[1],to:dates[2],line:row.line};
+     current={path,heading,from:dates[1],to:dates[2],line:row.line,body:''};
+     start=row.end;
      reviews.push(current);
     }
    }
-  }else if(current&&row.text.trim()){
-   const adjustment=row.text.match(/^\s*-\s*(?:下次怎么改|Next adjustment)\s*[:：]\s*(.+)$/i);
-   if(adjustment)current.nextAdjustment=adjustment[1].trim();
-   else if(!row.heading&&!row.text.startsWith('-'))current.summaryLine??=row.text.trim();
+   continue;
+  }
+  if(!current||!row.text.trim())continue;
+  const child=row.text.match(/^  -\s+(.+)$/);
+  if(child){
+   if(field)current[field]=current[field]?current[field]+'\n'+child[1].trim():child[1].trim();
+   continue;
+  }
+  field=undefined;
+  const bullet=row.text.match(/^-\s+([^:：]+)[:：]\s*(.*)$/);
+  if(bullet){
+   const label=bullet[1].trim().toLowerCase();
+   if(Object.hasOwn(reviewFields,label)){
+    field=reviewFields[label as keyof typeof reviewFields];
+    if(bullet[2])current[field]=bullet[2].trim();
+   }
+  }else if(!row.heading&&!row.text.startsWith('-')){
+   const status=row.text.match(/^(?:状态|Status)[:：]\s*([^｜|]+)(?:[｜|]\s*(.*))?$/i);
+   if(status)current.status=status[1].trim();
+   const summary=status?status[2]:row.text;
+   if(summary?.trim())current.summaryLine??=summary.trim();
   }
  }
+ if(current)current.body=text.slice(start).trim();
  return reviews;
 }
 export function reviewContext(reviews:GoalReviewSnapshot[],from:string,to:string){
@@ -112,7 +143,13 @@ export function insertGoalReview(text:string,path:string,markdown:string,heading
 }
 
 type EvidenceData=Pick<HomeDataService,'allowed'|'resolveLink'|'sanitize'>;
-type Task=Pick<WorkbenchRecord,'path'|'line'|'state'|'completed'|'title'>;
+type Task=Pick<WorkbenchRecord,'path'|'line'|'state'|'completed'|'title'>&Partial<Pick<WorkbenchRecord,'id'|'due'|'note'|'children'>>;
+export type ReviewShape='project'|'habit'|'skill';
+export function reviewShape(goal:Pick<LongTermGoal,'checkinEnabled'|'metric'>,taskCount:number,progressCount:number,relatedCount:number):ReviewShape{
+ if(!goal.checkinEnabled&&!goal.metric)return 'project';
+ if(progressCount||relatedCount||taskCount>2||goal.metric&&taskCount)return 'skill';
+ return goal.checkinEnabled?'habit':'skill';
+}
 interface EvidenceInput {
  goal:LongTermGoal;
  from:string;
@@ -125,24 +162,45 @@ interface EvidenceInput {
 export function collectGoalReviewEvidence({goal,from,to,tasks,records,data,today=todayLocal()}:EvidenceInput){
  if(!data.allowed(goal.path))throw new SourceError('forbidden');
  const inRange=(date:string)=>date>=from&&date<=to&&date<=today;
- const done=tasks.filter(task=>task.path===goal.path&&task.state==='done').map(task=>({...task,title:data.sanitize(task.title,goal.path).text}));
- const completedTasks=done.filter(task=>inRange(task.completed));
- const undatedCompletedTasks=done.filter(task=>!task.completed);
+ const nodes=tasks.filter(task=>task.path===goal.path);
+ const clean=(text:string)=>data.sanitize(text,goal.path).text;
+ const taskEvidence=(task:Task)=>({
+  id:task.id,path:task.path,line:task.line,title:clean(task.title),state:task.state,completed:task.completed,due:task.due,
+  note:clean(task.note??''),children:(task.children??[]).flatMap(child=>[child,...scopedDescendants(child)])
+   .filter(child=>child.depth<=3).map(child=>({title:clean(child.title),state:child.state,depth:child.depth}))
+ });
+ const done=nodes.filter(task=>task.state==='done');
+ const totalTasks=nodes.filter(task=>task.state!=='abandoned'&&task.state!=='unknown').length;
+ const completedTasks=done.filter(task=>inRange(task.completed)).map(taskEvidence);
+ const undatedCompletedTasks=done.filter(task=>!task.completed).map(taskEvidence);
+ const blockerTasks=nodes.filter(task=>task.state==='doing'||task.state==='paused'||task.state==='abandoned'
+  ||task.state==='pending'&&task.due&&calendarDay(task.due)&&task.due<today).map(taskEvidence);
  const progress=goalActivity(goal.path,[],records.filter(row=>inRange(row.date)),data,'progress')
-  .filter(item=>item.kind==='progress').map(item=>item.entry)
-  .sort((a,b)=>Number(!!b.starred)-Number(!!a.starred));
- const relatedNotes=goalRelatedNotes(progress,goal.path,data);
- const recordsWithLinks=progress.map(record=>{
+  .filter(item=>item.kind==='progress')
+  .sort((a,b)=>Number(!!b.entry.starred)-Number(!!a.entry.starred)||Number(a.signal==='progress')-Number(b.signal==='progress'));
+ const relatedNotes=goalRelatedNotes(progress.map(item=>item.entry),goal.path,data);
+ const recordsWithLinks=progress.map(({entry:record,signal:kind})=>{
   const text=data.sanitize(record.text,record.path).text;
-  const alias=recordExcerpt(text).replace(/[[\]|]/g,'').trim()||record.heading;
+  const alias=recordExcerpt(text.replace(/\r?\n/g,' ')).replace(/[[\]|]/g,'').trim()||record.heading;
   const name=record.path.split('/').at(-1)!.slice(0,-3);
   const target=data.resolveLink(name,goal.path)?.path===record.path?name:record.path.slice(0,-3);
-  return {record,text,alias,link:'[['+target+(record.ambiguous?'':'#'+record.heading)+'|'+alias+']]'};
+  return {kind,record,text,alias,link:'[['+target+(record.ambiguous?'':'#'+record.heading)+'|'+alias+']]'};
  });
- const evaluation=evaluateGoalPlan(goal.checkins,goal.plan,{from,to,kind:'custom'},goal.metric,today);
- return {from,to,completedTasks,undatedCompletedTasks,progress:recordsWithLinks,relatedNotes,evaluation,stats:evaluation.stats};
+ const checkins=goal.checkins.filter(row=>row.path===goal.path&&inRange(row.date));
+ const checkinsWithNotes=checkins.filter(row=>row.note||row.metricRaw||row.metric)
+  .map(row=>({...row,note:clean(row.note),metricRaw:clean(row.metricRaw??'')}))
+  .sort((a,b)=>b.date.localeCompare(a.date)||(b.time??'').localeCompare(a.time??''));
+ const days=1+(Date.parse(to)-Date.parse(from))/86400000;
+ const step=Math.max(1,Math.ceil(days/92));
+ const rhythm=Array.from({length:Math.ceil(days/step)},(_,index)=>({
+  date:shift(from,index*step),end:shift(from,Math.min(days,(index+1)*step)-1),count:0
+ }));
+ for(const row of checkins)rhythm[Math.floor((Date.parse(row.date)-Date.parse(from))/86400000/step)].count++;
+ const evaluation=evaluateGoalPlan(checkins,goal.plan,{from,to,kind:'custom'},goal.metric,today);
+ const shape=reviewShape(goal,nodes.length,progress.length,relatedNotes.length);
+ return {from,to,today,shape,completedTasks,undatedCompletedTasks,blockerTasks,totalTasks,doneTasks:done.length,
+  progress:recordsWithLinks,relatedNotes,checkinsWithNotes,rhythm,evaluation,stats:evaluation.stats};
 }
-
 export type GoalEvidence=ReturnType<typeof collectGoalReviewEvidence>;
 export function planUnit(plan:GoalPlan,metric:GoalMetric|undefined,locale:ResolvedLocale){
  return plan.kind==='metric'?metric?.unit??msg(locale,'planMetric'):msg(locale,plan.kind==='days'?'planDays':'planTimes');
@@ -174,12 +232,16 @@ export function reviewSummary(evidence:GoalEvidence,locale:ResolvedLocale){
  if(stats.sum!==undefined&&(!applicable||plan?.kind!=='metric'||incomplete))parts.push(Number(stats.sum.toPrecision(12))+' '+stats.metric!.unit);
  if((applicable&&incomplete)||stats.invalidCount||stats.metric&&stats.missingCount)parts.push(msg(locale,'planIncomplete'));
  if(completedTasks.length)parts.push(msg(locale,'goalCompleted').replace('{n}',String(completedTasks.length)));
+ if(evidence.shape==='project'&&evidence.totalTasks)parts.push(msg(locale,'reviewTotal')+' '+evidence.doneTasks+'/'+evidence.totalTasks);
+ if(evidence.blockerTasks.length)parts.push(msg(locale,'reviewHeld')+' '+evidence.blockerTasks.length);
  if(progress.length)parts.push(msg(locale,'reviewUpdates').replace('{n}',String(progress.length)));
  const stop=zh?'。':'. ';
  const facts=parts.length?parts.join(zh?'，':', ')+stop:'';
  return (facts+(applicable&&plan?msg(locale,'reviewPlan')+describePlan(plan,stats.metric,locale)+stop:'')).trim();
 }
+export const reviewStatuses=['reviewSmooth','reviewStuck','reviewAdjust'] as const;
 export interface ReviewDraft {
+ status?:string;
  useful:string;
  blocker:string;
  nextAdjustment:string;
@@ -190,14 +252,19 @@ export function renderGoalReviewMarkdown(evidence:GoalEvidence,draft:ReviewDraft
  const {from,to}=evidence;
  const lines=['### '+from+(locale==='zh'?' 至 ':' to ')+to];
  const summary=reviewSummary(evidence,locale);
- if(summary)lines.push('',summary);
+ const colon=locale==='zh'?'：':': ';
+ const statusKey=reviewStatuses.find(key=>draft.status===msg('zh',key)||draft.status===msg('en',key));
+ const status=statusKey?msg(locale,'reviewStatus')+colon+msg(locale,statusKey):'';
+ if(status||summary)lines.push('',[status,summary].filter(Boolean).join(locale==='zh'?'｜':' | '));
  const bullets:string[]=[];
  const add=(label:string,value:string)=>{
-  const clean=value.replace(/\s+/g,' ').trim();
-  if(clean)bullets.push('- '+label+(locale==='zh'?'：':': ')+clean);
+  const rows=value.split(/\r?\n/).map(row=>row.trim().replace(/^[-*+•]\s+/,'')).filter(Boolean);
+  if(!rows.length)return;
+  const key='- '+label+colon.trimEnd();
+  if(rows.length===1)bullets.push(key+(locale==='zh'?'':' ')+rows[0]);
+  else bullets.push(key,...rows.map(row=>'  - '+row));
  };
- for(const link of draft.links)add(msg(locale,'reviewEvidence'),link);
- for(const task of draft.tasks)add(msg(locale,'reviewTask'),task);
+ add(msg(locale,'reviewEvidence'),[...draft.links,...draft.tasks].join('\n'));
  add(msg(locale,'reviewUseful'),draft.useful);
  add(msg(locale,'reviewBlocker'),draft.blocker);
  add(msg(locale,'reviewAdjustment'),draft.nextAdjustment);

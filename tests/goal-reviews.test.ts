@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { HomeDataService } from '../src/data-service';
+import { taskCapture } from '../src/related-records';
+import { goalActivity, progressKind } from '../src/workbench/goal-checkins';
+import { walk } from '../src/workbench/tree';
 import { scanRecords } from '../src/record-service';
 import { defaultSettings } from '../src/settings';
 import type { SafeStore } from '../src/source';
@@ -158,7 +161,7 @@ describe('复盘快照',()=>{
   expect(md).toContain('本周打卡 1/4 天（25%）');
   expect(md).toContain('60 分钟');
   expect(md).toContain('计划：每周 4 天。');
-  expect(md).toContain('- 证据：'+selected.links[0]+'\n- 完成任务：连读\n- 哪里卡住：卡住\n- 下次怎么改：调整 ## 不另开节');
+  expect(md).toContain('- 关键证据：\n  - '+selected.links[0]+'\n  - 连读\n- 问题与卡点：卡住\n- 下次怎么改：\n  - 调整\n  - ## 不另开节');
   expect(md).not.toMatch(/undefined|什么有用/);
   expect(renderGoalReviewMarkdown(e,selected,'en')).toContain('- Next adjustment:');
   const monthly={...plan,cadence:'monthly' as const,since:'2026-12-01'};
@@ -169,14 +172,89 @@ describe('复盘快照',()=>{
   }});
   expect(ambiguous.progress[0].link).toBe('[[Daily/'+from+'|09:00]]');
   const project=collectGoalReviewEvidence({...input,goal:{...goal,checkins:[]},records:[]});
-  expect(renderGoalReviewMarkdown(project,draft)).toContain('完成 1 项任务。');
+  expect(renderGoalReviewMarkdown(project,draft)).toContain('完成 1 项任务，总进度 3/4。');
   expect(renderGoalReviewMarkdown(project,draft)).not.toMatch(/计划|打卡|undefined/);
   const empty=collectGoalReviewEvidence({...input,goal:{...goal,checkins:[]},records:[],tasks:[]});
-  expect(renderGoalReviewMarkdown(empty,{...draft,useful:'经验'})).toBe('### '+from+' 至 '+to+'\n\n- 什么有用：经验');
+  expect(renderGoalReviewMarkdown(empty,{...draft,useful:'经验'})).toBe('### '+from+' 至 '+to+'\n\n- 有效做法：经验');
   expect(reviewSummary(collectGoalReviewEvidence({...input,goal}),'zh')).not.toContain('%');
   const partial=collectGoalReviewEvidence({...input,goal:{...goal,metric,plan:{...plan,kind:'metric'},checkins:[...goal.checkins,{...goal.checkins[0],metric:undefined}]}});
   expect(reviewSummary(partial,'zh')).toContain('数据不全');
   expect(reviewSummary(partial,'zh')).not.toContain('%');
   expect(()=>collectGoalReviewEvidence({...input,goal:{...goal,path:'.excluded'}})).toThrow();
+ });
+});
+
+describe('复盘证据与任务记一笔',()=>{
+ it('无打卡的项目按当前状态汇总，保留父任务备注和子任务，过期按今天判断',async()=>{
+  const f=fixture(header+[
+   '## 任务','- [/] 整理','  > 等待反馈','  - [x] 初稿 ✅ '+from,'- [ ] 延误 📅 '+from,
+   '- [ ] 今天 📅 '+to,'- [ ] 无日期','- [=] 等待','- [-] 作废','- [x] 历史 ✅ 2026-12-01'
+  ].join('\n'));
+  const goal=await f.goal();
+  const tasks=scanWorkbench(goal.version,path,GOAL_TASK_SECTION).items.flatMap(row=>[...walk(row)]);
+  const e=collectGoalReviewEvidence({goal,tasks,from,to:from,today:to,records:[],data:f.data});
+  expect(e).toMatchObject({shape:'project',doneTasks:2,totalTasks:7});
+  expect(e.blockerTasks.map(task=>task.state)).toEqual(['doing','pending','paused','abandoned']);
+  expect(e.blockerTasks[0]).toMatchObject({note:'等待反馈',children:[{title:'初稿',state:'done'}]});
+  expect(e.blockerTasks[1]).toMatchObject({title:'延误',due:from});
+  expect(e.completedTasks.map(task=>task.title)).toEqual(['初稿']);
+ });
+ it('习惯汇总当天重复打卡，短注和数值入选，忽略超出周期及未来打卡',async()=>{
+  const f=fixture(header+['## 打卡','- 2026-12-06 旧','- '+from+' 08:00 晨练','- '+from+' 18:00 [时长:: 10 分钟]',
+   '- 2026-12-09','- '+to+' 未来'].join('\n'));
+  const goal={...await f.goal(),checkinEnabled:true};
+  const input={goal,from,to,today:'2026-12-10',tasks:[],records:[],data:f.data};
+  const e=collectGoalReviewEvidence(input);
+  expect(e.shape).toBe('habit');
+  expect(e.stats).toMatchObject({count:3,days:2,sum:10});
+  expect(e.rhythm.map(day=>day.count)).toEqual([2,0,1,0,0,0,0]);
+  expect(e.checkinsWithNotes).toMatchObject([{metric:{value:10}},{note:'晨练'}]);
+  const tasks=scanWorkbench(header+body,path,GOAL_TASK_SECTION).items;
+  expect(collectGoalReviewEvidence({...input,tasks:tasks.slice(0,1)}).shape).toBe('habit');
+  expect(collectGoalReviewEvidence({...input,tasks}).shape).toBe('skill');
+  expect(collectGoalReviewEvidence({...input,tasks:tasks.slice(0,1),goal:{...goal,metric}}).shape).toBe('skill');
+ });
+ it('记一笔使用安全别名、日记自定义章节和可选参考，中文与英文都回流到对应目标',async()=>{
+  const f=fixture();
+  const diary='Daily/'+from+'.md';
+  f.files[diary]='';
+  f.files['Notes/材料.md']='';
+  await f.data.ensureLinkCandidates();
+  const target=await f.data.shortestLinkPath(path);
+  const file=await f.data.shortestLinkPath(diary);
+  const lesson=taskCapture('lesson','zh',target,'任务','[复述] | 自测');
+  const issue=taskCapture('issue','en',file,'工作台','卡点',target);
+  expect(lesson).toBe('经验：[[英语#任务|复述 自测]]\n');
+  expect(issue).toBe('Issue: [['+from+'#工作台|卡点]] · [[英语]]\n');
+  expect(taskCapture('progress','zh',file,'清单','整理')).toBe('进展：[['+from+'#清单|整理]]\n');
+  expect(taskCapture('progress','en',target,'任务','Read')).toBe('Progress: [[英语#任务|Read]]\n');
+  expect(taskCapture('lesson','en',file,'Work','Read',target)).toBe('Lesson: [['+from+'#Work|Read]] · [[英语]]\n');
+  expect(taskCapture('issue','zh',target,'任务','整理')).toBe('问题：[[英语#任务|整理]]\n');
+  expect(['Lesson: 内容','问题:内容','正文中的经验：说明','普通双链','原草稿\n经验：新记录'].map(progressKind)).toEqual(['lesson','issue','progress','progress','lesson']);
+  const records=scanRecords(['## 记录','### 12:00','[[英语]] 日常','### 11:00',lesson+'重复两遍 [[材料]]','### 10:00',issue+'节奏快','### 09:00','Progress: [[英语]]','<!-- wb:star -->'].join('\n'),diary,from);
+  const timeline=goalActivity(path,[],records,f.data);
+  expect(timeline.map(row=>row.kind==='progress'&&row.signal)).toEqual(['progress','lesson','issue','progress']);
+  const goal={...await f.goal(),checkinEnabled:true};
+  const e=collectGoalReviewEvidence({goal,from,to,today:to,records,tasks:[],data:f.data});
+  expect(e.shape).toBe('skill');
+  expect(e.progress.map(row=>row.kind)).toEqual(['progress','lesson','issue','progress']);
+  expect(e.progress[0].record.starred).toBe(true);
+  expect(e.progress[1].link).toContain('重复两遍');
+  expect(e.relatedNotes.map(note=>note.title)).toEqual(['材料']);
+ });
+ it('中英复盘状态、三段多行内容、完整正文和同期摘要逐项回读',async()=>{
+  const f=fixture();
+  const goal=await f.goal();
+  const e=collectGoalReviewEvidence({goal,from,to,today:to,tasks:[],records:[],data:f.data});
+  const fields={useful:'先复述\n再自测',blocker:'听力\n语速',nextAdjustment:'放慢\n拆分'};
+  for(const locale of ['zh','en'] as const){
+   const md=renderGoalReviewMarkdown(e,{...draft,...fields,status:'有卡点',blocker:'- 听力\r\n- 语速'},locale);
+   expect(md).toContain(locale==='zh'?'状态：有卡点｜':'Status: Blocked | ');
+   expect(md).toContain((locale==='zh'?'- 有效做法：':'- What worked:')+'\n  - 先复述\n  - 再自测');
+   expect(md).toContain((locale==='zh'?'- 问题与卡点：':'- Blockers & issues:')+'\n  - 听力\n  - 语速');
+   const saved=insertGoalReview(goal.version,path,md);
+   const [snapshot]=parseGoalReviews(saved.text+'\n## 不属于复盘\n尾部',path);
+   expect(snapshot).toMatchObject({...fields,status:locale==='zh'?'有卡点':'Blocked',summaryLine:reviewSummary(e,locale),body:md.split('\n').slice(1).join('\n').trim()});
+  }
  });
 });

@@ -30,7 +30,8 @@ import { GoalNameModal } from './modals/goal-name';
 import { GoalPanel, type GoalPanelHost } from './goal-panel';
 import { GoalFolderPickerModal } from './modals/pickers';
 import type { ViewSession } from './session';
-import { attachLinkTitlePaste, attachQuickTaskSuggest, attachTaskFormatKeys, canHostChildren, openSource, showMoveMenu, showTaskDueMenu, showTaskPriorityMenu, showTaskRecurrenceMenu, structureReason, type QuickTaskParentOption } from './task-parts';
+import type { ProgressKind } from '../workbench/goal-checkins';
+import { taskCaptureMenu, attachLinkTitlePaste, attachQuickTaskSuggest, attachTaskFormatKeys, canHostChildren, openSource, showMoveMenu, showTaskDueMenu, showTaskPriorityMenu, showTaskRecurrenceMenu, structureReason, type QuickTaskParentOption } from './task-parts';
 import { TaskHoverCard } from './task-hover-card';
 import { DeferredSave } from './deferred-save';
 import { FlashText } from './flash';
@@ -42,7 +43,7 @@ interface TasksShell extends GoalPanelHost {
  switchView(scope:TaskScope,focus:string):void;
  addTask(draft?:TaskDraft):void;
  openTagSearch(tag:string):void;
- logProgress(row:WorkbenchRecord):void;
+ logProgress(row:WorkbenchRecord,kind:ProgressKind):void;
  renderRelatedRecords(host:HTMLElement,row:WorkbenchRecord,open:(record:RecordEntry)=>void):void;
  getBoardGroup():BoardGroup;
  setBoardGroup(group:BoardGroup):void;
@@ -1983,7 +1984,7 @@ export class TasksPane {
    },
    openChild:child=>this.details(child),
    source:this.sourceFor(row),readonly:this.goalReadOnly,
-   logProgress:this.goalsOpen?undefined:task=>this.shell.logProgress(task),
+   logProgress:this.goalReadOnly?undefined:(task,kind)=>this.shell.logProgress(task,kind),
    renderRelatedRecords:this.goalsOpen?undefined:(host,task,open)=>this.shell.renderRelatedRecords(host,task,open),
    revealRecord:record=>this.shell.revealRecord(record),
    undo:()=>void this.runUndo()
@@ -2024,8 +2025,14 @@ export class TasksPane {
    showMenuAt(anchor,menu,options.event);return;
   }
   menu.addItem(item=>item.setTitle('编辑详情').setIcon('pencil').onClick(()=>this.details(row)));
+  menu.addItem(item=>{
+   item.setTitle(this.plugin.t('taskCapture')).setIcon('notebook-pen').setDisabled(locked);
+   const select=(kind:ProgressKind)=>this.shell.logProgress(row,kind);
+   const submenu=(item as typeof item&{setSubmenu?:()=>Menu}).setSubmenu?.();
+   if(submenu)taskCaptureMenu(this.plugin,select,submenu);
+   else item.onClick(()=>showMenuAt(anchor,taskCaptureMenu(this.plugin,select)));
+  });
   if(row.state==='pending'||row.state==='doing'){
-   if(!this.goalsOpen)menu.addItem(item=>item.setTitle('记一条进展').setIcon('notebook-pen').setDisabled(locked).onClick(()=>this.shell.logProgress(row)));
    menu.addItem(item=>item.setTitle(row.state==='doing'?'退出进行中':'标记为进行中').setIcon(row.state==='doing'?'pause':'play').setDisabled(locked).onClick(()=>void this.mutateStage(row,row.state==='doing'?'pending':'doing')));
   }
   menu.addItem(item=>item.setTitle(row.focused?'取消关注':this.focusAction).setIcon('star').setDisabled(locked).onClick(()=>this.toggleFocused(row)));
@@ -2529,10 +2536,9 @@ export class TasksPane {
   const acts=node('div',bar,'wb-now-actions');
   const doneBtn=button(acts,'完成',()=>{this.session.nowTask=undefined;void this.toggleCheckbox(row,true);},'wb-review-pill is-accent');
   doneBtn.dataset.wbFocus='now-done';
-  if(!this.goalsOpen){
-   const progBtn=button(acts,'记进展',()=>this.shell.logProgress(row),'wb-review-pill');
-   progBtn.dataset.wbFocus='now-progress';
-  }
+  const progBtn=button(acts,this.plugin.t('taskCapture')+' ▾',()=>showMenuAt(progBtn,taskCaptureMenu(this.plugin,kind=>this.shell.logProgress(row,kind))),'wb-review-pill');
+  progBtn.dataset.wbFocus='now-progress';
+  progBtn.setAttribute('aria-haspopup','menu');
   const stopBtn=button(acts,'结束',()=>{this.session.nowTask=undefined;if(row.state==='doing')void this.mutateStage(row,'pending');else void this.shell.render();},'wb-text-button');
   stopBtn.dataset.wbFocus='now-stop';
  }

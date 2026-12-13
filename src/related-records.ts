@@ -1,4 +1,6 @@
 import type { HomeDataService } from './data-service';
+import { msg, type ResolvedLocale } from './i18n';
+import type { ProgressKind } from './workbench/goal-checkins';
 import { wikiLinks } from './markdown-tokens';
 import { parseRecordHeading, type RecordEntry } from './record-service';
 import type { WorkbenchRecord } from './workbench/parse';
@@ -12,6 +14,11 @@ export interface RelatedRecords {
 
 export function progressAlias(title:string):string {
  return title.replace(/[|[\]\r\n]/g,' ').replace(/\s+/g,' ').trim()||'未命名任务';
+}
+
+export function taskCapture(kind:ProgressKind,locale:ResolvedLocale,file:string,section:string,title:string,linked?:string){
+ const prefix=msg(locale,kind==='issue'?'goalIssue':kind==='lesson'?'goalLesson':'goalProgress');
+ return prefix+(locale==='zh'?'：':': ')+'[['+file+'#'+section+'|'+progressAlias(title)+']]'+(linked?' · [['+linked+']]':'')+'\n';
 }
 
 export class RelatedRecordIndex {

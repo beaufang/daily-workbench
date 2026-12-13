@@ -98,7 +98,7 @@
   assert((await read(goal)).split('\n').some(line=>line.includes('今天核对样例')&&line.includes('📅 '+today)&&line.includes('wb:focus')),'关注和今日到期写入目标文件');
   await click(()=>row('今天核对样例')?.querySelector('[aria-label="标记为进行中"]'),'开始处理目标任务');
   await wait(()=>control('now-title')?.textContent.includes('今天核对样例'),'目标内使用专注条');
-  assert(!control('now-progress'),'目标专注条也省去进展操作');
+  assert(control('now-progress')?.textContent.includes('记一笔'),'目标专注条可记一笔');
   await act('now-stop');
   await wait(()=>!control('now-title'),'结束专注并保留任务');
   await click(()=>row('验证副业需求')?.querySelector('[aria-label="置顶任务"]'),'置顶目标任务');

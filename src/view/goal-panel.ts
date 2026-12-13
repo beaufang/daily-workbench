@@ -533,7 +533,9 @@ export class GoalPanel {
    const row=node('li',list,'wb-goal-event');
    const stamp=item.entry.date+(item.entry.time?' '+item.entry.time:'');
    node('time',row,'wb-goal-stamp',stamp);
-   node('span',row,'wb-goal-kind',this.t(item.kind==='checkin'?'goalSection':'goalProgress'));
+   const signal=item.kind==='checkin'?'checkin':item.signal;
+   const labelKey={checkin:'goalSection',issue:'goalIssue',lesson:'goalLesson',progress:'goalProgress'} as const;
+   node('span',row,'wb-goal-kind',this.t(labelKey[signal])).dataset.signal=signal;
    if(item.kind==='progress'){
     const record=item.entry;
     const text=this.plugin.data.sanitize(record.text,record.path).text;

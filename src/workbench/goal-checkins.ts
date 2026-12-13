@@ -20,8 +20,14 @@ export interface GoalCheckinEntry extends GoalCheckinInput {
  metricRaw?:string;
  metricInvalid?:true;
 }
+export type ProgressKind='progress'|'issue'|'lesson';
+export function progressKind(text:string):ProgressKind{
+ const prefix=text.match(/^[ \t]*(进展|问题|经验|Progress|Issue|Lesson)[ \t]*[:：]/im)?.[1].toLowerCase();
+ return prefix==='问题'||prefix==='issue'?'issue':prefix==='经验'||prefix==='lesson'?'lesson':'progress';
+}
+
 export type GoalActivityFilter='all'|'checkin'|'progress';
-export type GoalActivity={kind:'checkin';entry:GoalCheckinEntry}|{kind:'progress';entry:RecordEntry};
+export type GoalActivity={kind:'checkin';entry:GoalCheckinEntry}|{kind:'progress';entry:RecordEntry;signal:ProgressKind};
 
 const clock=/^(?:[01]\d|2[0-3]):[0-5]\d$/;
 const dayMs=86400000;
@@ -169,7 +175,7 @@ export function goalActivity(path:string,checkins:readonly GoalCheckinEntry[],re
    const id=entry.path+'#'+entry.line;
    if(seen.has(id)||!wikiLinks(entry.text).some(link=>data.resolveLink(link.target,entry.path)?.path===path))continue;
    seen.add(id);
-   rows.push({kind:'progress',entry});
+   rows.push({kind:'progress',entry,signal:progressKind(entry.text)});
   }
  }
  return rows.sort((a,b)=>b.entry.date.localeCompare(a.entry.date)||(b.entry.time??'').localeCompare(a.entry.time??''));

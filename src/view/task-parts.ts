@@ -5,6 +5,7 @@ import { dueDisplay, priorities, shortDate, type TaskDetails } from '../workbenc
 import { formatRecurrenceLabel, parseRecurrenceRule, RECURRENCE_PRESETS } from '../workbench/recurrence';
 import { quickAtOptions, quickTaskCompletion, type QuickTaskCompletion } from '../workbench/scheduling';
 import type { Priority } from '../task-view-settings';
+import type { ProgressKind } from '../workbench/goal-checkins';
 import type { WorkbenchRecord } from '../workbench/parse';
 import { recordCompletion, type RecordCompletion } from '../record-completion';
 import { linkCandidates, type LinkCandidateHost, type LinkSuggestion } from '../link-candidates';
@@ -16,6 +17,12 @@ import { fetchLinkTitle } from '../page-title';
 import { markdownLink, plainUrlText } from '../link-title';
 import { EDITOR_FORMATS, effectiveFormatKeys, matchesHotkey } from '../format-keys';
 import { formatText } from '../format-text';
+export function taskCaptureMenu(plugin:HomePlugin,select:(kind:ProgressKind)=>void,menu=new Menu()){
+ for(const [kind,label,symbol] of [['progress','nowProgress','notebook-pen'],['issue','captureIssue','circle-alert'],['lesson','captureLesson','lightbulb']] as const){
+  menu.addItem(item=>item.setTitle(plugin.t(label)).setIcon(symbol).onClick(()=>select(kind)));
+ }
+ return menu;
+}
 export async function openSource(plugin:HomePlugin,row:{path:string;line:number}){
  const source=plugin.goals.owns(row.path)?plugin.goalTasks(row.path):plugin.workbench;
  const target='id' in row?await source.source(row as WorkbenchRecord):{kind:'note' as const,path:row.path,line:row.line};

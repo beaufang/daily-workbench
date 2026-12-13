@@ -6,7 +6,8 @@ import type { WorkbenchRecord, WorkbenchSnapshot } from './workbench/parse';
 import { dailyTaskSummary, type TaskScope } from './workbench/query';
 import { calendarDate, localCalendar } from './capture-service';
 import type { RecordEntry, RecordSnapshot } from './record-service';
-import { progressAlias, RelatedRecordIndex } from './related-records';
+import type { ProgressKind } from './workbench/goal-checkins';
+import { taskCapture, RelatedRecordIndex } from './related-records';
 import { button, errorText, icon, modKey, node } from './view/dom';
 import { syncPrivacyButton } from './view/record-compose-parts';
 import { AddModal, type TaskDraft } from './view/modals/task-add';
@@ -71,7 +72,7 @@ export class HomeView extends ItemView {
    render:()=>this.render(['top','tasks']),scheduleSearchRender:()=>this.scheduleSearchRender('tasks'),
    switchView:(scope,focus)=>this.switchView(scope,focus),addTask:draft=>this.addTask(draft),
    openTagSearch:tag=>this.openTagSearch(tag),
-   logProgress:row=>{void this.logProgress(row);},
+   logProgress:(row,kind)=>{void this.logProgress(row,kind);},
    goalRecords:()=>this.records.recordError?undefined:this.records.recordCache,
    focusAfterRender:key=>{this.session.pendingFocus=key;},
    previewProgress:(el,row,text)=>this.records.previewProgress(el,row,text),
@@ -329,22 +330,22 @@ export class HomeView extends ItemView {
   try{await this.records.revealRecord(row);}
   catch(error){this.notify(errorText(error),'error');}
  }
- private async logProgress(row:WorkbenchRecord){
+ private async logProgress(row:WorkbenchRecord,kind:ProgressKind){
   try{
-   const current=await this.plugin.workbench.reload(row);
-   if(current.state!=='pending'&&current.state!=='doing')throw Error('请在未完成任务上记录进展。');
-   const file=await this.plugin.data.shortestLinkPath(current.path);
-   const title=progressAlias(this.plugin.workbench.display(current));
-   let lead='进展：[['+file+'#'+this.plugin.workbench.sectionHeading()+'|'+title+']]';
-   const reference=await this.plugin.workbench.referenceTarget(current);
-   if(reference&&(reference.kind==='note'||reference.kind==='heading')&&this.plugin.data.allowed(reference.path)){
-    const linked=await this.plugin.data.shortestLinkPath(reference.path);
-    lead+=' · [['+linked+(reference.heading?'#'+reference.heading:'')+']]';
-   }
+   const {plugin}=this;
+   const goal=plugin.goals.owns(row.path);
+   const source=goal?plugin.goalTasks(row.path):plugin.workbench;
+   const current=await source.reload(row);
+   if(goal&&plugin.goals.taskFile(row.path).status(await plugin.data.read(row.path))!=='active')return;
+   const file=await plugin.data.shortestLinkPath(current.path);
+   const reference=goal?null:await source.referenceTarget(current);
+   const linked=reference&&(reference.kind==='note'||reference.kind==='heading')&&plugin.data.allowed(reference.path)
+    ?await plugin.data.shortestLinkPath(reference.path):undefined;
+   const lead=taskCapture(kind,plugin.resolvedLocale(),file,source.sectionHeading(),source.display(current),linked);
    const hadDraft=!!this.records.captureText.trim();
    this.ensureRecordsVisible();
-   await this.records.appendCapture(lead+'\n');
-   if(hadDraft)this.notify('已将进展链接追加到现有记录草稿');
+   await this.records.appendCapture(lead);
+   if(hadDraft)this.notify(plugin.t('captureAppended'));
   }catch(error){this.notify(errorText(error),'error');}
  }
  private togglePulse(kind:'records'|'doing'|'completed'){

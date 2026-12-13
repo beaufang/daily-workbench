@@ -17,6 +17,8 @@
     "wb-goal-evidence",
     "wb-goal-facts",
     "wb-goal-preview",
+    "wb-goal-review-expand",
+    "wb-goal-review-detail",
     "wb-goal-decision",
     "wb-goal-history",
     "wb-goal-amount",

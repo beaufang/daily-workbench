@@ -10,7 +10,8 @@ import { formatRecurrenceLabel } from '../../workbench/recurrence';
 import { parseQuickTask } from '../../workbench/scheduling';
 import { descendants, sortSubtasks } from '../../workbench/tree';
 import { button, errorText, icon, node, showMenuAt } from '../dom';
-import { attachLinkSuggest, attachLinkTitlePaste, attachQuickTaskSuggest, attachTaskFormatKeys, canHostChildren, openSource, showMoveMenu, showTaskDueMenu, showTaskPriorityMenu, showTaskRecurrenceMenu, structureReason } from '../task-parts';
+import type { ProgressKind } from '../../workbench/goal-checkins';
+import { taskCaptureMenu, attachLinkSuggest, attachLinkTitlePaste, attachQuickTaskSuggest, attachTaskFormatKeys, canHostChildren, openSource, showMoveMenu, showTaskDueMenu, showTaskPriorityMenu, showTaskRecurrenceMenu, structureReason } from '../task-parts';
 import type { UndoDeletion } from '../session';
 import { DeleteModal, ProposalModal } from './confirm';
 import { NotePickerModal } from './pickers';
@@ -21,7 +22,7 @@ interface DetailHost {
  closed?:()=>void;
  mutated?:(message:string,undo?:UndoDeletion)=>void;
  openChild?:(row:WorkbenchRecord)=>void;
- logProgress?:(row:WorkbenchRecord)=>void;
+ logProgress?:(row:WorkbenchRecord,kind:ProgressKind)=>void;
  renderRelatedRecords?:(host:HTMLElement,row:WorkbenchRecord,open:(record:RecordEntry)=>void)=>void;
  revealRecord?:(row:RecordEntry)=>void;
  undo?:()=>void;
@@ -246,9 +247,10 @@ export class DetailModal extends Modal {
   name.addEventListener('blur',()=>{void this.flushText();});
   grow();
 
-  if(this.options.logProgress&&(this.row.state==='pending'||this.row.state==='doing')){
-   const progress=button(body,'',()=>this.runAfterFlush(()=>this.options.logProgress?.(this.row)),'wb-insp-chip wb-log-progress');
-   icon(progress,'notebook-pen');node('span',progress,'','记一条进展');
+  if(this.options.logProgress&&!this.options.readonly){
+   const progress=button(body,'',()=>showMenuAt(progress,taskCaptureMenu(this.plugin,kind=>this.runAfterFlush(()=>this.options.logProgress?.(this.row,kind)))),'wb-insp-chip wb-log-progress');
+   icon(progress,'notebook-pen');node('span',progress,'',this.plugin.t('taskCapture'));icon(progress,'chevron-down');
+   progress.setAttribute('aria-haspopup','menu');
    progress.dataset.wbFocus='detail-progress';progress.disabled=this.locked;
   }
 
