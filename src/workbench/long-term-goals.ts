@@ -3,11 +3,11 @@ import { calendarDay } from '../calendar';
 import type { HomeDataService } from '../data-service';
 import { hasControlChars, normalizePath, SourceError } from '../source';
 import { GOAL_TASK_SECTION, scanWorkbench } from './parse';
-import type { GoalTaskFile } from './service';
+import type { GoalTaskFile, WorkbenchService } from './service';
 import { weekStartOf } from './query';
 import { walk } from './tree';
 import { changeCheckin, insertCheckin, parseGoalCheckins, goalMetricStats, validMetric, type GoalMetric, type GoalCheckinPatch, type GoalCheckinEntry, type GoalCheckinInput } from './goal-checkins';
-import { insertGoalReview, parseGoalReviews, readGoalPlan, type GoalPlan, type GoalReviewSnapshot } from './goal-reviews';
+import { goalReviewIndex, insertGoalReview, parseGoalReviews, parseSeparateReview, readGoalPlan, type GoalPlan, type GoalReviewSnapshot } from './goal-reviews';
 
 export class ReviewNoteExists extends Error {}
 
@@ -32,6 +32,7 @@ export interface LongTermGoal {
  reviews:GoalReviewSnapshot[];
  completedDates:string[];
  taskDates:string[];
+ focusedTasks?:{id:string;title:string}[];
  checkinEnabled:boolean;
  checkins:GoalCheckinEntry[];
 }
@@ -60,6 +61,7 @@ export function weeklyGoals(goals:readonly LongTermGoal[],today:string){
 
 export class LongTermGoals {
  private pinQueue=Promise.resolve();
+ private converting=new Set<string>();
  constructor(private readonly data:HomeDataService,private readonly yaml:YamlCodec,private readonly isDaily:(path:string)=>boolean,private readonly checkinHeading=()=>'打卡'){}
  get folder(){return this.data.settings.longTermGoalsFolder||DEFAULT_GOAL_FOLDER;}
  owns(path:string){
@@ -119,6 +121,7 @@ export class LongTermGoals {
     status:goalStatus(header.properties.status),
     created:goalDate(header.properties.created),
     closedOn:goalDate(header.properties.closed_on),
+    focusedTasks:nodes.filter(row=>row.focused&&!row.problem&&(row.state==='pending'||row.state==='doing')).map(({id,title})=>({id,title})),
     pending,doing,done,total:pending+done,version:text,
     plan:readGoalPlan(header.properties),reviews:parseGoalReviews(text,file.path),
     checkinEnabled:header.properties.checkin===true,checkins:parseGoalCheckins(text,file.path)
@@ -220,6 +223,28 @@ export class LongTermGoals {
    return updated;
   });
  }
+ async afterReviewTaskChange(goal:LongTermGoal){
+  if(!this.owns(goal.path))throw new SourceError('forbidden');
+  const current=await this.data.read(goal.path);
+  const before=this.header(goal.version),after=this.header(current);
+  if(before&&after&&current.slice(0,after.end)===goal.version.slice(0,before.end))return current;
+  return goal.version;
+ }
+ async convertReviewTasks(source:WorkbenchService,titles:string[],focused=false){
+  const path=source.goal?.path;
+  if(!path||!this.owns(path))throw new SourceError('forbidden');
+  if(this.converting.has(path))throw new SourceError('conflict');
+  this.converting.add(path);
+  try{
+   const snapshot=await source.snapshot();
+   const existing=new Set([...snapshot.byId.values()].map(row=>source.display(row)));
+   const requests=[...new Set(titles)].filter(title=>!existing.has(this.data.sanitize(title,path).text))
+    .map(title=>({list:GOAL_TASK_SECTION.heading,input:{title,focused}}));
+   if(requests.length===1)await source.add(requests[0].list,requests[0].input);
+   else for(let start=0;start<requests.length;start+=30)await source.addMany(requests.slice(start,start+30));
+   return requests.length;
+  }finally{this.converting.delete(path);}
+ }
  async appendGoalReview(goal:LongTermGoal,markdownSection:string,heading='阶段复盘'){
   let line=0;
   await this.changeActive(goal,goal.version,text=>{
@@ -233,6 +258,23 @@ export class LongTermGoals {
   if(!calendarDay(from)||!calendarDay(to)||from>to)throw new SourceError('conflict');
   return goal.path.slice(0,-3)+' · '+from+' ~ '+to+'.md';
  }
+ reviewTarget(review:GoalReviewSnapshot){
+  if(!this.owns(review.path))throw new SourceError('forbidden');
+  if(review.noteLink){
+   const name=review.noteLink.replace(/\.md$/i,'')+'.md';
+   const path=name.includes('/')?name:review.path.slice(0,review.path.lastIndexOf('/')+1)+name;
+   if(!this.owns(path))throw new SourceError('forbidden');
+   return {kind:'note' as const,path,line:0};
+  }
+  return {kind:'note' as const,path:review.path,line:review.line};
+ }
+ async fullReview(review:GoalReviewSnapshot){
+  if(!review.noteLink)return review;
+  const {path}=this.reviewTarget(review);
+  const full=parseSeparateReview(await this.data.read(path),path);
+  if(full.from!==review.from||full.to!==review.to||!this.owns(path))throw new SourceError('conflict');
+  return full;
+ }
  async createGoalReview(goal:LongTermGoal,from:string,to:string,markdown:string){
   const path=this.reviewPath(goal,from,to);
   if(!this.owns(goal.path)||!this.owns(path))throw new SourceError('forbidden');
@@ -240,7 +282,20 @@ export class LongTermGoals {
   this.data.invalidate(goal.path);
   if(goal.status!=='active'||await this.data.read(goal.path)!==goal.version)throw new SourceError('conflict');
   if(!this.owns(goal.path)||!this.owns(path))throw new SourceError('forbidden');
-  await this.data.create(path,'[['+goal.title+']]\n\n'+markdown.trim()+'\n');
+  const index=goalReviewIndex(markdown,path);
+  const entry=insertGoalReview(goal.version,goal.path,index);
+  const review=parseGoalReviews(entry.text,goal.path).at(-1)!;
+  if(review.from!==from||review.to!==to||!review.noteLink)throw new SourceError('conflict');
+  const content='[['+await this.data.shortestLinkPath(goal.path)+']]\n\n'+markdown.trim()+'\n';
+  if(!this.owns(goal.path)||!this.owns(path))throw new SourceError('forbidden');
+  await this.data.create(path,content);
+  try{
+   await this.changeActive(goal,goal.version,()=>entry.text);
+  }catch(error){
+   this.data.invalidate(path);
+   if(this.owns(path)&&await this.data.read(path)===content)await this.data.trash(path);
+   throw error;
+  }
   return path;
  }
  async setMetric(goal:LongTermGoal,metric:GoalMetric|null){

@@ -987,23 +987,64 @@ body .wb-goal-switch-popup button.wb-tfp-act .wb-icon svg {
 .wb-goal-history summary:hover,.wb-goal-wizard summary:hover {
  color:var(--wb-ink);
 }
-.home-workbench .wb-goal-history button {
+.wb-goal-commitment,.wb-goal-decision-head,.wb-goal-task-row,.wb-goal-task-actions,.wb-goal-focus {
  display:flex;
- width:100%;
- gap:10px;
- height:auto;
- padding:8px 0;
+ align-items:center;
  flex-wrap:wrap;
- justify-content:start;
- text-align:start;
- white-space:normal;
+ gap:6px 10px;
+ min-width:0;
 }
-.wb-goal-history button span {
- color:var(--wb-muted);
- overflow:hidden;
+.wb-goal-commitment {
+ margin:6px 0 10px;
+ padding:6px 10px;
+ background:var(--wb-wash);
+ color:var(--wb-accent);
+ border-radius:var(--wb-radius);
+ font-size:12px;
+}
+.home-workbench .wb-goal-commitment button { min-width:0;max-width:100%;color:inherit; }
+.home-workbench .wb-goal-commitment .wb-goal-commitment-toggle { display:flex;align-items:center;gap:4px; }
+.wb-goal-commitment-toggle svg { width:14px;height:14px; }
+.home-workbench .wb-goal-commitment button.wb-goal-commitment-text,.home-workbench .wb-goal-focus button {
+ display:block;
+ flex:1 1 120px;
+ text-align:start;
+ color:var(--wb-ink);
  white-space:nowrap;
  text-overflow:ellipsis;
+ overflow:hidden;
 }
+.home-workbench .wb-goal-commitment button.wb-goal-commitment-text[aria-expanded=true] {
+ height:auto;
+ white-space:pre-wrap;
+ overflow-wrap:anywhere;
+}
+.wb-goal-focus { margin:4px 0 10px; }
+.wb-goal-pending { color:var(--wb-faint);font-size:11px;font-weight:400; }
+.wb-goal-review-card {
+ margin-top:8px;
+ padding:10px 12px;
+ border-radius:var(--wb-r-card);
+ background:var(--wb-card);
+ border:1px solid var(--wb-line);
+ overflow-wrap:anywhere;
+}
+.wb-goal-decision-head { justify-content:space-between; }
+.wb-goal-review-card .wb-goal-decision-head > button { margin-inline-start:auto; }
+.wb-goal-review-badge,.wb-modal button.wb-goal-weekly-reviewed {
+ border-radius:var(--wb-r-pill);
+ background:var(--wb-wash);
+ color:var(--wb-accent);
+ padding:2px 8px;
+ font-size:12px;
+}
+.wb-goal-weekly-reviewed { margin-inline-start:auto; }
+.wb-goal-review-badge:empty,.wb-goal-review-abstract:empty { display:none; }
+.wb-goal-review-abstract { overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--wb-muted);font-size:12px; }
+.wb-goal-review-next { margin:5px 0;color:var(--wb-accent);white-space:pre-wrap;font-weight:500; }
+.wb-goal-review-card details { font-size:12px;margin-top:5px; }
+.wb-goal-review-card details:not([open]) { display:inline-block;margin-inline-end:14px; }
+.wb-goal-review-card .wb-goal-review-convert { font-size:12px; }
 .wb-goal-wizard,.wb-goal-plan {
  font-size:13px;
  line-height:1.55;
@@ -1178,7 +1219,7 @@ body .wb-goal-switch-popup button.wb-tfp-act .wb-icon svg {
 }
 .wb-goal-decision strong { font-size:12px;color:var(--wb-ink); }
 .wb-goal-decision p { white-space:pre-wrap;margin:5px 0 8px; }
-.wb-goal-decision details { font-size:12px;margin-bottom:5px; }
+.wb-goal-decision details { font-size:12px;margin-top:6px; }
 .wb-goal-decision details:not([open]) { display:inline-block;margin-inline-end:12px; }
 .wb-goal-review-left .wb-goal-facts {
  display:flex;
@@ -1247,8 +1288,10 @@ body .wb-goal-switch-popup button.wb-tfp-act .wb-icon svg {
 .wb-goal-wizard .wb-goal-review-extra button { display:block;text-align:start;white-space:normal;margin-top:6px; }
 .wb-goal-wizard .wb-goal-preview { margin:0;background:var(--wb-paper);font-family:inherit; }
 .wb-goal-review-status > span { margin-inline-end:4px; }
-.wb-goal-review-field { display:block;margin-top:16px;color:var(--wb-ink);font-weight:600; }
+.wb-goal-review-field { display:flex;flex-direction:column;gap:6px;margin-top:16px;color:var(--wb-ink);font-weight:600; }
 .wb-goal-wizard .wb-goal-review-field textarea {
+ width:100%;
+ box-sizing:border-box;
  field-sizing:content;
  min-height:92px;
  min-width:0;
@@ -1276,6 +1319,38 @@ body .wb-goal-switch-popup button.wb-tfp-act .wb-icon svg {
 .wb-goal-review-path { margin:4px 0 0 4px;font-size:11px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden; }
 .wb-goal-review-actions { margin-inline-start:auto;gap:6px; }
 .wb-goal-review-actions .wb-primary { min-width:76px; }
+.wb-goal-wizard button.wb-goal-review-toggle {
+ display:inline-flex;
+ align-items:center;
+ gap:5px;
+ border:1px solid var(--wb-line);
+ background:var(--wb-card);
+ color:var(--wb-muted);
+ box-shadow:none;
+}
+.wb-goal-wizard button.wb-goal-review-toggle:is(:hover,[aria-pressed=true]) { background:var(--wb-wash);color:var(--wb-accent); }
+.wb-goal-review-toggle svg,.wb-goal-receipt svg { width:15px;height:15px; }
+.modal.wb-goal-review-host.is-saved { width:min(600px,92vw); }
+.wb-goal-followup { display:grid;grid-template-columns:minmax(0,1fr);gap:16px;max-width:540px;margin:auto; }
+.wb-goal-receipt { padding:14px;background:var(--wb-wash);border-radius:var(--wb-r-card);text-align:center; }
+.wb-goal-receipt strong,.wb-goal-receipt .wb-goal-task-actions {
+ display:flex;
+ align-items:center;
+ justify-content:center;
+ gap:8px;
+ color:var(--wb-accent);
+}
+.wb-goal-receipt .wb-hint { display:block;margin:5px 0;overflow-wrap:anywhere; }
+.wb-goal-followup h4 { margin:0 0 8px;font-size:14px; }
+.wb-goal-task-row { flex-wrap:nowrap;margin:6px 0; }
+.wb-goal-task-row input[type=text] { min-width:0;flex:1; }
+.wb-goal-task-actions { margin-top:8px; }
+.wb-goal-task-actions label { display:flex;align-items:center;gap:5px;color:var(--wb-muted); }
+.wb-goal-task-actions > span { flex:1 1 150px; }
+.wb-goal-task-actions .wb-primary { margin-inline-start:auto; }
+.wb-goal-converted { color:var(--wb-accent); }
+.wb-goal-adjust,.wb-goal-followup footer { padding-top:12px;border-top:1px solid var(--wb-line); }
+.wb-goal-followup footer { justify-content:flex-end; }
 @media (max-width:720px) {
  .wb-goal-review-host .modal-header { padding:12px 42px 0 14px; }
  .wb-goal-review-period,.wb-goal-review-footer { padding:9px 12px; }

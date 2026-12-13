@@ -713,6 +713,7 @@ export class HomeView extends ItemView {
  openDailyReview(mode:'daily'|'weekly'='daily'){
   if(this.dailyReview)return;
   this.dailyReview=new DailyReviewModal(this.plugin,{
+   returnWeekly:()=>this.openDailyReview('weekly'),
    openGoal:goal=>{
     this.ensureTasksVisible();
     this.tasks.selectGoal(goal.path,goal.status!=='active','goal-switch');

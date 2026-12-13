@@ -4,16 +4,17 @@ import { calendarDate, calendarShiftParts, localCalendar } from '../../capture-s
 import type { MessageKey } from '../../i18n';
 import type HomePlugin from '../../main';
 import { SourceError } from '../../source';
-import { collectGoalReviewEvidence, goalReviewHeading, insertGoalReview, planPeriodBounds, planProgress, renderGoalReviewMarkdown, reviewContext, reviewStatuses, type GoalEvidence, type ReviewDraft } from '../../workbench/goal-reviews';
+import { collectGoalReviewEvidence, goalReviewHeading, goalReviewIndex, insertGoalReview, parseGoalReviews, planPeriodBounds, planProgress, renderGoalReviewMarkdown, reviewChecks, reviewContext, reviewStatuses, type GoalEvidence, type ReviewDraft } from '../../workbench/goal-reviews';
 import { ReviewNoteExists, type LongTermGoal } from '../../workbench/long-term-goals';
 import { GOAL_TASK_SECTION, scanWorkbench } from '../../workbench/parse';
 import { walk } from '../../workbench/tree';
 import { button, errorText, icon, modKey, node } from '../dom';
 import { checkinCount, metricSummary } from '../goal-summary';
+import { reviewBody, reviewTaskEditor, stalledTasks } from '../goal-review-actions';
 import { planEditor } from './goal-plan';
 
 type Field='useful'|'blocker'|'nextAdjustment';
-type Draft=Pick<ReviewDraft,Field>&{status?:typeof reviewStatuses[number];selected:Set<string>;separate:boolean};
+type Draft=Pick<ReviewDraft,Field|'previousCheck'|'previousAdjustment'>&{status?:typeof reviewStatuses[number];selected:Set<string>;separate:boolean};
 const sessions=new WeakMap<HomePlugin,Map<string,Draft>>();
 const prompts={
  habit:['reviewHabitUseful','reviewHabitBlocker','reviewHabitNext'],
@@ -83,7 +84,7 @@ function segments<T extends string>(host:HTMLElement,items:readonly (readonly [T
 }
 
 export class GoalReviewModal extends Modal {
- constructor(private readonly plugin:HomePlugin,private readonly goal:LongTermGoal){super(plugin.app);}
+ constructor(private readonly plugin:HomePlugin,private readonly goal:LongTermGoal,private readonly options:{initialRange?:'week'|'last';onReturn?:()=>void}={}){super(plugin.app);}
  onOpen(){
   this.modalEl.classList.add('wb-modal-host','wb-goal-review-host');
   this.contentEl.classList.add('wb-modal','wb-goal-wizard');
@@ -96,6 +97,10 @@ export class GoalReviewModal extends Modal {
    event.preventDefault();event.stopPropagation();save.click();
   };
   void this.load().catch(error=>{this.contentEl.textContent=errorText(error);});
+ }
+ private returnButton(parent:HTMLElement){
+  const back=this.options.onReturn;
+  if(back)button(parent,this.plugin.t('reviewReturn'),()=>{this.close();back();},'wb-text-button wb-goal-review-return');
  }
  private async load(){
   const {plugin,goal,contentEl:host}=this;
@@ -110,6 +115,7 @@ export class GoalReviewModal extends Modal {
   switches.setAttribute('aria-label',t('reviewRange'));
   const dates=node('div',bar,'wb-goal-review-dates');
   const stamp=node('span',bar,'wb-goal-review-stamp');
+  this.returnButton(bar);
   const date=(label:string)=>{
    const input=node('input',dates);
    input.type='date';input.setAttribute('aria-label',label);
@@ -129,7 +135,7 @@ export class GoalReviewModal extends Modal {
    if(existing){
     const card=node('div',body,'wb-goal-duplicate');
     node('strong',card,'',t('reviewExists'));
-    button(card,t('reviewOpenExisting'),()=>this.openAndClose(goal.path,existing.line),'wb-primary');
+    button(card,t('reviewOpenExisting'),()=>{const target=plugin.goals.reviewTarget(existing);return this.openLine(target.path,target.line);},'wb-primary');
     button(card,t('reviewAnother'),()=>{card.remove();compose();},'wb-text-button');
    }else compose();
   };
@@ -145,7 +151,7 @@ export class GoalReviewModal extends Modal {
   };
   const highlight=segments(switches,ranges,choose);
   dates.addEventListener('change',update);
-  choose('week');
+  choose(this.options.initialRange??'week');
  }
  private async openLine(path:string,line:number){
   if(!this.plugin.data.allowed(path))throw new SourceError('forbidden');
@@ -176,13 +182,18 @@ export class GoalReviewModal extends Modal {
    stat('reviewHeld',e.blockerTasks.length);
    return;
   }
-  stat('reviewCheckins',stats.days+' '+t('planDays')+' · '+checkinCount(plugin,stats.count));
-  const amount=metricSummary(plugin,stats);
-  if(amount)node('strong',card,'',amount);
+  if(shape==='habit'||stats.count){
+   stat('reviewCheckins',stats.days+' '+t('planDays')+' · '+checkinCount(plugin,stats.count));
+   const amount=metricSummary(plugin,stats);
+   if(amount)node('strong',card,'',amount);
+  }
   if(shape==='skill'){
-   for(const [kind,label] of [['lesson','goalLesson'],['issue','goalIssue'],['progress','goalProgress']] as const)
-    stat(label,e.progress.filter(item=>item.kind===kind).length);
+   for(const [kind,label] of [['lesson','goalLesson'],['issue','goalIssue'],['progress','goalProgress']] as const){
+    const count=e.progress.filter(item=>item.kind===kind).length;
+    if(count)stat(label,count);
+   }
    if(e.relatedNotes.length)stat('goalRelated',e.relatedNotes.length);
+   if(!card.childElementCount)card.remove();
   }else{
    const progress=planProgress(e.evaluation,plugin.resolvedLocale());
    if(progress)node('strong',card,'',progress);
@@ -199,14 +210,26 @@ export class GoalReviewModal extends Modal {
   const {plugin,goal}=this;
   const t=plugin.t.bind(plugin);
   const {previous}=reviewContext(goal.reviews,e.from,e.to);
-  if(previous?.nextAdjustment){
+  const adjustment=previous?.nextAdjustment&&plugin.data.sanitize(previous.nextAdjustment,goal.path).text;
+  if(draft.previousAdjustment!==adjustment)draft.previousCheck=undefined;
+  draft.previousAdjustment=adjustment;
+  if(previous&&adjustment){
    const card=node('div',host,'wb-goal-decision');
-   node('strong',card,'',t('reviewPrevious')+' · '+previous.heading);
-   node('p',card,'',plugin.data.sanitize(previous.nextAdjustment,goal.path).text);
-   const full=node('details',card);
-   node('summary',full,'',t('reviewFull'));
-   node('div',full,'wb-goal-review-detail',plugin.data.sanitize(previous.body,goal.path).text);
-   button(card,t('reviewOpenPrevious'),()=>this.openLine(goal.path,previous.line),'wb-text-button');
+   const head=node('div',card,'wb-goal-decision-head');
+   node('strong',head,'',t('reviewPrevious')+' · '+previous.heading);
+   button(head,t('reviewOpenPrevious'),()=>{
+    const target=plugin.goals.reviewTarget(previous);
+    return this.openLine(target.path,target.line);
+   },'wb-text-button');
+   node('p',card,'',adjustment);
+   const checks=node('div',card,'wb-goal-review-status wb-goal-review-check');
+   checks.setAttribute('aria-label',t('reviewPreviousCheck'));
+   const syncChecks=segments(checks,reviewChecks.map(id=>[id,t(id)] as const),value=>{
+    draft.previousCheck=value===draft.previousCheck?undefined:value;
+    syncChecks(draft.previousCheck);change();
+   });
+   syncChecks(draft.previousCheck);
+   reviewBody(plugin,card,previous,t('reviewFull'));
   }
   this.facts(host,e);
   if(failures)node('p',host,'wb-hint',t('goalUnavailable'));
@@ -224,7 +247,8 @@ export class GoalReviewModal extends Modal {
    count.textContent=t('reviewSelected').replace('{n}',String(n));
   };
   const setAll=(checked:boolean)=>{
-   draft.selected=new Set(checked?rows.map(row=>row.id):[]);
+   if(!checked)draft.selected.clear();
+   else for(const row of rows)if(!sections.get(row.group)?.hidden)draft.selected.add(row.id);
    sync();change();
   };
   button(tools,t('reviewSelectAll'),()=>setAll(true),'wb-text-button');
@@ -340,7 +364,7 @@ export class GoalReviewModal extends Modal {
    },locale);
   };
   const refresh=()=>{
-   if(!preview.hidden)preview.textContent=(draft.separate?'[['+goal.title+']]\n\n':'')+markdown();
+   if(!preview.hidden)preview.textContent=(draft.separate?'[['+plugin.data.shortestLink(goal.path)+']]\n\n':'')+markdown();
   };
   const change=()=>{drafts.set(key,draft);status.textContent='';refresh();};
   const highlightDestination=segments(options,[['append',t('reviewAppend')],['separate',t('reviewSeparate')]],value=>{
@@ -356,11 +380,13 @@ export class GoalReviewModal extends Modal {
   const toggle=(show:boolean)=>{
    pane('write');
    preview.hidden=!show;editor.hidden=show;
-   toggleBtn.textContent=t(show?'reviewEdit':'reviewPreview');
+   toggleBtn.replaceChildren();icon(toggleBtn,show?'pencil':'eye');
+   node('span',toggleBtn,'',t(show?'reviewEdit':'reviewPreview'));
    toggleBtn.setAttribute('aria-pressed',String(show));
    right.scrollTop=0;refresh();
   };
-  const toggleBtn=button(actions,t('reviewPreview'),()=>toggle(preview.hidden),'wb-quiet');
+  const toggleBtn=button(actions,'',()=>toggle(preview.hidden),'wb-goal-review-toggle');
+  toggleBtn.setAttribute('aria-pressed','false');icon(toggleBtn,'eye');node('span',toggleBtn,'',t('reviewPreview'));
   const cite=(row:Choice)=>{
    const name=active??(row.issue?'blocker':'useful');
    const field=fields.get(name)!;
@@ -376,15 +402,17 @@ export class GoalReviewModal extends Modal {
   button(actions,t('goalCancel'),()=>this.close());
   const save=button(actions,t('goalSave'),async()=>{
    if(this.contentEl.inert)return;
-   if(![draft.useful,draft.blocker,draft.nextAdjustment].some(value=>value.trim())&&!rows.some(row=>draft.selected.has(row.id))){
+   if(!draft.previousCheck&&![draft.useful,draft.blocker,draft.nextAdjustment].some(value=>value.trim())&&!rows.some(row=>draft.selected.has(row.id))){
     status.textContent=t('reviewEmpty');return;
    }
    this.contentEl.inert=true;
    let savedPath=goal.path,line=0,version=goal.version;
    try{
     const text=markdown();
-    if(draft.separate)savedPath=await plugin.goals.createGoalReview(goal,from,to,text);
-    else{
+    if(draft.separate){
+     version=insertGoalReview(goal.version,goal.path,goalReviewIndex(text,separatePath)).text;
+     savedPath=await plugin.goals.createGoalReview(goal,from,to,text);
+    }else{
      version=insertGoalReview(goal.version,goal.path,text).text;
      line=await plugin.goals.appendGoalReview(goal,text);
     }
@@ -393,22 +421,52 @@ export class GoalReviewModal extends Modal {
     return;
    }finally{this.contentEl.inert=false;}
    drafts.delete(key);
-   this.success(savedPath,line,version);
+   this.success(savedPath,line,version,e,draft.nextAdjustment);
    plugin.refresh(goal.path);
   },'wb-primary');
   save.dataset.wbFocus='goal-review-save';
   setTooltip(save,modKey()+' + Enter');
  }
- private success(path:string,line:number,version:string){
+ private success(path:string,line:number,version:string,e:GoalEvidence,adjustment:string){
   const {plugin,goal,contentEl:host}=this;
   const t=plugin.t.bind(plugin);
+  const saved={...goal,version};
+  const changed=async()=>{saved.version=await plugin.goals.afterReviewTaskChange(saved);};
+  this.modalEl.classList.add('is-saved');
   host.classList.add('is-saved');host.replaceChildren();host.scrollTop=0;
-  const receipt=node('div',host,'wb-goal-decision');
-  node('strong',receipt,'',t('reviewSaved'));
-  node('p',receipt,'',path);
-  button(receipt,t('reviewOpen'),()=>this.openAndClose(path,line),'wb-text-button');
-  const panel=node('section',host);
-  node('h4',panel,'',t('planAdjust'));
-  planEditor(plugin,panel,{...goal,version},true,()=>this.close());
+  this.titleEl.textContent=goal.title;
+  const main=node('div',host,'wb-goal-followup');
+  const receipt=node('div',main,'wb-goal-receipt');
+  const heading=node('strong',receipt);
+  icon(heading,'circle-check');node('span',heading,'',t('reviewSaved'));
+  node('div',receipt,'wb-hint',path);
+  const links=node('div',receipt,'wb-goal-task-actions');
+  button(links,t('reviewOpen'),async()=>{
+   if(path===goal.path){
+    const current=parseGoalReviews(await plugin.data.read(path),path);
+    line=reviewContext(current,e.from,e.to).existing?.line??line;
+   }
+   return this.openAndClose(path,line);
+  },'wb-text-button');
+  this.returnButton(links);
+  const footer=node('footer',main,'wb-goal-task-actions');
+  const finish=button(footer,t('reviewFinish'),()=>this.close());
+  const promote=()=>{
+   if(!main.querySelector('.wb-primary:not(:disabled)'))finish.classList.add('wb-primary');
+  };
+  const onChanged=async()=>{await changed();promote();};
+  const tasks=()=>reviewTaskEditor(plugin,main,saved,adjustment,e.shape==='habit',onChanged);
+  if(e.shape!=='habit')tasks();
+  if(e.shape==='project')stalledTasks(plugin,main,saved,e,onChanged);
+  if(goal.checkinEnabled||goal.plan){
+   const panel=node('section',main,'wb-goal-adjust');
+   node('h4',panel,'',t('planAdjust'));
+   planEditor(plugin,panel,saved,true,()=>{panel.remove();promote();});
+  }
+  if(e.shape==='habit'&&adjustment.trim())tasks();
+  main.append(footer);
+  promote();
+  finish.focus();
+  host.scrollTop=0;
  }
 }

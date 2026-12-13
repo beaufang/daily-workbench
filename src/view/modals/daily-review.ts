@@ -5,6 +5,7 @@ import { recordExcerpt, type RecordEntry } from '../../record-service';
 import type { Priority } from '../../task-view-settings';
 import { applyTaskBatch } from '../../workbench/batch';
 import { GoalReviewModal } from './goal-review';
+import { weeklyReview } from '../../workbench/goal-reviews';
 import { weeklyGoals, type LongTermGoal } from '../../workbench/long-term-goals';
 import { checkinCount, weeklyGoalLines, weeklyGoalMarkdown } from '../goal-summary';
 import { dueDisplay } from '../../workbench/metadata';
@@ -26,6 +27,7 @@ const bulkActions:readonly {key:Exclude<ReviewAction,'complete'>; label:string; 
 const PRIORITY_SHORT:Record<Priority,string>={highest:'最高',high:'高',medium:'中',normal:'无',low:'低',lowest:'最低'};
 
 interface ReviewHost {
+ returnWeekly():void;
  openGoal(goal:LongTermGoal):void;
  promote(record:RecordEntry):Promise<boolean>;
  openTriage?():void;
@@ -353,7 +355,19 @@ export class DailyReviewModal extends Modal {
     const link=button(row,goal.title,()=>{this.close();this.host.openGoal(goal);},'wb-review-pill');
     link.dataset.wbFocus='weekly-goal-'+encodeURIComponent(goal.path);
     node('span',row,'wb-goal-weekly-summary',summary);
-    const writeBtn=button(row,'',()=>{this.close();new GoalReviewModal(this.plugin,goal).open();},'wb-review-pill is-quiet wb-goal-weekly-write');
+    const existing=weeklyReview(goal.reviews,weekly.from,weekly.to);
+    if(existing){
+     const reviewed=button(row,this.plugin.t('reviewReviewed'),()=>{
+      const target=this.plugin.goals.reviewTarget(existing);
+      this.close();return this.plugin.openTarget(target);
+     },'wb-review-pill wb-goal-weekly-reviewed');
+     reviewed.dataset.wbFocus='weekly-reviewed-'+encodeURIComponent(goal.path);
+     continue;
+    }
+    const writeBtn=button(row,'',()=>{
+     this.close();
+     new GoalReviewModal(this.plugin,goal,{onReturn:()=>this.host.returnWeekly()}).open();
+    },'wb-review-pill is-quiet wb-goal-weekly-write');
     writeBtn.dataset.wbFocus='weekly-write-'+encodeURIComponent(goal.path);
     icon(writeBtn,'notebook-pen');node('span',writeBtn,'',this.plugin.t('reviewWrite'));
    }

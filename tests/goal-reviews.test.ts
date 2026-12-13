@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
+import { CaptureService } from '../src/capture-service';
+import { WorkbenchService } from '../src/workbench/service';
 import { HomeDataService } from '../src/data-service';
-import { taskCapture } from '../src/related-records';
+import { RelatedRecordIndex, taskCapture } from '../src/related-records';
 import { goalActivity, progressKind } from '../src/workbench/goal-checkins';
 import { walk } from '../src/workbench/tree';
 import { scanRecords } from '../src/record-service';
 import { defaultSettings } from '../src/settings';
 import type { SafeStore } from '../src/source';
-import { collectGoalReviewEvidence, currentPlanStart, describePlan, evaluateGoalPlan, goalReviewHeading, insertGoalReview, nextPlanStart, parseGoalReviews, planPeriodBounds, planProgress, readGoalPlan, renderGoalReviewMarkdown, reviewContext, reviewSummary, type GoalPlan } from '../src/workbench/goal-reviews';
+import { goalReviewIndex, lastWeekPending, splitReviewTasks, weeklyReview, collectGoalReviewEvidence, currentPlanStart, describePlan, evaluateGoalPlan, goalReviewHeading, insertGoalReview, nextPlanStart, parseGoalReviews, planPeriodBounds, planProgress, readGoalPlan, renderGoalReviewMarkdown, reviewContext, reviewSummary, type GoalPlan } from '../src/workbench/goal-reviews';
 import { DEFAULT_GOAL_FOLDER, LongTermGoals } from '../src/workbench/long-term-goals';
 import { GOAL_TASK_SECTION, scanWorkbench } from '../src/workbench/parse';
 
@@ -28,6 +30,7 @@ function fixture(text=header+body){
   async stat(p){return p in files?{path:p,folder:false}:p.endsWith('.md')?null:{path:p,folder:true};},
   async process(p,apply){return files[p]=apply(files[p]);},
   async create(p,text){files[p]=text;},
+  async trash(p){delete files[p];},
   async mkdir(){},async metadata(){return {};}
  };
  const data=new HomeDataService(store,defaultSettings());
@@ -35,7 +38,7 @@ function fixture(text=header+body){
   parse:source=>Object.fromEntries(source.trim().split(/\r?\n/).map(row=>row.split(': '))),
   stringify:()=>{throw Error('禁止重排 YAML');}
  },()=>false);
- return {goals,files,data,goal:async()=>(await goals.list())[0]};
+ return {goals,files,data,store,goal:async()=>(await goals.list())[0]};
 }
 
 describe('自然周期',()=>{
@@ -131,6 +134,12 @@ describe('复盘快照',()=>{
   await expect(f.goals.setPlan(goal,{...plan,target:-1})).rejects.toThrow();
   const file=await f.goals.createGoalReview(goal,from,to,markdown);
   expect(f.files[file]).toBe('[[英语]]\n\n'+markdown+'\n');
+  const indexed=await f.goal();
+  expect(indexed.reviews).toHaveLength(1);
+  expect(indexed.reviews[0]).toMatchObject({noteLink:'英语 · '+from+' ~ '+to,nextAdjustment:'先复述'});
+  expect(f.goals.reviewTarget(indexed.reviews[0])).toEqual({kind:'note',path:file,line:0});
+  expect((await f.goals.fullReview(indexed.reviews[0])).summaryLine).toBe('投入事实');
+  expect(indexed.version).not.toContain('投入事实');
   await expect(f.goals.createGoalReview(goal,from,to,'覆盖')).rejects.toThrow();
   expect(f.files[file]).toContain(markdown);
   await expect(f.goals.appendGoalReview({...goal,status:'completed'},markdown)).rejects.toThrow();
@@ -138,7 +147,7 @@ describe('复盘快照',()=>{
   await expect(f.goals.appendGoalReview(goal,markdown)).rejects.toThrow();
   await expect(f.goals.setPlan(goal,plan)).rejects.toThrow();
   await expect(f.goals.createGoalReview(goal,from,from,markdown)).rejects.toThrow();
-  expect(f.files[path]).toBe(goal.version+'\n外部更新');
+  expect(f.files[path]).toBe(indexed.version+'\n外部更新');
  });
  it('任务只按完成日期，日记星标优先、去重、原生定位与关联笔记',async()=>{
   const f=fixture();
@@ -232,6 +241,10 @@ describe('复盘证据与任务记一笔',()=>{
   expect(taskCapture('issue','zh',target,'任务','整理')).toBe('问题：[[英语#任务|整理]]\n');
   expect(['Lesson: 内容','问题:内容','正文中的经验：说明','普通双链','原草稿\n经验：新记录'].map(progressKind)).toEqual(['lesson','issue','progress','progress','lesson']);
   const records=scanRecords(['## 记录','### 12:00','[[英语]] 日常','### 11:00',lesson+'重复两遍 [[材料]]','### 10:00',issue+'节奏快','### 09:00','Progress: [[英语]]','<!-- wb:star -->'].join('\n'),diary,from);
+  const index=new RelatedRecordIndex(records,f.data);
+  const task=scanWorkbench('## 任务\n- [ ] 复述 自测',path,GOAL_TASK_SECTION).items[0];
+  expect(index.forTask(task).progress.map(record=>record.heading)).toEqual(['11:00']);
+  expect(index.forTask({...task,title:'其他任务'}).progress).toEqual([]);
   const timeline=goalActivity(path,[],records,f.data);
   expect(timeline.map(row=>row.kind==='progress'&&row.signal)).toEqual(['progress','lesson','issue','progress']);
   const goal={...await f.goal(),checkinEnabled:true};
@@ -256,5 +269,93 @@ describe('复盘证据与任务记一笔',()=>{
    const [snapshot]=parseGoalReviews(saved.text+'\n## 不属于复盘\n尾部',path);
    expect(snapshot).toMatchObject({...fields,status:locale==='zh'?'有卡点':'Blocked',summaryLine:reviewSummary(e,locale),body:md.split('\n').slice(1).join('\n').trim()});
   }
+ });
+});
+
+describe('跨周期复盘',()=>{
+ it('上期核对紧跟摘要，三态双语可回读，只有核对时不污染摘要',async()=>{
+  const f=fixture(header);
+  const goal=await f.goal();
+  const e=collectGoalReviewEvidence({goal,from,to,today:to,tasks:[],records:[],data:f.data});
+  for(const [key,zh,en] of [['reviewMet','做到了','Done'],['reviewPartial','部分做到','Partial'],['reviewMissed','没做到','Missed']] as const){
+   for(const locale of ['zh','en'] as const){
+    const fields={...draft,previousCheck:key,previousAdjustment:'先复述\n再自测'};
+    const md=renderGoalReviewMarkdown(e,{...fields,status:'顺畅'},locale);
+    const check=locale==='zh'?zh+'（先复述）':en+' (先复述)';
+    expect(md).toContain((locale==='zh'?'状态：顺畅\n上期约定核对：':'Status: On track\nPrevious check: ')+check);
+    const [review]=parseGoalReviews('## 阶段复盘\n'+renderGoalReviewMarkdown(e,fields,locale),path);
+    expect(review.previousCheck).toBe(check);
+    expect(review.summaryLine).toBeUndefined();
+   }
+  }
+  expect(renderGoalReviewMarkdown(e,{...draft,previousCheck:'reviewMet'})).not.toContain('核对');
+ });
+ it('独立笔记保留多行调整，英文索引可回看，复盘覆盖本周和上周',async()=>{
+  const f=fixture(header+body);
+  const goal=await f.goal();
+  const english='### '+from+' to '+to+'\n\nStatus: Blocked | Facts\n- What worked: Read\n- Next adjustment:\n  - Listen\n  - Speak';
+  const file=await f.goals.createGoalReview(goal,from,to,english);
+  expect(goalReviewIndex(english,file)).toBe('### '+from+' to '+to+'\n- Separate review: [[英语 · '+from+' ~ '+to+']]\n- Next adjustment:\n  - Listen\n  - Speak');
+  const saved=await f.goal();
+  expect(saved.reviews[0].nextAdjustment).toBe('Listen\nSpeak');
+  expect((await f.goals.fullReview(saved.reviews[0])).useful).toBe('Read');
+  expect(weeklyReview(saved.reviews,from,'2026-12-09')).toBe(saved.reviews[0]);
+  expect(weeklyReview([{...saved.reviews[0],to:from}],from,from)).toBeDefined();
+  expect(weeklyReview(saved.reviews,'2026-12-14','2026-12-15')).toBeUndefined();
+  expect(lastWeekPending(saved,'2026-12-14',[],f.data)).toBe(false);
+  expect(()=>f.goals.reviewTarget({...saved.reviews[0],noteLink:'Private/secret'})).toThrow();
+ });
+ it('目标在创建独立笔记时发生冲突，只回收本次未改动的文件',async()=>{
+  for(const changed of [true,false]){
+   const f=fixture(),goal=await f.goal();
+   const file=f.goals.reviewPath(goal,from,to);
+   f.store.create=async(p,text)=>{f.files[p]=changed?'外部改写':text;f.files[path]+='新正文';};
+   await expect(f.goals.createGoalReview(goal,from,to,markdown)).rejects.toThrow();
+   expect(f.files[file]).toBe(changed?'外部改写':undefined);
+   expect(f.files[path]).toBe(goal.version+'新正文');
+  }
+ });
+ it('跨年上周仅计算周一到周日的目标活动，排除归档、无关记录与已覆盖周期',async()=>{
+  const f=fixture(header+'## 打卡\n- 2026-12-28\n');
+  const goal=await f.goal();
+  const quiet={...goal,checkins:[],completedDates:['2026-12-27','2027-01-04']};
+  const today='2027-01-06';
+  expect(lastWeekPending(goal,today,[],f.data)).toBe(true);
+  expect(lastWeekPending(quiet,today,[],f.data)).toBe(false);
+  expect(lastWeekPending({...quiet,completedDates:['2027-01-03']},today,[],f.data)).toBe(true);
+  expect(lastWeekPending({...goal,status:'completed'},today,[],f.data)).toBe(false);
+  const diary='Daily/2027-01-01.md';
+  f.files[diary]='## 记录\n### 11:00\n进展：[[英语#任务|练习]]\n### 09:00\n[[其他]]';
+  await f.data.ensureLinkCandidates();
+  const records=scanRecords(f.files[diary],diary,'2027-01-01');
+  expect(lastWeekPending(quiet,today,records,f.data)).toBe(true);
+  expect(lastWeekPending(quiet,today,records.slice(1),f.data)).toBe(false);
+  const reviews=parseGoalReviews('## 阶段复盘\n### 2026-12-26 至 2027-01-04',path);
+  expect(lastWeekPending({...goal,reviews},today,[],f.data)).toBe(false);
+  expect(lastWeekPending({...goal,reviews:[{...reviews[0],to:'2027-01-02'}]},today,[],f.data)).toBe(true);
+ });
+ it('转任务只写目标章节，防止重复，转完能继续改计划且不覆盖外部配置',async()=>{
+  const f=fixture(header+'## 任务\n\n## 阶段复盘\n'+markdown);
+  const capture=new CaptureService(f.data,{now:()=>new Date(2026,11,10),daily:()=>null,format:()=>''});
+  let id=0;
+  const source=new WorkbenchService(f.data,capture,{isDaily:()=>false,id:()=>String(++id)},f.goals.taskFile(path));
+  const goal=await f.goal();
+  const titles=splitReviewTasks('先复述\n- 回听\n回听');
+  expect(await f.goals.convertReviewTasks(source,titles,true)).toBe(2);
+  expect(await f.goals.convertReviewTasks(source,titles,true)).toBe(0);
+  const saved=await f.goal();
+  expect(saved.focusedTasks?.map(task=>task.title)).toEqual(titles);
+  expect(saved.version.split('## 阶段复盘')[1]).toBe('\n'+markdown);
+  expect(Object.keys(f.files)).toEqual([path]);
+  const updated={...goal,version:await f.goals.afterReviewTaskChange(goal)};
+  await f.goals.setPlan(updated,plan);
+  expect(await f.goals.convertReviewTasks(source,['录音'])).toBe(1);
+  const stale=await f.goals.afterReviewTaskChange(updated);
+  await expect(f.goals.setPlan({...updated,version:stale},null)).rejects.toThrow();
+  expect((await f.goal()).plan).toEqual(plan);
+ });
+ it('拆分待办和编号，保留原生双链和顺序，去空去重',()=>{
+  expect(splitReviewTasks(' - [ ] 复述\r\n\n1. 拆分\n* [[材料]]\n• 复述\n  3) 预习')).toEqual(['复述','拆分','[[材料]]','预习']);
+  expect(splitReviewTasks('  \n')).toEqual([]);
  });
 });

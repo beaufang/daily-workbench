@@ -55,7 +55,6 @@ export function planEditor(plugin:HomePlugin,host:HTMLElement,goal:LongTermGoal,
    if(adjust){
     host.replaceChildren();
     node('strong',host,'',t('planSaved'));
-    button(host,t('reviewClose'),close);
    }else close();
   }catch(error){
    status.textContent=(adjust?t('planFailure')+' ':'')+errorText(error);

@@ -29,6 +29,8 @@ export interface GoalReviewSnapshot {
  blocker?:string;
  nextAdjustment?:string;
  summaryLine?:string;
+ previousCheck?:string;
+ noteLink?:string;
 }
 type Cadence=GoalPlan['cadence'];
 type Range={from:string;to:string;kind:'week'|'month'|'custom'};
@@ -108,11 +110,15 @@ export function parseGoalReviews(text:string,path:string){
   const bullet=row.text.match(/^-\s+([^:：]+)[:：]\s*(.*)$/);
   if(bullet){
    const label=bullet[1].trim().toLowerCase();
-   if(Object.hasOwn(reviewFields,label)){
+   if(label==='独立复盘'||label==='separate review'){
+    current.noteLink=bullet[2].match(/^\[\[([^\]#|]+)(?:\|[^\]]+)?\]\]$/)?.[1].trim();
+   }else if(Object.hasOwn(reviewFields,label)){
     field=reviewFields[label as keyof typeof reviewFields];
     if(bullet[2])current[field]=bullet[2].trim();
    }
   }else if(!row.heading&&!row.text.startsWith('-')){
+   const check=row.text.match(/^(?:上期约定核对|Previous check)[:：]\s*(.+)$/i);
+   if(check){current.previousCheck=check[1].trim();continue;}
    const status=row.text.match(/^(?:状态|Status)[:：]\s*([^｜|]+)(?:[｜|]\s*(.*))?$/i);
    if(status)current.status=status[1].trim();
    const summary=status?status[2]:row.text;
@@ -122,9 +128,40 @@ export function parseGoalReviews(text:string,path:string){
  if(current)current.body=text.slice(start).trim();
  return reviews;
 }
+export function recentReviews(reviews:GoalReviewSnapshot[]){
+ return [...reviews].sort((a,b)=>b.to.localeCompare(a.to)||b.line-a.line);
+}
 export function reviewContext(reviews:GoalReviewSnapshot[],from:string,to:string){
- const recent=[...reviews].sort((a,b)=>b.to.localeCompare(a.to)||b.line-a.line);
- return {previous:recent.find(item=>item.to<from),existing:recent.find(item=>item.from===from&&item.to===to)};
+ const recent=recentReviews(reviews);
+ return {previous:recent.find(item=>item.to<from&&item.nextAdjustment),existing:recent.find(item=>item.from===from&&item.to===to)};
+}
+
+export function weeklyReview(reviews:GoalReviewSnapshot[],from:string,to:string){
+ const end=planPeriodBounds('weekly',from).to;
+ return recentReviews(reviews).find(review=>review.from===from&&(review.to===to||review.to===end));
+}
+export function lastWeekPending(goal:LongTermGoal,today:string,records:readonly RecordEntry[],data:Pick<HomeDataService,'allowed'|'resolveLink'>){
+ if(goal.status!=='active'||!data.allowed(goal.path))return false;
+ const {from,to}=planPeriodBounds('weekly',shift(today,-7));
+ if(goal.reviews.some(review=>review.from<=from&&review.to>=to))return false;
+ const inside=(day:string)=>day>=from&&day<=to;
+ return goal.completedDates.some(inside)||goal.checkins.some(entry=>inside(entry.date))
+  ||goalActivity(goal.path,[],records.filter(entry=>inside(entry.date)),data,'progress').length>0;
+}
+export function splitReviewTasks(value:string){
+ return [...new Set(value.split(/\r?\n/).map(row=>row.trim().replace(/^(?:[-*+•]|\d+[.)、])\s+/,'').replace(/^\[[ xX]\]\s+/,'').trim()).filter(Boolean))];
+}
+export function parseSeparateReview(markdown:string,path:string){
+ const [review]=parseGoalReviews('## 阶段复盘\n'+markdown,path);
+ if(!review)throw new SourceError('conflict');
+ return {...review,line:review.line-1};
+}
+export function goalReviewIndex(markdown:string,path:string){
+ const review=parseSeparateReview(markdown,path);
+ const locale=review.heading.includes(' 至 ')?'zh':'en';
+ const title=path.split('/').at(-1)!.replace(/\.md$/i,'');
+ const link='- '+msg(locale,'reviewNote')+(locale==='zh'?'：':': ')+'[['+title+']]';
+ return ['### '+review.heading,link,...reviewBullets(msg(locale,'reviewAdjustment'),review.nextAdjustment??'',locale)].join('\n');
 }
 
 export function goalReviewHeading(text:string){
@@ -240,13 +277,22 @@ export function reviewSummary(evidence:GoalEvidence,locale:ResolvedLocale){
  return (facts+(applicable&&plan?msg(locale,'reviewPlan')+describePlan(plan,stats.metric,locale)+stop:'')).trim();
 }
 export const reviewStatuses=['reviewSmooth','reviewStuck','reviewAdjust'] as const;
+export const reviewChecks=['reviewMet','reviewPartial','reviewMissed'] as const;
 export interface ReviewDraft {
+ previousCheck?:typeof reviewChecks[number];
+ previousAdjustment?:string;
  status?:string;
  useful:string;
  blocker:string;
  nextAdjustment:string;
  tasks:string[];
  links:string[];
+}
+function reviewBullets(label:string,value:string,locale:ResolvedLocale){
+ const rows=value.split(/\r?\n/).map(row=>row.trim().replace(/^[-*+•]\s+/,'')).filter(Boolean);
+ if(!rows.length)return [];
+ const key='- '+label+(locale==='zh'?'：':':');
+ return rows.length===1?[key+(locale==='zh'?'':' ')+rows[0]]:[key,...rows.map(row=>'  - '+row)];
 }
 export function renderGoalReviewMarkdown(evidence:GoalEvidence,draft:ReviewDraft,locale:ResolvedLocale='zh'){
  const {from,to}=evidence;
@@ -256,14 +302,13 @@ export function renderGoalReviewMarkdown(evidence:GoalEvidence,draft:ReviewDraft
  const statusKey=reviewStatuses.find(key=>draft.status===msg('zh',key)||draft.status===msg('en',key));
  const status=statusKey?msg(locale,'reviewStatus')+colon+msg(locale,statusKey):'';
  if(status||summary)lines.push('',[status,summary].filter(Boolean).join(locale==='zh'?'｜':' | '));
+ const previous=draft.previousAdjustment?.trim().split(/\r?\n/)[0];
+ if(draft.previousCheck&&previous){
+  if(lines.length===1)lines.push('');
+  lines.push(msg(locale,'reviewPreviousCheck')+colon+msg(locale,draft.previousCheck)+(locale==='zh'?'（'+previous+'）':' ('+previous+')'));
+ }
  const bullets:string[]=[];
- const add=(label:string,value:string)=>{
-  const rows=value.split(/\r?\n/).map(row=>row.trim().replace(/^[-*+•]\s+/,'')).filter(Boolean);
-  if(!rows.length)return;
-  const key='- '+label+colon.trimEnd();
-  if(rows.length===1)bullets.push(key+(locale==='zh'?'':' ')+rows[0]);
-  else bullets.push(key,...rows.map(row=>'  - '+row));
- };
+ const add=(label:string,value:string)=>bullets.push(...reviewBullets(label,value,locale));
  add(msg(locale,'reviewEvidence'),[...draft.links,...draft.tasks].join('\n'));
  add(msg(locale,'reviewUseful'),draft.useful);
  add(msg(locale,'reviewBlocker'),draft.blocker);

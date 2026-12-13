@@ -559,7 +559,7 @@ export class TasksPane {
      }
     }
     goal=goals.find(item=>item.path===targetPath);
-    if(!goal||this.goalPanel.activity)await this.plugin.data.ensureLinkCandidates().catch(()=>undefined);
+    await this.plugin.data.ensureLinkCandidates().catch(()=>undefined);
     snapshot=goal&&this.goalPanel.tasks?await this.goalSource?.snapshot():undefined;
    }catch(caught){goalError=errorText(caught);snapshot=undefined;}
    if(!current()||!this.goalsOpen||(requestedGoal&&this.goalSelection!==requestedGoal))return;
@@ -567,7 +567,8 @@ export class TasksPane {
    this.activeGoal=goal;
    if(!goal&&!goalError){this.goalSelection=undefined;this.goalSource=undefined;}
   }else{
-   goals=await this.plugin.goals.list(true).catch(()=>[]);
+   const focus=this.taskScope.scope==='smart'&&this.taskScope.smart==='focus'&&!this.taskScope.list;
+   goals=await this.plugin.goals.list(!focus).catch(()=>[]);
    if(!current()||this.goalsOpen)return;
   }
   this.renderAbort=new AbortController();
@@ -755,6 +756,17 @@ export class TasksPane {
   if(!goalMode)this.goalPanel.shortcuts(panel,this.peerGoals(goals,false),today,this.renderAbort.signal,path=>{
    if(path)this.selectGoal(path,false,'goal-switch');else this.openGoals(true);
   });
+  if(!goalMode&&kind==='focus'&&!selectedList&&view.state==='active'&&!this.session.daySlice){
+   const focused=goals.filter(item=>item.status==='active').flatMap(goal=>(goal.focusedTasks??[]).map(task=>({goal,task})));
+   if(focused.length){
+    const links=node('div',panel,'wb-goal-focus');
+    node('span',links,'wb-hint',this.plugin.t('reviewGoalFocus'));
+    for(const {goal,task} of focused){
+     const text=goal.title+' · '+this.plugin.data.sanitize(task.title,goal.path).text;
+     button(links,text,()=>this.selectGoal(goal.path,false,'title-'+task.id),'wb-text-button');
+    }
+   }
+  }
   const readError=goalMode?goalError:error;
   if(readError)recoveryNotice(panel,readError,{stale:!goalMode&&staleView.stale,retry:()=>this.retryTasks(),settings:()=>this.plugin.openSettings()});
   if(!snapshot)return;
@@ -902,6 +914,7 @@ export class TasksPane {
    }
   }
 
+  if(goal)this.goalPanel.history(panel,goal);
   if(this.detail&&current()){
    const detail=node('aside',layout,'wb-task-detail');detail.setAttribute('aria-label','任务详情');this.detail.mount(detail);
    const moveTab=(event:KeyboardEvent)=>{
@@ -1985,7 +1998,7 @@ export class TasksPane {
    openChild:child=>this.details(child),
    source:this.sourceFor(row),readonly:this.goalReadOnly,
    logProgress:this.goalReadOnly?undefined:(task,kind)=>this.shell.logProgress(task,kind),
-   renderRelatedRecords:this.goalsOpen?undefined:(host,task,open)=>this.shell.renderRelatedRecords(host,task,open),
+   renderRelatedRecords:(host,task,open)=>this.shell.renderRelatedRecords(host,task,open),
    revealRecord:record=>this.shell.revealRecord(record),
    undo:()=>void this.runUndo()
   });this.detail=editor;this.detailReturnId=undefined;this.session.pendingFocus='detail-name';void this.shell.render();

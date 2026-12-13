@@ -711,7 +711,7 @@ export class RecordsPane {
   const card=(parent:HTMLElement,record:RecordEntry)=>{
    const stamp=record.date+' '+record.time.slice(0,5);
    const text=this.plugin.data.sanitize(record.text,record.path).text;
-   const snippet=recordExcerpt(text)||'记录';
+   const snippet=recordExcerpt(text.replace(/\r?\n/g,' '))||'记录';
    const entry=button(parent,'',()=>open(record),'wb-related-record');
    entry.dataset.wbFocus='related-'+recordId(record);
    const top=node('span',entry,'wb-related-top');

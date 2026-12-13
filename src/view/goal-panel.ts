@@ -6,10 +6,12 @@ import type HomePlugin from '../main';
 import type { FlashTone } from './flash';
 import { recordExcerpt, type RecordEntry, type RecordSnapshot } from '../record-service';
 import { currentCheckin, goalActivity, goalMetricStats, goalRelatedNotes, parseGoalValue, summarizeCheckins, type GoalRange, type GoalCheckinInput, type GoalActivityFilter, type GoalCheckinEntry } from '../workbench/goal-checkins';
+import { GOAL_TASK_SECTION, scanWorkbench } from '../workbench/parse';
 import { PIN_LIMIT, type LongTermGoal } from '../workbench/long-term-goals';
 import { button, errorText, icon, node, showMenuAt } from './dom';
 import { checkinCount, metricSummary, quantity, weekSummary } from './goal-summary';
-import { evaluateGoalPlan, planPeriodBounds, planProgress } from '../workbench/goal-reviews';
+import { reviewBody } from './goal-review-actions';
+import { evaluateGoalPlan, lastWeekPending, planPeriodBounds, planProgress, recentReviews, splitReviewTasks, type GoalReviewSnapshot } from '../workbench/goal-reviews';
 import { GoalPlanModal } from './modals/goal-plan';
 import { GoalReviewModal } from './modals/goal-review';
 import { ProposalModal } from './modals/confirm';
@@ -37,6 +39,8 @@ export class GoalPanel {
  private relatedPath?:string;
  private range:GoalRange='week';
  private collapsed=false;
+ private commitments=new Map<string,{decision:string;count:number;state:'closed'|'short'|'full'}>();
+ private openHistory=new Set<string>();
  private tab:'tasks'|'activity'|'stats'='tasks';
  get activity(){return this.tab==='activity';}
  get tasks(){return this.tab==='tasks';}
@@ -415,25 +419,101 @@ export class GoalPanel {
    const end=node('div',row,'wb-goal-summary-end');
    if(progress)node('strong',end,'wb-goal-plan-state',progress);
    if(goal.status==='active'){
-    const review=button(end,'',()=>new GoalReviewModal(this.plugin,goal).open(),'wb-goal-review-btn');
+    const pending=lastWeekPending(goal,today,this.host.goalRecords()?.items??[],this.plugin.data);
+    const review=button(end,'',()=>new GoalReviewModal(this.plugin,goal,{initialRange:pending?'last':'week'}).open(),'wb-goal-review-btn');
     review.dataset.wbFocus='goal-review-write';
     icon(review,'notebook-pen');
     node('span',review,'',this.t('reviewWrite'));
+    if(pending)node('span',review,'wb-goal-pending','· '+this.t('reviewLastPending'));
    }
   }
+  const reviews=recentReviews(goal.reviews);
+  const latest=reviews.find(item=>item.nextAdjustment);
+  if(goal.status==='active'&&latest)this.commitment(panel,goal,latest);
   if(this.tab==='stats')this.statistics(panel,goal,today);
   else if(history){
    const rhythmRow=node('div',panel,'wb-goal-rhythm-row');
    this.rhythm(rhythmRow,goal,today);
   }
   if(this.activity)this.timeline(panel,goal);
-  if(goal.reviews.length){
-   const list=node('details',panel,'wb-goal-history');
-   list.open=!this.tasks;
-   node('summary',list,'',this.t('reviewSection')+' · '+goal.reviews.length);
-   for(const review of [...goal.reviews].sort((a,b)=>b.to.localeCompare(a.to)||b.line-a.line)){
-    const open=button(list,review.heading,()=>this.plugin.openTarget({kind:'note',path:goal.path,line:review.line}),'wb-text-button');
-    if(review.nextAdjustment)node('span',open,'',review.nextAdjustment);
+  if(!this.tasks)this.history(panel,goal,reviews);
+ }
+ private commitment(panel:HTMLElement,goal:LongTermGoal,review:GoalReviewSnapshot){
+  const key=goal.path+'\0'+review.heading;
+  const decision=this.plugin.data.sanitize(review.nextAdjustment!,goal.path).text;
+  const count=goal.reviews.filter(item=>item.heading===review.heading).length;
+  const remembered=this.commitments.get(key);
+  let state=remembered?.decision===decision&&remembered.count===count?remembered.state:'short';
+  const bar=node('div',panel,'wb-goal-commitment');
+  const draw=()=>{
+   bar.replaceChildren();
+   const closed=state==='closed';
+   const toggle=button(bar,'',()=>{
+    state=closed?'short':'closed';draw();
+   },'wb-text-button wb-goal-commitment-toggle');
+   icon(toggle,closed?'chevron-right':'chevron-down');
+   node('strong',toggle,'',this.t('reviewCommitment'));
+   hint(toggle,this.t(closed?'reviewExpand':'reviewCollapse'));toggle.setAttribute('aria-expanded',String(!closed));
+   this.commitments.set(key,{decision,count,state});
+   if(closed)return;
+   const full=state==='full';
+   const summary=button(bar,full?decision:decision.split('\n')[0],()=>{
+    state=full?'short':'full';draw();
+   },'wb-text-button wb-goal-commitment-text');
+   summary.setAttribute('aria-expanded',String(full));
+   if(!full&&decision.includes('\n'))summary.appendText(' …');
+   hint(summary,this.t(full?'reviewCollapse':'reviewExpand'));
+   button(bar,this.t('reviewView'),()=>this.plugin.openTarget(this.plugin.goals.reviewTarget(review)),'wb-text-button');
+  };
+  draw();
+ }
+ history(panel:HTMLElement,goal:LongTermGoal,reviews=recentReviews(goal.reviews)){
+  if(!reviews.length)return;
+  const list=node('details',panel,'wb-goal-history');
+  list.open=!this.tasks||this.openHistory.has(goal.path);
+  list.addEventListener('toggle',()=>{
+   if(!list.isConnected||!this.tasks)return;
+   if(list.open)this.openHistory.add(goal.path);else this.openHistory.delete(goal.path);
+  });
+  node('summary',list,'',this.t('reviewSection')+' · '+reviews.length);
+  const clean=(value:string)=>this.plugin.data.sanitize(value,goal.path).text;
+  const titlesInGoal=new Set([...scanWorkbench(goal.version,goal.path,GOAL_TASK_SECTION).byId.values()].map(task=>clean(task.title)));
+  for(const review of reviews){
+   const card=node('article',list,'wb-goal-review-card');
+   const head=node('div',card,'wb-goal-decision-head');
+   node('strong',head,'',review.heading);
+   const status=node('span',head,'wb-goal-review-badge');
+   const open=button(head,'',()=>this.plugin.openTarget(this.plugin.goals.reviewTarget(review)),'wb-icon-button');
+   icon(open,'external-link');hint(open,this.t('reviewOriginal'));
+   const summary=node('div',card,'wb-goal-review-abstract');
+   const metadata=(snapshot:GoalReviewSnapshot)=>{
+    status.textContent=clean(snapshot.status??'');
+    summary.textContent=clean(snapshot.summaryLine??(review.noteLink?this.t('reviewNote'):''));
+   };
+   metadata(review);
+   if(review.noteLink){
+    const load=()=>{
+     if(!list.open)return;
+     list.removeEventListener('toggle',load);
+     void this.plugin.goals.fullReview(review).then(metadata).catch(()=>{summary.textContent=this.t('goalUnavailable');});
+    };
+    if(list.open)load();else list.addEventListener('toggle',load);
+   }
+   const adjustment=clean(review.nextAdjustment??'');
+   if(adjustment)node('div',card,'wb-goal-review-next',this.t('reviewAdjustment')+' · '+adjustment);
+   reviewBody(this.plugin,card,review,this.t('reviewRead'));
+   if(adjustment&&goal.status==='active'){
+    const titles=splitReviewTasks(adjustment);
+    const converted=titles.every(title=>titlesInGoal.has(title));
+    const add=button(card,this.t(converted?'reviewCreated':'reviewConvert'),async()=>{
+     add.disabled=true;
+     try{
+      await this.plugin.goals.convertReviewTasks(this.plugin.goalTasks(goal.path),titles);
+      this.plugin.refresh(goal.path);
+      add.textContent=this.t('reviewCreated');this.host.notify(this.t('reviewCreated'));
+     }catch(error){add.disabled=false;throw error;}
+    },'wb-text-button wb-goal-review-convert');
+    add.disabled=converted;
    }
   }
  }
@@ -539,7 +619,7 @@ export class GoalPanel {
    if(item.kind==='progress'){
     const record=item.entry;
     const text=this.plugin.data.sanitize(record.text,record.path).text;
-    const open=button(row,recordExcerpt(text)||record.heading,()=>this.host.revealRecord(record),'wb-goal-excerpt');
+    const open=button(row,recordExcerpt(text.replace(/\r?\n/g,' '))||record.heading,()=>this.host.revealRecord(record),'wb-goal-excerpt');
     this.host.previewProgress(open,record,text);
     const diary=button(row,'',()=>this.plugin.openTarget({kind:'note',path:record.path,line:record.line}),'wb-icon-button');
     icon(diary,'file-pen-line');hint(diary,this.t('goalDiary'));

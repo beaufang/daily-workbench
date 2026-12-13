@@ -3,7 +3,7 @@ import { msg, type ResolvedLocale } from './i18n';
 import type { ProgressKind } from './workbench/goal-checkins';
 import { wikiLinks } from './markdown-tokens';
 import { parseRecordHeading, type RecordEntry } from './record-service';
-import type { WorkbenchRecord } from './workbench/parse';
+import { GOAL_TASK_SECTION, type WorkbenchRecord } from './workbench/parse';
 
 export interface RelatedRecords {
  sources:RecordEntry[];
@@ -26,11 +26,12 @@ export class RelatedRecordIndex {
  private readonly progress=new Map<string,RecordEntry[]>();
 
  constructor(records:readonly RecordEntry[],private readonly data:HomeDataService){
+  const taskHeadings=new Set([GOAL_TASK_SECTION.heading,data.settings.sections.workbench,'工作台']);
   for(const record of records){
    if(!data.allowed(record.path))continue;
    this.add(this.sources,record.path,record.heading,record);
    for(const link of wikiLinks(record.text)){
-    if(link.heading!=='工作台'||!link.label)continue;
+    if(!link.label||!link.heading||!taskHeadings.has(link.heading))continue;
     const target=data.resolveLink(link.target,record.path);
     if(target)this.add(this.progress,target.path,progressAlias(link.label),record);
    }
