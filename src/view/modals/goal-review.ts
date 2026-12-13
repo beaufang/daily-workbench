@@ -147,7 +147,7 @@ export class GoalReviewModal extends Modal {
    if(existing){
     const card=node('div',body,'wb-goal-duplicate');
     node('strong',card,'',t('reviewExists'));
-    button(card,t('reviewOpenExisting'),()=>{const target=plugin.goals.reviewTarget(existing);return this.openLine(target.path,target.line);},'wb-primary');
+    button(card,t('reviewOpenExisting'),()=>{const target=plugin.goals.reviewTarget(existing);return this.openAndClose(target.path,target.line);},'wb-primary');
     button(card,t('reviewAnother'),()=>{card.remove();compose();},'wb-text-button');
    }else compose();
   };

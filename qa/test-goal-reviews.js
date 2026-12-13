@@ -204,6 +204,12 @@
   await act('goal-menu');await menu('写复盘');
   await wait(()=>modal()?.textContent.includes('该周期已有复盘'),'重复提示');
   assert(btn(modal(),'打开已有复盘')&&!modal().querySelector('[data-wb-focus="goal-review-save"]'),'重复时禁止直接保存');
+  await pick('打开已有复盘');
+  await wait(()=>!modal()&&app.workspace.getActiveFile()?.path===language&&!!app.workspace.getMostRecentLeaf()?.view?.editor,'打开已有复盘关闭弹窗并跳转');
+  await new Promise(resolve=>setTimeout(resolve,150));
+  await home();
+  await act('goal-menu');await menu('写复盘');
+  await wait(()=>modal()?.textContent.includes('该周期已有复盘'),'再次触发重复提示');
   await pick('另写一份');
   assert(!!modal().querySelector('[data-wb-focus="goal-review-save"]'),'明确选择后解锁');
   assert(!modal().querySelector('[name="useful"]').value,'保存成功后清空本期草稿');
@@ -307,7 +313,7 @@
   await wait(async()=>card(next)?.querySelector('.wb-goal-review-convert')?.disabled&&(await read(language)).split('## 阶段复盘')[0].includes('复听一段录音'),'历史转任务写回');
   assert((await read(language)).split('## 阶段复盘')[0].split('复听一段录音').length===2,'历史转任务防重');
   await click(()=>card(monday)?.querySelector('[aria-label="打开原文"]'),'定位小节');
-  const leaf=await wait(()=>app.workspace.getLeavesOfType('markdown').find(item=>item.view.file?.path===language),'打开目标笔记');
+  const leaf=await wait(()=>app.workspace.getLeavesOfType('markdown').find(item=>item.view.file?.path===language&&item===app.workspace.getMostRecentLeaf()),'打开目标笔记');
   const line=(await read(language)).split('\n').findIndex(row=>row.startsWith('### '+monday));
   await wait(()=>leaf.view.editor?.getCursor().line===line||leaf.getEphemeralState?.().line===line,'精确定位复盘行');
   assert(line>0,'目标定位到复盘标题');
