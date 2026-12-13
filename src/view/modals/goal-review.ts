@@ -1,4 +1,4 @@
-import { Modal, setTooltip } from 'obsidian';
+import { Component, Modal, setTooltip } from 'obsidian';
 import { calendarDay } from '../../calendar';
 import { calendarDate, calendarShiftParts, localCalendar } from '../../capture-service';
 import type { MessageKey } from '../../i18n';
@@ -11,6 +11,7 @@ import { walk } from '../../workbench/tree';
 import { button, errorText, icon, modKey, node } from '../dom';
 import { checkinCount, metricSummary } from '../goal-summary';
 import { reviewBody, reviewTaskEditor, stalledTasks } from '../goal-review-actions';
+import { renderMarkdownPreview } from '../record-compose-parts';
 import { planEditor } from './goal-plan';
 
 type Field='useful'|'blocker'|'nextAdjustment';
@@ -84,7 +85,17 @@ function segments<T extends string>(host:HTMLElement,items:readonly (readonly [T
 }
 
 export class GoalReviewModal extends Modal {
+ private previewComponent?:Component;
+ private previewRun=0;
  constructor(private readonly plugin:HomePlugin,private readonly goal:LongTermGoal,private readonly options:{initialRange?:'week'|'last';onReturn?:()=>void}={}){super(plugin.app);}
+ private clearPreview(){
+  this.previewRun++;
+  this.previewComponent?.unload();
+  this.previewComponent=undefined;
+ }
+ onClose(){
+  this.clearPreview();
+ }
  onOpen(){
   this.modalEl.classList.add('wb-modal-host','wb-goal-review-host');
   this.contentEl.classList.add('wb-modal','wb-goal-wizard');
@@ -125,6 +136,7 @@ export class GoalReviewModal extends Modal {
   const body=node('div',host,'wb-goal-review-body');
   const update=()=>{
    stamp.textContent=from.value+' — '+to.value;
+   this.clearPreview();
    body.replaceChildren();
    if(!calendarDay(from.value)||!calendarDay(to.value)||to.value<from.value){
     node('p',body,'wb-warning',t('reviewInvalid'));return;
@@ -325,7 +337,7 @@ export class GoalReviewModal extends Modal {
   const highlightTab=segments(tabs,[['facts',t('reviewFacts')],['write',t('reviewWrite')]],pane);
   pane('facts');
   node('h3',left,'wb-goal-review-heading',t('reviewFacts'));
-  node('h3',right,'wb-goal-review-heading',t('reviewThinking'));
+  const rightHeading=node('h3',right,'wb-goal-review-heading',t('reviewThinking'));
   const editor=node('div',right,'wb-goal-review-editor');
   const statusBar=node('div',editor,'wb-goal-review-status');
   node('span',statusBar,'',t('reviewStatus'));
@@ -345,7 +357,7 @@ export class GoalReviewModal extends Modal {
    input.addEventListener('focus',()=>{active=name;});
    input.addEventListener('input',()=>{draft[name]=input.value;change();});
   });
-  const preview=node('pre',right,'wb-goal-preview');
+  const preview=node('div',right,'wb-goal-preview');
   preview.hidden=true;
   const status=node('div',host,'wb-form-status');status.setAttribute('role','alert');
   const foot=node('footer',host,'wb-goal-review-footer');
@@ -364,7 +376,16 @@ export class GoalReviewModal extends Modal {
    },locale);
   };
   const refresh=()=>{
-   if(!preview.hidden)preview.textContent=(draft.separate?'[['+plugin.data.shortestLink(goal.path)+']]\n\n':'')+markdown();
+   if(preview.hidden)return;
+   const text=(draft.separate?'[['+plugin.data.shortestLink(goal.path)+']]\n\n':'')+markdown();
+   this.clearPreview();
+   const run=this.previewRun;
+   const component=new Component();
+   component.load();
+   this.previewComponent=component;
+   void renderMarkdownPreview(plugin,preview,text,draft.separate?separatePath:goal.path,component).then(()=>{
+    if(run!==this.previewRun||!preview.isConnected){component.unload();return;}
+   });
   };
   const change=()=>{drafts.set(key,draft);status.textContent='';refresh();};
   const highlightDestination=segments(options,[['append',t('reviewAppend')],['separate',t('reviewSeparate')]],value=>{
@@ -380,10 +401,12 @@ export class GoalReviewModal extends Modal {
   const toggle=(show:boolean)=>{
    pane('write');
    preview.hidden=!show;editor.hidden=show;
+   rightHeading.textContent=t(show?'reviewPreview':'reviewThinking');
    toggleBtn.replaceChildren();icon(toggleBtn,show?'pencil':'eye');
    node('span',toggleBtn,'',t(show?'reviewEdit':'reviewPreview'));
    toggleBtn.setAttribute('aria-pressed',String(show));
-   right.scrollTop=0;refresh();
+   right.scrollTop=0;
+   if(show)refresh();else this.clearPreview();
   };
   const toggleBtn=button(actions,'',()=>toggle(preview.hidden),'wb-goal-review-toggle');
   toggleBtn.setAttribute('aria-pressed','false');icon(toggleBtn,'eye');node('span',toggleBtn,'',t('reviewPreview'));
@@ -429,6 +452,7 @@ export class GoalReviewModal extends Modal {
  }
  private success(path:string,line:number,version:string,e:GoalEvidence,adjustment:string){
   const {plugin,goal,contentEl:host}=this;
+  this.clearPreview();
   const t=plugin.t.bind(plugin);
   const saved={...goal,version};
   const changed=async()=>{saved.version=await plugin.goals.afterReviewTaskChange(saved);};

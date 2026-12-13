@@ -1272,7 +1272,7 @@ body .wb-goal-switch-popup button.wb-tfp-act .wb-icon svg {
 .wb-goal-review-expand svg { width:15px;height:15px; }
 .wb-goal-review-expand[aria-expanded=true] svg { transform:rotate(180deg); }
 .wb-goal-wizard .wb-goal-review-cite { color:var(--wb-accent);min-height:26px; }
-.wb-goal-review-detail,.wb-goal-wizard .wb-goal-preview {
+.wb-goal-review-detail {
  white-space:pre-wrap;
  overflow-wrap:anywhere;
  font-size:13px;
@@ -1286,7 +1286,39 @@ body .wb-goal-switch-popup button.wb-tfp-act .wb-icon svg {
 .wb-goal-review-detail > button { margin-top:6px; }
 .wb-goal-review-extra { padding:10px 0;border-top:1px solid var(--wb-line);font-size:12px; }
 .wb-goal-wizard .wb-goal-review-extra button { display:block;text-align:start;white-space:normal;margin-top:6px; }
-.wb-goal-wizard .wb-goal-preview { margin:0;background:var(--wb-paper);font-family:inherit; }
+.wb-goal-wizard .wb-goal-preview {
+ margin:0;
+ padding:16px 18px;
+ border:1px solid var(--wb-line);
+ border-radius:var(--wb-r-card);
+ background:var(--wb-paper);
+ color:var(--wb-ink);
+ overflow-wrap:anywhere;
+}
+.wb-goal-wizard .wb-goal-preview h3 {
+ margin:0 0 10px;
+ font-size:15px;
+ font-weight:650;
+ line-height:1.4;
+ color:var(--wb-ink);
+}
+.wb-goal-wizard .wb-goal-preview p {
+ margin:0 0 12px;
+ font-size:13px;
+ line-height:1.65;
+ color:var(--wb-muted);
+}
+.wb-goal-wizard .wb-goal-preview ul {
+ margin:0;
+ padding-inline-start:18px;
+}
+.wb-goal-wizard .wb-goal-preview li {
+ margin:5px 0;
+ font-size:13.5px;
+ line-height:1.65;
+ color:var(--wb-ink);
+}
+.wb-goal-wizard .wb-goal-preview ul ul { margin:4px 0 2px; }
 .wb-goal-review-status > span { margin-inline-end:4px; }
 .wb-goal-review-field { display:flex;flex-direction:column;gap:6px;margin-top:16px;color:var(--wb-ink);font-weight:600; }
 .wb-goal-wizard .wb-goal-review-field textarea {

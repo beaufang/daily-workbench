@@ -183,13 +183,15 @@
   type(modal().querySelector('[name="blocker"]'),'周末太忙');
   type(modal().querySelector('[name="nextAdjustment"]'),'改为周一三五练习');
   await pick('预览');
-  const preview=modal().querySelector('.wb-goal-preview').textContent;
-  assert(preview.includes('- 有效做法：\n  - 听完先复述\n  - 再自测')&&preview.includes('1/4 天（25%）')&&preview.includes('60 分钟')&&preview.includes('下次怎么改：改为周一三五练习'),'实时快照');
+  await wait(()=>modal()?.querySelector('.wb-goal-preview h3')?.textContent.includes(monday),'渲染预览标题');
+  const previewEl=modal().querySelector('.wb-goal-preview');
+  const preview=previewEl.textContent;
+  assert(!preview.includes('### ')&&previewEl.querySelectorAll('ul ul li').length===2&&preview.includes('听完先复述')&&preview.includes('再自测')&&preview.includes('1/4 天（25%）')&&preview.includes('60 分钟')&&preview.includes('下次怎么改：改为周一三五练习'),'实时渲染预览');
   await shot('review-evidence');
   key(modal().querySelector('.wb-goal-preview'),'Enter',{ctrlKey:true});
   await wait(()=>form(),'快捷键保存后调整下期计划');
   const reviewed=await read(language);
-  assert(reviewed.startsWith(planned)&&reviewed.includes(preview)&&reviewed.includes('[['+today+'#21:15:00|')&&reviewed.includes('计划：每周 4 天。'),'保留原文并写入原生时间锚点和计划');
+  assert(reviewed.startsWith(planned)&&reviewed.includes('- 有效做法：\n  - 听完先复述\n  - 再自测')&&reviewed.includes('[['+today+'#21:15:00|')&&reviewed.includes('计划：每周 4 天。'),'保留原文并写入原生时间锚点和计划');
   assert((await read(diary))===daily,'复盘不修改日记');
   type(form().querySelector('input'),'5');
   assert(form().textContent.includes(next)&&form().textContent.includes('每周 4 天')&&form().textContent.includes('每周 5 天'),'下周调整预览含新旧值');
