@@ -1,12 +1,17 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { ESLint } from 'eslint';
 import stylelint from 'stylelint';
 import { checkReadme, metadataErrors } from '../scripts/plugin-metadata.mjs';
 
 describe('社区插件检查', () => {
-  it('校验实际类型解析、最低版本、静态样式和插件卸载范围', async () => {
+  it('在 CI 环境用内存样例校验类型解析、最低版本、静态样式和插件卸载范围', async ({ onTestFinished }) => {
+    vi.stubEnv('CI', 'true');
+    onTestFinished(() => vi.unstubAllEnvs());
     const eslint = new ESLint({
-      overrideConfig: { rules: { 'obsidianmd/no-unsupported-api': ['error', { minAppVersion: '1.8.0' }] } },
+      overrideConfig: {
+        languageOptions: { parserOptions: { disallowAutomaticSingleRunInference: true } },
+        rules: { 'obsidianmd/no-unsupported-api': ['error', { minAppVersion: '1.8.0' }] },
+      },
     });
     const [result] = await eslint.lintText(`
       import { Plugin as Base, getLanguage } from 'obsidian';
