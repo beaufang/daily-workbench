@@ -1,4 +1,4 @@
-import { Component, MarkdownRenderer, Menu, Notice, setTooltip, TFile } from 'obsidian';
+import { Component, MarkdownRenderer, Menu, Notice, Platform, setTooltip, TFile } from 'obsidian';
 import { calendarDate, calendarShiftParts, composeRecord, localCalendar, CaptureDraft } from '../capture-service';
 import type HomePlugin from '../main';
 import { demoteEmbeds, extractImageEmbeds, IMAGE_TOKEN_PATTERN } from '../record-render';
@@ -823,16 +823,18 @@ export class RecordsPane {
   const mark=node('span',article,'wb-record-mark');mark.setAttribute('aria-hidden','true');
   const body=node('div',article,'wb-record-body');
   if(this.inlineEditor&&this.isInlineRow(row)){article.classList.add('is-editing');article.tabIndex=-1;this.inlineEditor.mount(body);return;}
-  article.draggable=true;
-  article.addEventListener('pointerdown',event=>{const t=event.target as HTMLElement|null;if(t?.closest('.wb-record-text'))article.draggable=false;});
-  article.addEventListener('pointerup',()=>{article.draggable=true;});
-  article.addEventListener('mouseleave',()=>{article.draggable=true;});
-  article.addEventListener('dragstart',event=>{
-   this.session.crossDrag={kind:'record',key:id};
-   event.dataTransfer?.setData('application/x-wb-record',id);
-   this.plugin.recordDrag.start(event,row);
-  });
-  article.addEventListener('dragend',()=>{if(this.session.crossDrag?.kind==='record')this.session.crossDrag=undefined;});
+  if(!Platform.isMobile){
+   article.draggable=true;
+   article.addEventListener('pointerdown',event=>{const t=event.target as HTMLElement|null;if(t?.closest('.wb-record-text'))article.draggable=false;});
+   article.addEventListener('pointerup',()=>{article.draggable=true;});
+   article.addEventListener('mouseleave',()=>{article.draggable=true;});
+   article.addEventListener('dragstart',event=>{
+    this.session.crossDrag={kind:'record',key:id};
+    event.dataTransfer?.setData('application/x-wb-record',id);
+    this.plugin.recordDrag.start(event,row);
+   });
+   article.addEventListener('dragend',()=>{if(this.session.crossDrag?.kind==='record')this.session.crossDrag=undefined;});
+  }
 
   const actions=node('div',body,'wb-rec-actions');
   const act=(iconName:string,label:string,run:()=>unknown,extra='')=>{const b=button(actions,'',run,'wb-rec-act-btn'+(extra?' '+extra:''));icon(b,iconName);b.tabIndex=-1;b.setAttribute('aria-label',label);return b;};
@@ -908,7 +910,7 @@ export class RecordsPane {
   }
   const more=button(body,'展开全文',()=>{const id=recordId(row);if(this.expandedRecords.has(id))this.expandedRecords.delete(id);else this.expandedRecords.add(id);this.syncRecordClamp(article);},'wb-text-button wb-record-more');more.hidden=true;more.tabIndex=-1;more.dataset.wbFocus=recordPartKey(row,'more');
   article.addEventListener('keydown',event=>this.recordRowKey(event,article,row));
-  article.addEventListener('dblclick',event=>{const target=event.target as HTMLElement|null;if(target?.closest('a,button,img,[contenteditable],.wb-record-editor'))return;event.preventDefault();this.editInline(article,row);});
+  if(!Platform.isMobile)article.addEventListener('dblclick',event=>{const target=event.target as HTMLElement|null;if(target?.closest('a,button,img,[contenteditable],.wb-record-editor'))return;event.preventDefault();this.editInline(article,row);});
  }
  private annotationRefBadge(host:HTMLElement,link:{file:string;anchor:string},source:RecordEntry,today:string){
   const stamp=source.date===today?source.time.slice(0,5):source.date.slice(5)+' '+source.time.slice(0,5);

@@ -1,5 +1,5 @@
 import { statusSlot } from '../workbench/status-slot';
-import { Component, MarkdownRenderer, Menu, Notice, Scope, setTooltip } from 'obsidian';
+import { Component, MarkdownRenderer, Menu, Notice, Platform, Scope, setTooltip } from 'obsidian';
 import { calendarDate, localCalendar } from '../capture-service';
 import type HomePlugin from '../main';
 import { demoteEmbeds } from '../record-render';
@@ -1178,13 +1178,16 @@ export class TasksPane {
 
  private renderKanbanCard(parent:HTMLElement,row:WorkbenchRecord,group:BoardGroup,today:string,columns:BoardColumn[]){
   const card=node('article',parent,'wb-kcard'+(row.state==='done'?' is-done':row.state==='doing'?' is-doing':row.state==='paused'?' is-paused':'')+(row.pinned?' is-pinned':'')+(this.detail?.row.id===row.id?' is-selected':'')+(this.justAddedId===row.id?' is-just-added':''));
-  card.dataset.wbId=row.id;card.draggable=!this.goalReadOnly&&!row.problem;
-  card.addEventListener('dragstart',event=>{
-   this.boardDragId=row.id;card.classList.add('is-dragging');event.dataTransfer?.setData('text/plain',row.id);
-   if(!this.goalsOpen){this.session.crossDrag={kind:'task',id:row.id};event.dataTransfer?.setData('application/x-wb-task',row.id);}
-   if(event.dataTransfer)event.dataTransfer.effectAllowed='move';
-  });
-  card.addEventListener('dragend',()=>{this.boardDragId=undefined;if(this.session.crossDrag?.kind==='task')this.session.crossDrag=undefined;card.classList.remove('is-dragging');this.shell.contentEl.querySelectorAll('.wb-kanban-col.is-drag-over').forEach(el=>el.classList.remove('is-drag-over'));});
+  card.dataset.wbId=row.id;
+  if(!Platform.isMobile){
+   card.draggable=!this.goalReadOnly&&!row.problem;
+   card.addEventListener('dragstart',event=>{
+    this.boardDragId=row.id;card.classList.add('is-dragging');event.dataTransfer?.setData('text/plain',row.id);
+    if(!this.goalsOpen){this.session.crossDrag={kind:'task',id:row.id};event.dataTransfer?.setData('application/x-wb-task',row.id);}
+    if(event.dataTransfer)event.dataTransfer.effectAllowed='move';
+   });
+   card.addEventListener('dragend',()=>{this.boardDragId=undefined;if(this.session.crossDrag?.kind==='task')this.session.crossDrag=undefined;card.classList.remove('is-dragging');this.shell.contentEl.querySelectorAll('.wb-kanban-col.is-drag-over').forEach(el=>el.classList.remove('is-drag-over'));});
+  }
   const top=node('div',card,'wb-kcard-top');
   this.checkbox(top,row);
   const name=this.plugin.workbench.display(row)||'未命名任务';
@@ -1577,7 +1580,7 @@ export class TasksPane {
   });
  }
  private attachTaskDrag(el:HTMLElement,row:WorkbenchRecord,dragVisual:HTMLElement=el){
-  if(this.goalReadOnly||row.problem||this.session.selecting)return;
+  if(Platform.isMobile||this.goalReadOnly||row.problem||this.session.selecting)return;
   el.draggable=true;
   el.addEventListener('dragstart',event=>{
    const origin=event.target as HTMLElement|null;

@@ -1,3 +1,4 @@
+import { Platform } from 'obsidian';
 import type HomePlugin from '../main';
 import type { WorkbenchRecord } from '../workbench/parse';
 import { button, node } from './dom';
@@ -13,16 +14,17 @@ export class TaskHoverCard{
  private hideTimer?:number;
  private readonly teardown:(()=>void)[]=[];
  constructor(private readonly plugin:HomePlugin,private readonly mount:HTMLElement){
-  const onDown=(event:MouseEvent)=>{if(!this.visible())return;const target=event.target;if(target instanceof Node&&this.card?.contains(target))return;this.close();};
+  const onDown=(event:Event)=>{if(!this.visible())return;const target=event.target;if(target instanceof Node&&this.card?.contains(target))return;this.close();};
   const onKey=(event:KeyboardEvent)=>{if(event.key==='Escape'&&!event.isComposing)this.close();};
   const onScroll=()=>this.close();
-  document.addEventListener('mousedown',onDown,true);
+  document.addEventListener('pointerdown',onDown,true);
   document.addEventListener('keydown',onKey,true);
   mount.addEventListener('scroll',onScroll,{capture:true});
   window.addEventListener('resize',onScroll);
-  this.teardown.push(()=>{document.removeEventListener('mousedown',onDown,true);document.removeEventListener('keydown',onKey,true);mount.removeEventListener('scroll',onScroll,{capture:true});window.removeEventListener('resize',onScroll);});
+  this.teardown.push(()=>{document.removeEventListener('pointerdown',onDown,true);document.removeEventListener('keydown',onKey,true);mount.removeEventListener('scroll',onScroll,{capture:true});window.removeEventListener('resize',onScroll);});
  }
  bind(el:HTMLElement,signal:AbortSignal,row:WorkbenchRecord,name:string){
+  if(Platform.isMobile)return;
   el.addEventListener('mouseenter',()=>{this.cancelHide();this.cancelShow();this.showTimer=window.setTimeout(()=>{if(el.isConnected)this.show(el,row,name);},SHOW_MS);},{signal});
   el.addEventListener('mouseleave',()=>{this.cancelShow();this.scheduleHide();},{signal});
  }

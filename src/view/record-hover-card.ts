@@ -1,3 +1,4 @@
+import { Platform } from 'obsidian';
 import type HomePlugin from '../main';
 import { recordExcerpt, type RecordEntry } from '../record-service';
 import { button, node } from './dom';
@@ -12,16 +13,17 @@ export class RecordRefCard{
  private resizing=false;
  private readonly teardown:(()=>void)[]=[];
  constructor(private readonly plugin:HomePlugin,private readonly mount:HTMLElement){
-  const onDown=(event:MouseEvent)=>{if(!this.visible())return;const target=event.target;if(target instanceof Node&&this.card?.contains(target))return;this.close();};
+  const onDown=(event:Event)=>{if(!this.visible())return;const target=event.target;if(target instanceof Node&&this.card?.contains(target))return;this.close();};
   const onKey=(event:KeyboardEvent)=>{if(event.key==='Escape'&&!event.isComposing)this.close();};
   const onScroll=(event:Event)=>{const target=event.target;if(target instanceof Node&&this.card?.contains(target))return;this.close();};
-  document.addEventListener('mousedown',onDown,true);
+  document.addEventListener('pointerdown',onDown,true);
   document.addEventListener('keydown',onKey,true);
   mount.addEventListener('scroll',onScroll,{capture:true});
   window.addEventListener('resize',onScroll);
-  this.teardown.push(()=>{document.removeEventListener('mousedown',onDown,true);document.removeEventListener('keydown',onKey,true);mount.removeEventListener('scroll',onScroll,{capture:true});window.removeEventListener('resize',onScroll);});
+  this.teardown.push(()=>{document.removeEventListener('pointerdown',onDown,true);document.removeEventListener('keydown',onKey,true);mount.removeEventListener('scroll',onScroll,{capture:true});window.removeEventListener('resize',onScroll);});
  }
  bind(el:HTMLElement,source:RecordEntry,stamp:string,body?:string){
+  if(Platform.isMobile)return;
   el.addEventListener('mouseenter',()=>{this.cancelHide();this.cancelShow();this.showTimer=window.setTimeout(()=>{if(el.isConnected)this.show(el,source,stamp,body);},SHOW_MS);});
   el.addEventListener('mouseleave',()=>{this.cancelShow();this.scheduleHide();});
  }

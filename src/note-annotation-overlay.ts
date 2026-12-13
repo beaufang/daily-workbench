@@ -1,6 +1,6 @@
 import { StateEffect, StateField, type Extension } from '@codemirror/state';
 import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from '@codemirror/view';
-import { Component, MarkdownRenderer, MarkdownView, Notice, TFile, editorInfoField, setIcon, setTooltip, type MarkdownPostProcessorContext } from 'obsidian';
+import { Component, MarkdownRenderer, MarkdownView, Notice, Platform, TFile, editorInfoField, setIcon, setTooltip, type MarkdownPostProcessorContext } from 'obsidian';
 import type HomePlugin from './main';
 import {
  locateAnnotationInNote,
@@ -125,10 +125,11 @@ class NoteAnnotationPopover {
  private hideTimer?:number;
  private renderComponent?:Component;
  private renderSeq=0;
+ private activeKey?:string;
  private disposed=false;
  private readonly teardown:(()=>void)[]=[];
  constructor(private readonly plugin:HomePlugin,private readonly manager:NoteAnnotationManager){
-  const onDown=(event:MouseEvent)=>{
+  const onDown=(event:Event)=>{
    if(!this.visible())return;
    const target=event.target;
    if(target instanceof Node&&(this.card?.contains(target)||(target as HTMLElement).closest?.('.wb-note-ann-mark,.wb-note-ann-badge')))return;
@@ -140,18 +141,25 @@ class NoteAnnotationPopover {
    if(target instanceof Node&&this.card?.contains(target))return;
    this.close();
   };
-  document.addEventListener('mousedown',onDown,true);
+  document.addEventListener('pointerdown',onDown,true);
   document.addEventListener('keydown',onKey,true);
   document.addEventListener('scroll',onScroll,true);
   window.addEventListener('resize',onScroll);
   this.teardown.push(()=>{
-   document.removeEventListener('mousedown',onDown,true);
+   document.removeEventListener('pointerdown',onDown,true);
    document.removeEventListener('keydown',onKey,true);
    document.removeEventListener('scroll',onScroll,true);
    window.removeEventListener('resize',onScroll);
   });
  }
  visible(){return !!this.card&&this.card.classList.contains('is-open');}
+ toggle(anchor:HTMLElement,notePath:string,ids:string[]){
+  const key=notePath+'|'+ids.join('\n');
+  if(this.visible()&&this.activeKey===key){this.close();return;}
+  this.cancelHide();
+  this.cancelShow();
+  void this.show(anchor,notePath,ids);
+ }
  scheduleShow(anchor:HTMLElement,notePath:string,ids:string[]){
   this.cancelHide();
   this.cancelShow();
@@ -176,11 +184,13 @@ class NoteAnnotationPopover {
   this.cancelShow();
   this.cancelHide();
   this.renderSeq++;
+  this.activeKey=undefined;
   this.resetRender();
   if(this.card)this.card.classList.remove('is-open');
  }
  private async show(anchor:HTMLElement,notePath:string,ids:string[]){
   const seq=++this.renderSeq;
+  this.activeKey=notePath+'|'+ids.join('\n');
   if(this.disposed||!this.plugin.data.allowed(notePath))return;
   const list=this.manager.forNote(notePath);
   const matched=ids.map(id=>list.find(item=>noteRecordId(item.row)===id)).filter((x):x is NoteAnnotation=>!!x);
@@ -435,6 +445,7 @@ export class NoteAnnotationManager {
    }
 
    private hover(event:MouseEvent){
+    if(Platform.isMobile)return;
     const target=event.target as HTMLElement|null;
     const badge=target?.closest<HTMLElement>('.wb-note-ann-badge');
     const mark=target?.closest<HTMLElement>('.wb-note-ann-mark');
@@ -467,7 +478,12 @@ export class NoteAnnotationManager {
     if(badge){
      event.preventDefault();
      event.stopPropagation();
-     const id=(badge.dataset.wbAnnIds||'').split('\n').filter(Boolean)[0];
+     const ids=(badge.dataset.wbAnnIds||'').split('\n').filter(Boolean);
+     if(Platform.isMobile){
+      if(ids.length)manager.popover.toggle(badge,path,ids);
+      return;
+     }
+     const id=ids[0];
      if(id){
       manager.popover.close();
       void plugin.revealAnnotationInSidebar(path,id);
@@ -601,15 +617,22 @@ export class NoteAnnotationManager {
   glyph.setAttribute('aria-hidden','true');
   setIcon(glyph,'message-square');
   setTooltip(badge,'查看工作台批注');
-  badge.addEventListener('mouseenter',()=>{
-   const ids=(badge.dataset.wbAnnIds||'').split('\n').filter(Boolean);
-   this.popover.scheduleShow(badge,path,ids);
-  });
-  badge.addEventListener('mouseleave',()=>this.popover.scheduleHide());
+  if(!Platform.isMobile){
+   badge.addEventListener('mouseenter',()=>{
+    const ids=(badge.dataset.wbAnnIds||'').split('\n').filter(Boolean);
+    this.popover.scheduleShow(badge,path,ids);
+   });
+   badge.addEventListener('mouseleave',()=>this.popover.scheduleHide());
+  }
   badge.addEventListener('click',event=>{
    event.preventDefault();
    event.stopPropagation();
-   const firstId=(badge.dataset.wbAnnIds||'').split('\n').filter(Boolean)[0];
+   const ids=(badge.dataset.wbAnnIds||'').split('\n').filter(Boolean);
+   if(Platform.isMobile){
+    if(ids.length)this.popover.toggle(badge,path,ids);
+    return;
+   }
+   const firstId=ids[0];
    if(firstId){
     this.popover.close();
     void this.plugin.revealAnnotationInSidebar(path,firstId);
@@ -675,9 +698,17 @@ export class NoteAnnotationManager {
    const wrap=createSpan();
    wrap.className='wb-note-ann-mark';
    wrap.dataset.wbAnnId=id;
-   wrap.addEventListener('mouseenter',()=>this.popover.scheduleShow(wrap,path,[id]));
-   wrap.addEventListener('mouseleave',()=>this.popover.scheduleHide());
+   if(!Platform.isMobile){
+    wrap.addEventListener('mouseenter',()=>this.popover.scheduleShow(wrap,path,[id]));
+    wrap.addEventListener('mouseleave',()=>this.popover.scheduleHide());
+   }
    wrap.addEventListener('click',event=>{
+    if(Platform.isMobile){
+     event.preventDefault();
+     event.stopPropagation();
+     this.popover.toggle(wrap,path,[id]);
+     return;
+    }
     if(!event.altKey)return;
     event.preventDefault();
     event.stopPropagation();

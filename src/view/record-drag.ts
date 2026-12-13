@@ -1,4 +1,4 @@
-import { Notice } from 'obsidian';
+import { Notice, Platform } from 'obsidian';
 import type HomePlugin from '../main';
 import type { RecordEntry } from '../record-service';
 import { errorText } from './dom';
@@ -21,6 +21,7 @@ export class RecordDrag {
    plugin.registerDomEvent(doc,'dragend',()=>this.end(),true);
    plugin.register(()=>doc.querySelectorAll('.wb-record-drop-target').forEach(el=>el.classList.remove('wb-record-drop-target')));
   };
+  if(Platform.isMobile)return;
   wire(document);plugin.registerEvent(plugin.app.workspace.on('window-open',(_host,win)=>wire(win.document)));
  }
  start(event:DragEvent,row:RecordEntry){

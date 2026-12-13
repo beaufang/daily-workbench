@@ -1,4 +1,4 @@
-import { ItemView, setTooltip, TFile, type ViewStateResult, type WorkspaceLeaf } from 'obsidian';
+import { ItemView, Platform, setTooltip, TFile, type ViewStateResult, type WorkspaceLeaf } from 'obsidian';
 import type HomePlugin from '../main';
 import { CaptureDraft } from '../capture-service';
 import {
@@ -405,7 +405,7 @@ export class RecordSidebarView extends ItemView {
     }else{
      node('div',card,'wb-sidebar-history-text',recordExcerpt(this.plugin.data.sanitize(row.text,row.path).text));
     }
-    card.addEventListener('dblclick',event=>{
+    if(!Platform.isMobile)card.addEventListener('dblclick',event=>{
      const target=event.target as HTMLElement|null;
      if(target?.closest('a,button,input,[contenteditable],.wb-record-editor'))return;
      event.preventDefault();

@@ -1,4 +1,4 @@
-import { Modal } from 'obsidian';
+import { Modal, Platform } from 'obsidian';
 import { calendarDate, localCalendar } from '../../capture-service';
 import type { Target } from '../../settings';
 import type HomePlugin from '../../main';
@@ -71,6 +71,6 @@ export class AddModal extends Modal {
    event.preventDefault();event.stopImmediatePropagation();submit.click();
   };
   el.ownerDocument.defaultView?.addEventListener('keydown',this.submitKeys,true);
-  title.focus();if(this.draft)title.select();
+  if(!Platform.isMobile){title.focus();if(this.draft)title.select();}
  }
 }

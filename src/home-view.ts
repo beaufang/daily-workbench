@@ -1,4 +1,4 @@
-import { ItemView, setTooltip, type ViewStateResult, type WorkspaceLeaf } from 'obsidian';
+import { ItemView, Platform, setTooltip, type ViewStateResult, type WorkspaceLeaf } from 'obsidian';
 import type HomePlugin from './main';
 import type { Domain, RecordRange } from './settings';
 import type { BoardGroup } from './task-view-settings';
@@ -568,15 +568,15 @@ export class HomeView extends ItemView {
   this.scheduleLayoutSave();
  }
  private watchWidth(){
-  if(typeof ResizeObserver==='undefined')return;
-  if(this.contentEl.clientWidth>0){
-   this.narrow=this.contentEl.clientWidth<=NARROW_WIDTH;
+  if(Platform.isPhone||this.contentEl.clientWidth>0){
+   this.narrow=Platform.isPhone||this.contentEl.clientWidth<=NARROW_WIDTH;
    const mode=this.ensureLayout().mode;
    if(this.narrow&&(mode==='records'||mode==='tasks'))this.narrowTab=mode;
   }
+  if(typeof ResizeObserver==='undefined')return;
   this.resizeObserver=new ResizeObserver(entries=>{
    const width=entries[0]?.contentRect.width??this.contentEl.clientWidth;if(width<=0)return;
-   const narrow=width<=NARROW_WIDTH;if(narrow===this.narrow)return;
+   const narrow=Platform.isPhone||width<=NARROW_WIDTH;if(narrow===this.narrow)return;
    this.narrow=narrow;
    const mode=this.ensureLayout().mode;
    if(narrow&&(mode==='records'||mode==='tasks'))this.narrowTab=mode;
@@ -638,7 +638,7 @@ export class HomeView extends ItemView {
   icon(review,'list-checks');review.setAttribute('aria-label',this.plugin.t('dailyReview'));review.setAttribute('aria-description','右键打开'+this.plugin.t('weeklyReview'));review.dataset.wbFocus='daily-review';
   review.addEventListener('contextmenu',event=>{event.preventDefault();this.openDailyReview('weekly');});
   const captureAction=this.plugin.actions.get('capture');
-  if(captureAction&&layout.mode==='tasks'){
+  if(captureAction&&(layout.mode==='tasks'||(this.narrow&&this.narrowTab==='tasks'))){
    const recall=button(right,'',()=>captureAction.action(),'wb-quiet wb-labeled');
    icon(recall,'pencil');node('span',recall,'wb-label-text','闪记');
    recall.setAttribute('aria-label','闪记');recall.dataset.wbFocus='capture';

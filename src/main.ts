@@ -1,4 +1,4 @@
-import { MarkdownView, Plugin, PluginSettingTab, Notice, TFile, TFolder, getLanguage, moment, parseYaml, stringifyYaml, type App, type Editor, type SettingDefinitionItem } from 'obsidian';
+import { MarkdownView, Platform, Plugin, PluginSettingTab, Notice, TFile, TFolder, getLanguage, moment, parseYaml, stringifyYaml, type App, type Editor, type SettingDefinitionItem } from 'obsidian';
 import { HomeDataService } from './data-service';
 import { normalizePath } from './source';
 import { applyViewState, defaultSettings, legacyViewSnapshot, normalizeHistory, restoreSettings, sharedSettingsSnapshot, viewStateSnapshot, type HomeSettings, type LegacyViewSnapshot, type OpenHistory, type Target, type WorkbenchTheme } from './settings';
@@ -187,6 +187,11 @@ export default class HomePlugin extends Plugin implements FeatureHost {
  async openRecordEditor(row:RecordEntry){
   if(!this.data.allowed(row.path))return;
   let leaf=this.app.workspace.getLeavesOfType(RECORD_EDITOR_VIEW).find(leaf=>{const state=recordEditState(leaf.view.getState());return state?.row.path===row.path&&state.row.version===row.version;});
+  if(Platform.isMobile){
+   if(!leaf){leaf=this.app.workspace.getLeaf('tab');await leaf.setViewState({type:RECORD_EDITOR_VIEW,state:{row,text:row.text,attachments:[]},active:true});}
+   await this.app.workspace.revealLeaf(leaf);
+   return;
+  }
   if(!leaf){leaf=this.app.workspace.getRightLeaf(true)??this.app.workspace.getLeaf('tab');await leaf.setViewState({type:RECORD_EDITOR_VIEW,state:{row,text:row.text,attachments:[]},active:false});}
   this.app.workspace.rightSplit.expand();await this.app.workspace.revealLeaf(leaf);
  }
