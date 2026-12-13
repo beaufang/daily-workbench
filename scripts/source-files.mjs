@@ -30,7 +30,7 @@ export function sourceModuleFiles(directory) {
 
 export function sourceFiles(root, metadata = false) {
   const files = ['src', 'tests', 'styles', 'scripts', 'qa'].flatMap(dir => sourceTreeFiles(resolve(root, dir), metadata));
-  for (const name of ['vitest.config.ts', 'esbuild.config.mjs', ...(metadata ? ['package.json', 'package-lock.json', 'tsconfig.json', 'manifest.json'] : [])]) {
+  for (const name of ['vitest.config.ts', 'esbuild.config.mjs', 'eslint.config.mjs', 'stylelint.config.mjs', ...(metadata ? ['package.json', 'package-lock.json', 'tsconfig.json', 'manifest.json'] : [])]) {
     if (existsSync(resolve(root, name))) files.push(resolve(root, name));
   }
   return files.sort((a, b) => relative(root, a).split(sep).join('/').localeCompare(relative(root, b).split(sep).join('/'), 'en'));

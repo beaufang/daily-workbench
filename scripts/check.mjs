@@ -16,6 +16,7 @@ try {
     if (!existsSync(resolve(root, 'node_modules', tool))) throw Error('依赖未安装，请在插件目录运行 npm ci');
   }
   run(process.execPath, [resolve(root, 'node_modules/typescript/bin/tsc'), '--noEmit'], '类型检查');
+  run(process.execPath, ['scripts/lint.mjs', '--summary'], '插件规范检查');
   for (const file of sourceFiles(root).filter(file => /\.[cm]?js$/.test(file))) run(process.execPath, ['--check', file], 'JavaScript 语法检查');
   const plan = commentPlan(root);
   const remaining = plan.files.filter(file => file.edits.length);

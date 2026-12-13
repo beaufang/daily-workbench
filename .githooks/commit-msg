@@ -4,8 +4,11 @@ set -eu
 touched="$(git diff --cached --name-only --diff-filter=ACDMRTUXB -- \
   src tests styles scripts qa styles.css package.json package-lock.json \
   manifest.json versions.json CHANGELOG.md \
-  tsconfig.json vitest.config.ts esbuild.config.mjs .githooks/commit-msg)"
-[ -n "$touched" ] || exit 0
+  tsconfig.json vitest.config.ts esbuild.config.mjs eslint.config.mjs stylelint.config.mjs .githooks/commit-msg)"
+if [ -z "$touched" ]; then
+  git diff --cached --quiet -- README.md && exit 0
+  exec node scripts/lint.mjs --readme
+fi
 
 if ! command -v node >/dev/null 2>&1; then
   echo "[commit-msg] 缺少 node，插件代码提交已阻止。" >&2

@@ -122,7 +122,9 @@ npm run check
 npm run build
 ```
 
-`npm run build` compiles `src/main.ts` to `main.js` and bundles `styles/*.css` into `styles.css`.
+`npm run check` includes `npm run lint`. Run lint separately for individual ESLint and Stylelint warnings. Errors block commits and releases. Keep the current version mapped to `minAppVersion` in `versions.json` and use absolute links for README files and images. Links to headings on this page can use fragments.
+
+`npm run build` compiles `src/main.ts` to `main.js` and bundles `styles/*.css` into `styles.css`. Release CI runs `npm run check:reproducible` to compare SHA-256 hashes of the release files across two builds.
 
 - [Chinese Documentation](https://github.com/beaufang/daily-workbench/blob/main/README.zh-CN.md) · [Agent API](https://github.com/beaufang/daily-workbench/blob/main/AGENT-API.md) · [External Capture Spec](https://github.com/beaufang/daily-workbench/blob/main/EXTERNAL-CAPTURE.md)
 - [Development Conventions](https://github.com/beaufang/daily-workbench/blob/main/AGENTS.md) · [Architecture Decisions](https://github.com/beaufang/daily-workbench/tree/main/docs/adr) · [QA Guide](https://github.com/beaufang/daily-workbench/blob/main/qa/README.md)

@@ -6,6 +6,8 @@
   "scripts": {
     "build": "tsc --noEmit && node esbuild.config.mjs",
     "check": "node scripts/check.mjs",
+    "lint": "node scripts/lint.mjs",
+    "check:reproducible": "npm run build && node scripts/check-reproducible.mjs",
     "test": "vitest run",
     "check:comments": "node scripts/comments.mjs --check",
     "check:changelog": "node scripts/changelog.mjs --check"
@@ -17,8 +19,14 @@
   "devDependencies": {
     "@types/node": "22.15.17",
     "esbuild": "0.25.5",
+    "eslint": "9.39.5",
+    "eslint-plugin-obsidianmd": "0.6.0",
+    "htmlparser2": "10.1.0",
+    "marked": "18.0.11",
     "obsidian": "1.14.4",
+    "stylelint": "16.26.1",
     "typescript": "5.8.3",
+    "typescript-eslint": "8.75.0",
     "vitest": "4.1.11"
   },
   "engines": {

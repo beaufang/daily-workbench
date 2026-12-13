@@ -68,7 +68,7 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           npm ci
           npm run check
-          npm run build
+          npm run check:reproducible
           Get-Content -LiteralPath build-info.json
 
       - name: Attest release artifacts

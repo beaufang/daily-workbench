@@ -29,11 +29,12 @@ function fixture() {
 afterEach(() => { for (const root of temporary.splice(0)) { if (!resolve(root).startsWith(resolve(tmpdir()) + sep)) throw Error('Unsafe temporary path'); rmSync(root, { recursive: true, force: true }); } });
 
 describe.runIf(process.platform === 'win32')('真实提交钩子', () => {
-  it.each(['delete', 'styles', 'qa', 'scripts', 'changelog', 'manifest'])('%s 变更触发统一检查入口', mode => {
+  it.each(['delete', 'styles', 'qa', 'scripts', 'changelog', 'manifest', 'eslint.config.mjs', 'stylelint.config.mjs'])('%s 变更触发统一检查入口', mode => {
     const f = fixture();
     if (mode === 'delete') rmSync(join(f.root, 'src/one.ts'));
     else if (mode === 'changelog') f.put('CHANGELOG.md', '# 更新日志\n');
     else if (mode === 'manifest') f.put('manifest.json', '{"version":"0.67.5"}\n');
+    else if (mode.endsWith('.mjs')) f.put(mode);
     else f.put(`${mode}/${mode === 'styles' ? 'one.css' : mode === 'qa' ? 'one.ps1' : 'new.mjs'}`, 'changed');
     expect(f.git(['add', '-A']).status).toBe(0);
     const result = f.git(['commit', '-qm', '验证代码提交']);
@@ -55,8 +56,16 @@ describe.runIf(process.platform === 'win32')('真实提交钩子', () => {
     expect(result.status).not.toBe(0); expect(result.stderr).toContain('缺少 node');
     expect(existsSync(f.marker)).toBe(false);
   },30000);
-  it('仅文档提交不运行插件检查', () => {
-    const f = fixture(); f.put('README.md', 'docs'); expect(f.git(['add', 'README.md']).status).toBe(0);
+  it('根 README 单独提交只检查文档', () => {
+    const f = fixture();
+    f.put('scripts/lint.mjs', "import {writeFileSync} from 'node:fs';writeFileSync('lint.txt',process.argv.slice(2).join(' '));");
+    f.put('README.md', 'docs'); expect(f.git(['add', 'README.md']).status).toBe(0);
+    expect(f.git(['commit', '-qm', '文档']).status).toBe(0);
+    expect(readFileSync(join(f.root, 'lint.txt'), 'utf8')).toBe('--readme');
+    expect(existsSync(f.marker)).toBe(false);
+  }, 30000);
+  it('其他文档提交不运行插件检查', () => {
+    const f = fixture(); f.put('docs/help.md', 'docs'); expect(f.git(['add', 'docs']).status).toBe(0);
     expect(f.git(['commit', '-qm', '文档']).status).toBe(0);
     expect(existsSync(f.marker)).toBe(false);
   }, 30000);
