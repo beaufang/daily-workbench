@@ -24,7 +24,7 @@ npm run check
 
 - Keep plain Markdown daily notes as the single source of truth; changes should not introduce opaque data formats that break readability when the plugin is disabled.
 - Follow the Obsidian Plugin Guidelines: prefer Obsidian DOM helpers (`createEl` / `createDiv` / `createSpan` / `createFragment`), use `.instanceOf(...)` for cross-window DOM checks, avoid static inline styles and deprecated APIs, and keep `styles.css` synchronized via `npm run build`.
-- Ensure `manifest.json`, `versions.json`, `package.json`, and `package-lock.json` stay aligned when bumping versions.
+- Ensure `manifest.json`, `versions.json`, `package.json`, and `package-lock.json` stay aligned when bumping versions, and update `CHANGELOG.md` in user-facing Simplified Chinese per `docs/release-changelog.md` (enforced by `npm run check` and CI release).
 - Run `npm run build` and `npm run check` before opening a pull request.
 
 ## Reporting Issues

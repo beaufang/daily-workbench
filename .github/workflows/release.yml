@@ -90,6 +90,20 @@ jobs:
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           $tag = $env:RELEASE_VERSION
+          $semverPattern = '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+          $allTags = @(git tag --list --sort=-v:refname | Where-Object { $_ -match $semverPattern })
+          $tagIndex = [array]::IndexOf($allTags, $tag)
+          $prevTag = if ($tagIndex -ge 0 -and ($tagIndex + 1) -lt $allTags.Count) {
+            $allTags[$tagIndex + 1]
+          } elseif ($tagIndex -lt 0 -and $allTags.Count -gt 0) {
+            $allTags[0]
+          } else {
+            ''
+          }
+          $notesFile = Join-Path $env:RUNNER_TEMP "release-notes-$tag.md"
+          $extractArgs = @('scripts/changelog.mjs', '--extract', $tag, '--out', $notesFile, '--repo', $env:GITHUB_REPOSITORY)
+          if ($prevTag) { $extractArgs += @('--prev-tag', $prevTag) }
+          node @extractArgs
           $assets = @('main.js', 'manifest.json', 'styles.css')
           $releases = "repos/$env:GITHUB_REPOSITORY/releases?per_page=100"
           $filter = '.[] | select(.tag_name == "{0}") | @json' -f $tag
@@ -99,11 +113,11 @@ jobs:
           }
           if ($existing) {
             gh release upload $tag @assets --clobber
-            $editArgs = @('release', 'edit', $tag, '--draft=false')
+            $editArgs = @('release', 'edit', $tag, '--title', $tag, '--notes-file', $notesFile, '--draft=false')
             if ($env:IS_PRERELEASE -eq 'false') { $editArgs += '--prerelease=false' }
             gh @editArgs
           } else {
-            $createArgs = @('release', 'create', $tag) + $assets + @('--verify-tag', '--target', $env:GITHUB_SHA, '--title', $tag, '--generate-notes')
+            $createArgs = @('release', 'create', $tag) + $assets + @('--verify-tag', '--target', $env:GITHUB_SHA, '--title', $tag, '--notes-file', $notesFile)
             if ($env:IS_PRERELEASE -eq 'true') { $createArgs += '--prerelease' }
             gh @createArgs
           }

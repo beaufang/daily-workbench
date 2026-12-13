@@ -1,13 +1,14 @@
 {
   "name": "daily-workbench",
-  "version": "0.67.4",
+  "version": "0.68.0",
   "private": true,
   "type": "module",
   "scripts": {
     "build": "tsc --noEmit && node esbuild.config.mjs",
     "check": "node scripts/check.mjs",
     "test": "vitest run",
-    "check:comments": "node scripts/comments.mjs --check"
+    "check:comments": "node scripts/comments.mjs --check",
+    "check:changelog": "node scripts/changelog.mjs --check"
   },
   "dependencies": {
     "@codemirror/state": "^6.7.6",

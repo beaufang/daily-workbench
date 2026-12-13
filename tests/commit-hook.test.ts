@@ -29,11 +29,13 @@ function fixture() {
 afterEach(() => { for (const root of temporary.splice(0)) { if (!resolve(root).startsWith(resolve(tmpdir()) + sep)) throw Error('Unsafe temporary path'); rmSync(root, { recursive: true, force: true }); } });
 
 describe.runIf(process.platform === 'win32')('真实提交钩子', () => {
-  it.each(['delete', 'styles', 'qa', 'scripts'])('%s 变更触发统一检查入口', mode => {
+  it.each(['delete', 'styles', 'qa', 'scripts', 'changelog', 'manifest'])('%s 变更触发统一检查入口', mode => {
     const f = fixture();
     if (mode === 'delete') rmSync(join(f.root, 'src/one.ts'));
+    else if (mode === 'changelog') f.put('CHANGELOG.md', '# 更新日志\n');
+    else if (mode === 'manifest') f.put('manifest.json', '{"version":"0.67.5"}\n');
     else f.put(`${mode}/${mode === 'styles' ? 'one.css' : mode === 'qa' ? 'one.ps1' : 'new.mjs'}`, 'changed');
-    expect(f.git(['add', '-A', '--', 'src', 'styles', 'qa', 'scripts']).status).toBe(0);
+    expect(f.git(['add', '-A']).status).toBe(0);
     const result = f.git(['commit', '-qm', '验证代码提交']);
     expect(result.status, result.stderr + result.stdout).toBe(0);
     expect(existsSync(f.marker)).toBe(true);

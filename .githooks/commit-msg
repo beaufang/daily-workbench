@@ -3,6 +3,7 @@ set -eu
 
 touched="$(git diff --cached --name-only --diff-filter=ACDMRTUXB -- \
   src tests styles scripts qa styles.css package.json package-lock.json \
+  manifest.json versions.json CHANGELOG.md \
   tsconfig.json vitest.config.ts esbuild.config.mjs .githooks/commit-msg)"
 [ -n "$touched" ] || exit 0
 

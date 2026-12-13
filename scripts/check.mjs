@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { sourceFiles } from './source-files.mjs';
 import { commentPlan } from './comments.mjs';
+import { validateChangelogFile } from './changelog.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 function run(command, args, label) {
@@ -19,6 +20,7 @@ try {
   const plan = commentPlan(root);
   const remaining = plan.files.filter(file => file.edits.length);
   if (remaining.length) throw Error(`存在解释性注释：${remaining.map(file => `${file.path} (${file.edits.length})`).join(', ')}`);
-  console.log(`[check] Node ${process.version}；PowerShell 7.3+ 解析和注释检查通过（${plan.files.length} 文件）`);
+  const changelog = validateChangelogFile(root);
+  console.log(`[check] Node ${process.version}；PowerShell 7.3+ 解析、注释与更新日志（${changelog.version}）检查通过（${plan.files.length} 文件）`);
   run(process.execPath, [resolve(root, 'node_modules/vitest/vitest.mjs'), 'run'], '测试');
 } catch (error) { console.error(`[check] ${error.message}`); process.exitCode = 1; }
