@@ -96,6 +96,8 @@ Show that tasks stay readable and checkable even with the plugin disabled. [[Rel
 - **Checkboxes and completion dates** are stored in standard Markdown and Tasks-compatible format (`[ ]`, `[/]`, `[x]`, `[=]`, `[-]`).
 - **Task lists** map to level-3 headings under the workbench section, with indentation defining parent-child hierarchy. Inline `<!-- wb:id=… -->` comments track task identity across edits.
 
+To migrate older entries, start a file agent at the vault root and ask it to follow the [migration guide (Chinese)](https://github.com/beaufang/daily-workbench/blob/main/RECORD-MIGRATION.md). First approve the backup plan. Then review the file list and choose whether to create copies or update the original notes.
+
 ## Additional Features
 
 - **Focused writing tab & sidebar capture:** Open a dedicated writing tab (with live preview, attachments, and continuous/stream capture modes) or dock a quick capture box in the right sidebar that links to the active note and displays related history.

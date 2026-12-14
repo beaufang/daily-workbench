@@ -119,6 +119,12 @@ Daily Workbench 把每天的记录和跨天的任务放在同一个窗口。左�
 - **勾选状态和完成日期分开保存**。在 Obsidian 里直接勾选，工作台会识别 `[x]`。如果没有 `✅ YYYY-MM-DD`，这项任务会显示在「全部任务 → 已完成 → 全部完成 → 完成日期未知」，不会被算进某一天的完成数。
 - **任务按清单分组**。三级标题是清单名，缩进表示上下级。工作台用 `<!-- wb:id=… -->` 定位任务，手动编辑时请保留已有 ID。
 
+想迁移 Thino 等工具里的旧记录？在 Obsidian 库根目录启动能读写本地文件的 Agent，发送下面这句话。按[迁移指南](RECORD-MIGRATION.md)，Agent 先说明备份方案，征得同意后备份。等你核对转换清单、选择只生成副本或写回原日记后，才开始转换。
+
+```text
+请根据 https://raw.githubusercontent.com/beaufang/daily-workbench/main/RECORD-MIGRATION.md 帮我把这个库的旧日记记录迁移到 Daily Workbench。
+```
+
 ## 更多用法
 
 | 想做的事 | 操作 |
