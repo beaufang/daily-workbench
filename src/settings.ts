@@ -26,7 +26,6 @@ export interface ReviewFrontmatterSettings {
  enabled:boolean;
  property:string;
  pendingValues:string[];
- treatMissingAsUndigested:boolean;
  deferProperty:string;
 }
 export const DEFAULT_REVIEW_PENDING_VALUES=['todo','unread','reading','false'] as const;
@@ -52,7 +51,6 @@ export function defaultReviewFrontmatter():ReviewFrontmatterSettings {
   enabled:true,
   property:'wb-status',
   pendingValues:[...DEFAULT_REVIEW_PENDING_VALUES],
-  treatMissingAsUndigested:true,
   deferProperty:'review_after',
  };
 }
@@ -66,7 +64,6 @@ export function normalizeReviewFrontmatter(raw:unknown):ReviewFrontmatterSetting
   enabled:value.enabled!==false,
   property:normalizeFrontmatterKey(value.property,defaults.property),
   pendingValues,
-  treatMissingAsUndigested:value.treatMissingAsUndigested!==false,
   deferProperty:deferRaw===undefined?defaults.deferProperty:deferRaw,
  };
 }

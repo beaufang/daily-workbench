@@ -40,13 +40,15 @@
  const clipDone='QA-Digest/Clippings/QA 已消化文章.md';
  const clipTodo='QA-Digest/Clippings/QA 待消化文章.md';
  const clipDefer='QA-Digest/Clippings/QA 暂缓文章.md';
- const inboxRaw='QA-Digest/Inbox/QA 无属性收件箱.md';
+ const inboxTodo='QA-Digest/Inbox/QA 待整理收件箱.md';
+ const inboxRaw='QA-Digest/Inbox/QA 无属性普通笔记.md';
  const statusProp='wb'+'-status';
  try{
   await writeNote(clipDone,'---\n'+statusProp+': done\ncreated: 2026-10-01\ndescription: 已读过的文章摘要\n---\n# QA 已消化文章\n正文\n');
   await writeNote(clipTodo,'---\n'+statusProp+': unread\ncreated: 2026-11-01\ndescription: 这是来自 frontmatter 的核心摘要\nsource: https://example.com/article\ntags:\n  - AI\n---\n# QA 待消化文章\n很长的正文\n');
-  await writeNote(clipDefer,'---\nreview_after: '+futureDefer+'\ncreated: 2026-12-01\n---\n# QA 暂缓文章\n正文\n');
-  await writeNote(inboxRaw,'---\ncreated: 2026-12-10\n---\n# QA 无属性收件箱\n收件箱正文内容\n');
+  await writeNote(clipDefer,'---\n'+statusProp+': todo\nreview_after: '+futureDefer+'\ncreated: 2026-12-01\n---\n# QA 暂缓文章\n正文\n');
+  await writeNote(inboxTodo,'---\n'+statusProp+': todo\ncreated: 2026-12-10\n---\n# QA 待整理收件箱\n收件箱待整理正文\n');
+  await writeNote(inboxRaw,'---\ncreated: 2026-12-11\n---\n# QA 无属性普通笔记\n普通笔记内容不应进入待消化或已消化\n');
   const dailyName=target.path.replace(/\.md$/i,'').split('/').pop();
   await write(target.path,[
    '## 记录',
@@ -71,8 +73,8 @@
    '  > 来源：[['+dailyName+'#10:00:00|'+today+' 10:00]]',
    ''
   ].join('\n'));
-  p.settings.reviewVaultFolders=['QA-Digest/Clippings','QA-Digest/Inbox'];
-  p.settings.reviewFrontmatter={enabled:true,property:statusProp,pendingValues:['todo','unread','reading','false'],treatMissingAsUndigested:true,deferProperty:'review_after'};
+  p.settings.reviewVaultFolders=[];
+  p.settings.reviewFrontmatter={enabled:true,property:statusProp,pendingValues:['todo','unread','reading','false'],deferProperty:'review_after'};
   await p.save();
   view.mode='dual';
   view.taskScope={scope:'smart',smart:'all'};
@@ -125,12 +127,14 @@
   await click(()=>control('records-review'),'打开回顾弹窗');
   await wait(()=>document.querySelector('.wb-record-review'),'回顾弹窗打开');
   await click(()=>document.querySelector('[data-wb-focus="review-mode-vault"]'),'切换至待消化笔记页签');
-  await wait(()=>document.querySelector('.wb-review-vault-summary')&&document.querySelectorAll('.wb-review-vault-card').length===2,'按默认属性过滤出 2 篇待消化笔记');
+  await wait(()=>document.querySelector('.wb-review-vault-summary')&&document.querySelectorAll('.wb-review-vault-card').length===2,'无需配置回顾目录，按工作台允许目录正向过滤出 2 篇待消化笔记');
   const summaryText=document.querySelector('.wb-review-vault-summary').textContent||'';
-  assert(summaryText.includes('待消化 2 篇')&&summaryText.includes('已消化 1 篇')&&summaryText.includes('暂缓 1 篇'),'顶部统计准确展示待消化、已消化与暂缓篇数');
+  assert(summaryText.includes('待消化 2 篇')&&summaryText.includes('已消化 1 篇')&&summaryText.includes('暂缓 1 篇'),'顶部统计仅计入带状态属性的笔记，准确展示待消化、已消化与暂缓篇数');
   const cardsText=Array.from(document.querySelectorAll('.wb-review-vault-card')).map(el=>el.textContent).join('\n');
   assert(cardsText.includes('这是来自 frontmatter 的核心摘要'),'卡片优先展示 frontmatter description 摘要');
-  assert(!cardsText.includes('QA 已消化文章')&&!cardsText.includes('QA 暂缓文章'),'已消化与暂缓中笔记自动排除');
+  assert(!cardsText.includes('QA 已消化文章')&&!cardsText.includes('QA 暂缓文章')&&!cardsText.includes('QA 无属性普通笔记'),'已消化、暂缓中与未设属性的普通笔记均自动排除');
+  const folderOptions=Array.from(document.querySelectorAll('[data-wb-focus="review-vault-folder"] option')).map(el=>el.value);
+  assert(folderOptions.includes('QA-Digest/Clippings')&&folderOptions.includes('QA-Digest/Inbox'),'目录筛选自动聚合含状态属性笔记的所在目录');
 
   const todoCard=Array.from(document.querySelectorAll('.wb-review-vault-card')).find(el=>el.textContent.includes('QA 待消化文章'));
   assert(!!todoCard,'找到待消化文章卡片');
@@ -143,6 +147,12 @@
   await wait(async()=>(await read(clipTodo)).includes(statusProp+': unread'),'撤销后精确还原原 unread 属性');
   assert((await read(clipTodo)).includes(statusProp+': unread'),'撤销精确还原原 frontmatter 属性');
   await wait(()=>document.querySelector('.wb-review-vault-summary')?.textContent.includes('待消化 2 篇'),'撤销后待消化计数恢复为 2 篇');
+
+  const filterSel=document.querySelector('[data-wb-focus="review-vault-filter"]');
+  filterSel.value='digested';
+  filterSel.dispatchEvent(new Event('change',{bubbles:true}));
+  await wait(()=>document.querySelectorAll('.wb-review-vault-card').length===1&&document.querySelector('.wb-review-vault-card').textContent.includes('QA 已消化文章'),'已消化筛选仅显示带非待消化属性值的笔记，不含无属性普通笔记');
+  assert(!document.querySelector('.wb-review-vault-card').textContent.includes('QA 无属性普通笔记'),'无属性普通笔记既不进入待消化也不进入已消化');
 
   const modalEl=document.querySelector('.wb-record-review');
   if(modalEl)await closeModal(modalEl,'关闭回顾弹窗');

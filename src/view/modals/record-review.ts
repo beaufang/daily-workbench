@@ -278,7 +278,7 @@ export class RecordReviewModal extends Modal {
     }
    }
    const refreshed=await queryVaultReviewNotes(this.plugin.data,this.plugin.settings.reviewVaultFolders,rule,{today:this.today,filter:this.vaultFilter,sort:this.vaultSort,folder:this.vaultFolder||undefined,count:0});
-   if(!this.closed)this.vaultCounts=refreshed.counts;
+   if(!this.closed){this.vaultCounts=refreshed.counts;this.vaultFolders=refreshed.folders;}
    void this.draw();
   }catch(error){
    if(!this.closed){this.statusText=errorText(error);this.statusTone='error';void this.draw();}
@@ -501,7 +501,7 @@ export class RecordReviewModal extends Modal {
    },'wb-review-pill');
    icon(next,'refresh-cw');node('span',next,'',t('vaultReviewNextPage'));
    next.dataset.wbFocus='review-vault-next';
-   next.disabled=!this.plugin.settings.reviewVaultFolders.length;
+   next.disabled=!this.plugin.settings.reviewFrontmatter.enabled&&!this.plugin.settings.reviewVaultFolders.length;
   }else{
    const filters=node('div',head,'wb-review-controls');
    const next=button(filters,'',()=>this.pickHighlights(),'wb-review-pill');
@@ -530,7 +530,7 @@ export class RecordReviewModal extends Modal {
    const t=(key:Parameters<HomePlugin['t']>[0])=>this.plugin.t(key);
    const folders=this.plugin.settings.reviewVaultFolders;
    const rule=this.plugin.settings.reviewFrontmatter;
-   if(!folders.length){
+   if(!rule.enabled&&!folders.length){
     const empty=node('div',list,'wb-empty wb-review-empty');
     icon(empty,'folder-search');
     node('p',empty,'','尚未配置待消化目录。在设置中指定一个或多个目录（如收件箱、剪藏目录）即可随机抽样回顾。');
@@ -589,13 +589,18 @@ export class RecordReviewModal extends Modal {
      const empty=node('div',list,'wb-empty wb-review-empty');
      icon(empty,this.vaultFilter==='undigested'&&this.vaultCounts.digested>0?'check-circle-2':'inbox');
      const msg=this.vaultFilter==='undigested'&&this.vaultCounts.digested>0
-      ?'当前目录中的待消化笔记已全部处理完毕。'
-      :this.vaultFilter==='digested'
-       ?'暂时没有标记为已消化的笔记。'
-       :this.vaultFilter==='deferred'
-        ?'暂时没有处于暂缓中的笔记。'
-        :'所选目录中暂时没有可抽样的笔记。';
+      ?'当前待消化笔记已全部处理完毕。'
+      :rule.enabled&&this.vaultFilter==='undigested'&&this.vaultCounts.total===0
+       ?'暂无待消化笔记。给笔记 Frontmatter 添加 '+rule.property+': '+(rule.pendingValues[0]||'todo')+' 即可纳入管理，或在设置中关闭属性管理改为按目录抽样。'
+       :this.vaultFilter==='digested'
+        ?'暂时没有已消化的笔记。'
+        :this.vaultFilter==='deferred'
+         ?'暂时没有暂缓中的笔记。'
+         :'所选目录中暂时没有可抽样的笔记。';
      node('p',empty,'',msg);
+     if(rule.enabled&&this.vaultFilter==='undigested'&&this.vaultCounts.total===0){
+      button(empty,'前往设置',()=>{this.close();this.plugin.openSettings();},'wb-review-pill');
+     }
     }else{
      for(const note of this.vaultBatch){
       const updated=this.vaultUpdated.get(note.path);

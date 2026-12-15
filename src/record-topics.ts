@@ -119,20 +119,36 @@ export async function queryVaultReviewNotes(
   random?:()=>number;
  }
 ):Promise<VaultReviewQueryResult> {
- const {entries:all}=await listReviewNotes(data,folders);
- const allowedFolders=[...new Set(folders.filter(folder=>data.allowed(folder)))];
- const selectedFolder=options.folder&&allowedFolders.includes(options.folder)?options.folder:undefined;
- const scoped=selectedFolder?all.filter(item=>item.path.startsWith(selectedFolder+'/')):all;
- const evaluated=await Promise.all(scoped.map(async item=>{
-  const fm=await data.metadata(item.path).catch(()=>({} as Record<string,unknown>));
-  const info=evaluateNoteFrontmatter(fm,rule,options.today);
-  return {item,info};
- }));
+ const folderOf=(path:string)=>{const slash=path.lastIndexOf('/');return slash>0?path.slice(0,slash):'';};
+ let availableFolders:string[];
+ let evaluated:{item:{path:string;mtime:number};info:ReturnType<typeof evaluateNoteFrontmatter>}[];
+ if(rule.enabled){
+  const entries=(await data.list()).filter(entry=>!entry.folder&&/\.md$/i.test(entry.path)&&data.allowed(entry.path)).map(entry=>({path:entry.path,mtime:entry.mtime??0}));
+  const allEvaluated=await Promise.all(entries.map(async item=>{
+   const fm=await data.metadata(item.path).catch(()=>({} as Record<string,unknown>));
+   const info=evaluateNoteFrontmatter(fm,rule,options.today);
+   return {item,info};
+  }));
+  const tracked=allEvaluated.filter(entry=>entry.info.state!=='untracked');
+  availableFolders=[...new Set(tracked.map(entry=>folderOf(entry.item.path)).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'zh-CN'));
+  const selectedFolder=options.folder&&availableFolders.includes(options.folder)?options.folder:undefined;
+  evaluated=selectedFolder?tracked.filter(entry=>entry.item.path.startsWith(selectedFolder+'/')):tracked;
+ }else{
+  const {entries:all}=await listReviewNotes(data,folders);
+  availableFolders=[...new Set(folders.filter(folder=>data.allowed(folder)))];
+  const selectedFolder=options.folder&&availableFolders.includes(options.folder)?options.folder:undefined;
+  const scoped=selectedFolder?all.filter(item=>item.path.startsWith(selectedFolder+'/')):all;
+  evaluated=await Promise.all(scoped.map(async item=>{
+   const fm=await data.metadata(item.path).catch(()=>({} as Record<string,unknown>));
+   const info=evaluateNoteFrontmatter(fm,rule,options.today);
+   return {item,info};
+  }));
+ }
  const counts={undigested:0,digested:0,deferred:0,total:evaluated.length};
  for(const entry of evaluated){
   if(entry.info.state==='digested')counts.digested++;
   else if(entry.info.state==='deferred')counts.deferred++;
-  else counts.undigested++;
+  else if(entry.info.state==='undigested')counts.undigested++;
  }
  const wanted=rule.enabled?(options.filter??'undigested'):'undigested';
  const pool=evaluated.filter(entry=>entry.info.state===wanted);
@@ -193,7 +209,7 @@ export async function queryVaultReviewNotes(
    });
   }catch{void 0;}
  }
- return {items,totalInFilter:pool.length,counts,folders:allowedFolders};
+ return {items,totalInFilter:pool.length,counts,folders:availableFolders};
 }
 
 export async function sampleVaultNotes(

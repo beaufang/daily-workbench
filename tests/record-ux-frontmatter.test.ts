@@ -127,7 +127,7 @@ describe('记录侧双向关联任务索引',()=>{
 });
 
 describe('待消化笔记 Frontmatter 规则与读写闭环',()=>{
- it('默认使用 wb-status 按待消化值正向判定，兼容自定义属性、布尔值与暂缓日期',()=>{
+ it('默认使用 wb-status 严格正向判定，未设属性或空值归为 untracked，兼容自定义属性、布尔值与暂缓日期',()=>{
   const rule=defaultReviewFrontmatter();
   expect(rule.property).toBe('wb-status');
   expect(rule.pendingValues).toEqual(['todo','unread','reading','false']);
@@ -135,45 +135,58 @@ describe('待消化笔记 Frontmatter 规则与读写闭环',()=>{
   expect(evaluateNoteFrontmatter({'wb-status':'archived'},rule,'2026-12-15').state).toBe('digested');
   expect(evaluateNoteFrontmatter({'wb-status':'reading'},rule,'2026-12-15').state).toBe('undigested');
   expect(evaluateNoteFrontmatter({'wb-status':'todo'},rule,'2026-12-15').state).toBe('undigested');
-  expect(evaluateNoteFrontmatter({status:'done'},rule,'2026-12-15').state).toBe('undigested');
-  expect(evaluateNoteFrontmatter({},rule,'2026-12-15').state).toBe('undigested');
-  expect(evaluateNoteFrontmatter({review_after:'2026-12-22'},rule,'2026-12-15')).toMatchObject({state:'deferred',deferredUntil:'2026-12-22'});
-  expect(evaluateNoteFrontmatter({review_after:'2026-12-10'},rule,'2026-12-15').state).toBe('undigested');
+  expect(evaluateNoteFrontmatter({status:'done'},rule,'2026-12-15').state).toBe('untracked');
+  expect(evaluateNoteFrontmatter({},rule,'2026-12-15').state).toBe('untracked');
+  expect(evaluateNoteFrontmatter({'wb-status':''},rule,'2026-12-15').state).toBe('untracked');
+  expect(evaluateNoteFrontmatter({review_after:'2026-12-22'},rule,'2026-12-15').state).toBe('untracked');
+  expect(evaluateNoteFrontmatter({'wb-status':'todo',review_after:'2026-12-22'},rule,'2026-12-15')).toMatchObject({state:'deferred',deferredUntil:'2026-12-22'});
+  expect(evaluateNoteFrontmatter({'wb-status':'todo',review_after:'2026-12-10'},rule,'2026-12-15').state).toBe('undigested');
 
   const readRule=normalizeReviewFrontmatter({property:'read',pendingValues:['false']});
   expect(evaluateNoteFrontmatter({read:true},readRule,'2026-12-15').state).toBe('digested');
   expect(evaluateNoteFrontmatter({read:false},readRule,'2026-12-15').state).toBe('undigested');
+  expect(evaluateNoteFrontmatter({},readRule,'2026-12-15').state).toBe('untracked');
   expect(coerceFrontmatterWriteValue('true')).toBe(true);
   expect(coerceFrontmatterWriteValue('done')).toBe('done');
-
-  const strictRule=normalizeReviewFrontmatter({property:'stage',pendingValues:['inbox'],treatMissingAsUndigested:false});
-  expect(evaluateNoteFrontmatter({},strictRule,'2026-12-15').state).toBe('digested');
-  expect(evaluateNoteFrontmatter({stage:'inbox'},strictRule,'2026-12-15').state).toBe('undigested');
-  expect(evaluateNoteFrontmatter({stage:'published'},strictRule,'2026-12-15').state).toBe('digested');
  });
 
- it('按待消化值筛选、排序、优先展示 description，并支持标记已消化/暂缓与撤销',async()=>{
+ it('开启属性管理时直接扫描工作台允许的全部目录、忽略无属性与排除目录笔记，并支持标记已消化/暂缓与撤销',async()=>{
   const f=createFixture(
    {
     'Clippings/A.md':'正文 A 内容',
     'Clippings/B.md':'正文 B 内容',
     'Clippings/C.md':'正文 C 内容',
-    'Inbox/D.md':'收件箱新笔记正文',
+    'Inbox/D.md':'收件箱待整理笔记正文',
+    'Notes/Untracked.md':'普通笔记没有设置状态属性',
+    'Private/Secret.md':'私密笔记绝对不纳入',
+    'Archive/Excluded.md':'排除目录笔记不纳入',
    },
    {
     'Clippings/A.md':{'wb-status':'done',created:'2026-10-01',description:'已读文章摘要'},
     'Clippings/B.md':{'wb-status':'unread',created:'2026-11-01',description:'优先展示这段精炼摘要',source:'https://example.com/b',tags:['AI','工程']},
-    'Clippings/C.md':{review_after:'2026-12-30',created:'2026-12-01'},
-    'Inbox/D.md':{created:'2026-12-14'},
+    'Clippings/C.md':{'wb-status':'todo',review_after:'2026-12-30',created:'2026-12-01'},
+    'Inbox/D.md':{'wb-status':'todo',created:'2026-12-14'},
+    'Notes/Untracked.md':{created:'2026-12-15'},
+    'Private/Secret.md':{'wb-status':'todo'},
+    'Archive/Excluded.md':{'wb-status':'todo'},
    }
   );
+  f.settings.policy.excludePaths=['Archive'];
+  f.data.updateSettings(f.settings);
   const rule=defaultReviewFrontmatter();
-  const res=await queryVaultReviewNotes(f.data,['Clippings','Inbox'],rule,{today:'2026-12-15',filter:'undigested',sort:'oldest',count:5});
+  const res=await queryVaultReviewNotes(f.data,[],rule,{today:'2026-12-15',filter:'undigested',sort:'oldest',count:5});
   expect(res.counts).toEqual({undigested:2,digested:1,deferred:1,total:4});
+  expect(res.folders).toEqual(['Clippings','Inbox']);
   expect(res.items.map(item=>item.path)).toEqual(['Clippings/B.md','Inbox/D.md']);
   expect(res.items[0].excerpt).toBe('优先展示这段精炼摘要');
   expect(res.items[0].sourceUrl).toBe('https://example.com/b');
   expect(res.items[0].tags).toEqual(['AI','工程']);
+
+  const digested=await queryVaultReviewNotes(f.data,[],rule,{today:'2026-12-15',filter:'digested',sort:'oldest',count:5});
+  expect(digested.items.map(item=>item.path)).toEqual(['Clippings/A.md']);
+
+  const onlyInbox=await queryVaultReviewNotes(f.data,[],rule,{today:'2026-12-15',filter:'undigested',folder:'Inbox',sort:'oldest',count:5});
+  expect(onlyInbox.items.map(item=>item.path)).toEqual(['Inbox/D.md']);
 
   const mark=await updateVaultNoteDigest(f.data,'Clippings/B.md',rule,{kind:'digest'});
   expect(f.meta['Clippings/B.md']['wb-status']).toBe('done');

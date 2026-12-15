@@ -224,7 +224,7 @@ export function renderHomeSettings(el:HTMLElement,p:HomePlugin,redisplay:()=>voi
      void editor.commit(()=>{const before=p.settings.distill.includeSourceLink;p.settings.distill.includeSourceLink=value;return()=>{p.settings.distill.includeSourceLink=before;};},undefined,'distill-source');
     });
    });
-   new Setting(kmGroup).setName('回顾笔记目录').setDesc('「高亮摘录」和「待消化笔记」在这些目录中抽样。每行一个库内目录，子目录也会纳入。').addTextArea(area=>{
+   new Setting(kmGroup).setName('回顾笔记目录').setDesc('用于「高亮摘录」抽样；关闭下方属性管理时也用于「待消化笔记」。每行一个目录，含子目录。').addTextArea(area=>{
     settingsKey(area.inputEl,'review-vault-folders','回顾笔记目录');
     area.inputEl.rows=2;
     area.setPlaceholder('Inbox\nClippings').setValue(p.settings.reviewVaultFolders.join('\n'));
@@ -235,7 +235,7 @@ export function renderHomeSettings(el:HTMLElement,p:HomePlugin,redisplay:()=>voi
     });
    });
    const fmRule=p.settings.reviewFrontmatter;
-   new Setting(kmGroup).setName('按 Frontmatter 属性管理待消化笔记').setDesc('仅影响「待消化笔记」，不影响「高亮摘录」。').addToggle(toggle=>{
+   new Setting(kmGroup).setName('按 Frontmatter 属性管理待消化笔记').setDesc('开启后在工作台允许访问的全部目录中，按下方属性正向筛选「待消化笔记」（未设置该属性的笔记不纳入）。').addToggle(toggle=>{
     settingsKey(toggle.toggleEl,'review-fm-enabled','启用 Frontmatter 属性管理');
     toggle.setValue(fmRule.enabled).onChange(value=>{
      void editor.commit(()=>{
@@ -266,7 +266,7 @@ export function renderHomeSettings(el:HTMLElement,p:HomePlugin,redisplay:()=>voi
     summary.createSpan({text:'更多属性规则'});
     summary.createSpan({cls:'wb-fold-meta',text:fmRule.pendingValues.join(', ')});
     const foldBody=fold.createDiv({cls:'wb-fold-body wb-settings-rows'});
-    new Setting(foldBody).setName('待消化值').setDesc('逗号分隔，不区分大小写；命中或未设属性时纳入待消化，其余值视为已消化。').addText(field=>{
+    new Setting(foldBody).setName('待消化值').setDesc('逗号分隔，不区分大小写；命中则纳入待消化，存在该属性但为其他值时视为已消化。').addText(field=>{
      settingsKey(field.inputEl,'review-fm-pending-values','待消化值');
      field.inputEl.classList.add('wb-wide-input');
      field.setPlaceholder('todo, unread, reading, false').setValue(fmRule.pendingValues.join(', '));
@@ -292,16 +292,6 @@ export function renderHomeSettings(el:HTMLElement,p:HomePlugin,redisplay:()=>voi
        p.settings.reviewFrontmatter={...before,deferProperty:next};
        return()=>{p.settings.reviewFrontmatter=before;};
       },undefined,'review-fm-defer-property');
-     });
-    });
-    new Setting(foldBody).setName('未设置该属性时视为待消化').addToggle(toggle=>{
-     settingsKey(toggle.toggleEl,'review-fm-missing','未设置该属性时视为待消化');
-     toggle.setValue(fmRule.treatMissingAsUndigested).onChange(value=>{
-      void editor.commit(()=>{
-       const before=structuredClone(p.settings.reviewFrontmatter);
-       p.settings.reviewFrontmatter={...before,treatMissingAsUndigested:value};
-       return()=>{p.settings.reviewFrontmatter=before;};
-      },undefined,'review-fm-missing');
      });
     });
    }

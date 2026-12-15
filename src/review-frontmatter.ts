@@ -3,7 +3,7 @@ import type { HomeDataService } from './data-service';
 import type { ReviewFrontmatterSettings } from './settings';
 import { SourceError } from './source';
 
-export type VaultDigestState='undigested'|'digested'|'deferred';
+export type VaultDigestState='undigested'|'digested'|'deferred'|'untracked';
 export type VaultReviewSort='random'|'oldest'|'newest';
 export type VaultReviewStatusFilter='undigested'|'digested'|'deferred';
 
@@ -96,16 +96,19 @@ export function evaluateNoteFrontmatter(
   return {state:'undigested',missingProp:false,created,description,sourceUrl,tags};
  }
 
+ const propMatch=readPropertyCaseInsensitive(fm,rule.property);
+ const tokens=valueTokens(propMatch?.value);
+ const missingProp=tokens.length===0;
+ if(missingProp){
+  return {state:'untracked',missingProp:true,created,description,sourceUrl,tags};
+ }
  const deferMatch=rule.deferProperty?readPropertyCaseInsensitive(fm,rule.deferProperty):undefined;
  const deferDate=normalizeDateValue(deferMatch?.value);
  const deferredUntil=deferDate&&today&&deferDate>today?deferDate:undefined;
 
- const propMatch=readPropertyCaseInsensitive(fm,rule.property);
- const tokens=valueTokens(propMatch?.value);
- const missingProp=tokens.length===0;
  const pendingSet=new Set(rule.pendingValues.map(item=>item.toLocaleLowerCase()));
- const isPending=missingProp?rule.treatMissingAsUndigested:tokens.some(token=>pendingSet.has(token.toLocaleLowerCase()));
- const statusText=tokens.length?tokens[0]:undefined;
+ const isPending=tokens.some(token=>pendingSet.has(token.toLocaleLowerCase()));
+ const statusText=tokens[0];
 
  let state:VaultDigestState='undigested';
  if(!isPending)state='digested';
