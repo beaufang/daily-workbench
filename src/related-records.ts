@@ -4,6 +4,7 @@ import type { ProgressKind } from './workbench/goal-checkins';
 import { wikiLinks } from './markdown-tokens';
 import { parseRecordHeading, type RecordEntry } from './record-service';
 import { GOAL_TASK_SECTION, type WorkbenchRecord } from './workbench/parse';
+import { walk } from './workbench/tree';
 
 export interface RelatedRecords {
  sources:RecordEntry[];
@@ -11,6 +12,12 @@ export interface RelatedRecords {
  missing:boolean;
  ambiguous:boolean;
 }
+
+export type RecordTaskRelation='derived'|'mentioned';
+export interface RecordTaskLink {task:WorkbenchRecord;relation:RecordTaskRelation}
+export interface RecordLinkedTasks {items:RecordTaskLink[];total:number;done:number;doing:number;overdue:number}
+
+const EMPTY_LINKED_TASKS:RecordLinkedTasks={items:[],total:0,done:0,doing:0,overdue:0};
 
 export function progressAlias(title:string):string {
  return title.replace(/[|[\]\r\n]/g,' ').replace(/\s+/g,' ').trim()||'未命名任务';
@@ -21,21 +28,104 @@ export function taskCapture(kind:ProgressKind,locale:ResolvedLocale,file:string,
  return prefix+(locale==='zh'?'：':': ')+'[['+file+'#'+section+'|'+progressAlias(title)+']]'+(linked?' · [['+linked+']]':'')+'\n';
 }
 
+function recordSlotKey(record:Pick<RecordEntry,'path'|'line'>):string {
+ return record.path+'\0'+record.line;
+}
+
+function linkedTaskRank(task:WorkbenchRecord,today:string):number {
+ if(task.state==='doing')return 0;
+ const active=task.state==='pending';
+ if(active&&task.due&&today&&task.due<today)return 1;
+ if(active&&task.due&&today&&task.due===today)return 2;
+ if(active)return 3;
+ if(task.state==='paused')return 4;
+ if(task.state==='done')return 5;
+ return 6;
+}
+
+function compareLinkedTasks(a:RecordTaskLink,b:RecordTaskLink,today:string):number {
+ const rankDiff=linkedTaskRank(a.task,today)-linkedTaskRank(b.task,today);
+ if(rankDiff)return rankDiff;
+ if(a.task.due!==b.task.due){
+  if(!a.task.due)return 1;
+  if(!b.task.due)return -1;
+  const dueDiff=a.task.due.localeCompare(b.task.due);
+  if(dueDiff)return dueDiff;
+ }
+ if(a.relation!==b.relation)return a.relation==='derived'?-1:1;
+ return a.task.title.localeCompare(b.task.title,'zh-CN');
+}
+
 export class RelatedRecordIndex {
  private readonly sources=new Map<string,RecordEntry[]>();
  private readonly progress=new Map<string,RecordEntry[]>();
+ private readonly recordTasks=new Map<string,RecordLinkedTasks>();
+ private readonly signature:string;
 
- constructor(records:readonly RecordEntry[],private readonly data:HomeDataService){
+ constructor(records:readonly RecordEntry[],private readonly data:HomeDataService,tasks?:readonly WorkbenchRecord[],today=''){
   const taskHeadings=new Set([GOAL_TASK_SECTION.heading,data.settings.sections.workbench,'工作台']);
+  const taskByAlias=new Map<string,WorkbenchRecord[]>();
+  const flatTasks:WorkbenchRecord[]=[];
+  if(tasks?.length){
+   const seenIds=new Set<string>();
+   for(const root of tasks){
+    for(const node of walk(root)){
+     if(!data.allowed(node.path)||seenIds.has(node.id))continue;
+     seenIds.add(node.id);
+     flatTasks.push(node);
+     const alias=progressAlias(data.sanitize(node.title,node.path).text);
+     const key=node.path+'\0'+alias;
+     const list=taskByAlias.get(key);
+     if(list)list.push(node);
+     else taskByAlias.set(key,[node]);
+    }
+   }
+  }
+  const byRecord=new Map<string,Map<string,RecordTaskLink>>();
+  const attach=(record:RecordEntry,task:WorkbenchRecord,relation:RecordTaskRelation)=>{
+   const slot=recordSlotKey(record);
+   let map=byRecord.get(slot);
+   if(!map){map=new Map();byRecord.set(slot,map);}
+   const existing=map.get(task.id);
+   if(!existing||(existing.relation==='mentioned'&&relation==='derived'))map.set(task.id,{task,relation});
+  };
   for(const record of records){
    if(!data.allowed(record.path))continue;
    this.add(this.sources,record.path,record.heading,record);
    for(const link of wikiLinks(record.text)){
     if(!link.label||!link.heading||!taskHeadings.has(link.heading))continue;
     const target=data.resolveLink(link.target,record.path);
-    if(target)this.add(this.progress,target.path,progressAlias(link.label),record);
+    if(!target)continue;
+    const alias=progressAlias(link.label);
+    this.add(this.progress,target.path,alias,record);
+    const matched=taskByAlias.get(target.path+'\0'+alias);
+    if(matched)for(const task of matched)attach(record,task,'mentioned');
    }
   }
+  for(const task of flatTasks){
+   for(const link of wikiLinks(task.note+'\n'+task.reference)){
+    if(!link.heading||!parseRecordHeading(link.heading))continue;
+    const file=link.target.split('#',1)[0].trim();
+    if(file&&!data.allowed(file))continue;
+    const target=data.resolveLink(link.target,task.path);
+    const matches=target&&this.sources.get(target.path+'\0'+link.heading);
+    if(!matches||matches.length!==1||matches[0].ambiguous)continue;
+    attach(matches[0],task,'derived');
+   }
+  }
+  const sigParts:string[]=[];
+  for(const [slot,map] of byRecord){
+   const items=[...map.values()].sort((a,b)=>compareLinkedTasks(a,b,today));
+   let done=0,doing=0,overdue=0;
+   for(const {task} of items){
+    if(task.state==='done')done++;
+    else if(task.state==='doing')doing++;
+    if((task.state==='pending'||task.state==='doing')&&task.due&&today&&task.due<today)overdue++;
+   }
+   this.recordTasks.set(slot,{items,total:items.length,done,doing,overdue});
+   sigParts.push(slot+':'+items.map(({task,relation})=>task.id+'@'+task.state+'@'+task.due+'@'+task.priority+'@'+task.title+'@'+relation).join(','));
+  }
+  this.signature=sigParts.sort().join('|');
  }
 
  private add(index:Map<string,RecordEntry[]>,path:string,key:string,record:RecordEntry){
@@ -43,6 +133,18 @@ export class RelatedRecordIndex {
   const rows=index.get(id);
   if(!rows)index.set(id,[record]);
   else if(rows.at(-1)!==record)rows.push(record);
+ }
+
+ forRecord(record:RecordEntry):RecordLinkedTasks {
+  return this.recordTasks.get(recordSlotKey(record))??EMPTY_LINKED_TASKS;
+ }
+
+ hasLinkedTasks():boolean {
+  return this.recordTasks.size>0;
+ }
+
+ recordLinksSignature():string {
+  return this.signature;
  }
 
  forTask(task:WorkbenchRecord):RelatedRecords {

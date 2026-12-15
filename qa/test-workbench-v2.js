@@ -248,10 +248,10 @@
   root().querySelector('.wb-col-records .wb-filter-chip').click();
   await wait(()=>!root().querySelector('.wb-col-records .wb-filter-chip'),'清除标签筛选');
 
-  const promoteBtn=root().querySelector('.wb-record .wb-rec-act-btn[aria-label="一秒转为任务"]');
-  assert(promoteBtn,'记录悬浮操作胶囊包含一秒转为任务');
+  const promoteBtn=root().querySelector('.wb-record .wb-rec-act-btn[aria-label="快速转为任务"]');
+  assert(promoteBtn,'记录悬浮操作胶囊包含快速转为任务');
   promoteBtn.click();
-  await wait(()=>view.containerEl.querySelector('.wb-toast')?.textContent.includes('已转为任务'),'记录一秒转为任务并显示撤销胶囊');
+  await wait(()=>view.containerEl.querySelector('.wb-toast')?.textContent.includes('已转为任务'),'记录快速转为任务并显示撤销胶囊');
 
   const access=window.qaHomeAccess?.summary();
   if(access){assert(access.blocked===0,'没有禁止访问');assert(access.broadEnumeration===0,'没有全库枚举');}

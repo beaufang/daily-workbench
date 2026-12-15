@@ -1408,8 +1408,68 @@ body .wb-slot-overflow-popup button.wb-text-button:hover { background:var(--wb-h
 .wb-triage-kbd { font-size:11px; padding:1px 4px; border-radius:4px; background:var(--wb-soft); color:var(--wb-faint); }
 
 .wb-weekly-chips { display:flex; align-items:center; flex-wrap:wrap; gap:6px; margin-top:6px; }
-.wb-review-vault-title { font-size:14px; font-weight:600; color:var(--wb-ink); }
-.wb-review-vault-excerpt { margin:4px 0 0; font-size:13px; line-height:1.6; color:var(--wb-muted); }
+.wb-review-vault-summary { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px 10px; padding:6px 10px; border-radius:8px; background:var(--wb-soft); font-size:12px; color:var(--wb-muted); font-variant-numeric:tabular-nums; }
+.wb-review-vault-counts { font-weight:500; color:var(--wb-ink); }
+.wb-modal button.wb-review-vault-rule { font-size:11px; color:var(--wb-accent); }
+.wb-review-vault-head { align-items:flex-start; flex-wrap:wrap; gap:6px 8px; }
+.wb-review-vault-title-wrap { display:inline-flex; align-items:center; gap:4px; min-width:0; flex:1 1 200px; }
+.wb-modal button.wb-review-vault-title { font-size:14px; font-weight:600; color:var(--wb-ink); }
+.wb-modal button.wb-review-vault-ext { flex:none; width:24px; height:24px; min-height:24px; padding:0; border:0; border-radius:6px; background:transparent; color:var(--wb-faint); }
+.wb-modal button.wb-review-vault-ext:hover:not(:disabled) { color:var(--wb-accent); background:var(--wb-wash); }
+.wb-review-vault-ext .wb-icon svg { width:13px; height:13px; }
+.wb-review-vault-meta { display:inline-flex; align-items:center; flex-wrap:wrap; gap:5px; }
+.wb-review-vault-age { font-size:11px; color:var(--wb-faint); font-variant-numeric:tabular-nums; }
+.wb-review-vault-missing { font-size:11px; color:var(--wb-faint); padding:1px 6px; border:1px dashed var(--wb-line); border-radius:var(--wb-r-pill); }
+.wb-review-vault-tags { display:flex; align-items:center; flex-wrap:wrap; gap:4px; }
+.wb-review-vault-excerpt { margin:0; font-size:13px; line-height:1.6; color:var(--wb-muted); }
+.wb-review-vault-card.is-digested { border-color:color-mix(in srgb,var(--wb-accent) 36%,var(--wb-line)); background:color-mix(in srgb,var(--wb-wash) 35%,var(--wb-card)); }
+.wb-review-vault-card.is-deferred { border-color:color-mix(in srgb,var(--wb-warn) 35%,var(--wb-line)); }
+
+.wb-filter-chip-group { display:inline-flex; align-items:center; border-radius:var(--wb-r-pill); background:var(--wb-wash); overflow:hidden; }
+.home-workbench .wb-filter-chip-group .wb-filter-chip-main { border-radius:0; background:transparent; padding:0 6px 0 8px; }
+.home-workbench .wb-filter-chip-group .wb-filter-chip-clear { border-radius:0; background:transparent; padding:0 7px 0 4px; border-left:1px solid color-mix(in srgb,var(--wb-accent) 22%,transparent); }
+.home-workbench .wb-filter-chip-group .wb-filter-chip:hover:not(:disabled) { background:color-mix(in srgb,var(--wb-accent) 16%,transparent); }
+
+.wb-record-tasks { display:flex; flex-direction:column; align-items:flex-start; gap:6px; width:100%; min-width:0; margin:6px 0 0; }
+.home-workbench .wb-rec-tasks-toggle { display:inline-flex; align-items:center; flex-wrap:wrap; gap:5px; max-width:100%; height:auto; padding:3px 9px; border:1px solid var(--wb-line-subtle); border-radius:var(--wb-r-pill); background:var(--wb-soft); color:var(--wb-muted); font-size:11px; line-height:1.4; }
+.home-workbench .wb-rec-tasks-toggle:hover:not(:disabled),.home-workbench .wb-rec-tasks-toggle.is-open { border-color:color-mix(in srgb,var(--wb-accent) 35%,var(--wb-line)); background:var(--wb-wash); color:var(--wb-accent); }
+.home-workbench .wb-rec-tasks-toggle.is-all-done { color:var(--wb-accent); }
+.wb-rec-tasks-toggle .wb-icon svg { width:12px; height:12px; }
+.wb-rec-tasks-count { font-weight:500; }
+.wb-rec-tasks-pill { padding:0 5px; border-radius:var(--wb-r-pill); font-size:11px; font-weight:500; }
+.wb-rec-tasks-pill.is-doing { background:color-mix(in srgb,var(--wb-accent) 16%,transparent); color:var(--wb-accent); }
+.wb-rec-tasks-pill.is-overdue { background:var(--wb-alert-bg); color:var(--wb-alert); }
+.wb-rec-tasks-progress { font-variant-numeric:tabular-nums; opacity:.85; }
+.wb-rec-tasks-list { display:flex; flex-direction:column; gap:4px; width:100%; min-width:0; box-sizing:border-box; padding-left:10px; border-left:2px solid var(--wb-axis); }
+.wb-rec-task-row { display:flex; align-items:center; gap:6px; width:100%; min-width:0; box-sizing:border-box; padding:4px 8px; border:1px solid var(--wb-line-subtle); border-radius:6px; background:var(--wb-card); transition:border-color .12s ease,background .12s ease; }
+.wb-rec-task-row:hover { border-color:var(--wb-accent); }
+.wb-rec-task-row.is-doing { border-color:color-mix(in srgb,var(--wb-accent) 42%,var(--wb-line-subtle)); background:color-mix(in srgb,var(--wb-wash) 40%,var(--wb-card)); }
+.wb-rec-task-row.is-done,.wb-rec-task-row.is-abandoned { opacity:.76; }
+.home-workbench button.wb-rec-task-check { flex:none; display:inline-flex; align-items:center; justify-content:center; width:16px; height:16px; min-height:16px; padding:0; border:1.5px solid var(--wb-control-line); border-radius:4px; background:var(--wb-card); color:var(--wb-accent-ink); cursor:pointer; }
+.home-workbench button.wb-rec-task-check:hover:not(:disabled) { border-color:var(--wb-accent); background:var(--wb-wash); }
+.home-workbench button.wb-rec-task-check.is-doing { border-color:var(--wb-accent); background:color-mix(in srgb,var(--wb-accent) 18%,var(--wb-card)); }
+.home-workbench button.wb-rec-task-check.is-done { border-color:var(--wb-accent); background:var(--wb-accent); color:var(--wb-accent-ink); }
+.home-workbench button.wb-rec-task-check.is-paused,.home-workbench button.wb-rec-task-check.is-abandoned { border-color:var(--wb-grip); background:var(--wb-soft); color:var(--wb-muted); }
+.home-workbench button.wb-rec-task-check .wb-icon svg { width:10px; height:10px; stroke-width:2.6; }
+.home-workbench button.wb-rec-task-open { flex:1 1 auto; min-width:0; display:flex; align-items:center; justify-content:space-between; gap:8px; height:auto; min-height:20px; padding:0; border:0; background:transparent; color:var(--wb-ink); font-size:12px; line-height:1.45; text-align:left; cursor:pointer; }
+.home-workbench button.wb-rec-task-open:hover:not(:disabled) { background:transparent; color:var(--wb-accent); }
+.home-workbench button.wb-rec-task-open > .wb-icon { flex:none; color:var(--wb-faint); }
+.home-workbench button.wb-rec-task-open:hover > .wb-icon { color:var(--wb-accent); }
+.home-workbench button.wb-rec-task-open > .wb-icon svg { width:12px; height:12px; }
+.wb-rec-task-main { flex:1 1 auto; min-width:0; display:inline-flex; align-items:baseline; gap:4px; overflow:hidden; }
+.wb-rec-task-parent { flex:0 1 auto; max-width:42%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:11px; color:var(--wb-faint); }
+.wb-rec-task-title { flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:500; }
+.wb-rec-task-row.is-done .wb-rec-task-title,.wb-rec-task-row.is-abandoned .wb-rec-task-title { text-decoration:line-through; color:var(--wb-muted); font-weight:400; }
+.wb-rec-task-meta { flex:none; display:inline-flex; align-items:center; gap:5px; font-size:11px; color:var(--wb-faint); }
+.wb-rec-task-rel { padding:0 5px; border-radius:4px; background:var(--wb-soft); color:var(--wb-muted); }
+.wb-rec-task-list { color:var(--wb-faint); }
+.wb-rec-task-due { font-variant-numeric:tabular-nums; }
+.wb-rec-task-due.is-overdue { color:var(--wb-alert); font-weight:600; }
+.wb-rec-task-due.wb-due-today { color:var(--wb-warn); font-weight:600; }
+.wb-rec-task-prio { padding:0 4px; border-radius:4px; font-weight:600; }
+.wb-rec-task-prio.wb-priority-highest,.wb-rec-task-prio.wb-priority-high { background:var(--wb-alert-bg); color:var(--wb-alert); }
+.wb-rec-task-prio.wb-priority-medium { background:var(--wb-warn-bg); color:var(--wb-warn); }
+.home-workbench .wb-rec-tasks-more { align-self:flex-start; font-size:11px; padding:2px 0; }
 
 .wb-vault-tasks { margin-top:12px; padding:8px 10px; border:1px solid var(--wb-line-subtle); border-radius:10px; background:var(--wb-paper); }
 .wb-vault-tasks-summary { cursor:pointer; font-size:12px; font-weight:600; color:var(--wb-muted); }

@@ -1,4 +1,5 @@
 import type HomePlugin from '../main';
+import { recordLinkPresence, type RecordLinkFilter } from '../markdown-tokens';
 import type { RecordEntry } from '../record-service';
 import { recordTopics } from '../record-topics';
 import { MAX_SAVED_RECORD_FILTERS, type SavedRecordFilter } from '../settings';
@@ -8,9 +9,11 @@ export interface TopicsHost {
  getTags():readonly string[];
  getNote():string|undefined;
  getStarred():boolean;
+ getLink():RecordLinkFilter|undefined;
  tagSelected(tag:string):void;
  noteSelected(path:string):void;
  starredToggled():void;
+ linkSelected(kind:RecordLinkFilter|undefined):void;
  filterSelected(filter:SavedRecordFilter):void;
  save(name:string):Promise<void>;
  remove(name:string):Promise<void>;
@@ -187,7 +190,14 @@ export class RecordTopicsPopover {
   const activeTags=host.getTags();
   const activeNote=host.getNote();
   const activeStarred=host.getStarred();
+  const activeLink=host.getLink();
   const starredCount=this.records.filter(r=>r.starred).length;
+  let webLinkCount=0;let wikiLinkCount=0;
+  for(const r of this.records){
+   const p=recordLinkPresence(r.text);
+   if(p.web)webLinkCount++;
+   if(p.wiki)wikiLinkCount++;
+  }
   const saved=this.plugin.settings.savedRecordFilters;
 
   const filteredTags=needle?topics.tags.filter(([tag])=>tag.toLocaleLowerCase().includes(needle)):topics.tags;
@@ -196,15 +206,35 @@ export class RecordTopicsPopover {
 
   body.replaceChildren();
 
-  if(!needle&&(starredCount>0||activeStarred)){
+  if(!needle&&(starredCount>0||activeStarred||webLinkCount>0||wikiLinkCount>0||!!activeLink)){
    const quickSec=node('section',body,'wb-topics-sec');
    const chips=node('div',quickSec,'wb-topics-chips');
-   const starChip=button(chips,'',()=>{host.starredToggled();this.paintBody('star:only');},'wb-topic-chip'+(activeStarred?' is-active':''));
-   starChip.dataset.wbTopicKey='star:only';
-   starChip.setAttribute('aria-pressed',String(activeStarred));
-   icon(starChip,'star');
-   node('span',starChip,'wb-topic-chip-name','仅看星标');
-   node('span',starChip,'wb-topic-chip-count',String(starredCount));
+   if(starredCount>0||activeStarred){
+    const starChip=button(chips,'',()=>{host.starredToggled();this.paintBody('star:only');},'wb-topic-chip'+(activeStarred?' is-active':''));
+    starChip.dataset.wbTopicKey='star:only';
+    starChip.setAttribute('aria-pressed',String(activeStarred));
+    icon(starChip,'star');
+    node('span',starChip,'wb-topic-chip-name','仅看星标');
+    node('span',starChip,'wb-topic-chip-count',String(starredCount));
+   }
+   if(webLinkCount>0||activeLink==='web'){
+    const active=activeLink==='web';
+    const webChip=button(chips,'',()=>{host.linkSelected(active?undefined:'web');this.paintBody('link:web');},'wb-topic-chip'+(active?' is-active':''));
+    webChip.dataset.wbTopicKey='link:web';
+    webChip.setAttribute('aria-pressed',String(active));
+    icon(webChip,'link');
+    node('span',webChip,'wb-topic-chip-name',this.plugin.t('recordLinkWeb'));
+    node('span',webChip,'wb-topic-chip-count',String(webLinkCount));
+   }
+   if(wikiLinkCount>0||activeLink==='wiki'){
+    const active=activeLink==='wiki';
+    const wikiChip=button(chips,'',()=>{host.linkSelected(active?undefined:'wiki');this.paintBody('link:wiki');},'wb-topic-chip'+(active?' is-active':''));
+    wikiChip.dataset.wbTopicKey='link:wiki';
+    wikiChip.setAttribute('aria-pressed',String(active));
+    icon(wikiChip,'file-text');
+    node('span',wikiChip,'wb-topic-chip-name',this.plugin.t('recordLinkWiki'));
+    node('span',wikiChip,'wb-topic-chip-count',String(wikiLinkCount));
+   }
   }
 
   const paintTags=()=>{

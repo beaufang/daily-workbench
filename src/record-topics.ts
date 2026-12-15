@@ -1,6 +1,8 @@
 import type { HomeDataService } from './data-service';
 import { hasTag, markdownTags, wikiLinks } from './markdown-tokens';
 import type { RecordEntry } from './record-service';
+import { evaluateNoteFrontmatter, type VaultDigestState, type VaultReviewSort, type VaultReviewStatusFilter } from './review-frontmatter';
+import { defaultReviewFrontmatter, type ReviewFrontmatterSettings } from './settings';
 
 export function recordMentionPaths(record:RecordEntry,data:HomeDataService):string[]{
  const found=new Set<string>();
@@ -65,6 +67,20 @@ export interface VaultReviewNote {
  folder:string;
  excerpt:string;
  mtime:number;
+ digestState:VaultDigestState;
+ statusText?:string;
+ missingProp:boolean;
+ deferredUntil?:string;
+ created?:string;
+ sourceUrl?:string;
+ tags:string[];
+}
+
+export interface VaultReviewQueryResult {
+ items:VaultReviewNote[];
+ totalInFilter:number;
+ counts:{undigested:number;digested:number;deferred:number;total:number};
+ folders:string[];
 }
 
 export async function listReviewNotes(data:HomeDataService,folders:readonly string[]){
@@ -82,6 +98,104 @@ export async function listReviewNotes(data:HomeDataService,folders:readonly stri
  return {entries:[...unique.values()],failed:batches.some(batch=>batch.status==='rejected')};
 }
 
+function noteSortKey(created:string|undefined,mtime:number):string {
+ if(created)return created;
+ if(mtime>0)return new Date(mtime).toISOString().slice(0,10);
+ return '';
+}
+
+export async function queryVaultReviewNotes(
+ data:HomeDataService,
+ folders:readonly string[],
+ rule:ReviewFrontmatterSettings=defaultReviewFrontmatter(),
+ options:{
+  today:string;
+  filter?:VaultReviewStatusFilter;
+  sort?:VaultReviewSort;
+  folder?:string;
+  previous?:readonly string[];
+  page?:number;
+  count?:number;
+  random?:()=>number;
+ }
+):Promise<VaultReviewQueryResult> {
+ const {entries:all}=await listReviewNotes(data,folders);
+ const allowedFolders=[...new Set(folders.filter(folder=>data.allowed(folder)))];
+ const selectedFolder=options.folder&&allowedFolders.includes(options.folder)?options.folder:undefined;
+ const scoped=selectedFolder?all.filter(item=>item.path.startsWith(selectedFolder+'/')):all;
+ const evaluated=await Promise.all(scoped.map(async item=>{
+  const fm=await data.metadata(item.path).catch(()=>({} as Record<string,unknown>));
+  const info=evaluateNoteFrontmatter(fm,rule,options.today);
+  return {item,info};
+ }));
+ const counts={undigested:0,digested:0,deferred:0,total:evaluated.length};
+ for(const entry of evaluated){
+  if(entry.info.state==='digested')counts.digested++;
+  else if(entry.info.state==='deferred')counts.deferred++;
+  else counts.undigested++;
+ }
+ const wanted=rule.enabled?(options.filter??'undigested'):'undigested';
+ const pool=evaluated.filter(entry=>entry.info.state===wanted);
+ const count=options.count??3;
+ const sort=options.sort??'random';
+ const random=options.random??Math.random;
+ let picked:typeof evaluated=[];
+ if(sort==='random'){
+  const prev=options.previous??[];
+  const first=pool.filter(entry=>!prev.includes(entry.item.path));
+  const recent=pool.filter(entry=>prev.includes(entry.item.path));
+  for(const bucket of [first,recent]){
+   const copy=[...bucket];
+   while(picked.length<count&&copy.length){
+    const idx=Math.floor(random()*copy.length);
+    picked.push(copy.splice(idx,1)[0]);
+   }
+  }
+ }else{
+  const ordered=[...pool].sort((a,b)=>{
+   const ka=noteSortKey(a.info.created,a.item.mtime);
+   const kb=noteSortKey(b.info.created,b.item.mtime);
+   const cmp=sort==='oldest'?ka.localeCompare(kb):kb.localeCompare(ka);
+   return cmp||a.item.path.localeCompare(b.item.path,'zh-CN');
+  });
+  const pages=Math.max(1,Math.ceil(ordered.length/count));
+  const page=((options.page??0)%pages+pages)%pages;
+  picked=ordered.slice(page*count,(page+1)*count);
+ }
+ const items:VaultReviewNote[]=[];
+ for(const {item,info} of picked){
+  try{
+   let excerpt='';
+   if(info.description){
+    const cleanDesc=data.sanitize(info.description,item.path).text.replace(/\s+/g,' ').trim();
+    excerpt=cleanDesc.length>200?cleanDesc.slice(0,200)+'…':cleanDesc;
+   }
+   if(!excerpt){
+    const raw=await data.read(item.path);
+    const withoutFm=raw.replace(/^\uFEFF?---[\s\S]*?\r?\n---\r?\n?/,'').trim();
+    const clean=data.sanitize(withoutFm,item.path).text.replace(/\s+/g,' ').trim();
+    excerpt=clean.length>180?clean.slice(0,180)+'…':clean;
+   }
+   const slash=item.path.lastIndexOf('/');
+   items.push({
+    path:item.path,
+    name:item.path.slice(slash+1).replace(/\.md$/i,''),
+    folder:slash>0?item.path.slice(0,slash):'',
+    excerpt,
+    mtime:item.mtime,
+    digestState:info.state,
+    ...(info.statusText?{statusText:info.statusText}:{}),
+    missingProp:info.missingProp,
+    ...(info.deferredUntil?{deferredUntil:info.deferredUntil}:{}),
+    ...(info.created?{created:info.created}:{}),
+    ...(info.sourceUrl?{sourceUrl:info.sourceUrl}:{}),
+    tags:info.tags,
+   });
+  }catch{void 0;}
+ }
+ return {items,totalInFilter:pool.length,counts,folders:allowedFolders};
+}
+
 export async function sampleVaultNotes(
  data:HomeDataService,
  folders:readonly string[],
@@ -89,33 +203,6 @@ export async function sampleVaultNotes(
  count=3,
  random=Math.random
 ):Promise<VaultReviewNote[]> {
- const {entries:all}=await listReviewNotes(data,folders);
- const first=all.filter(item=>!previous.includes(item.path));
- const recent=all.filter(item=>previous.includes(item.path));
- const picked:{path:string;mtime:number}[]=[];
- for(const pool of [first,recent]){
-  const copy=[...pool];
-  while(picked.length<count&&copy.length){
-   const idx=Math.floor(random()*copy.length);
-   picked.push(copy.splice(idx,1)[0]);
-  }
- }
- const notes:VaultReviewNote[]=[];
- for(const item of picked){
-  try{
-   const raw=await data.read(item.path);
-   const withoutFm=raw.replace(/^\uFEFF?---[\s\S]*?\r?\n---\r?\n?/,'').trim();
-   const clean=data.sanitize(withoutFm,item.path).text.replace(/\s+/g,' ').trim();
-   const excerpt=clean.length>180?clean.slice(0,180)+'…':clean;
-   const slash=item.path.lastIndexOf('/');
-   notes.push({
-    path:item.path,
-    name:item.path.slice(slash+1).replace(/\.md$/i,''),
-    folder:slash>0?item.path.slice(0,slash):'',
-    excerpt,
-    mtime:item.mtime,
-   });
-  }catch{void 0;}
- }
- return notes;
+ const result=await queryVaultReviewNotes(data,folders,{...defaultReviewFrontmatter(),enabled:false},{today:'',previous,count,random});
+ return result.items;
 }

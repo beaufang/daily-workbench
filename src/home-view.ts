@@ -51,7 +51,7 @@ export class HomeView extends ItemView {
  private shellPage?:HTMLElement;private shellTop?:HTMLElement;private shellStudio?:HTMLElement;
  private shellOnboarding?:HTMLElement;private shellNarrow?:HTMLElement;
  private shellRecCol?:HTMLElement;private shellTaskCol?:HTMLElement;private shellHandle?:HTMLElement;
- private lastRecordDate?:string;private relatedItems?:RecordEntry[];
+ private lastRecordDate?:string;private relatedItems?:RecordEntry[];private relatedTasksSnap?:WorkbenchSnapshot;private relatedToday?:string;
  private viewId=crypto.randomUUID();
  private readonly dailyPicker=new DailyPicker();
  private searchTimer?:number;private lastSearch:Partial<Record<'tasks'|'records',string>>={};private composing=0;private composingEl?:EventTarget|null;private searchHold=false;
@@ -102,6 +102,10 @@ export class HomeView extends ItemView {
    rowArrow:(event,controls)=>this.rowArrow(event,controls),openTagSearch:tag=>this.openTagSearch(tag),
    addTask:draft=>this.addTask(draft),promoteToTask:input=>this.promoteToTask(input),
    rescheduleTaskById:(id,due)=>this.rescheduleTaskById(id,due),
+   linkedTasks:row=>this.relatedRecords?.forRecord(row),
+   openLinkedTask:task=>this.openLinkedTask(task),
+   toggleLinkedTask:task=>this.toggleLinkedTask(task),
+   linkedTaskParent:task=>this.linkedTaskParent(task),
    notify:(text,tone)=>this.notify(text,tone)
   });
  }
@@ -205,6 +209,20 @@ export class HomeView extends ItemView {
   if(!row||row.problem)return;
   await this.tasks.applyDue(row,due);
  }
+ private openLinkedTask(task:WorkbenchRecord){
+  this.ensureTasksVisible();
+  this.tasks.openLinkedTask(task);
+ }
+ private async toggleLinkedTask(task:WorkbenchRecord){
+  if(task.state!=='done'&&task.children.some(child=>child.state!=='done'&&child.state!=='abandoned'))this.ensureTasksVisible();
+  await this.tasks.toggleLinkedTask(task);
+ }
+ private linkedTaskParent(task:WorkbenchRecord):string|undefined {
+  if(!task.parentId)return undefined;
+  const parent=this.tasks.snapshotCache?.byId.get(task.parentId)??this.tasks.rowIndex.get(task.parentId);
+  if(!parent)return undefined;
+  return this.plugin.workbench.display(parent)||undefined;
+ }
  async onOpen(){
   this.renders.open();this.records.restoreRecordView();
   const live=node('div',this.containerEl,'wb-live');live.setAttribute('role','status');live.setAttribute('aria-live','polite');live.setAttribute('aria-atomic','true');this.liveEl=live;
@@ -263,7 +281,7 @@ export class HomeView extends ItemView {
   this.toastWrap?.remove();this.toastWrap=undefined;
   this.renders.close();this.dirtyTargets.clear();this.searchTargets.clear();
   this.shellPage?.remove();this.shellPage=this.shellTop=this.shellOnboarding=this.shellNarrow=this.shellStudio=undefined;
-  this.shellRecCol=this.shellHandle=this.shellTaskCol=undefined;this.relatedItems=undefined;this.relatedRecords=undefined;
+  this.shellRecCol=this.shellHandle=this.shellTaskCol=undefined;this.relatedItems=undefined;this.relatedTasksSnap=undefined;this.relatedToday=undefined;this.relatedRecords=undefined;
   this.contentEl.removeEventListener('keydown',this.viewKeys,true);
   this.contentEl.removeEventListener('compositionstart',this.onCompositionStart,true);
   this.contentEl.removeEventListener('compositionend',this.onCompositionEnd,true);
@@ -406,7 +424,7 @@ export class HomeView extends ItemView {
   if(showRecords&&(mount||!this.shellRecCol?.isConnected))dirty.add('records');
   if(showTasks&&(mount||!this.shellTaskCol?.isConnected||this.activeRecordDate()!==this.lastRecordDate))dirty.add('tasks');
   const paintTop=dirty.has('top')||dirty.has('shell');
-  const renderRecordsNow=showRecords&&dirty.has('records');
+  let renderRecordsNow=showRecords&&dirty.has('records');
   if(paintTop)this.dailyPicker.close(false);
   let snapshot=this.tasks.snapshotCache;let error='';
   let records=this.records.recordCache;let recordError=this.records.recordError;
@@ -425,24 +443,34 @@ export class HomeView extends ItemView {
   await Promise.all(reads);
   if(renderRecordsNow)await this.records.readyToRender();
   if(!current())return;
-  if(this.tasks.detail&&records){
+  const now=this.plugin.workbench.capture.environment.now();const today=calendarDate(localCalendar(now));this.dayKey=today;
+  if(records&&(showRecords||this.tasks.detail)){
    const previous=this.relatedItems;
-   if(!previous||!sameRecords(previous,records.items)){
+   if(!this.relatedRecords||!previous||!sameRecords(previous,records.items)||this.relatedTasksSnap!==snapshot||this.relatedToday!==today){
     await this.plugin.data.ensureLinkCandidates().catch(()=>undefined);
     if(!current())return;
     const task=this.tasks.detail?.row;
     const before=task&&this.relatedRecords?.forTask(task);
-    this.relatedItems=records.items;this.relatedRecords=new RelatedRecordIndex(records.items,this.plugin.data);
+    const prevRecordSig=this.relatedRecords?.recordLinksSignature()??'';
+    this.relatedItems=records.items;this.relatedTasksSnap=snapshot;this.relatedToday=today;
+    this.relatedRecords=new RelatedRecordIndex(records.items,this.plugin.data,snapshot?.items,today);
     if(task&&!dirty.has('tasks')){
      const after=this.relatedRecords.forTask(task);
      if(!before||before.ambiguous!==after.ambiguous||before.missing!==after.missing||!sameRecords(before.sources,after.sources)||!sameRecords(before.progress,after.progress))dirty.add('tasks');
     }
+    if(showRecords&&!dirty.has('records')&&prevRecordSig!==this.relatedRecords.recordLinksSignature()){
+     dirty.add('records');
+     renderRecordsNow=true;
+     this.records.syncCaptureTimer();
+     await draft.select('daily');
+     await this.records.readyToRender();
+     if(!current())return;
+    }
    }
-  }else{this.relatedItems=undefined;this.relatedRecords=undefined;}
+  }else{this.relatedItems=undefined;this.relatedTasksSnap=undefined;this.relatedToday=undefined;this.relatedRecords=undefined;}
   if(snapshot&&snapshot!==this.tasks.snapshotCache){this.plugin.syncDiscoveredLists(snapshot.lists);this.tasks.snapshotCache=snapshot;}
   this.records.recordCache=records;this.records.recordError=recordError;
   const incomplete=!!snapshot?.failures;
-  const now=this.plugin.workbench.capture.environment.now();const today=calendarDate(localCalendar(now));this.dayKey=today;
   const renderTasksNow=showTasks&&dirty.has('tasks');
   const active=root.ownerDocument.activeElement as HTMLElement|null;
   const owner=[paintTop&&this.shellTop,dirty.has('shell')&&this.shellNarrow,renderRecordsNow&&this.shellRecCol,renderTasksNow&&this.shellTaskCol].find(el=>el&&el.contains(active));

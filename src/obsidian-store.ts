@@ -8,6 +8,26 @@ export function obsidianStore(app:App):SafeStore {
   async metadata(path){return app.metadataCache.getFileCache(file(path))?.frontmatter||{};},
   async read(path){return app.vault.cachedRead(file(path));},
   async process(path,transform){let output='';await app.vault.process(file(path),text=>output=transform(text));return output;},
+  async updateFrontmatter(path,mutate){
+   const target=file(path);
+   let done=false;
+   let finish:(()=>void)|undefined;
+   const settled=new Promise<void>(resolve=>{finish=resolve;});
+   const ref=app.metadataCache.on('changed',changed=>{
+    if(changed.path===target.path&&!done){done=true;finish?.();}
+   });
+   try{
+    await app.fileManager.processFrontMatter(target,fm=>mutate(fm as Record<string,unknown>));
+    if(!done){
+     await new Promise<void>(resolve=>{
+      const timer=window.setTimeout(resolve,250);
+      void settled.then(()=>{window.clearTimeout(timer);resolve();});
+     });
+    }
+   }finally{
+    app.metadataCache.offref(ref);
+   }
+  },
   async create(path,text){await app.vault.create(path,text);},
   async createBinary(path,data){await app.vault.createBinary(path,data);},
   async trash(path){await app.fileManager.trashFile(file(path));},

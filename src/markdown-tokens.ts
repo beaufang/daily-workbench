@@ -56,3 +56,29 @@ export function markdownTags(text:string):string[]{
 export function hasTag(tags:readonly string[],wanted:string):boolean {
  return tags.some(tag=>tag===wanted||tag.startsWith(wanted+'/'));
 }
+
+export type RecordLinkFilter='web'|'wiki'|'any';
+export interface RecordLinkPresence {web:boolean;wiki:boolean;any:boolean}
+
+const annotationLead=/^\[\[[^[\]\r\n#|]+#\d{1,2}:[0-5]\d(?::[0-5]\d)?(?:\|[^[\]\r\n]*)?\]\]$/;
+const markdownImagePattern=/!\[[^\]\n]*\]\([^\n)]*\)/g;
+const markdownWebLinkPattern=/\[[^\]\n]*\]\(\s*<?https?:\/\/[^\s<>)]+>?(?:\s+(?:"[^"\n]*"|'[^'\n]*'))?\s*\)/i;
+const markdownLocalLinkPattern=/\[[^\]\n]*\]\(\s*(?!https?:\/\/|mailto:|#)[^\s)]+\s*\)/i;
+const angleWebLinkPattern=/<https?:\/\/[^\s<>]+>/i;
+const bareWebLinkPattern=/(?:^|[\s(（【\[,:;，：；])(?:https?:\/\/[^\s<>()\[\]]+|www\.[a-z\d-]+(?:\.[a-z\d-]+)+(?:\/[^\s<>()\[\]]*)?)/i;
+
+export function recordLinkPresence(text:string):RecordLinkPresence {
+ const lines=text.replace(/\r\n|\r/g,'\n').split('\n');
+ const body=annotationLead.test(lines[0]?.trim()??'')?lines.slice(1).join('\n'):text;
+ const prose=markdownProse(body);
+ const withoutImages=prose.replace(markdownImagePattern,' ');
+ const web=markdownWebLinkPattern.test(withoutImages)||angleWebLinkPattern.test(withoutImages)||bareWebLinkPattern.test(withoutImages);
+ const wiki=wikiLinks(body).length>0||markdownLocalLinkPattern.test(withoutImages);
+ return {web,wiki,any:web||wiki};
+}
+
+export function matchesRecordLinkFilter(text:string,filter:RecordLinkFilter|undefined):boolean {
+ if(!filter)return true;
+ const presence=recordLinkPresence(text);
+ return filter==='web'?presence.web:filter==='wiki'?presence.wiki:presence.any;
+}

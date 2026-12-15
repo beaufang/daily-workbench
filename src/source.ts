@@ -6,6 +6,7 @@ export interface SafeStore {
  metadata(path:string):Promise<Record<string,unknown>>;
  read(path:string):Promise<string>;
  process(path:string,transform:(text:string)=>string):Promise<string>;
+ updateFrontmatter?(path:string,mutate:(fm:Record<string,unknown>)=>void):Promise<void>;
  create(path:string,text:string):Promise<void>;
  createBinary?(path:string,data:ArrayBuffer):Promise<void>;
  trash?(path:string):Promise<void>;

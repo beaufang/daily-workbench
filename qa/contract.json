@@ -230,7 +230,20 @@
     "wb-triage-card",
     "wb-vault-tasks",
     "wb-vault-task-row",
-    "wb-warning"
+    "wb-warning",
+    "wb-record-link-filter",
+    "wb-filter-chip-group",
+    "wb-filter-chip-main",
+    "wb-filter-chip-clear",
+    "wb-record-tasks",
+    "wb-rec-tasks-toggle",
+    "wb-rec-tasks-list",
+    "wb-rec-task-row",
+    "wb-rec-task-check",
+    "wb-rec-task-open",
+    "wb-rec-task-title",
+    "wb-review-vault-summary",
+    "wb-review-vault-card"
   ],
   "styleOnlySelectors": [
     "wb-accent",

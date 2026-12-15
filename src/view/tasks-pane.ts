@@ -1962,8 +1962,9 @@ export class TasksPane {
  }
  async toggleCheckbox(row:WorkbenchRecord,done:boolean){
   if(this.session.busy.has(row.id))return;
+  const source=this.sourceFor(row);
   let current:WorkbenchRecord|undefined;
-  try{current=(await this.taskSource.snapshot()).byId.get(row.id);}catch{await this.shell.render();return;}
+  try{current=(await source.snapshot()).byId.get(row.id);}catch{await this.shell.render();return;}
   if(!current){await this.shell.render();return;}
   if(current.state==='paused'){await this.mutatePaused(current,false);return;}
   const open=unresolvedDescendants(current);
@@ -1971,17 +1972,49 @@ export class TasksPane {
    const name=this.plugin.workbench.display(current)||'任务';
    this.session.gate={id:current.id,kind:'confirm'};this.session.pendingFocus='gate-confirm-'+current.id;this.session.announce('完成「'+name+'」前需确认：还有 '+open.length+' 项子任务未完成。按 Esc 取消。');await this.shell.render();return;
   }
-  if(done&&current.parentId){await this.mutate(current,true);await this.proposeCompletion(current.parentId);return;}
+  if(done&&current.parentId){await this.mutate(current,true);await this.proposeCompletion(current.parentId,source);return;}
   await this.mutate(current,done);
  }
 
- async proposeCompletion(parentId:string){
-  try{const parent=(await this.taskSource.snapshot()).byId.get(parentId);
+ async proposeCompletion(parentId:string,source=this.taskSource){
+  try{const parent=(await source.snapshot()).byId.get(parentId);
    const progress=parent?subtreeProgress(parent):undefined;
    if(!parent||parent.problem||(parent.state!=='pending'&&parent.state!=='doing')||!progress!.total||progress!.done<progress!.total)return;
    const name=this.plugin.workbench.display(parent)||'任务';
    this.session.gate={id:parentId,kind:'offer'};this.session.pendingFocus='gate-confirm-'+parentId;this.session.announce('子任务已全部完成，确认完成「'+name+'」？');await this.shell.render();
   }catch{void 0;}
+ }
+
+ openLinkedTask(row:WorkbenchRecord){
+  const isGoal=this.plugin.goals.owns(row.path);
+  const open=()=>{
+   if(isGoal){
+    if(!this.goalsOpen||this.goalSelection!==row.path){
+     this.selectGoal(row.path,false,'title-'+row.id);
+    }
+   }else if(this.goalsOpen){
+    this.leaveGoals();
+   }
+   this.highlightAdded(row.id);
+   this.details(row);
+  };
+  if(this.detail&&this.detail.row.id!==row.id)this.detail.requestClose(open);
+  else open();
+ }
+
+ async toggleLinkedTask(row:WorkbenchRecord){
+  if(row.problem||row.state==='abandoned'||row.state==='unknown')return;
+  const isGoal=this.plugin.goals.owns(row.path);
+  if(isGoal){
+   const status=this.plugin.goals.taskFile(row.path).status(await this.plugin.data.read(row.path).catch(()=>''));
+   if(status!=='active')return;
+  }
+  const done=row.state!=='done';
+  if(done&&unresolvedDescendants(row).length){
+   if(isGoal&&(!this.goalsOpen||this.goalSelection!==row.path))this.selectGoal(row.path,false);
+   else if(!isGoal&&this.goalsOpen)this.leaveGoals();
+  }
+  await this.toggleCheckbox(row,done);
  }
 
  details(row:WorkbenchRecord){

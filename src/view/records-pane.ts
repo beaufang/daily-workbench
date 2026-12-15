@@ -4,13 +4,16 @@ import type HomePlugin from '../main';
 import { demoteEmbeds, extractImageEmbeds, IMAGE_TOKEN_PATTERN } from '../record-render';
 import { extractReadingSelectionContext, extractSelectionContext, parseNoteAnnotation, stripHighlightMarks, type NoteAnnotation } from '../note-annotations';
 import { annotationSources, parseAnnotationLink, recordExcerpt, scanRecords, type RecordEntry, type RecordSnapshot } from '../record-service';
-import type { RelatedRecords } from '../related-records';
+import type { RecordLinkedTasks, RelatedRecords } from '../related-records';
 import { calendarGrid, countRecordDates, recordInRange, shiftMonth } from '../record-calendar';
-import { hasTag, markdownTags, normalizeTag } from '../markdown-tokens';
+import { hasTag, markdownTags, matchesRecordLinkFilter, normalizeTag, type RecordLinkFilter } from '../markdown-tokens';
 import { recordMentionPaths } from '../record-topics';
 import { hardenRendered, hitPosition, markHits } from '../render-safe';
 import { MAX_SAVED_RECORD_FILTERS, RECORD_PAGE, RECORD_RANGES, RECORD_RANGE_LABELS, normalizeRecordView, type RecordRange, type SavedRecordFilter, type Target } from '../settings';
 import { SourceError } from '../source';
+import { dueDisplay } from '../workbench/metadata';
+import type { WorkbenchRecord } from '../workbench/parse';
+import type { Priority } from '../task-view-settings';
 import { button, copyText, errorText, icon, modKey, node, ringStep, showMenuAt, syncExpandButton } from './dom';
 import { DeleteModal } from './modals/confirm';
 import { RecordAnnotateModal } from './modals/record-annotate';
@@ -27,6 +30,7 @@ import { DeferredSave } from './deferred-save';
 import { RecordInput, type RecordSelection } from './record-input';
 import { RecordEditor } from './record-editor';
 import { RecordRefCard } from './record-hover-card';
+import { TaskHoverCard } from './task-hover-card';
 import { RecordTopicsPopover } from './record-topic-menu';
 import { saveRecordFiles } from './record-files';
 import { FEEDBACK_MS, FlashText, type FlashTone } from './flash';
@@ -40,8 +44,13 @@ interface RecordsShell {
  addTask(draft?:TaskDraft):void;
  promoteToTask(input:{title:string;note:string;source:string;focused?:boolean;list?:string;due?:string}):Promise<boolean>;
  rescheduleTaskById?(id:string,due:string):Promise<void>;
+ linkedTasks?(row:RecordEntry):RecordLinkedTasks|undefined;
+ openLinkedTask?(task:WorkbenchRecord):void;
+ toggleLinkedTask?(task:WorkbenchRecord):Promise<void>;
+ linkedTaskParent?(task:WorkbenchRecord):string|undefined;
  notify(text:string,tone?:FlashTone):void;
 }
+const LINKED_PRIORITY_SHORT:Record<Priority,string>={highest:'最高',high:'高',medium:'中',normal:'',low:'低',lowest:'最低'};
 const CAPTURE_FLASH=FEEDBACK_MS;
 const RECORD_CLAMP_LINES=12;const RECORD_CLAMP_SHOWN=6;
 const RECORD_HIGHLIGHT_MS=1600;
@@ -79,7 +88,7 @@ function heatLevel(count:number):string{
 }
 export class RecordsPane {
  captureText='';captureMessage='';captureError='';captureTimer?:number;draft?:CaptureDraft;
- recordText='';recordRange:RecordRange='all';recordDate?:string;recordTags:string[]=[];recordNote?:string;recordStarred=false;recordSortOrder:'desc'|'asc'='desc';recordLimit=RECORD_PAGE;recordMessage='';recordRender?:Component;recordCache?:RecordSnapshot;recordError?:{text:string;source:boolean};
+ recordText='';recordRange:RecordRange='all';recordDate?:string;recordTags:string[]=[];recordNote?:string;recordStarred=false;recordLink?:RecordLinkFilter;recordSortOrder:'desc'|'asc'='desc';recordLimit=RECORD_PAGE;recordMessage='';recordRender?:Component;recordCache?:RecordSnapshot;recordError?:{text:string;source:boolean};
  private review?:RecordReviewModal;
  private agentDraft?:AgentRecordReviewModal;
  calendarOpen=false;calendarMonth?:string;
@@ -90,6 +99,8 @@ export class RecordsPane {
  private sayFeedback(text:string,tone:FlashTone='ok'){this.feedbackFlash.set(text,tone);this.shell.notify(text,tone);this.session.announce(text);}
  readonly expandedRecords=new Set<string>();
  readonly expandedAnnotations=new Set<string>();
+ readonly expandedRecordTasks=new Set<string>();
+ readonly expandedDoneRecordTasks=new Set<string>();
  recordOrder:string[]=[];
  private readonly recordMarkup=new Map<string,{path:string;node:HTMLElement}>();
  private readonly preferences=new DeferredSave(()=>this.plugin.savePrefs());
@@ -104,17 +115,19 @@ export class RecordsPane {
  private inlineEditor?:RecordEditor;
  private inlineSource?:RecordEntry;
  private readonly refCard:RecordRefCard;
+ private readonly taskHoverCard:TaskHoverCard;
+ private recordTasksAbort?:AbortController;
  private readonly topicsPopover:RecordTopicsPopover;
- constructor(readonly plugin:HomePlugin,readonly session:ViewSession,readonly shell:RecordsShell){this.refCard=new RecordRefCard(this.plugin,this.shell.contentEl);this.topicsPopover=new RecordTopicsPopover(this.plugin,this.shell.contentEl);this.receiptFlash.attach(text=>{if(!text){this.createdRecord=undefined;this.shell.contentEl.querySelector('.wb-record-receipt')?.remove();}});}
- dispose(){this.topicsPopover.dispose();this.review?.close();this.agentDraft?.close();this.calendarDismiss?.();this.calendarDismiss=undefined;this.captureAttachments=this.captureInput?.attachmentPaths??this.captureAttachments;this.composeModal?.close();this.composeModal=undefined;this.inlineEditor?.destroy();this.inlineEditor=undefined;this.inlineSource=undefined;this.refCard.dispose();this.receiptFlash.clear();this.receiptFlash.dispose();this.clearCaptureTimer();this.captureInput?.destroy();this.captureInput=undefined;this.recordMarkup.clear();this.recordRender?.unload();this.recordRender=undefined;this.feedbackFlash.dispose();return this.preferences.flush();}
+ constructor(readonly plugin:HomePlugin,readonly session:ViewSession,readonly shell:RecordsShell){this.refCard=new RecordRefCard(this.plugin,this.shell.contentEl);this.taskHoverCard=new TaskHoverCard(this.plugin,this.shell.contentEl);this.topicsPopover=new RecordTopicsPopover(this.plugin,this.shell.contentEl);this.receiptFlash.attach(text=>{if(!text){this.createdRecord=undefined;this.shell.contentEl.querySelector('.wb-record-receipt')?.remove();}});}
+ dispose(){this.topicsPopover.dispose();this.review?.close();this.agentDraft?.close();this.calendarDismiss?.();this.calendarDismiss=undefined;this.captureAttachments=this.captureInput?.attachmentPaths??this.captureAttachments;this.composeModal?.close();this.composeModal=undefined;this.inlineEditor?.destroy();this.inlineEditor=undefined;this.inlineSource=undefined;this.refCard.dispose();this.taskHoverCard.dispose();this.recordTasksAbort?.abort();this.recordTasksAbort=undefined;this.receiptFlash.clear();this.receiptFlash.dispose();this.clearCaptureTimer();this.captureInput?.destroy();this.captureInput=undefined;this.recordMarkup.clear();this.recordRender?.unload();this.recordRender=undefined;this.feedbackFlash.dispose();return this.preferences.flush();}
  unmount(){
-  this.topicsPopover.close(false);this.closeCalendar();this.refCard.close();
+  this.topicsPopover.close(false);this.closeCalendar();this.refCard.close();this.taskHoverCard.close();this.recordTasksAbort?.abort();this.recordTasksAbort=undefined;
   this.recordRender?.unload();this.recordRender=undefined;
  }
  readyToRender(){return Promise.all([this.captureInput?.readyToRender(),this.inlineEditor?.input.readyToRender()]);}
- closeRefCard(){this.refCard.close();}
+ closeRefCard(){this.refCard.close();this.taskHoverCard.close();}
  previewProgress(el:HTMLElement,row:RecordEntry,text:string){this.refCard.bind(el,row,row.date+' '+row.time,text);}
- beforeRender(){this.refCard.close();this.captureInput?.beforeRender();this.inlineEditor?.input.beforeRender();}
+ beforeRender(){this.refCard.close();this.taskHoverCard.close();this.recordTasksAbort?.abort();this.recordTasksAbort=undefined;this.captureInput?.beforeRender();this.inlineEditor?.input.beforeRender();}
  restoreInputFocus(){if(this.captureInput){if(this.shell.contentEl.contains(this.captureInput.inputEl)||this.composeModal?.contentEl.contains(this.captureInput.inputEl))this.captureInput.restoreFocus();else this.captureInput.inputEl.blur();}if(this.inlineEditor&&this.shell.contentEl.contains(this.inlineEditor.el))this.inlineEditor.input.restoreFocus();}
  captureState(){return {text:this.captureText,attachments:this.captureInput?.attachmentPaths??this.captureAttachments};}
  async restoreCaptureState(value:unknown){
@@ -246,6 +259,7 @@ export class RecordsPane {
     const link=await this.plugin.data.shortestLinkPath(note.path).catch(()=>note.name);
     await this.appendCapture('[['+link+']]：');
    },
+   rememberUndo:(undo,message)=>this.rememberRecordUndo(undo,message),
    undo:async()=>{
     const entry=this.session.popUndo();
     if(!entry)throw Error('没有可撤销的操作。');
@@ -281,7 +295,7 @@ export class RecordsPane {
  private openTopics(anchor:HTMLElement,records:readonly RecordEntry[]){
   this.closeCalendar();
   return this.topicsPopover.toggle(anchor,records,{
-   getTags:()=>this.recordTags,getNote:()=>this.recordNote,getStarred:()=>this.recordStarred,
+   getTags:()=>this.recordTags,getNote:()=>this.recordNote,getStarred:()=>this.recordStarred,getLink:()=>this.recordLink,
    tagSelected:tag=>this.filterByTag(tag),
    noteSelected:path=>{
     if(!this.plugin.data.allowed(path))return;
@@ -292,10 +306,17 @@ export class RecordsPane {
     this.recordStarred=!this.recordStarred;
     this.refreshTopics();
    },
+   linkSelected:kind=>{
+    this.recordLink=kind;
+    this.refreshTopics();
+   },
    filterSelected:filter=>this.applySavedFilter(filter),
    save:name=>this.saveFilter(name),
    remove:name=>this.removeFilter(name)
   });
+ }
+ private linkFilterLabel(kind:RecordLinkFilter):string {
+  return this.plugin.t(kind==='web'?'recordLinkWeb':kind==='wiki'?'recordLinkWiki':'recordLinkAny');
  }
  private async persistFilters(next:SavedRecordFilter[]){
   const previous=this.plugin.settings.savedRecordFilters;
@@ -311,7 +332,7 @@ export class RecordsPane {
   if(saved.length>=MAX_SAVED_RECORD_FILTERS)throw Error('最多保存 8 个常用筛选器。');
   if(saved.some(filter=>filter.name.toLocaleLowerCase()===name.toLocaleLowerCase()))throw Error('已有同名筛选器，请换个名称。');
   const note=this.recordNote&&this.plugin.data.allowed(this.recordNote)?this.recordNote:undefined;
-  const next={name,text:this.recordText,tags:[...this.recordTags],range:this.recordRange,date:this.recordDate,note,...(this.recordStarred?{starred:true}:{})};
+  const next={name,text:this.recordText,tags:[...this.recordTags],range:this.recordRange,date:this.recordDate,note,...(this.recordStarred?{starred:true}:{}),...(this.recordLink?{link:this.recordLink}:{})};
   await this.persistFilters([...saved,next]);
   this.sayFeedback('已保存筛选器「'+name+'」');
  }
@@ -324,7 +345,7 @@ export class RecordsPane {
  private applySavedFilter(filter:SavedRecordFilter){
   if(filter.note&&!this.plugin.data.allowed(filter.note))return;
   this.recordText=filter.text;this.recordTags=[...filter.tags];this.recordNote=filter.note;
-  this.recordRange=filter.range;this.recordDate=filter.date;this.recordStarred=!!filter.starred;
+  this.recordRange=filter.range;this.recordDate=filter.date;this.recordStarred=!!filter.starred;this.recordLink=filter.link;
   this.session.pendingFocus='records-topics';
   this.refreshTopics();
  }
@@ -359,6 +380,16 @@ export class RecordsPane {
   const review=button(tools,'',()=>this.openReview(),'wb-pill-trigger wb-record-review-button');
   icon(review,'history');node('span',review,'wb-review-btn-label','回顾');
   review.dataset.wbFocus='records-review';review.setAttribute('aria-haspopup','dialog');review.setAttribute('aria-label','回顾');
+  const linkActive=!!this.recordLink;
+  const linkBtn=button(tools,'',()=>{
+   this.recordLink=this.recordLink?undefined:'web';
+   this.session.pendingFocus='records-link';
+   this.refreshTopics();
+  },'wb-pill-trigger wb-icon-button wb-record-link-filter'+(linkActive?' is-filtered':''));
+  icon(linkBtn,'link');
+  const linkTip=this.recordLink?this.linkFilterLabel(this.recordLink)+'（点击取消）':this.plugin.t('recordLinkToggle');
+  linkBtn.setAttribute('aria-label',linkTip);setTooltip(linkBtn,linkTip);
+  linkBtn.setAttribute('aria-pressed',String(linkActive));linkBtn.dataset.wbFocus='records-link';
   const topicsActive=this.recordTags.length>0||!!this.recordNote||this.recordStarred;
   const topics=button(tools,'',()=>void this.openTopics(topics,allRecords),'wb-pill-trigger wb-icon-button wb-record-topics'+(topicsActive?' is-filtered':''));
   icon(topics,'hash');topics.setAttribute('aria-label','主题标签与常用筛选器');
@@ -372,6 +403,41 @@ export class RecordsPane {
   if(this.calendarOpen){this.renderCalendar(tools,calendarCounts,today);tools.querySelector<HTMLElement>('.wb-calendar-day[tabindex="0"]')?.focus({preventScroll:true});}
 
   const chips=node('div',column,'wb-filter-chips');
+  if(this.recordLink){
+   const currentLink=this.recordLink;
+   const group=node('span',chips,'wb-filter-chip-group');
+   const switchBtn=button(group,'',()=>{
+    const menu=new Menu();
+    for(const mode of ['web','wiki','any'] as const){
+     menu.addItem(item=>item.setTitle(this.linkFilterLabel(mode)).setChecked(currentLink===mode).onClick(()=>{
+      if(this.recordLink===mode)return;
+      this.recordLink=mode;
+      this.session.pendingFocus='records-link-chip';
+      this.refreshTopics();
+     }));
+    }
+    menu.addSeparator();
+    menu.addItem(item=>item.setTitle(this.plugin.t('recordLinkClear')).setIcon('x').onClick(()=>{
+     this.recordLink=undefined;
+     this.session.pendingFocus='records-link';
+     this.refreshTopics();
+    }));
+    showMenuAt(switchBtn,menu);
+   },'wb-filter-chip wb-filter-chip-main');
+   icon(switchBtn,'link');
+   node('span',switchBtn,'',this.linkFilterLabel(currentLink));
+   icon(switchBtn,'chevron-down');
+   switchBtn.dataset.wbFocus='records-link-chip';
+   switchBtn.setAttribute('aria-haspopup','menu');
+   switchBtn.setAttribute('aria-label','切换链接筛选类型：'+this.linkFilterLabel(currentLink));
+   const clearLink=button(group,'',()=>{
+    this.recordLink=undefined;
+    this.session.pendingFocus='records-link';
+    this.refreshTopics();
+   },'wb-filter-chip wb-filter-chip-clear');
+   icon(clearLink,'x');
+   clearLink.setAttribute('aria-label',this.plugin.t('recordLinkClear'));
+  }
   if(this.recordStarred){
    const chip=button(chips,'',()=>{this.recordStarred=false;this.refreshTopics();},'wb-filter-chip');
    icon(chip,'star');node('span',chip,'','仅星标');icon(chip,'x');chip.setAttribute('aria-label','清除仅星标筛选');
@@ -412,6 +478,7 @@ export class RecordsPane {
   const items=allRecords.filter(record=>{
    if(!recordInRange(record,this.recordRange,this.recordDate,today,weekStart,monthStart))return false;
    if(this.recordStarred&&!record.starred)return false;
+   if(this.recordLink&&!matchesRecordLinkFilter(record.text,this.recordLink))return false;
    if(tags.length){
     const recordTags=markdownTags(record.text);
     if(!tags.every(tag=>hasTag(recordTags,tag)))return false;
@@ -486,6 +553,8 @@ export class RecordsPane {
   const recordMeta={today,annotationIndex,annotationLinks,annotationMissing,annotationSource,noteAnnotations};
   const groups=new Map<string,RecordEntry[]>();for(const record of shown){const group=groups.get(record.date);if(group)group.push(record);else groups.set(record.date,[record]);}
   const component=new Component();component.load();this.recordRender=component;
+  this.recordTasksAbort?.abort();
+  this.recordTasksAbort=new AbortController();
   const renderDay=async(date:string,rows:RecordEntry[])=>{
    if(!current()||this.recordRender!==component)return;
    const group=node('section',box,'wb-day');const head=node('header',group,'wb-day-head');
@@ -501,7 +570,7 @@ export class RecordsPane {
   if(!items.length){
    const empty=node('div',box,'wb-empty');icon(empty,records.items.length?'search':'leaf');node('p',empty,'',!records.items.length?'还没有记录。此刻想到什么，就先记下来。':'没有符合筛选条件的记录。');
    const actions=node('div',empty,'wb-empty-actions');
-   if(query||this.recordTags.length||this.recordNote||this.recordStarred||this.recordRange!=='all')button(actions,'清除全部条件',()=>{this.clearRecordFilters();void this.shell.render();},'wb-text-button');
+   if(query||this.recordTags.length||this.recordNote||this.recordStarred||this.recordLink||this.recordRange!=='all')button(actions,'清除全部条件',()=>{this.clearRecordFilters();void this.shell.render();},'wb-text-button');
   }
   else for(const [date,rows] of groups)if(date!==leadDate){await renderDay(date,rows);if(!current()||this.recordRender!==component)return;}
   if(items.length>shown.length){const more=button(box,'',()=>{this.recordLimit+=RECORD_PAGE;this.rememberRecordView();void this.shell.render();},'wb-load-more');more.dataset.wbFocus='records-more';node('span',more,'',`继续加载 · 已显示 ${shown.length} / ${items.length}`);icon(more,'chevron-down');}
@@ -519,7 +588,7 @@ export class RecordsPane {
   if(toggle){toggle.setAttribute('aria-expanded','false');toggle.setAttribute('aria-label','打开记录日历');}
   if(focusToggle)toggle?.focus();
  }
- private clearRecordFilters(){this.recordText='';this.recordTags=[];this.recordNote=undefined;this.recordStarred=false;this.recordSortOrder='desc';this.recordRange='all';this.recordDate=undefined;this.recordLimit=RECORD_PAGE;this.rememberRecordView();}
+ private clearRecordFilters(){this.recordText='';this.recordTags=[];this.recordNote=undefined;this.recordStarred=false;this.recordLink=undefined;this.recordSortOrder='desc';this.recordRange='all';this.recordDate=undefined;this.recordLimit=RECORD_PAGE;this.rememberRecordView();}
  toggleTodayRange(){
   this.recordRange=this.recordRange==='today'?'all':'today';
   this.recordDate=undefined;
@@ -648,7 +717,7 @@ export class RecordsPane {
   this.calendarDismiss=()=>{observer.disconnect();doc.removeEventListener('pointerdown',dismiss,true);doc.removeEventListener('scroll',scroll,true);viewport.removeEventListener('resize',resize);this.shell.contentEl.removeEventListener('keydown',keydown,true);};
  }
  private async locateRecordRow(snapshot:RecordSnapshot,row:RecordEntry,reset:boolean){
-  this.recordText='';this.recordTags=[];this.recordNote=undefined;
+  this.recordText='';this.recordTags=[];this.recordNote=undefined;this.recordLink=undefined;
   if(reset){this.recordRange='all';this.recordDate=undefined;}
   this.recordLimit=Math.max(RECORD_PAGE,Math.ceil((snapshot.items.indexOf(row)+1)/RECORD_PAGE)*RECORD_PAGE);
   this.rememberRecordView();this.session.pendingFocus=recordKey(row);
@@ -661,7 +730,7 @@ export class RecordsPane {
   const snapshot=await this.plugin.records.snapshot();
   const matches=snapshot.items.filter(row=>row.path===receipt.target.path&&row.text===receipt.text);
   if(matches.length!==1){await this.plugin.openTarget(receipt.target);this.receiptFlash.clear();this.session.announce('已打开来源日记，请在记录章节查看。');await this.shell.render();return;}
-  const row=matches[0];const changed=!!this.recordText||!!this.recordTags.length||!!this.recordNote||this.recordRange!=='all';
+  const row=matches[0];const changed=!!this.recordText||!!this.recordTags.length||!!this.recordNote||!!this.recordLink||this.recordRange!=='all';
   this.receiptFlash.clear();await this.locateRecordRow(snapshot,row,true);
   this.session.announce(changed?'已清除筛选条件，定位到新记录。':'已定位到新记录。');
  }
@@ -746,7 +815,7 @@ export class RecordsPane {
   const now=this.plugin.capture.environment.now();const today=calendarDate(localCalendar(now));
   const weekStart=calendarDate(calendarShiftParts(now,-6));const monthStart=calendarDate(calendarShiftParts(now,-29));
   const outOfRange=!recordInRange(row,this.recordRange,this.recordDate,today,weekStart,monthStart);
-  const changed=outOfRange||!!this.recordText||!!this.recordTags.length||!!this.recordNote;
+  const changed=outOfRange||!!this.recordText||!!this.recordTags.length||!!this.recordNote||!!this.recordLink;
   const target=await this.locateRecordRow(snapshot,row,outOfRange);
   if(target){target.classList.add('wb-record-highlight');window.setTimeout(()=>target.classList.remove('wb-record-highlight'),RECORD_HIGHLIGHT_MS);}
   this.session.announce(changed?'已调整筛选条件，定位到目标记录。':'已定位到目标记录。');
@@ -842,7 +911,7 @@ export class RecordsPane {
   act('sparkles','沉淀到笔记',()=>this.distillRecords([row]));
   act('pencil','原位编辑（或双击正文）',()=>this.editInline(article,row));
   act('message-square','添加批注',()=>this.annotateFrom(row));
-  act('list-todo','一秒转为任务',()=>this.promote(row));
+  act('list-todo',this.plugin.t('recordQuickPromote'),()=>this.promote(row));
   const menu=act('ellipsis','记录操作：'+firstLine,()=>this.recordMenu(menu,row,article,meta.annotationLinks.get(recordKey(row)),meta.noteAnnotations.get(recordKey(row))),'wb-record-menu');
   menu.dataset.wbFocus=recordPartKey(row,'menu');
 
@@ -882,6 +951,8 @@ export class RecordsPane {
    }
   }
   if(this.recordRender!==component)return;
+  const linkedTasks=this.shell.linkedTasks?.(row);
+  if(linkedTasks?.total)this.renderRecordLinkedTasks(body,row,linkedTasks,meta.today);
   if(row.ambiguous){
    const warning=node('div',body,'wb-record-format-warning');
    node('span',warning,'wb-hint','时间标题重复。请在日记中为各条记录补充不同的秒数。');
@@ -911,6 +982,94 @@ export class RecordsPane {
   const more=button(body,'展开全文',()=>{const id=recordId(row);if(this.expandedRecords.has(id))this.expandedRecords.delete(id);else this.expandedRecords.add(id);this.syncRecordClamp(article);},'wb-text-button wb-record-more');more.hidden=true;more.tabIndex=-1;more.dataset.wbFocus=recordPartKey(row,'more');
   article.addEventListener('keydown',event=>this.recordRowKey(event,article,row));
   if(!Platform.isMobile)article.addEventListener('dblclick',event=>{const target=event.target as HTMLElement|null;if(target?.closest('a,button,img,[contenteditable],.wb-record-editor'))return;event.preventDefault();this.editInline(article,row);});
+ }
+ private renderRecordLinkedTasks(body:HTMLElement,row:RecordEntry,linked:RecordLinkedTasks,today:string){
+  const foldKey=recordId(row);
+  const signal=this.recordTasksAbort?.signal;
+  const multi=linked.total>1;
+  const wrap=node('div',body,'wb-record-tasks'+(multi?' is-multi':' is-single'));
+  const renderTaskRow=(parent:HTMLElement,entry:RecordLinkedTasks['items'][number])=>{
+   const {task,relation}=entry;
+   const done=task.state==='done';
+   const abandoned=task.state==='abandoned';
+   const paused=task.state==='paused';
+   const doing=task.state==='doing';
+   const item=node('div',parent,'wb-rec-task-row'+(done?' is-done':doing?' is-doing':paused?' is-paused':abandoned?' is-abandoned':''));
+   const displayName=this.plugin.workbench.display(task)||'未命名任务';
+   const check=button(item,'',()=>{
+    if(!this.shell.toggleLinkedTask||check.disabled)return;
+    check.disabled=true;
+    void this.shell.toggleLinkedTask(task);
+   },'wb-rec-task-check'+(done?' is-done':doing?' is-doing':paused?' is-paused':abandoned?' is-abandoned':''));
+   check.type='button';
+   check.tabIndex=-1;
+   check.setAttribute('role','checkbox');
+   check.setAttribute('aria-checked',task.state==='unknown'?'mixed':String(done));
+   check.setAttribute('aria-label',(done?'重新打开：':paused?'恢复：':'完成：')+displayName);
+   check.disabled=!!task.problem||abandoned||task.state==='unknown'||this.session.busy.has(task.id)||!this.shell.toggleLinkedTask;
+   if(done)icon(check,'check');
+   else if(paused)icon(check,'pause');
+   else if(abandoned)icon(check,'x');
+   const openBtn=button(item,'',()=>{this.shell.openLinkedTask?.(task);},'wb-rec-task-open');
+   openBtn.tabIndex=-1;
+   openBtn.setAttribute('aria-label','查看任务详情：'+displayName);
+   const main=node('span',openBtn,'wb-rec-task-main');
+   const parentName=this.shell.linkedTaskParent?.(task);
+   if(parentName)node('span',main,'wb-rec-task-parent',parentName+' ›');
+   node('span',main,'wb-rec-task-title',displayName);
+   const meta=node('span',openBtn,'wb-rec-task-meta');
+   node('span',meta,'wb-rec-task-rel',this.plugin.t(relation==='derived'?'recordTaskDerived':'recordTaskMentioned'));
+   if(task.list)node('span',meta,'wb-rec-task-list',task.list);
+   if(task.due&&!done&&!abandoned){
+    const due=dueDisplay(task.due,today,false);
+    node('span',meta,'wb-rec-task-due wb-due-'+due.level+(due.level==='overdue'?' is-overdue':''),due.phrase||due.text);
+   }
+   if(task.priority!=='normal'&&!done&&!abandoned){
+    node('span',meta,'wb-rec-task-prio wb-priority-'+task.priority,LINKED_PRIORITY_SHORT[task.priority]);
+   }
+   icon(openBtn,'arrow-up-right');
+   if(signal)this.taskHoverCard.bind(openBtn,signal,task,displayName);
+  };
+  if(!multi){
+   renderTaskRow(wrap,linked.items[0]);
+   return;
+  }
+  const open=this.expandedRecordTasks.has(foldKey);
+  const toggle=button(wrap,'',()=>{
+   if(this.expandedRecordTasks.has(foldKey))this.expandedRecordTasks.delete(foldKey);
+   else this.expandedRecordTasks.add(foldKey);
+   void this.shell.render();
+  },'wb-rec-tasks-toggle'+(open?' is-open':'')+(linked.done===linked.total?' is-all-done':''));
+  toggle.tabIndex=-1;
+  toggle.setAttribute('aria-expanded',String(open));
+  toggle.dataset.wbFocus=recordPartKey(row,'tasks');
+  icon(toggle,'list-checks');
+  node('span',toggle,'wb-rec-tasks-count',this.plugin.t('recordLinkedCount').replace('{n}',String(linked.total)));
+  if(linked.doing>0)node('span',toggle,'wb-rec-tasks-pill is-doing',this.plugin.t('recordTasksDoing').replace('{n}',String(linked.doing)));
+  if(linked.overdue>0)node('span',toggle,'wb-rec-tasks-pill is-overdue',this.plugin.t('recordTasksOverdue').replace('{n}',String(linked.overdue)));
+  node('span',toggle,'wb-rec-tasks-progress',linked.done===linked.total?this.plugin.t('recordTasksDoneAll'):linked.done+'/'+linked.total);
+  icon(toggle,open?'chevron-down':'chevron-right');
+  if(!open)return;
+  const listEl=node('div',wrap,'wb-rec-tasks-list');
+  const activeItems=linked.items.filter(entry=>entry.task.state!=='done'&&entry.task.state!=='abandoned');
+  const closedItems=linked.items.filter(entry=>entry.task.state==='done'||entry.task.state==='abandoned');
+  const collapseClosed=linked.items.length>5&&closedItems.length>0&&!this.expandedDoneRecordTasks.has(foldKey);
+  const visible=collapseClosed?(activeItems.length?activeItems:linked.items.slice(0,4)):linked.items;
+  const hiddenCount=linked.items.length-visible.length;
+  for(const entry of visible)renderTaskRow(listEl,entry);
+  if(hiddenCount>0){
+   const moreBtn=button(listEl,this.plugin.t('recordTasksShowMore').replace('{n}',String(hiddenCount)),()=>{
+    this.expandedDoneRecordTasks.add(foldKey);
+    void this.shell.render();
+   },'wb-text-button wb-rec-tasks-more');
+   moreBtn.tabIndex=-1;
+  }else if(linked.items.length>5&&closedItems.length>0&&this.expandedDoneRecordTasks.has(foldKey)){
+   const lessBtn=button(listEl,this.plugin.t('recordTasksHideMore'),()=>{
+    this.expandedDoneRecordTasks.delete(foldKey);
+    void this.shell.render();
+   },'wb-text-button wb-rec-tasks-more');
+   lessBtn.tabIndex=-1;
+  }
  }
  private annotationRefBadge(host:HTMLElement,link:{file:string;anchor:string},source:RecordEntry,today:string){
   const stamp=source.date===today?source.time.slice(0,5):source.date.slice(5)+' '+source.time.slice(0,5);
@@ -1076,12 +1235,12 @@ export class RecordsPane {
   await this.shell.render();
  }
  rememberRecordView(){
-  this.plugin.settings.recordView=normalizeRecordView({text:this.recordText,range:this.recordRange,limit:this.recordLimit,tags:this.recordTags,note:this.recordNote,starred:this.recordStarred||undefined,order:this.recordSortOrder==='asc'?'asc':undefined});
+  this.plugin.settings.recordView=normalizeRecordView({text:this.recordText,range:this.recordRange,limit:this.recordLimit,tags:this.recordTags,note:this.recordNote,starred:this.recordStarred||undefined,link:this.recordLink,order:this.recordSortOrder==='asc'?'asc':undefined});
   this.preferences.schedule();
  }
  restoreRecordView(){
   const saved=normalizeRecordView(this.plugin.settings.recordView);
   this.recordText=saved.text;this.recordRange=saved.range;this.recordLimit=saved.limit;this.recordDate=undefined;
-  this.recordTags=saved.tags??[];this.recordNote=saved.note;this.recordStarred=!!saved.starred;this.recordSortOrder=saved.order??'desc';
+  this.recordTags=saved.tags??[];this.recordNote=saved.note;this.recordStarred=!!saved.starred;this.recordLink=saved.link;this.recordSortOrder=saved.order??'desc';
  }
 }

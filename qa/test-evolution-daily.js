@@ -49,7 +49,7 @@
    assert(copied.includes(old+'#09:20:00|'+old+' 09:20]]'),'复制引用提供同款原生时间锚点');
   }finally{clipboard.writeText=writeClipboard;}
 
-  await click(()=>record('QA 可溯源观察')?.querySelector('[aria-label="一秒转为任务"]'),'一秒转任务');
+  await click(()=>record('QA 可溯源观察')?.querySelector('[aria-label="快速转为任务"]'),'快速转为任务');
   const converted=await wait(()=>Array.from(root.querySelectorAll('.wb-item-title')).find(el=>el.textContent==='QA 可溯源观察'),'转出的任务');
   const markdown=await read(target.path);
   assert(markdown.includes(old+'#09:20:00|'+old+' 09:20]]'),'转换任务的备注含原生时间锚点与别名');

@@ -2,7 +2,7 @@ import { normalizeLayout, type WorkbenchLayout } from './workbench/layout';
 import { normalizeTaskViews, type TaskViewState } from './task-view-settings';
 import { normalizeRecordLinks, type RecordLink } from './record-links';
 import { normalizePath, stripControlChars } from './source';
-import { normalizeTags } from './markdown-tokens';
+import { normalizeTags, type RecordLinkFilter } from './markdown-tokens';
 import { calendarDay } from './calendar';
 
 export type Domain = 'overview'|'work'|'learning'|'reading'|'writing';
@@ -22,7 +22,62 @@ export interface SectionSettings { records:string; workbench:string; quickTask:s
 export interface DailySourceOverride { folder:string; format:string; template:string }
 export interface DistillSettings { defaultFolder:string; includeSourceLink:boolean; markOriginal:boolean }
 export interface VaultTasksSettings { enabled:boolean; folders:string[] }
-export interface RecordViewState {text:string;range:typeof RECORD_RANGES[number];limit:number;tags?:string[];note?:string;starred?:boolean;order?:'asc'|'desc'}
+export interface ReviewFrontmatterSettings {
+ enabled:boolean;
+ property:string;
+ doneValues:string[];
+ doneWriteValue:string;
+ treatMissingAsUndigested:boolean;
+ deferProperty:string;
+}
+export const DEFAULT_REVIEW_DONE_VALUES=['done','digested','archived','read','completed','true'] as const;
+export function normalizeFrontmatterKey(value:unknown,fallback:string):string {
+ if(typeof value!=='string')return fallback;
+ const clean=stripControlChars(value.trim()).replace(/[\r\n:]/g,'').slice(0,48).trim();
+ return clean||fallback;
+}
+export function normalizeDoneValues(raw:unknown):string[] {
+ const source=Array.isArray(raw)?raw:typeof raw==='string'?raw.split(/[,，\n]/):[];
+ const seen=new Set<string>();
+ const list:string[]=[];
+ for(const item of source){
+  const clean=stripControlChars(String(item).trim()).slice(0,40);
+  const key=clean.toLocaleLowerCase();
+  if(!clean||seen.has(key))continue;
+  seen.add(key);list.push(clean);
+ }
+ return list.length?list:[...DEFAULT_REVIEW_DONE_VALUES];
+}
+export function defaultReviewFrontmatter():ReviewFrontmatterSettings {
+ return {
+  enabled:true,
+  property:'wb-status',
+  doneValues:[...DEFAULT_REVIEW_DONE_VALUES],
+  doneWriteValue:'done',
+  treatMissingAsUndigested:true,
+  deferProperty:'review_after',
+ };
+}
+export function normalizeReviewFrontmatter(raw:unknown):ReviewFrontmatterSettings {
+ const defaults=defaultReviewFrontmatter();
+ if(!raw||typeof raw!=='object'||Array.isArray(raw))return defaults;
+ const value=raw as Partial<Record<keyof ReviewFrontmatterSettings,unknown>>;
+ const doneValues=value.doneValues===undefined?defaults.doneValues:normalizeDoneValues(value.doneValues);
+ const rawWrite=typeof value.doneWriteValue==='string'?stripControlChars(value.doneWriteValue.trim()).slice(0,40):'';
+ const deferRaw=typeof value.deferProperty==='string'?stripControlChars(value.deferProperty.trim()).replace(/[\r\n:]/g,'').slice(0,48).trim():undefined;
+ return {
+  enabled:value.enabled!==false,
+  property:normalizeFrontmatterKey(value.property,defaults.property),
+  doneValues,
+  doneWriteValue:rawWrite||doneValues[0]||defaults.doneWriteValue,
+  treatMissingAsUndigested:value.treatMissingAsUndigested!==false,
+  deferProperty:deferRaw===undefined?defaults.deferProperty:deferRaw,
+ };
+}
+export function normalizeRecordLinkFilter(value:unknown):RecordLinkFilter|undefined {
+ return value==='web'||value==='wiki'||value==='any'?value:undefined;
+}
+export interface RecordViewState {text:string;range:typeof RECORD_RANGES[number];limit:number;tags?:string[];note?:string;starred?:boolean;link?:RecordLinkFilter;order?:'asc'|'desc'}
 export function normalizeSectionHeading(value:unknown,fallback:string):string {
  if(typeof value!=='string')return fallback;
  const clean=stripControlChars(value.trim().replace(/^#+\s*/,'')).slice(0,40);
@@ -71,10 +126,11 @@ export function normalizeStaleDays(value:unknown):number {
  return typeof value==='number'&&Number.isInteger(value)&&value>=0?Math.min(365,value):14;
 }
 export function normalizeRecordView(raw:unknown):RecordViewState {
- const value=(raw&&typeof raw==='object'&&!Array.isArray(raw)?raw:{}) as {text?:unknown;range?:unknown;limit?:unknown;tags?:unknown;note?:unknown;starred?:unknown;order?:unknown};
+ const value=(raw&&typeof raw==='object'&&!Array.isArray(raw)?raw:{}) as {text?:unknown;range?:unknown;limit?:unknown;tags?:unknown;note?:unknown;starred?:unknown;link?:unknown;order?:unknown};
  const limit=value.limit;
  const tags=normalizeTags(value.tags);
  const note=typeof value.note==='string'?normalizePath(value.note):null;
+ const link=normalizeRecordLinkFilter(value.link);
  return {
   text:typeof value.text==='string'?value.text:'',
   range:RECORD_RANGES.find(candidate=>candidate===value.range)??'all',
@@ -82,11 +138,12 @@ export function normalizeRecordView(raw:unknown):RecordViewState {
   ...(tags.length?{tags}:{}),
   ...(note?{note}:{}),
   ...(value.starred===true?{starred:true}:{}),
+  ...(link?{link}:{}),
   ...(value.order==='asc'?{order:'asc' as const}:{}),
  };
 }
 export const MAX_SAVED_RECORD_FILTERS=8;
-export interface SavedRecordFilter {name:string;text:string;tags:string[];range:RecordRange;date?:string;note?:string;starred?:boolean}
+export interface SavedRecordFilter {name:string;text:string;tags:string[];range:RecordRange;date?:string;note?:string;starred?:boolean;link?:RecordLinkFilter}
 export function normalizeSavedRecordFilters(value:unknown):SavedRecordFilter[]{
  if(!Array.isArray(value))return [];
  const filters:SavedRecordFilter[]=[];
@@ -101,7 +158,7 @@ export function normalizeSavedRecordFilters(value:unknown):SavedRecordFilter[]{
   names.add(key);
   const base=normalizeRecordView(entry);
   const date=raw.range==='day'&&typeof raw.date==='string'?calendarDay(raw.date):undefined;
-  filters.push({name,text:base.text,tags:base.tags??[],range:date?'day':base.range,...(date?{date}:{}),...(base.note?{note:base.note}:{}),...(base.starred?{starred:true}:{})});
+  filters.push({name,text:base.text,tags:base.tags??[],range:date?'day':base.range,...(date?{date}:{}),...(base.note?{note:base.note}:{}),...(base.starred?{starred:true}:{}),...(base.link?{link:base.link}:{})});
   if(filters.length>=MAX_SAVED_RECORD_FILTERS)break;
  }
  return filters;
@@ -114,7 +171,7 @@ export interface HomeSettings {
  history:OpenHistory[]; recordLinks:RecordLink[]; savedRecordFilters:SavedRecordFilter[]; wipLimit:number;
  sections:SectionSettings; dailySource:DailySourceOverride;
  onboardingDismissed:boolean; distill:DistillSettings;
- reviewVaultFolders:string[]; staleDays:number; staleDismissedDate?:string; vaultTasks:VaultTasksSettings; sidebarLinkActive:boolean; noteAnnotationDecorations:boolean;
+ reviewVaultFolders:string[]; reviewFrontmatter:ReviewFrontmatterSettings; staleDays:number; staleDismissedDate?:string; vaultTasks:VaultTasksSettings; sidebarLinkActive:boolean; noteAnnotationDecorations:boolean;
  longTermGoalsFolder:string;
  lastGoalPath?:string;
  featureSettings:Record<string,unknown>; layout:WorkbenchLayout; taskViews:Record<string,TaskViewState>; recordView:RecordViewState; recordPrivacy:boolean;
@@ -129,6 +186,7 @@ export function defaultSettings():HomeSettings {return {
  onboardingDismissed:false,
  distill:{defaultFolder:'',includeSourceLink:true,markOriginal:true},
  reviewVaultFolders:[],
+ reviewFrontmatter:defaultReviewFrontmatter(),
  staleDays:14,
  vaultTasks:{enabled:false,folders:[]},
  longTermGoalsFolder:'',
@@ -164,6 +222,7 @@ export function restoreSettings(raw:Partial<HomeSettings>|null):HomeSettings {
  value.onboardingDismissed=!!raw.onboardingDismissed;
  value.distill=normalizeDistillSettings(raw.distill);
  value.reviewVaultFolders=normalizeFolderList(raw.reviewVaultFolders);
+ value.reviewFrontmatter=normalizeReviewFrontmatter(raw.reviewFrontmatter);
  value.staleDismissedDate=typeof raw.staleDismissedDate==='string'?calendarDay(raw.staleDismissedDate):undefined;
  value.staleDays=normalizeStaleDays(raw.staleDays);
  value.vaultTasks=normalizeVaultTasks(raw.vaultTasks);

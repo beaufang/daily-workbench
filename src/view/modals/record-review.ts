@@ -1,4 +1,4 @@
-import { Component, MarkdownRenderer, Modal, Notice } from 'obsidian';
+import { Component, MarkdownRenderer, Menu, Modal, Notice, setTooltip } from 'obsidian';
 import { calendarDate, calendarShiftParts, localCalendar } from '../../capture-service';
 import type HomePlugin from '../../main';
 import { sampleNoteHighlights, scanNoteHighlights, type NoteHighlight } from '../../note-highlights';
@@ -6,9 +6,10 @@ import { extractReadingSelectionContext, extractSelectionContext, stripHighlight
 import { NoteAnnotateModal } from './note-annotate';
 import { demoteEmbeds } from '../../record-render';
 import { type RecordEntry } from '../../record-service';
-import { historicalRecords, recordTopics, reviewSample, sampleVaultNotes, type VaultReviewNote } from '../../record-topics';
+import { historicalRecords, queryVaultReviewNotes, recordTopics, reviewSample, type VaultReviewNote, type VaultReviewQueryResult } from '../../record-topics';
+import { updateVaultNoteDigest, type VaultReviewSort, type VaultReviewStatusFilter } from '../../review-frontmatter';
 import { hardenRendered } from '../../render-safe';
-import { accessibleName, button, errorText, icon, node } from '../dom';
+import { accessibleName, button, errorText, icon, node, showMenuAt } from '../dom';
 import { RecordDistillModal } from './record-distill';
 
 export type RecordReviewMode='history'|'random'|'vault'|'highlights';
@@ -20,6 +21,7 @@ interface RecordReviewHost {
  distill?(rows:readonly RecordEntry[],onSaved?:(path:string)=>void):void;
  promoteVaultNote?(note:VaultReviewNote):Promise<boolean>;
  stageVaultNote?(note:VaultReviewNote):Promise<void>;
+ rememberUndo?(undo:()=>Promise<void>,message:string):void;
  reveal(row:RecordEntry):void;
  undo?():Promise<void>;
  closed():void;
@@ -61,6 +63,14 @@ export class RecordReviewModal extends Modal {
  private historyError='';
  private batch:RecordEntry[]=[];
  private vaultBatch:VaultReviewNote[]=[];
+ private vaultCounts:VaultReviewQueryResult['counts']={undigested:0,digested:0,deferred:0,total:0};
+ private vaultFolders:string[]=[];
+ private vaultFilter:VaultReviewStatusFilter='undigested';
+ private vaultSort:VaultReviewSort='random';
+ private vaultFolder='';
+ private vaultPage=0;
+ private vaultLoading=false;
+ private readonly vaultUpdated=new Map<string,{kind:'digested'|'restored'|'deferred';until?:string}>();
  private highlightBatch:NoteHighlight[]=[];
  private highlightRequest?:AbortController;
  private highlightError='';
@@ -132,6 +142,10 @@ export class RecordReviewModal extends Modal {
    this.canUndo=false;
    this.statusText='已撤销上次操作';
    this.statusTone='ok';
+   if(this.mode==='vault'){
+    this.vaultUpdated.clear();
+    await this.pickVault(true);
+   }
    void this.draw();
   }catch(error){
    if(this.closed)return;
@@ -175,7 +189,7 @@ export class RecordReviewModal extends Modal {
    if(mode==='random'&&!this.batch.length)this.pick();
   }
   void this.draw();
-  if(mode==='vault'&&!this.vaultBatch.length)void this.pickVault().then(()=>{if(!this.closed&&this.mode==='vault')void this.draw();});
+  if(mode==='vault'&&!this.vaultBatch.length&&!this.vaultLoading)void this.pickVault(true).then(()=>{if(!this.closed&&this.mode==='vault')void this.draw();});
  }
  private pick(){
   const rows=(this.history??[]).filter(row=>this.plugin.data.allowed(row.path));
@@ -188,13 +202,89 @@ export class RecordReviewModal extends Modal {
    {note:this.range==='note'?this.note:undefined,starredOnly:this.range==='starred',data:this.plugin.data}
   );
  }
- private async pickVault(){
-  this.vaultBatch=await sampleVaultNotes(
-   this.plugin.data,
-   this.plugin.settings.reviewVaultFolders,
-   this.vaultBatch.map(item=>item.path),
-   3
-  );
+ private async pickVault(reset=false){
+  if(reset)this.vaultPage=0;
+  this.vaultLoading=true;
+  try{
+   const result=await queryVaultReviewNotes(
+    this.plugin.data,
+    this.plugin.settings.reviewVaultFolders,
+    this.plugin.settings.reviewFrontmatter,
+    {
+     today:this.today,
+     filter:this.vaultFilter,
+     sort:this.vaultSort,
+     folder:this.vaultFolder||undefined,
+     previous:reset?[]:this.vaultBatch.map(item=>item.path),
+     page:this.vaultPage,
+     count:3,
+    }
+   );
+   if(this.closed)return;
+   this.vaultBatch=result.items;
+   this.vaultCounts=result.counts;
+   this.vaultFolders=result.folders;
+   if(this.vaultFolder&&!result.folders.includes(this.vaultFolder))this.vaultFolder='';
+  }finally{
+   this.vaultLoading=false;
+  }
+ }
+ private noteAgeLabel(note:VaultReviewNote):string {
+  const created=note.created||(note.mtime>0?new Date(note.mtime).toISOString().slice(0,10):'');
+  if(!created||!this.today)return '';
+  const diff=Math.floor((Date.parse(this.today+'T00:00:00Z')-Date.parse(created+'T00:00:00Z'))/86400000);
+  if(!Number.isFinite(diff)||diff<0)return created.slice(5);
+  if(diff===0)return '今天';
+  if(diff===1)return '昨天';
+  if(diff<60)return diff+' 天前';
+  return created.slice(0,4)===this.today.slice(0,4)?created.slice(5):created;
+ }
+ private async mutateVaultDigest(note:VaultReviewNote,action:{kind:'digest'}|{kind:'undigest'}|{kind:'defer';days:number}|{kind:'undefer'}){
+  if(this.busy)return;
+  this.setBusy(true);
+  const rule=this.plugin.settings.reviewFrontmatter;
+  try{
+   const until=action.kind==='defer'?calendarDate(calendarShiftParts(this.plugin.capture.environment.now(),action.days)):'';
+   const req=action.kind==='defer'?{kind:'defer' as const,until}:action;
+   const res=await updateVaultNoteDigest(this.plugin.data,note.path,rule,req);
+   if(this.closed)return;
+   const t=(key:Parameters<HomePlugin['t']>[0])=>this.plugin.t(key);
+   const msg=action.kind==='digest'
+    ?t('vaultReviewMarkedDone').replace('{prop}',rule.property).replace('{val}',String(res.writtenValue??rule.doneWriteValue))
+    :action.kind==='defer'
+     ?t('vaultReviewDeferredMsg').replace('{d}',until)
+     :t('vaultReviewRestored');
+   this.host.rememberUndo?.(res.undo,msg);
+   this.canUndo=!!this.host.undo;
+   this.statusText=msg;
+   this.statusTone='ok';
+   if(action.kind==='digest'){
+    this.vaultUpdated.set(note.path,{kind:'digested'});
+    note.digestState='digested';
+    note.statusText=String(res.writtenValue??rule.doneWriteValue);
+    note.missingProp=false;
+    note.deferredUntil=undefined;
+   }else if(action.kind==='defer'){
+    this.vaultUpdated.set(note.path,{kind:'deferred',until});
+    note.digestState='deferred';
+    note.deferredUntil=until;
+   }else{
+    this.vaultUpdated.set(note.path,{kind:'restored'});
+    note.digestState='undigested';
+    note.deferredUntil=undefined;
+    if(action.kind==='undigest'){
+     note.missingProp=rule.treatMissingAsUndigested;
+     note.statusText=rule.treatMissingAsUndigested?undefined:String(res.writtenValue??'');
+    }
+   }
+   const refreshed=await queryVaultReviewNotes(this.plugin.data,this.plugin.settings.reviewVaultFolders,rule,{today:this.today,filter:this.vaultFilter,sort:this.vaultSort,folder:this.vaultFolder||undefined,count:0});
+   if(!this.closed)this.vaultCounts=refreshed.counts;
+   void this.draw();
+  }catch(error){
+   if(!this.closed){this.statusText=errorText(error);this.statusTone='error';void this.draw();}
+  }finally{
+   if(!this.closed)this.setBusy(false);
+  }
  }
  private async pickHighlights(){
   if(this.highlightRequest)return;
@@ -401,9 +491,54 @@ export class RecordReviewModal extends Modal {
    next.dataset.wbFocus='review-next';
    rows=this.batch.filter(row=>this.plugin.data.allowed(row.path));
   }else if(this.mode==='vault'){
+   const t=(key:Parameters<HomePlugin['t']>[0])=>this.plugin.t(key);
    const filters=node('div',head,'wb-review-controls');
-   const next=button(filters,'',async()=>{await this.pickVault();if(!this.closed)void this.draw();},'wb-review-pill');
-   icon(next,'refresh-cw');node('span',next,'','换一批');
+   const rule=this.plugin.settings.reviewFrontmatter;
+   if(rule.enabled){
+    const stateSel=node('select',filters,'wb-review-select');
+    stateSel.dataset.wbFocus='review-vault-filter';stateSel.setAttribute('aria-label','待消化状态筛选');
+    const stateOpts:[VaultReviewStatusFilter,string][]=[
+     ['undigested',t('vaultReviewFilterUndigested')],
+     ['digested',t('vaultReviewFilterDigested')],
+     ...(rule.deferProperty?[['deferred',t('vaultReviewFilterDeferred')] as [VaultReviewStatusFilter,string]]:[]),
+    ];
+    for(const [key,label] of stateOpts)node('option',stateSel,'',label).value=key;
+    if(!stateOpts.some(([key])=>key===this.vaultFilter))this.vaultFilter='undigested';
+    stateSel.value=this.vaultFilter;
+    stateSel.addEventListener('change',()=>{
+     this.vaultFilter=stateSel.value as VaultReviewStatusFilter;
+     this.vaultUpdated.clear();
+     void this.pickVault(true).then(()=>{if(!this.closed&&this.mode==='vault')void this.draw();});
+    });
+   }
+   const sortSel=node('select',filters,'wb-review-select');
+   sortSel.dataset.wbFocus='review-vault-sort';sortSel.setAttribute('aria-label','待消化排序方式');
+   for(const [key,label] of [['random',t('vaultReviewSortRandom')],['oldest',t('vaultReviewSortOldest')],['newest',t('vaultReviewSortNewest')]] as const)node('option',sortSel,'',label).value=key;
+   sortSel.value=this.vaultSort;
+   sortSel.addEventListener('change',()=>{
+    this.vaultSort=sortSel.value as VaultReviewSort;
+    this.vaultUpdated.clear();
+    void this.pickVault(true).then(()=>{if(!this.closed&&this.mode==='vault')void this.draw();});
+   });
+   if(this.vaultFolders.length>1){
+    const folderSel=node('select',filters,'wb-review-select');
+    folderSel.dataset.wbFocus='review-vault-folder';folderSel.setAttribute('aria-label','按目录筛选');
+    node('option',folderSel,'',t('vaultReviewAllFolders')).value='';
+    for(const folder of this.vaultFolders)node('option',folderSel,'',folder).value=folder;
+    folderSel.value=this.vaultFolder;
+    folderSel.addEventListener('change',()=>{
+     this.vaultFolder=folderSel.value;
+     this.vaultUpdated.clear();
+     void this.pickVault(true).then(()=>{if(!this.closed&&this.mode==='vault')void this.draw();});
+    });
+   }
+   const next=button(filters,'',async()=>{
+    this.vaultUpdated.clear();
+    if(this.vaultSort!=='random')this.vaultPage++;
+    await this.pickVault(false);
+    if(!this.closed)void this.draw();
+   },'wb-review-pill');
+   icon(next,'refresh-cw');node('span',next,'',t('vaultReviewNextPage'));
    next.dataset.wbFocus='review-vault-next';
    next.disabled=!this.plugin.settings.reviewVaultFolders.length;
   }else{
@@ -431,40 +566,107 @@ export class RecordReviewModal extends Modal {
    return;
   }
   if(this.mode==='vault'){
+   const t=(key:Parameters<HomePlugin['t']>[0])=>this.plugin.t(key);
    const folders=this.plugin.settings.reviewVaultFolders;
+   const rule=this.plugin.settings.reviewFrontmatter;
    if(!folders.length){
     const empty=node('div',list,'wb-empty wb-review-empty');
     icon(empty,'folder-search');
     node('p',empty,'','尚未配置待消化目录。在设置中指定一个或多个目录（如收件箱、剪藏目录）即可随机抽样回顾。');
     button(empty,'前往设置',()=>{this.close();this.plugin.openSettings();},'wb-review-pill');
-   }else if(!this.vaultBatch.length){
-    const empty=node('div',list,'wb-empty wb-review-empty');
-    icon(empty,'inbox');
-    node('p',empty,'','所选目录中暂时没有可抽样的笔记。');
    }else{
-    for(const note of this.vaultBatch){
-     const card=node('article',list,'wb-review-card');
-     const cardHead=node('header',card,'wb-review-card-head');
-     node('strong',cardHead,'wb-review-vault-title',note.name);
-     if(note.folder)node('span',cardHead,'wb-chip',note.folder);
-     node('p',card,'wb-review-vault-excerpt',note.excerpt||'（暂无正文摘要）');
-     const actions=node('div',card,'wb-review-card-foot');
-     const openBtn=button(actions,'',()=>{this.close();void this.plugin.openTarget({kind:'note',path:note.path});},'wb-review-pill');
-     icon(openBtn,'arrow-up-right');node('span',openBtn,'','打开整理');
-     if(this.host.stageVaultNote){
-      const noteBtn=button(actions,'',async()=>{this.close();await this.host.stageVaultNote!(note);},'wb-review-pill');
-      icon(noteBtn,'message-square');node('span',noteBtn,'','记一条想法');
-     }
-     if(this.host.promoteVaultNote){
-      const taskBtn=button(actions,'',async()=>{
-       if(this.busy)return;
-       this.setBusy(true);
-       try{
-        const ok=await this.host.promoteVaultNote!(note);
-        if(!this.closed){this.statusText=ok?'已创建阅读/整理任务':'创建任务失败';this.statusTone=ok?'ok':'error';void this.draw();}
-       }finally{if(!this.closed)this.setBusy(false);}
-      },'wb-review-pill');
-      icon(taskBtn,'list-todo');node('span',taskBtn,'','转任务');
+    if(rule.enabled&&this.vaultCounts.total>0){
+     const bar=node('div',list,'wb-review-vault-summary');
+     const summaryText=this.vaultCounts.deferred>0
+      ?t('vaultReviewSummaryDefer').replace('{u}',String(this.vaultCounts.undigested)).replace('{d}',String(this.vaultCounts.digested)).replace('{s}',String(this.vaultCounts.deferred))
+      :t('vaultReviewSummary').replace('{u}',String(this.vaultCounts.undigested)).replace('{d}',String(this.vaultCounts.digested));
+     node('span',bar,'wb-review-vault-counts',summaryText);
+     const ruleBtn=button(bar,t('vaultReviewRuleLabel').replace('{prop}',rule.property),()=>{this.close();this.plugin.openSettings();},'wb-text-button wb-review-vault-rule');
+     setTooltip(ruleBtn,'前往设置修改待消化属性名与规则');
+    }
+    if(this.vaultLoading){
+     const loading=node('p',list,'wb-review-note','正在读取笔记…');
+     loading.setAttribute('role','status');
+    }else if(!this.vaultBatch.length){
+     const empty=node('div',list,'wb-empty wb-review-empty');
+     icon(empty,this.vaultFilter==='undigested'&&this.vaultCounts.digested>0?'check-circle-2':'inbox');
+     const msg=this.vaultFilter==='undigested'&&this.vaultCounts.digested>0
+      ?'当前目录中的待消化笔记已全部处理完毕。'
+      :this.vaultFilter==='digested'
+       ?'暂时没有标记为已消化的笔记。'
+       :this.vaultFilter==='deferred'
+        ?'暂时没有处于暂缓中的笔记。'
+        :'所选目录中暂时没有可抽样的笔记。';
+     node('p',empty,'',msg);
+    }else{
+     for(const note of this.vaultBatch){
+      const updated=this.vaultUpdated.get(note.path);
+      const isDigested=note.digestState==='digested';
+      const isDeferred=note.digestState==='deferred';
+      const card=node('article',list,'wb-review-card wb-review-vault-card'+(isDigested?' is-digested':isDeferred?' is-deferred':''));
+      const cardHead=node('header',card,'wb-review-card-head wb-review-vault-head');
+      const titleWrap=node('div',cardHead,'wb-review-vault-title-wrap');
+      const titleBtn=button(titleWrap,note.name,()=>{this.close();void this.plugin.openTarget({kind:'note',path:note.path});},'wb-review-highlight-open wb-review-vault-title');
+      titleBtn.setAttribute('aria-label','打开笔记：'+note.name);
+      if(note.sourceUrl){
+       const extBtn=button(titleWrap,'',()=>{void this.plugin.openTarget({kind:'url',path:note.sourceUrl!});},'wb-icon-button wb-review-vault-ext');
+       icon(extBtn,'external-link');
+       setTooltip(extBtn,t('vaultReviewSourceLink')+'：'+note.sourceUrl);
+       extBtn.setAttribute('aria-label',t('vaultReviewSourceLink'));
+      }
+      const meta=node('div',cardHead,'wb-review-vault-meta');
+      if(note.folder)node('span',meta,'wb-chip',note.folder);
+      const age=this.noteAgeLabel(note);
+      if(age)node('span',meta,'wb-review-vault-age',age);
+      if(rule.enabled){
+       if(isDigested)node('span',meta,'wb-review-stat is-accent',t('vaultReviewDigested'));
+       else if(isDeferred&&note.deferredUntil)node('span',meta,'wb-review-stat',t('vaultReviewDeferred').replace('{d}',note.deferredUntil.slice(5)));
+       else if(updated?.kind==='restored')node('span',meta,'wb-review-stat',t('vaultReviewFilterUndigested'));
+       else if(note.statusText)node('span',meta,'wb-chip',rule.property+': '+note.statusText);
+       else if(note.missingProp)node('span',meta,'wb-review-vault-missing',t('vaultReviewMissingProp').replace('{prop}',rule.property));
+      }
+      if(note.tags.length){
+       const tagStrip=node('div',card,'wb-review-vault-tags');
+       for(const tag of note.tags)node('span',tagStrip,'wb-chip','#'+tag);
+      }
+      node('p',card,'wb-review-vault-excerpt',note.excerpt||'（暂无正文摘要）');
+      const actions=node('div',card,'wb-review-card-foot');
+      if(rule.enabled){
+       const digestBtn=button(actions,'',()=>void this.mutateVaultDigest(note,{kind:isDigested?'undigest':'digest'}),'wb-review-pill'+(isDigested?' is-done':' is-bulk'));
+       icon(digestBtn,isDigested?'rotate-ccw':'check');
+       node('span',digestBtn,'',t(isDigested?'vaultReviewUndigest':'vaultReviewDigest'));
+       if(rule.deferProperty&&!isDigested){
+        const deferBtn=button(actions,'',()=>{
+         const menu=new Menu();
+         menu.addItem(item=>item.setTitle(t('vaultReviewDefer7')).setIcon('clock').onClick(()=>void this.mutateVaultDigest(note,{kind:'defer',days:7})));
+         menu.addItem(item=>item.setTitle(t('vaultReviewDefer30')).setIcon('calendar').onClick(()=>void this.mutateVaultDigest(note,{kind:'defer',days:30})));
+         if(isDeferred){
+          menu.addSeparator();
+          menu.addItem(item=>item.setTitle(t('vaultReviewDeferClear')).setIcon('x').onClick(()=>void this.mutateVaultDigest(note,{kind:'undefer'})));
+         }
+         showMenuAt(deferBtn,menu);
+        },'wb-review-pill');
+        icon(deferBtn,'clock');node('span',deferBtn,'',t('vaultReviewDefer'));icon(deferBtn,'chevron-down');
+        deferBtn.setAttribute('aria-haspopup','menu');
+       }
+      }
+      const openBtn=button(actions,'',()=>{this.close();void this.plugin.openTarget({kind:'note',path:note.path});},'wb-review-pill');
+      icon(openBtn,'arrow-up-right');node('span',openBtn,'','打开整理');
+      if(this.host.stageVaultNote){
+       const noteBtn=button(actions,'',async()=>{this.close();await this.host.stageVaultNote!(note);},'wb-review-pill');
+       icon(noteBtn,'message-square');node('span',noteBtn,'','记一条想法');
+      }
+      if(this.host.promoteVaultNote){
+       const taskBtn=button(actions,'',async()=>{
+        if(this.busy)return;
+        this.setBusy(true);
+        try{
+         const ok=await this.host.promoteVaultNote!(note);
+         if(!this.closed){this.statusText=ok?'已创建阅读/整理任务':'创建任务失败';this.statusTone=ok?'ok':'error';void this.draw();}
+        }finally{if(!this.closed)this.setBusy(false);}
+       },'wb-review-pill');
+       icon(taskBtn,'list-todo');node('span',taskBtn,'','转任务');
+      }
      }
     }
    }
