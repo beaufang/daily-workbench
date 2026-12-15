@@ -103,14 +103,13 @@ export function evaluateNoteFrontmatter(
  const propMatch=readPropertyCaseInsensitive(fm,rule.property);
  const tokens=valueTokens(propMatch?.value);
  const missingProp=tokens.length===0;
- const doneSet=new Set(rule.doneValues.map(item=>item.toLocaleLowerCase()));
- const isDone=tokens.some(token=>doneSet.has(token.toLocaleLowerCase()));
+ const pendingSet=new Set(rule.pendingValues.map(item=>item.toLocaleLowerCase()));
+ const isPending=missingProp?rule.treatMissingAsUndigested:tokens.some(token=>pendingSet.has(token.toLocaleLowerCase()));
  const statusText=tokens.length?tokens[0]:undefined;
 
  let state:VaultDigestState='undigested';
- if(isDone)state='digested';
+ if(!isPending)state='digested';
  else if(deferredUntil)state='deferred';
- else if(missingProp&&!rule.treatMissingAsUndigested)state='digested';
 
  return {state,statusText,missingProp,deferredUntil,created,description,sourceUrl,tags};
 }
@@ -188,14 +187,15 @@ export async function updateVaultNoteDigest(
  let writtenDefer:string|undefined;
  let touchDefer=false;
 
+ const boolMode=typeof prevProp==='boolean'||(rule.pendingValues.length>0&&rule.pendingValues.every(value=>value.toLocaleLowerCase()==='false'));
+
  if(action.kind==='digest'){
   touchProp=true;
-  writtenProp=coerceFrontmatterWriteValue(rule.doneWriteValue);
+  writtenProp=boolMode?true:'done';
   if(deferKey&&hadDefer){touchDefer=true;writtenDefer=undefined;}
  }else if(action.kind==='undigest'){
   touchProp=true;
-  const coercedDone=coerceFrontmatterWriteValue(rule.doneWriteValue);
-  writtenProp=rule.treatMissingAsUndigested?undefined:(typeof coercedDone==='boolean'?false:'unread');
+  writtenProp=boolMode?false:coerceFrontmatterWriteValue(rule.pendingValues[0]||'todo');
   if(deferKey&&hadDefer){touchDefer=true;writtenDefer=undefined;}
  }else if(action.kind==='defer'){
   if(!deferKey)throw new SourceError('conflict');

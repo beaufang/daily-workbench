@@ -25,18 +25,17 @@ export interface VaultTasksSettings { enabled:boolean; folders:string[] }
 export interface ReviewFrontmatterSettings {
  enabled:boolean;
  property:string;
- doneValues:string[];
- doneWriteValue:string;
+ pendingValues:string[];
  treatMissingAsUndigested:boolean;
  deferProperty:string;
 }
-export const DEFAULT_REVIEW_DONE_VALUES=['done','digested','archived','read','completed','true'] as const;
+export const DEFAULT_REVIEW_PENDING_VALUES=['todo','unread','reading','false'] as const;
 export function normalizeFrontmatterKey(value:unknown,fallback:string):string {
  if(typeof value!=='string')return fallback;
  const clean=stripControlChars(value.trim()).replace(/[\r\n:]/g,'').slice(0,48).trim();
  return clean||fallback;
 }
-export function normalizeDoneValues(raw:unknown):string[] {
+export function normalizePendingValues(raw:unknown):string[] {
  const source=Array.isArray(raw)?raw:typeof raw==='string'?raw.split(/[,，\n]/):[];
  const seen=new Set<string>();
  const list:string[]=[];
@@ -46,14 +45,13 @@ export function normalizeDoneValues(raw:unknown):string[] {
   if(!clean||seen.has(key))continue;
   seen.add(key);list.push(clean);
  }
- return list.length?list:[...DEFAULT_REVIEW_DONE_VALUES];
+ return list.length?list:[...DEFAULT_REVIEW_PENDING_VALUES];
 }
 export function defaultReviewFrontmatter():ReviewFrontmatterSettings {
  return {
   enabled:true,
   property:'wb-status',
-  doneValues:[...DEFAULT_REVIEW_DONE_VALUES],
-  doneWriteValue:'done',
+  pendingValues:[...DEFAULT_REVIEW_PENDING_VALUES],
   treatMissingAsUndigested:true,
   deferProperty:'review_after',
  };
@@ -62,14 +60,12 @@ export function normalizeReviewFrontmatter(raw:unknown):ReviewFrontmatterSetting
  const defaults=defaultReviewFrontmatter();
  if(!raw||typeof raw!=='object'||Array.isArray(raw))return defaults;
  const value=raw as Partial<Record<keyof ReviewFrontmatterSettings,unknown>>;
- const doneValues=value.doneValues===undefined?defaults.doneValues:normalizeDoneValues(value.doneValues);
- const rawWrite=typeof value.doneWriteValue==='string'?stripControlChars(value.doneWriteValue.trim()).slice(0,40):'';
+ const pendingValues=value.pendingValues===undefined?defaults.pendingValues:normalizePendingValues(value.pendingValues);
  const deferRaw=typeof value.deferProperty==='string'?stripControlChars(value.deferProperty.trim()).replace(/[\r\n:]/g,'').slice(0,48).trim():undefined;
  return {
   enabled:value.enabled!==false,
   property:normalizeFrontmatterKey(value.property,defaults.property),
-  doneValues,
-  doneWriteValue:rawWrite||doneValues[0]||defaults.doneWriteValue,
+  pendingValues,
   treatMissingAsUndigested:value.treatMissingAsUndigested!==false,
   deferProperty:deferRaw===undefined?defaults.deferProperty:deferRaw,
  };

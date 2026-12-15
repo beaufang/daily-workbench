@@ -5,9 +5,9 @@ import { coreDailyConfig } from './features/capture';
 import { cleanListName, readLists, writeLists, type ListSetting } from './workbench/lists';
 import { settingsEditor, SettingsEditor, settingsError, settingsKey } from './settings-ui';
 import { normalizePath } from './source';
-import { normalizeDoneValues, normalizeFolderList, normalizeFrontmatterKey, normalizeReviewFrontmatter, normalizeSectionHeading } from './settings';
+import { normalizeFolderList, normalizeFrontmatterKey, normalizePendingValues, normalizeSectionHeading } from './settings';
 import { SHORTCUT_GROUPS, renderShortcutList } from './shortcut-help';
-import { ringStep } from './view/dom';
+import { icon, ringStep } from './view/dom';
 import { GoalFolderPickerModal } from './view/modals/pickers';
 import { renderRecordLinkSettings } from './record-link-settings';
 
@@ -235,7 +235,7 @@ export function renderHomeSettings(el:HTMLElement,p:HomePlugin,redisplay:()=>voi
     });
    });
    const fmRule=p.settings.reviewFrontmatter;
-   new Setting(kmGroup).setName('待消化笔记属性管理（Frontmatter）').setDesc('结合笔记原生 YAML 属性区分已消化与待消化，并支持在回顾窗内一键标记或暂缓（仅影响「待消化笔记」，不影响「高亮摘录」）。').addToggle(toggle=>{
+   new Setting(kmGroup).setName('按 Frontmatter 属性管理待消化笔记').setDesc('仅影响「待消化笔记」，不影响「高亮摘录」。').addToggle(toggle=>{
     settingsKey(toggle.toggleEl,'review-fm-enabled','启用 Frontmatter 属性管理');
     toggle.setValue(fmRule.enabled).onChange(value=>{
      void editor.commit(()=>{
@@ -246,25 +246,7 @@ export function renderHomeSettings(el:HTMLElement,p:HomePlugin,redisplay:()=>voi
     });
    });
    if(fmRule.enabled){
-    const presets:{label:string;property:string;doneValues:string[];doneWriteValue:string}[]=[
-     {label:'wb-status（默认）',property:'wb-status',doneValues:['done','digested','archived','read','completed','true'],doneWriteValue:'done'},
-     {label:'status',property:'status',doneValues:['done','digested','archived','read','completed','true'],doneWriteValue:'done'},
-     {label:'read（布尔）',property:'read',doneValues:['true','done','yes'],doneWriteValue:'true'},
-    ];
-    const presetRow=new Setting(kmGroup).setName('常用属性预设').setDesc('一键套用常见属性方案，也可以在下方自由修改为任意自定义属性名与值。');
-    for(const preset of presets){
-     presetRow.addButton(btn=>{
-      btn.setButtonText(preset.label).onClick(()=>{
-       void editor.commit(()=>{
-        const before=structuredClone(p.settings.reviewFrontmatter);
-        p.settings.reviewFrontmatter=normalizeReviewFrontmatter({...before,property:preset.property,doneValues:preset.doneValues,doneWriteValue:preset.doneWriteValue});
-        return()=>{p.settings.reviewFrontmatter=before;};
-       },undefined,'review-fm-property');
-      });
-      if(fmRule.property===preset.property&&fmRule.doneWriteValue===preset.doneWriteValue)btn.setCta();
-     });
-    }
-    new Setting(kmGroup).setName('状态属性名').setDesc('用于记录消化状态的 Frontmatter 键名，默认 wb-status（避免与自定义 status 冲突），可改为 status、read、digested 或任意自定义属性。').addText(field=>{
+    new Setting(kmGroup).setName('状态属性名').addText(field=>{
      settingsKey(field.inputEl,'review-fm-property','状态属性名');
      field.setPlaceholder('wb-status').setValue(fmRule.property);
      field.inputEl.addEventListener('change',()=>{
@@ -277,35 +259,29 @@ export function renderHomeSettings(el:HTMLElement,p:HomePlugin,redisplay:()=>voi
       },undefined,'review-fm-property');
      });
     });
-    new Setting(kmGroup).setName('已消化判定值').setDesc('逗号分隔；不区分大小写，同时兼容字符串、列表和布尔值（如 true）。').addText(field=>{
-     settingsKey(field.inputEl,'review-fm-done-values','已消化判定值');
-     field.setPlaceholder('done, digested, archived, read, true').setValue(fmRule.doneValues.join(', '));
+    const fold=kmGroup.createEl('details',{cls:'wb-fold wb-settings-subfold'});
+    const summary=fold.createEl('summary');
+    const chevron=summary.createSpan({cls:'wb-fold-chevron'});
+    icon(chevron,'chevron-right');
+    summary.createSpan({text:'更多属性规则'});
+    summary.createSpan({cls:'wb-fold-meta',text:fmRule.pendingValues.join(', ')});
+    const foldBody=fold.createDiv({cls:'wb-fold-body wb-settings-rows'});
+    new Setting(foldBody).setName('待消化值').setDesc('逗号分隔，不区分大小写；命中或未设属性时纳入待消化，其余值视为已消化。').addText(field=>{
+     settingsKey(field.inputEl,'review-fm-pending-values','待消化值');
+     field.inputEl.classList.add('wb-wide-input');
+     field.setPlaceholder('todo, unread, reading, false').setValue(fmRule.pendingValues.join(', '));
      field.inputEl.addEventListener('change',()=>{
-      const next=normalizeDoneValues(field.getValue());
-      if(JSON.stringify(next)===JSON.stringify(p.settings.reviewFrontmatter.doneValues))return;
+      const next=normalizePendingValues(field.getValue());
+      if(JSON.stringify(next)===JSON.stringify(p.settings.reviewFrontmatter.pendingValues))return;
       void editor.commit(()=>{
        const before=structuredClone(p.settings.reviewFrontmatter);
-       p.settings.reviewFrontmatter={...before,doneValues:next};
+       p.settings.reviewFrontmatter={...before,pendingValues:next};
        return()=>{p.settings.reviewFrontmatter=before;};
-      },undefined,'review-fm-done-values');
+      },undefined,'review-fm-pending-values');
      });
     });
-    new Setting(kmGroup).setName('标为已消化时写入值').setDesc('点击「标为已消化」时写入上述属性的值；填 true 或 false 将自动写入 YAML 布尔值。').addText(field=>{
-     settingsKey(field.inputEl,'review-fm-write-value','标为已消化时写入值');
-     field.setPlaceholder('done').setValue(fmRule.doneWriteValue);
-     field.inputEl.addEventListener('change',()=>{
-      const raw=field.getValue().trim();
-      const next=raw||p.settings.reviewFrontmatter.doneValues[0]||'done';
-      if(next===p.settings.reviewFrontmatter.doneWriteValue)return;
-      void editor.commit(()=>{
-       const before=structuredClone(p.settings.reviewFrontmatter);
-       p.settings.reviewFrontmatter={...before,doneWriteValue:next};
-       return()=>{p.settings.reviewFrontmatter=before;};
-      },undefined,'review-fm-write-value');
-     });
-    });
-    new Setting(kmGroup).setName('暂缓日期属性名（可选）').setDesc('暂缓消化时写入 YYYY-MM-DD 的属性名，到期前自动跳过；留空则关闭暂缓功能。').addText(field=>{
-     settingsKey(field.inputEl,'review-fm-defer-property','暂缓日期属性名');
+    new Setting(foldBody).setName('暂缓日期属性').setDesc('暂缓消化时写入 YYYY-MM-DD；留空则关闭暂缓功能。').addText(field=>{
+     settingsKey(field.inputEl,'review-fm-defer-property','暂缓日期属性');
      field.setPlaceholder('review_after').setValue(fmRule.deferProperty);
      field.inputEl.addEventListener('change',()=>{
       const raw=field.getValue().trim();
@@ -318,7 +294,7 @@ export function renderHomeSettings(el:HTMLElement,p:HomePlugin,redisplay:()=>voi
       },undefined,'review-fm-defer-property');
      });
     });
-    new Setting(kmGroup).setName('未设置该属性时视为待消化').setDesc('开启后，尚未填写该属性的笔记（如收件箱新笔记）会自动纳入待消化池。').addToggle(toggle=>{
+    new Setting(foldBody).setName('未设置该属性时视为待消化').addToggle(toggle=>{
      settingsKey(toggle.toggleEl,'review-fm-missing','未设置该属性时视为待消化');
      toggle.setValue(fmRule.treatMissingAsUndigested).onChange(value=>{
       void editor.commit(()=>{

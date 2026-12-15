@@ -127,29 +127,32 @@ describe('记录侧双向关联任务索引',()=>{
 });
 
 describe('待消化笔记 Frontmatter 规则与读写闭环',()=>{
- it('默认使用 wb-status 属性且兼容自定义属性名、布尔值与暂缓日期',()=>{
+ it('默认使用 wb-status 按待消化值正向判定，兼容自定义属性、布尔值与暂缓日期',()=>{
   const rule=defaultReviewFrontmatter();
   expect(rule.property).toBe('wb-status');
-  expect(rule.doneWriteValue).toBe('done');
+  expect(rule.pendingValues).toEqual(['todo','unread','reading','false']);
   expect(evaluateNoteFrontmatter({'wb-status':'done'},rule,'2026-12-15').state).toBe('digested');
+  expect(evaluateNoteFrontmatter({'wb-status':'archived'},rule,'2026-12-15').state).toBe('digested');
   expect(evaluateNoteFrontmatter({'wb-status':'reading'},rule,'2026-12-15').state).toBe('undigested');
+  expect(evaluateNoteFrontmatter({'wb-status':'todo'},rule,'2026-12-15').state).toBe('undigested');
   expect(evaluateNoteFrontmatter({status:'done'},rule,'2026-12-15').state).toBe('undigested');
   expect(evaluateNoteFrontmatter({},rule,'2026-12-15').state).toBe('undigested');
   expect(evaluateNoteFrontmatter({review_after:'2026-12-22'},rule,'2026-12-15')).toMatchObject({state:'deferred',deferredUntil:'2026-12-22'});
   expect(evaluateNoteFrontmatter({review_after:'2026-12-10'},rule,'2026-12-15').state).toBe('undigested');
 
-  const readRule=normalizeReviewFrontmatter({property:'read',doneValues:['true'],doneWriteValue:'true'});
+  const readRule=normalizeReviewFrontmatter({property:'read',pendingValues:['false']});
   expect(evaluateNoteFrontmatter({read:true},readRule,'2026-12-15').state).toBe('digested');
   expect(evaluateNoteFrontmatter({read:false},readRule,'2026-12-15').state).toBe('undigested');
   expect(coerceFrontmatterWriteValue('true')).toBe(true);
   expect(coerceFrontmatterWriteValue('done')).toBe('done');
 
-  const strictRule=normalizeReviewFrontmatter({property:'stage',doneValues:['finished'],treatMissingAsUndigested:false});
+  const strictRule=normalizeReviewFrontmatter({property:'stage',pendingValues:['inbox'],treatMissingAsUndigested:false});
   expect(evaluateNoteFrontmatter({},strictRule,'2026-12-15').state).toBe('digested');
   expect(evaluateNoteFrontmatter({stage:'inbox'},strictRule,'2026-12-15').state).toBe('undigested');
+  expect(evaluateNoteFrontmatter({stage:'published'},strictRule,'2026-12-15').state).toBe('digested');
  });
 
- it('按属性筛选、排序、优先展示 description，并支持标记已消化/暂缓与撤销',async()=>{
+ it('按待消化值筛选、排序、优先展示 description，并支持标记已消化/暂缓与撤销',async()=>{
   const f=createFixture(
    {
     'Clippings/A.md':'正文 A 内容',
@@ -182,7 +185,7 @@ describe('待消化笔记 Frontmatter 规则与读写闭环',()=>{
   await defer.undo();
   expect('review_after' in f.meta['Inbox/D.md']).toBe(false);
 
-  const readRule=normalizeReviewFrontmatter({property:'read',doneValues:['true'],doneWriteValue:'true'});
+  const readRule=normalizeReviewFrontmatter({property:'read',pendingValues:['false']});
   const boolMark=await updateVaultNoteDigest(f.data,'Inbox/D.md',readRule,{kind:'digest'});
   expect(f.meta['Inbox/D.md'].read).toBe(true);
   await boolMark.undo();

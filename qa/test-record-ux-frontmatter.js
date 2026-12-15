@@ -72,7 +72,7 @@
    ''
   ].join('\n'));
   p.settings.reviewVaultFolders=['QA-Digest/Clippings','QA-Digest/Inbox'];
-  p.settings.reviewFrontmatter={enabled:true,property:statusProp,doneValues:['done','digested','archived','read','completed','true'],doneWriteValue:'done',treatMissingAsUndigested:true,deferProperty:'review_after'};
+  p.settings.reviewFrontmatter={enabled:true,property:statusProp,pendingValues:['todo','unread','reading','false'],treatMissingAsUndigested:true,deferProperty:'review_after'};
   await p.save();
   view.mode='dual';
   view.taskScope={scope:'smart',smart:'all'};

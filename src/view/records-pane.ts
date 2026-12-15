@@ -11,7 +11,7 @@ import { recordMentionPaths } from '../record-topics';
 import { hardenRendered, hitPosition, markHits } from '../render-safe';
 import { MAX_SAVED_RECORD_FILTERS, RECORD_PAGE, RECORD_RANGES, RECORD_RANGE_LABELS, normalizeRecordView, type RecordRange, type SavedRecordFilter, type Target } from '../settings';
 import { SourceError } from '../source';
-import { dueDisplay } from '../workbench/metadata';
+import { dueDisplay, shortDate } from '../workbench/metadata';
 import type { WorkbenchRecord } from '../workbench/parse';
 import type { Priority } from '../task-view-settings';
 import { button, copyText, errorText, icon, modKey, node, ringStep, showMenuAt, syncExpandButton } from './dom';
@@ -1017,17 +1017,19 @@ export class RecordsPane {
    const parentName=this.shell.linkedTaskParent?.(task);
    if(parentName)node('span',main,'wb-rec-task-parent',parentName+' ›');
    node('span',main,'wb-rec-task-title',displayName);
-   const meta=node('span',openBtn,'wb-rec-task-meta');
-   node('span',meta,'wb-rec-task-rel',this.plugin.t(relation==='derived'?'recordTaskDerived':'recordTaskMentioned'));
-   if(task.list)node('span',meta,'wb-rec-task-list',task.list);
-   if(task.due&&!done&&!abandoned){
-    const due=dueDisplay(task.due,today,false);
-    node('span',meta,'wb-rec-task-due wb-due-'+due.level+(due.level==='overdue'?' is-overdue':''),due.phrase||due.text);
+   const hasMeta=(relation==='mentioned')||(!!task.due&&!done&&!abandoned)||(task.priority!=='normal'&&!done&&!abandoned);
+   if(hasMeta){
+    const meta=node('span',openBtn,'wb-rec-task-meta');
+    if(relation==='mentioned')node('span',meta,'wb-rec-task-rel',this.plugin.t('recordTaskMentioned'));
+    if(task.due&&!done&&!abandoned){
+     const due=dueDisplay(task.due,today,false);
+     const compactDue=due.level==='today'?'今天':due.level==='tomorrow'?'明天':due.level==='overdue'?due.phrase.replace(/^已/,''):shortDate(task.due,today);
+     node('span',meta,'wb-rec-task-due wb-due-'+due.level+(due.level==='overdue'?' is-overdue':''),compactDue);
+    }
+    if(task.priority!=='normal'&&!done&&!abandoned){
+     node('span',meta,'wb-rec-task-prio wb-priority-'+task.priority,LINKED_PRIORITY_SHORT[task.priority]);
+    }
    }
-   if(task.priority!=='normal'&&!done&&!abandoned){
-    node('span',meta,'wb-rec-task-prio wb-priority-'+task.priority,LINKED_PRIORITY_SHORT[task.priority]);
-   }
-   icon(openBtn,'arrow-up-right');
    if(signal)this.taskHoverCard.bind(openBtn,signal,task,displayName);
   };
   if(!multi){

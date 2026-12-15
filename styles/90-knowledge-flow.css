@@ -85,9 +85,14 @@
 .wb-triage-kbd { font-size:11px; padding:1px 4px; border-radius:4px; background:var(--wb-soft); color:var(--wb-faint); }
 
 .wb-weekly-chips { display:flex; align-items:center; flex-wrap:wrap; gap:6px; margin-top:6px; }
+.wb-settings .wb-settings-subfold { border-top:1px solid var(--background-modifier-border); }
+.wb-settings .wb-settings-subfold > summary { padding:10px 2px; font-size:12px; font-weight:500; color:var(--wb-settings-muted); }
+.wb-settings .wb-settings-subfold .wb-fold-body { padding-left:12px; }
+.wb-settings input.wb-wide-input { width:min(360px,100%); }
 .wb-review-vault-summary { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px 10px; padding:6px 10px; border-radius:8px; background:var(--wb-soft); font-size:12px; color:var(--wb-muted); font-variant-numeric:tabular-nums; }
-.wb-review-vault-counts { font-weight:500; color:var(--wb-ink); }
-.wb-modal button.wb-review-vault-rule { font-size:11px; color:var(--wb-accent); }
+.wb-review-vault-filters { display:inline-flex; align-items:center; flex-wrap:wrap; gap:6px; }
+.wb-modal select.wb-review-select-compact { height:26px; min-width:84px; padding:0 24px 0 8px; border-radius:6px; font-size:12px; }
+.wb-review-vault-counts { font-size:11px; color:var(--wb-muted); white-space:nowrap; }
 .wb-review-vault-head { align-items:flex-start; flex-wrap:wrap; gap:6px 8px; }
 .wb-review-vault-title-wrap { display:inline-flex; align-items:center; gap:4px; min-width:0; flex:1 1 200px; }
 .wb-modal button.wb-review-vault-title { font-size:14px; font-weight:600; color:var(--wb-ink); }
@@ -96,7 +101,6 @@
 .wb-review-vault-ext .wb-icon svg { width:13px; height:13px; }
 .wb-review-vault-meta { display:inline-flex; align-items:center; flex-wrap:wrap; gap:5px; }
 .wb-review-vault-age { font-size:11px; color:var(--wb-faint); font-variant-numeric:tabular-nums; }
-.wb-review-vault-missing { font-size:11px; color:var(--wb-faint); padding:1px 6px; border:1px dashed var(--wb-line); border-radius:var(--wb-r-pill); }
 .wb-review-vault-tags { display:flex; align-items:center; flex-wrap:wrap; gap:4px; }
 .wb-review-vault-excerpt { margin:0; font-size:13px; line-height:1.6; color:var(--wb-muted); }
 .wb-review-vault-card.is-digested { border-color:color-mix(in srgb,var(--wb-accent) 36%,var(--wb-line)); background:color-mix(in srgb,var(--wb-wash) 35%,var(--wb-card)); }
@@ -130,16 +134,12 @@
 .home-workbench button.wb-rec-task-check .wb-icon svg { width:10px; height:10px; stroke-width:2.6; }
 .home-workbench button.wb-rec-task-open { flex:1 1 auto; min-width:0; display:flex; align-items:center; justify-content:space-between; gap:8px; height:auto; min-height:20px; padding:0; border:0; background:transparent; color:var(--wb-ink); font-size:12px; line-height:1.45; text-align:left; cursor:pointer; }
 .home-workbench button.wb-rec-task-open:hover:not(:disabled) { background:transparent; color:var(--wb-accent); }
-.home-workbench button.wb-rec-task-open > .wb-icon { flex:none; color:var(--wb-faint); }
-.home-workbench button.wb-rec-task-open:hover > .wb-icon { color:var(--wb-accent); }
-.home-workbench button.wb-rec-task-open > .wb-icon svg { width:12px; height:12px; }
 .wb-rec-task-main { flex:1 1 auto; min-width:0; display:inline-flex; align-items:baseline; gap:4px; overflow:hidden; }
 .wb-rec-task-parent { flex:0 1 auto; max-width:42%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:11px; color:var(--wb-faint); }
 .wb-rec-task-title { flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:500; }
 .wb-rec-task-row.is-done .wb-rec-task-title,.wb-rec-task-row.is-abandoned .wb-rec-task-title { text-decoration:line-through; color:var(--wb-muted); font-weight:400; }
 .wb-rec-task-meta { flex:none; display:inline-flex; align-items:center; gap:5px; font-size:11px; color:var(--wb-faint); }
 .wb-rec-task-rel { padding:0 5px; border-radius:4px; background:var(--wb-soft); color:var(--wb-muted); }
-.wb-rec-task-list { color:var(--wb-faint); }
 .wb-rec-task-due { font-variant-numeric:tabular-nums; }
 .wb-rec-task-due.is-overdue { color:var(--wb-alert); font-weight:600; }
 .wb-rec-task-due.wb-due-today { color:var(--wb-warn); font-weight:600; }
