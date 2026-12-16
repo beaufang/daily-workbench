@@ -274,6 +274,7 @@ body .wb-slot-overflow-popup button.wb-text-button:hover { background:var(--wb-h
 .home-workbench .wb-detail-editor .wb-insp-sub-title:hover:not(:disabled) { background:none; color:var(--wb-accent); }
 .wb-insp-sub-acts { display:inline-flex; align-items:center; gap:2px; opacity:0; transition:opacity .12s ease; }
 .wb-insp-sub-row:hover .wb-insp-sub-acts,.wb-insp-sub-row:focus-within .wb-insp-sub-acts { opacity:1; }
+@media (hover:none),(pointer:coarse) { .wb-insp-sub-acts { opacity:1; } }
 .home-workbench .wb-detail-editor .wb-insp-sub-acts .wb-icon-button { width:22px; height:22px; min-height:22px; padding:0; border:0; }
 .wb-insp-sub-acts .wb-icon svg { width:12px; height:12px; }
 .home-workbench .wb-detail-editor input.wb-insp-sub-add { height:30px; margin:4px 0 0; padding:0 10px; border:1px dashed var(--wb-line); border-radius:8px; background:transparent; font-size:12px; color:var(--wb-ink); }
@@ -287,18 +288,17 @@ body .wb-slot-overflow-popup button.wb-text-button:hover { background:var(--wb-h
  .wb-task-layout.wb-has-detail .wb-task-main { padding-right:8px; }
  .wb-task-layout.wb-has-detail .wb-task-detail { justify-self:end; width:min(360px,100%); }
 }
-@container pane (max-width:520px) {
- .wb-quick-chips .wb-quick-chip span:not(.wb-icon) { display:none; }
- .wb-done-toggle .wb-done-toggle-label { display:none; }
- .home-workbench .wb-task-tab { padding:0 5px; gap:2px; }
- .wb-task-layout.wb-has-detail .wb-task-detail { width:100%; border-left:0; }
-}
-
 @container pane (max-width:660px) {
  .wb-task-head.has-search-open { overflow-x:auto; scrollbar-width:none; }
  .wb-task-head.has-search-open::-webkit-scrollbar { display:none; }
  .wb-task-tools.has-search-open { flex:none; }
  .home-workbench .wb-task-tab { padding-inline:6px; }
+}
+@container pane (max-width:520px) {
+ .wb-quick-chips .wb-quick-chip span:not(.wb-icon) { display:none; }
+ .wb-done-toggle .wb-done-toggle-label { display:none; }
+ .home-workbench .wb-task-tab { padding:0 5px; gap:2px; }
+ .wb-task-layout.wb-has-detail .wb-task-detail { width:100%; border-left:0; }
 }
 @container pane (max-width:425px) {
  .wb-task-head { flex-wrap:wrap; }

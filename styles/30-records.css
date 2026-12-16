@@ -182,7 +182,6 @@ body .wb-topics-popup button.wb-topics-save:disabled { opacity:.5; cursor:defaul
 .wb-record:hover .wb-rec-actions,.wb-record:focus-within .wb-rec-actions { opacity:1; pointer-events:auto; }
 @media (hover:none),(pointer:coarse) {
  .wb-rec-actions { opacity:1; pointer-events:auto; }
- .wb-insp-sub-acts { opacity:1; }
 }
 .home-workbench .wb-rec-act-btn { display:inline-flex; align-items:center; justify-content:center; width:24px; height:24px; border-radius:6px; color:var(--wb-muted); }
 .home-workbench .wb-rec-act-btn .wb-icon svg { width:13px; height:13px; }
@@ -264,7 +263,7 @@ body .wb-topics-popup button.wb-topics-save:disabled { opacity:.5; cursor:defaul
 .home-workbench .wb-calendar-day.is-outside { color:var(--wb-faint); opacity:.55; }
 .home-workbench .wb-calendar-day.is-heat-1 { background:var(--wb-heat-1); }
 .home-workbench .wb-calendar-day.is-heat-2 { background:var(--wb-heat-2); }
-.home-workbench .wb-calendar-day.is-heat-3 { background:var(--wb-heat-3); color:#ffffff; }
+.home-workbench .wb-calendar-day.is-heat-3 { background:var(--wb-heat-3); color:var(--wb-heat-3-ink); }
 .home-workbench .wb-calendar-day.is-heat-4 { background:var(--wb-heat-4); color:var(--wb-accent-ink); font-weight:600; }
 .home-workbench .wb-calendar-day.is-today { border-color:var(--wb-accent); font-weight:650; }
 .home-workbench .wb-calendar-day.is-active,.home-workbench .wb-calendar-day.is-active:hover:not(:disabled) { background:var(--wb-accent); color:var(--wb-accent-ink); border-color:var(--wb-accent); font-weight:650; }

@@ -83,8 +83,9 @@
 .wb-studio-paper {
  flex:1 1 auto; min-width:0; min-height:0; max-width:760px; width:100%;
  display:flex; flex-direction:column; border:1px solid var(--wb-line); border-radius:10px;
- background:var(--wb-card); box-shadow:var(--wb-shadow-sm); overflow:hidden;
+ background:var(--wb-card); box-shadow:var(--wb-shadow-sm); overflow:hidden; transition:border-color .12s ease,box-shadow .12s ease;
 }
+.wb-studio-paper:focus-within { border-color:var(--wb-accent); box-shadow:0 0 0 2px color-mix(in srgb,var(--wb-accent) 16%,transparent); }
 .wb-studio-banner {
  flex:none; display:flex; align-items:center; flex-wrap:wrap; gap:8px 12px;
  padding:10px 18px; border-bottom:1px solid var(--wb-line); background:var(--wb-warn-bg); color:var(--wb-warn); font-size:12px;

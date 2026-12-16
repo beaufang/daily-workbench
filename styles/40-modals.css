@@ -1,14 +1,14 @@
 .modal-title.wb-modal-title { font-family:"Inter","Segoe UI Variable",-apple-system,"PingFang SC","HarmonyOS Sans SC","Microsoft YaHei UI",var(--font-interface,system-ui),sans-serif; font-size:16px; font-weight:650; letter-spacing:.01em; }
 .wb-modal {
  --wb-accent:#4a653c; --wb-accent-hover:#3b522f; --wb-accent-ink:#ffffff; --wb-radius:6px; --wb-control-height:36px;
- --wb-muted:#606b5c; --wb-alert:#b53830; --wb-warn:#b07312;
+ --wb-muted:#576253; --wb-alert:#b53830; --wb-warn:#966008;
  --wb-field-bg:var(--background-primary); --wb-field-border:var(--background-modifier-border);
  --checkbox-color:var(--wb-accent); --checkbox-color-hover:var(--wb-accent-hover); --checkbox-border-color:var(--wb-control-line,#828d78);
- --wb-chevron:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23606b5c' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+ --wb-chevron:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23576253' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
  font-family:"Inter","Segoe UI Variable",-apple-system,"PingFang SC","HarmonyOS Sans SC","Microsoft YaHei UI",var(--font-interface,system-ui),sans-serif; color-scheme:light;
 }
 .theme-dark .wb-modal {
- --wb-accent:#a2c08d; --wb-accent-hover:#b6d2a2; --wb-accent-ink:#191c18; --wb-muted:var(--text-muted); --wb-alert:#e28b83; --wb-warn:#e2b155; --wb-field-bg:var(--background-modifier-form-field);
+ --wb-accent:#a2c08d; --wb-accent-hover:#b6d2a2; --wb-accent-ink:#191c18; --wb-muted:#a4ad9f; --wb-alert:#e28b83; --wb-warn:#e2b155; --wb-field-bg:var(--background-modifier-form-field);
  --checkbox-color:var(--wb-accent); --checkbox-color-hover:var(--wb-accent-hover); --checkbox-border-color:var(--wb-control-line,#8d9983);
  --wb-chevron:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23a2c08d' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
  color-scheme:dark;
@@ -21,8 +21,7 @@
 .wb-modal textarea { min-height:84px; padding:9px 12px; resize:vertical; }
 .wb-modal .wb-record-input { min-height:132px; max-height:360px; padding:9px 12px; overflow:auto; }
 .wb-modal select { display:flex; align-items:center; width:100%; margin-top:6px; box-sizing:border-box; font:inherit; font-size:13px; color:var(--text-normal); background-color:var(--wb-field-bg); border:1px solid var(--wb-field-border); border-radius:8px; box-shadow:none; padding-right:30px; appearance:none; background-image:var(--wb-chevron); background-repeat:no-repeat; background-position:right 10px center; background-size:12px; }
-@supports (appearance:base-select) { .wb-modal select { appearance:base-select; } }
-.wb-modal select::picker-icon { display:none; }
+@supports (appearance:base-select) { .wb-modal select { appearance:base-select; } .wb-modal select::picker-icon { display:none; } }
 .wb-follow-obsidian .wb-modal { --wb-field-bg:var(--background-modifier-form-field,var(--background-primary)); }
 .wb-follow-obsidian .wb-modal select { appearance:auto; padding-right:12px; background-image:none; }
 @supports (appearance:base-select) { .wb-follow-obsidian .wb-modal select { appearance:base-select; } }
