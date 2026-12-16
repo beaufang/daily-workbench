@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { localCalendarDate } from '../src/calendar';
 import { HomeDataService } from '../src/data-service';
 import { matchesRecordLinkFilter, recordLinkPresence } from '../src/markdown-tokens';
 import { scanRecords } from '../src/record-service';
@@ -203,5 +204,19 @@ describe('待消化笔记 Frontmatter 规则与读写闭环',()=>{
   expect(f.meta['Inbox/D.md'].read).toBe(true);
   await boolMark.undo();
   expect('read' in f.meta['Inbox/D.md']).toBe(false);
+ });
+
+ it('无 frontmatterWriter 回退路径干净替换多行 YAML 并无损还原数组，且优先读取实时属性大小写',async()=>{
+  const localMidnight=new Date(2026,11,1,0,15,0);
+  expect(evaluateNoteFrontmatter({created:localMidnight},defaultReviewFrontmatter(),'2026-12-01').created).toBe(localCalendarDate(localMidnight));
+  const f=createFixture(
+   {'Inbox/M.md':'---\nwb-status:\n  - todo\n  - unread\ntitle: 多行\n---\n正文'},
+   {'Inbox/M.md':{'wb-status':['todo','unread'],title:'多行'}}
+  );
+  delete f.store.updateFrontmatter;
+  const res=await updateVaultNoteDigest(f.data,'Inbox/M.md',defaultReviewFrontmatter(),{kind:'digest'});
+  expect(f.files['Inbox/M.md']).toBe('---\nwb-status: done\ntitle: 多行\n---\n正文');
+  await res.undo();
+  expect(f.files['Inbox/M.md']).toBe('---\nwb-status:\n  - todo\n  - unread\ntitle: 多行\n---\n正文');
  });
 });

@@ -10,17 +10,24 @@ export function indentString(raw:string){return raw.match(/^\s*/)?.[0]||'';}
 export function assertSpanCovers(node:Pick<WorkbenchRecord,'line'|'children'>,span:TaskSpan){
  for(const child of node.children)for(const descendant of walk(child))if(descendant.line<node.line||descendant.line>span.lastLine)throw new SourceError('conflict');
 }
+function indentCols(prefix:string){return prefix.replace(/\t/g,'    ').length;}
 export function reindent(block:string,delta:number):string{
  if(!delta)return block;
  return splitRawLines(block).map(raw=>{
   const body=raw.replace(/\r?\n$/,'');const ending=raw.slice(body.length);
   if(!body.trim())return raw;
-  if(delta>0)return ' '.repeat(delta)+body+ending;
-  if((body.match(/^[ \t]*/)||[''])[0].length<-delta)throw new SourceError('conflict');
-  return body.slice(-delta)+ending;
+  const prefix=(body.match(/^[ \t]*/)||[''])[0];
+  const nextCols=indentCols(prefix)+delta;
+  if(nextCols<0)throw new SourceError('conflict');
+  return ' '.repeat(nextCols)+body.slice(prefix.length)+ending;
  }).join('');
 }
-export function alignBlock(block:string,target:string){return reindent(block,target.length-blockIndent(block).length);}
+export function alignBlock(block:string,target:string){
+ const base=blockIndent(block);
+ const delta=indentCols(target)-indentCols(base);
+ if(!delta&&target===base)return block;
+ return reindent(block,delta);
+}
 export function spliceBlock(text:string,offset:number,block:string):string{
  const nl=text.includes('\r\n')?'\r\n':'\n';const before=text.slice(0,offset);const body=block.replace(/\r?\n/g,nl).replace(/\r?\n$/,'');
  return before+(before&&!before.endsWith('\n')?nl:'')+body+nl+text.slice(offset);
@@ -36,8 +43,16 @@ export function listSection(text:string,list:string,scope:TaskSection='工作台
  if(typeof scope!=='string'){if(list!==scope.heading)throw new SourceError('conflict');return {text:output,end:rootEnd};}
  let sections=lines.filter(line=>line.start>root.start&&line.start<rootEnd&&line.heading?.level===3&&line.heading.text===list);
  if(sections.length>1)throw new SourceError('conflict');
- if(!sections.length){const before=output.slice(0,rootEnd);output=before+(before.endsWith('\n')?'':nl)+'### '+list+nl+output.slice(rootEnd);lines=markdownLines(output);sections=lines.filter(line=>line.heading?.level===3&&line.heading.text===list);}
- const section=sections[0];if(!section)throw new SourceError('conflict');
+ if(!sections.length){
+  const before=output.slice(0,rootEnd);output=before+(before.endsWith('\n')?'':nl)+'### '+list+nl+output.slice(rootEnd);lines=markdownLines(output);
+  const nextRoots=lines.filter(line=>line.heading?.level===2&&line.heading.text===workbenchHeading);
+  if(nextRoots.length!==1)throw new SourceError('conflict');
+  const nextRoot=nextRoots[0];
+  const nextRootEnd=lines.find(line=>line.start>nextRoot.start&&line.heading&&line.heading.level<=2)?.start??output.length;
+  sections=lines.filter(line=>line.start>nextRoot.start&&line.start<nextRootEnd&&line.heading?.level===3&&line.heading.text===list);
+ }
+ if(sections.length!==1)throw new SourceError('conflict');
+ const section=sections[0];
  const end=lines.find(line=>line.start>section.start&&line.heading&&line.heading.level<=3)?.start??output.length;
  return {text:output,end};
 }

@@ -1,4 +1,4 @@
-import { calendarDay } from '../calendar';
+import { calendarDay, localCalendarDate } from '../calendar';
 import type { HomeDataService } from '../data-service';
 import type { RecordEntry } from '../record-service';
 import { recordTopics } from '../record-topics';
@@ -14,6 +14,13 @@ function isoDayDiff(from:string,to:string):number {
 
 export function taskOriginDate(row:Pick<WorkbenchRecord,'recordedAt'|'path'|'text'>):string|null {
  if(row.recordedAt){
+  if(row.recordedAt.includes('T')){
+   const parsed=Date.parse(row.recordedAt);
+   if(Number.isFinite(parsed)){
+    const local=calendarDay(localCalendarDate(parsed));
+    if(local)return local;
+   }
+  }
   const iso=row.recordedAt.slice(0,10);
   if(calendarDay(iso))return iso;
  }

@@ -230,7 +230,7 @@ export class RecordReviewModal extends Modal {
   }
  }
  private noteAgeLabel(note:VaultReviewNote):string {
-  const created=note.created||(note.mtime>0?new Date(note.mtime).toISOString().slice(0,10):'');
+  const created=note.created||(note.mtime>0?calendarDate(localCalendar(new Date(note.mtime))):'');
   if(!created||!this.today)return '';
   const diff=Math.floor((Date.parse(this.today+'T00:00:00Z')-Date.parse(created+'T00:00:00Z'))/86400000);
   if(!Number.isFinite(diff)||diff<0)return created.slice(5);

@@ -1,5 +1,5 @@
 import { calendarDay } from '../capture-service';
-import { markdownLines } from '../markdown';
+import { fenceClose, fenceOpen, markdownLines } from '../markdown';
 import { isManagedSection } from './lists';
 import { extractRecurrenceRaw, parseRecurrenceRule, stripRecurrence, type RecurrenceRule } from './recurrence';
 import type { TaskRecord } from './parse';
@@ -76,8 +76,24 @@ export interface TaskMetadata extends TaskDetails {recordedAt?:string;noteLines:
 export interface TaskSpan {start:number;end:number;text:string;lastLine:number}
 export function taskSpan(text:string,row:Pick<TaskRecord,'line'|'raw'>):TaskSpan {
  const lines=markdownLines(text);const first=lines[row.line];const base=row.raw.match(/^\s*/)?.[0].replace(/\t/g,'    ').length||0;let last=row.line;
- for(let i=row.line+1;i<lines.length;i++){const line=lines[i];if(line.heading)break;if(!line.text.trim())continue;const indentation=line.text.match(/^\s*/)?.[0].replace(/\t/g,'    ').length||0;if(indentation<=base)break;last=i;}
+ let fence:{mark:string;length:number}|null=null;
+ for(let i=row.line+1;i<lines.length;i++){
+  const line=lines[i];
+  const trimmed=line.text.trimStart();
+  if(fence){last=i;if(fenceClose(trimmed,fence))fence=null;continue;}
+  if(line.heading)break;
+  if(!line.text.trim())continue;
+  const indentation=line.text.match(/^\s*/)?.[0].replace(/\t/g,'    ').length||0;
+  if(indentation<=base)break;
+  last=i;
+  const opened=fenceOpen(trimmed);
+  if(opened)fence=opened;
+ }
  return {start:first.start,end:lines[last].end,text:text.slice(first.start,lines[last].end),lastLine:last};
+}
+export function taskInlineContent(text:string):string {
+ const clean=text.replace(idComment,'').replace(recurrenceSeriesComment,'').replace(focusComment,'').replace(pinComment,'').replace(createdComment,'').replace(/\s+\^[a-zA-Z0-9-]+\s*$/,'').trim();
+ return stripRecurrence(clean).replace(priorityToken,'').replace(dueToken,'').replace(otherDates,'').trim();
 }
 export function taskMetadata(text:string,row:TaskRecord):TaskMetadata {
  const stamp=[...row.text.matchAll(createdComment)][0]?.[1];const recordedAt=stamp&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(stamp)&&Number.isFinite(Date.parse(stamp))&&new Date(stamp).toISOString()===stamp?stamp:undefined;
@@ -119,8 +135,8 @@ export function missingIdInsertions(text:string,id:()=>string,existing:Iterable<
  const used=new Set([...existing,...[...text.matchAll(/<!--\s*wb:id=([a-zA-Z0-9_-]{1,100})\s*-->/g)].map(m=>m[1])]);const edits:{line:number;ch:number;text:string}[]=[];let section='';
  const stack:{indent:number}[]=[];
  for(const row of lines){if(row.start<=root.start||row.start>=end)continue;if(row.heading){section=row.heading.level===3&&sections.includes(row)?row.heading.text:'';stack.length=0;continue;}if(!row.active||!section)continue;
-  const task=row.text.match(/^( *)(?:[-+*]|\d+[.)])\s+\[([ /xX=-])\]\s+(.+?)\s*$/);if(!task){if(row.text.trim()&&!/^\s/.test(row.text))stack.length=0;continue;}
-  const indentation=task[1].length;while(stack.length&&indentation<=stack.at(-1)!.indent)stack.pop();const depth=stack.length+1;stack.push({indent:indentation});
+  const task=row.text.match(/^([ \t]*)(?:[-+*]|\d+[.)])\s+\[([ /xX=-])\]\s+(.+?)\s*$/);if(!task){if(row.text.trim()&&!/^\s/.test(row.text))stack.length=0;continue;}
+  const indentation=task[1].replace(/\t/g,'    ').length;while(stack.length&&indentation<=stack.at(-1)!.indent)stack.pop();const depth=stack.length+1;stack.push({indent:indentation});
   if(depth>3||(depth===1&&indentation>0))continue;
   if(/wb:id=/.test(row.text)||!task[3].trim())continue;
   if(/🔁|🔂|♻/u.test(task[3])&&!parseRecurrenceRule(extractRecurrenceRaw(task[3])))continue;

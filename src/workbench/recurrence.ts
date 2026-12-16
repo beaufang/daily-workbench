@@ -28,7 +28,7 @@ const WEEKDAYS:Record<string,number>={
  sat:6,saturday:6,
 };
 
-export const RECURRENCE_TOKEN=/\s*🔁\uFE0F?\s*([^📅🛫⏳➕✅❌⏸🔺⏫🔼🔽⏬<^\n]+)/u;
+export const RECURRENCE_TOKEN=/\s*🔁\uFE0F?\s*([^📅📆🗓🛫⏳⌛➕✅❌⏸🔺⏫🔼🔽⏬🏁🆔⛔<#^\n]+)/u;
 
 export function extractRecurrenceRaw(text:string):string {
  const match=text.match(RECURRENCE_TOKEN);

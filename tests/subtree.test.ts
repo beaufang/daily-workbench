@@ -4,8 +4,9 @@ import type { SafeStore } from '../src/source';
 import { defaultSettings } from '../src/settings';
 import { CaptureService } from '../src/capture-service';
 import { WorkbenchService } from '../src/workbench/service';
+import { missingIdInsertions, taskSpan } from '../src/workbench/metadata';
 import { scanWorkbench } from '../src/workbench/parse';
-import { reindent, subtreeSpan } from '../src/workbench/text';
+import { alignBlock, listSection, reindent, subtreeSpan } from '../src/workbench/text';
 import { assertSubtree, insertSubtree, moveSubtree, reorderSiblingBlock, removeSubtree } from '../src/workbench/structure';
 import { sortSubtasks } from '../src/workbench/tree';
 const root='## 工作台\n';
@@ -252,5 +253,42 @@ describe('结构调整：升降级、粘贴、排序、移动到清单与撤销�
   const text=root+'### 工作\n- [ ] 父任务 <!-- wb:id=p -->\n  - [x] 早完成 ✅ 2026-10-12 <!-- wb:id=d1 -->\n  - [=] 搁置中 <!-- wb:id=z1 -->\n  - [-] 已取消 <!-- wb:id=x1 -->\n  - [ ] 普通一 <!-- wb:id=u1 -->\n  - [x] 刚完成 ✅ 2026-10-15 <!-- wb:pin --> <!-- wb:id=d2 -->\n  - [/] 进行中置顶 <!-- wb:pin --> <!-- wb:id=u2 -->\n  - [ ] 普通二 <!-- wb:id=u3 -->\n';
   const parent=scanWorkbench(text,file).byId.get('p')!;
   expect(sortSubtasks(parent.children).map(row=>row.id)).toEqual(['u2','u1','u3','z1','d2','d1','x1']);
+ });
+ it('支持 Tab 缩进子任务补全 id、对齐搬运，代码块内不误切 span，同名清单插入锁定工作台节内',async()=>{
+  const tabDoc=root+'### 工作\n- [ ] 父任务 <!-- wb:id=p1 -->\n\t- [ ] Tab子任务\n\t\t- [ ] Tab孙任务\n';
+  let seq=0;
+  expect(missingIdInsertions(tabDoc,()=>'x'+ ++seq)).toHaveLength(2);
+  const fencedDoc=root+'### 工作\n- [ ] 带代码块任务 <!-- wb:id=f1 -->\n  ```ts\nconst a = 1;\n# 伪标题\n  ```\n- [ ] 下一个 <!-- wb:id=f2 -->\n';
+  const parsedFence=scanWorkbench(fencedDoc,'Daily/2026-10-14.md');
+  const span=taskSpan(fencedDoc,parsedFence.byId.get('f1')!);
+  expect(span.text).toContain('# 伪标题');
+  expect(span.text).not.toContain('下一个');
+  expect(alignBlock('\t- [ ] 乙\n\t\t- [ ] 丙\n','  ')).toBe('  - [ ] 乙\n      - [ ] 丙\n');
+  const multiSection='## 日记\n### 工作\n笔记内容\n\n## 工作台\n';
+  const inserted=listSection(multiSection,'工作');
+  expect(inserted.end).toBeGreaterThan(inserted.text.indexOf('## 工作台'));
+  const day1='Daily/2026-10-13.md';
+  const day2='Daily/2026-10-14.md';
+  const f=fixture({
+   [day1]:root+'### 工作\n- [ ] 宿主 <!-- wb:id=h1 -->\n',
+   [day2]:root+'### 工作\n- [ ] [[已删除或重名笔记|关联目标]] <!-- wb:id=lnk -->\n',
+  });
+  await f.service.postpone(await f.row('lnk'),'2026-10-20');
+  expect(f.files[day2]).toContain('[[已删除或重名笔记|关联目标]] <!-- wb:id=lnk --> 📅 2026-10-20');
+  let tampered=false;
+  const process=f.store.process;
+  const mvHost=await f.row('h1');
+  const mvRow=await f.row('lnk');
+  f.store.process=async(path,transform)=>{
+   if(path===day2)throw Error('disk-fail');
+   const out=await process(path,transform);
+   if(path===day1&&!tampered){tampered=true;f.files[day1]+='\n外部插入\n';}
+   return out;
+  };
+  const caught=await f.service.moveToParent(mvRow,mvHost).catch((error:Error)=>error);
+  expect(caught).toBeInstanceOf(Error);
+  expect((caught as Error).message).toContain(day1);
+  expect((caught as Error).message).toContain(day2);
+  f.store.process=process;
  });
 });

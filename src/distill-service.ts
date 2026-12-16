@@ -171,6 +171,7 @@ export class DistillService {
    path:targetPath,
    undo:async()=>{
     if(undone)throw new RecordError('该沉淀操作已撤销');
+    this.data.invalidate(targetPath);
     const current=await this.data.read(targetPath);
     if(current!==content)throw new RecordError('新建笔记已被继续编辑，无法自动删除');
     await this.data.trash(targetPath);

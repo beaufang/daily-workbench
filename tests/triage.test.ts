@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import { localCalendarDate } from '../src/calendar';
 import { HomeDataService } from '../src/data-service';
 import type { RecordEntry } from '../src/record-service';
 import { reviewSample, sampleVaultNotes } from '../src/record-topics';
 import { defaultSettings } from '../src/settings';
 import type { SafeStore } from '../src/source';
 import { scanWorkbench } from '../src/workbench/parse';
-import { buildWeeklySummary, formatWeeklyMarkdown, staleTasks, taskAgeDays } from '../src/workbench/triage';
+import { buildWeeklySummary, formatWeeklyMarkdown, staleTasks, taskAgeDays, taskOriginDate } from '../src/workbench/triage';
 
 function dataFixture(files:Record<string,string>){
  const store:SafeStore={
@@ -78,5 +79,7 @@ describe('静置任务分拣、周复盘与扩展回顾',()=>{
   const sampled=await sampleVaultNotes(data,['Inbox','Private'],[],3,()=>0);
   expect(sampled.map(n=>n.path)).toEqual(['Inbox/待读一.md']);
   expect(sampled[0].excerpt).toContain('待消化笔记的正文');
+  const midnightUtc='2026-12-01T20:30:00.000Z';
+  expect(taskOriginDate({recordedAt:midnightUtc,path:'Daily/2026-12-01.md',text:''})).toBe(localCalendarDate(Date.parse(midnightUtc)));
  });
 });

@@ -3,7 +3,7 @@ import { CaptureService } from '../src/capture-service';
 import { HomeDataService } from '../src/data-service';
 import { defaultSettings } from '../src/settings';
 import type { SafeStore } from '../src/source';
-import { formatRecurrenceLabel, nextRecurrenceDate, parseRecurrenceRule } from '../src/workbench/recurrence';
+import { extractRecurrenceRaw, formatRecurrenceLabel, nextRecurrenceDate, parseRecurrenceRule, stripRecurrence } from '../src/workbench/recurrence';
 import { WorkbenchService } from '../src/workbench/service';
 
 describe('重复任务解析与推进',()=>{
@@ -90,5 +90,30 @@ describe('重复任务解析与推进',()=>{
   await edit.undo();
   await done.undo();
   expect(files['Daily/2026-12-01.md']).toBe(before);
+ });
+ it('周期正则在扩展标记与标签处停止，生成下期时剥离原任务块引用 ^id',async()=>{
+  expect(extractRecurrenceRaw('- [ ] 整理 🔁 every week #work 🏁 delete 🆔 id1 ⛔ id2 📆 2026-12-08')).toBe('every week');
+  expect(stripRecurrence('- [ ] 整理 🔁 every week #work')).toBe('- [ ] 整理 #work');
+  const files:Record<string,string>={
+   'Daily/2026-12-01.md':'## 工作台\n### 工作\n- [ ] 有块标记 🔁 every day 📅 2026-12-01 <!-- wb:id=blk1 --> ^abc123\n',
+  };
+  const store:SafeStore={
+   async children(path){return path==='Daily'?[{path:'Daily/2026-12-01.md',folder:false}]:[{path:'Daily',folder:true}];},
+   async stat(path){return path==='Daily'?{path,folder:true}:path in files?{path,folder:false,mtime:1}:null;},
+   async metadata(){return {};},
+   async read(path){return files[path];},
+   async process(path,transform){return files[path]=transform(files[path]);},
+   async create(path,text){files[path]=text;},
+   async mkdir(){},
+  };
+  const data=new HomeDataService(store,defaultSettings());
+  const capture=new CaptureService(data,{now:()=>new Date('2026-12-01T08:00:00Z'),format:p=>`${p.year}-${p.month}-${p.day}`,daily:()=>({folder:{kind:'folder',path:'Daily'},format:'YYYY-MM-DD'})});
+  let seq=1;
+  const service=new WorkbenchService(data,capture,{id:()=>'next-'+(seq++),isDaily:rel=>/^\d{4}-\d{2}-\d{2}\.md$/.test(rel)});
+  const row=(await service.snapshot()).byId.get('blk1')!;
+  await service.setCompleted(row,true);
+  const lines=files['Daily/2026-12-01.md'].split('\n');
+  expect(lines.find(line=>line.includes('wb:id=next-1'))).not.toContain('^abc123');
+  expect(lines.find(line=>line.includes('wb:id=blk1'))).toContain('^abc123');
  });
 });

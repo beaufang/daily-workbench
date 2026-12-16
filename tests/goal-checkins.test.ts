@@ -5,7 +5,7 @@ import { HomeDataService } from '../src/data-service';
 import { scanRecords } from '../src/record-service';
 import { defaultSettings } from '../src/settings';
 import type { SafeStore } from '../src/source';
-import { currentCheckin, goalActivity, goalMetricStats, goalRelatedNotes, parseGoalCheckins, summarizeCheckins } from '../src/workbench/goal-checkins';
+import { changeCheckin, currentCheckin, goalActivity, goalMetricStats, goalRelatedNotes, insertCheckin, parseGoalCheckins, summarizeCheckins } from '../src/workbench/goal-checkins';
 import { DEFAULT_GOAL_FOLDER, LongTermGoals, weeklyGoals } from '../src/workbench/long-term-goals';
 
 const path=DEFAULT_GOAL_FOLDER+'/阅读.md';
@@ -240,5 +240,23 @@ describe('常用目标、数值与周报',()=>{
   expect(weeklyGoals([goal,active,{...goal,status:'completed'},{...goal,completedDates:[]}],today)).toMatchObject([
    {completed:1,stats:{days:0}},{completed:0,stats:{days:1,sum:20,missingCount:1}}
   ]);
+ });
+ it('方括号标签、单冒号标签与补卡前导时间不误判且往返无冲突',()=>{
+  const doc='---\n---\n## 打卡\n- 2026-12-07 [10:30] 晨跑5公里\n- 2026-12-07 [清单: 工作] 阅读\n';
+  const parsed=parseGoalCheckins(doc,path);
+  expect(parsed).toHaveLength(2);
+  expect(parsed[0]).toMatchObject({note:'[10:30] 晨跑5公里'});
+  expect(parsed[0].time).toBeUndefined();
+  expect(parsed[0].metric).toBeUndefined();
+  expect(parsed[0].metricInvalid).toBeUndefined();
+  expect(parsed[1]).toMatchObject({note:'[清单: 工作] 阅读'});
+  expect(parsed[1].metric).toBeUndefined();
+  expect(parsed[1].metricInvalid).toBeUndefined();
+  const insertedBracket=insertCheckin('## 打卡\n',path,{date:today,note:'[10:30] 晨跑5公里'},'打卡');
+  expect(insertedBracket.entry.note).toBe('[10:30] 晨跑5公里');
+  const insertedTimeNote=insertCheckin('## 打卡\n',path,{date:'2026-12-06',note:'08:30 晨跑'},'打卡');
+  expect(insertedTimeNote.entry).toMatchObject({date:'2026-12-06',time:'08:30',note:'晨跑'});
+  const updated=changeCheckin(insertedBracket.text,path,insertedBracket.entry,{note:'[10:45] 加练'});
+  expect(updated.entry?.note).toBe('[10:45] 加练');
  });
 });

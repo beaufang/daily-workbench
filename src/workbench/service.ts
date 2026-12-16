@@ -5,7 +5,7 @@ import { markdownLines } from '../markdown';
 import { hasControlChars, SourceError, normalizePath } from '../source';
 import type { Target } from '../settings';
 import { cleanListName } from './lists';
-import { composeTask, FOCUS_MARK, idComment, insertTaskField, missingIdInsertions, normalizeTaskLine, PIN_MARK, priorities, taskSpan, type TaskDetails } from './metadata';
+import { composeTask, FOCUS_MARK, idComment, insertTaskField, missingIdInsertions, normalizeTaskLine, PIN_MARK, priorities, taskInlineContent, taskSpan, type TaskDetails } from './metadata';
 import { nextRecurrenceDate, parseRecurrenceRule } from './recurrence';
 import { GOAL_TASK_SECTION, sameChain, scanWorkbench, type WorkbenchRecord, type WorkbenchSnapshot } from './parse';
 import { assertSubtree, insertSubtree, maxRelativeDepth, moveSubtree, removeSubtree, reorderSiblingBlock, siblingsOf, type StructurePlan } from './structure';
@@ -344,8 +344,13 @@ export interface GoalTaskFile {path:string; owns():boolean; status(text:string):
  });}
  private undoWrite(path:string,before:string,after:string){let restored=false;return {undo:()=>this.run(async()=>{if(restored)throw new WorkbenchError('该操作已撤销');if(!this.inSource(path))throw new SourceError('conflict');await this.write(path,text=>{if(text!==after)throw new WorkbenchError('原日记已继续编辑，无法自动撤销，请从日记历史恢复');return before;});this.invalidate(path);restored=true;})};}
  async remove(original:WorkbenchRecord):Promise<{undo:()=>Promise<void>}>{return this.run(async readSnapshot=>{
-  const row=await this.fresh(original,readSnapshot);let before='';let after='';
-  await this.write(row.path,text=>{const current=this.locate(text,row,true);const span=subtreeSpan(text,current);assertSpanCovers(current,span);before=text;after=text.slice(0,span.start)+text.slice(span.end);return after;});this.invalidate(row.path);
+  const row=await this.fresh(original,readSnapshot);const heading=this.section();let before='';let after='';
+  await this.write(row.path,text=>{
+   const current=this.locate(text,row,true);const span=subtreeSpan(text,current);assertSpanCovers(current,span);before=text;after=text.slice(0,span.start)+text.slice(span.end);
+   const removedIds=[...walk(current)].map(node=>node.id);
+   if(scanWorkbench(after,row.path,heading).allIds.some(id=>removedIds.includes(id)))throw new SourceError('conflict');
+   return after;
+  });this.invalidate(row.path);
   let restored=false;return {undo:()=>this.run(async readSnapshot=>{if(restored)throw new WorkbenchError('该删除已撤销');if(!this.inSource(row.path))throw new SourceError('conflict');const snapshot=await readSnapshot();if(snapshot.failures||snapshot.ids.includes(row.id)||descendants(row).some(node=>snapshot.ids.includes(node.id)))throw new SourceError('conflict');await this.write(row.path,text=>{if(text!==after)throw new WorkbenchError('原日记已继续编辑，无法自动撤销，请从日记历史恢复');return before;});this.invalidate(row.path);restored=true;})};
  });}
  async addSteps(original:WorkbenchRecord,inputs:string[]):Promise<{undo:()=>Promise<void>}>{return this.run(async readSnapshot=>{
@@ -447,8 +452,17 @@ export interface GoalTaskFile {path:string; owns():boolean; status(text:string):
     sourceAfter=output;return output;
    });
   }catch(error){
-   try{await this.write(host.path,text=>text===targetAfter?targetBefore:text);}catch{void 0;}
+   let rollbackError='';
+   try{
+    await this.write(host.path,text=>{
+     if(text!==targetAfter)throw new WorkbenchError('目标日记「'+host.path+'」已被继续编辑');
+     return targetBefore;
+    });
+   }catch(caught){
+    rollbackError=caught instanceof Error?caught.message:String(caught);
+   }
    this.invalidate(host.path);
+   if(rollbackError)throw new WorkbenchError('移动任务失败（源「'+row.path+'」仍保留，目标「'+host.path+'」回滚失败：'+rollbackError+'）');
    throw error;
   }
   this.invalidate(row.path);this.invalidate(host.path);
@@ -462,8 +476,17 @@ export interface GoalTaskFile {path:string; owns():boolean; status(text:string):
    try{
     await this.write(host.path,text=>{if(text!==targetAfter)throw new WorkbenchError('原日记已继续编辑，无法自动撤销，请从日记历史恢复');return targetBefore;});
    }catch(error){
-    try{await this.write(row.path,text=>text===sourceBefore?sourceAfter:text);}catch{void 0;}
+    let rollbackError='';
+    try{
+     await this.write(row.path,text=>{
+      if(text!==sourceBefore)throw new WorkbenchError('源日记「'+row.path+'」已被继续编辑');
+      return sourceAfter;
+     });
+    }catch(caught){
+     rollbackError=caught instanceof Error?caught.message:String(caught);
+    }
     this.invalidate(row.path);
+    if(rollbackError)throw new WorkbenchError('撤销跨日记移动失败（源「'+row.path+'」回滚失败：'+rollbackError+'，目标「'+host.path+'」仍保留）');
     throw error;
    }
    this.invalidate(row.path);this.invalidate(host.path);restored=true;
@@ -529,7 +552,7 @@ export interface GoalTaskFile {path:string; owns():boolean; status(text:string):
     const nextDue=nextRecurrenceDate(current.recurrenceRule,current.due,date);
     const nl=text.includes('\r\n')?'\r\n':'\n';
     const source=current.recurrenceSeriesId?current.raw:current.raw.replace(idComment,'<!-- wb:series='+nextId+' --> $&');
-    let nextLine=source.replace(CHECKBOX_PATTERN,'$1 $2').replace(COMPLETION_PATTERN,'').replace(/\s*<!--\s*wb:focus\s*-->/g,'').replace(/\s*<!--\s*wb:pin\s*-->/g,'').replace(/\s*<!--\s*wb:created=[^\s>]+?\s*-->/g,'').replace(/\s*➕\uFE0F?\s*\d{4}-\d{2}-\d{2}/gu,'');
+    let nextLine=source.replace(CHECKBOX_PATTERN,'$1 $2').replace(COMPLETION_PATTERN,'').replace(/\s*<!--\s*wb:focus\s*-->/g,'').replace(/\s*<!--\s*wb:pin\s*-->/g,'').replace(/\s*<!--\s*wb:created=[^\s>]+?\s*-->/g,'').replace(/\s*➕\uFE0F?\s*\d{4}-\d{2}-\d{2}/gu,'').replace(/\s+\^[a-zA-Z0-9-]+(?=[ \t]*$)/,'');
     if(/[📅📆🗓]\uFE0F?\s*\d{4}-\d{2}-\d{2}/u.test(nextLine))nextLine=nextLine.replace(/[📅📆🗓]\uFE0F?\s*\d{4}-\d{2}-\d{2}/u,'📅 '+nextDue);
     else nextLine=insertTaskField(nextLine,'📅 '+nextDue);
     nextLine=nextLine.replace(idComment,(recordedMark?recordedMark.trimStart()+' ':'')+'<!-- wb:id='+nextId+' -->');
@@ -554,7 +577,6 @@ export interface GoalTaskFile {path:string; owns():boolean; status(text:string):
  async postpone(original:WorkbenchRecord,due:string):Promise<{undo:()=>Promise<void>}>{return this.run(async readSnapshot=>{
   const row=await this.fresh(original,readSnapshot);
   const details=this.validateDetails({...this.details(row),due,focused:false},!!row.reference.trim());
-  const content=details.reference?await this.reference(details.reference,details.title):cleanInput(details.title);
   const heading=this.section();
   let before='';let after='';
   await this.write(row.path,text=>{
@@ -562,7 +584,7 @@ export interface GoalTaskFile {path:string; owns():boolean; status(text:string):
    const lines=markdownLines(text);const first=lines[current.line];const last=lines[current.noteLines.at(-1)??current.line];
    const nl=text.includes('\r\n')?'\r\n':'\n';const end=text.slice(last.start,last.end).match(/\r?\n$/)?.[0]||'';
    const indentation=(current.raw.match(/^\s*/)?.[0]||'')+'  ';
-   let head=composeTask(current,details,content);
+   let head=composeTask(current,details,taskInlineContent(current.text)||cleanInput(details.title));
    if(current.state==='doing')head=head.replace(CHECKBOX_PATTERN,'$1 $2');
    const replacement=head+this.noteBlock(details.note,indentation).replace(/\n/g,nl)+end;
    const result=text.slice(0,first.start)+replacement+text.slice(last.end);

@@ -1,3 +1,4 @@
+import { localCalendarDate } from './calendar';
 import type { HomeDataService } from './data-service';
 import { hasTag, markdownTags, wikiLinks } from './markdown-tokens';
 import type { RecordEntry } from './record-service';
@@ -100,7 +101,7 @@ export async function listReviewNotes(data:HomeDataService,folders:readonly stri
 
 function noteSortKey(created:string|undefined,mtime:number):string {
  if(created)return created;
- if(mtime>0)return new Date(mtime).toISOString().slice(0,10);
+ if(mtime>0)return localCalendarDate(mtime);
  return '';
 }
 

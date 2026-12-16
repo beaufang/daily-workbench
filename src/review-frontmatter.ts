@@ -1,4 +1,4 @@
-import { calendarDay } from './calendar';
+import { calendarDay, localCalendarDate } from './calendar';
 import type { HomeDataService } from './data-service';
 import type { ReviewFrontmatterSettings } from './settings';
 import { SourceError } from './source';
@@ -37,7 +37,7 @@ function readPropertyCaseInsensitive(fm:Record<string,unknown>,key:string):{actu
 }
 
 function normalizeDateValue(raw:unknown):string|undefined {
- if(raw instanceof Date&&!Number.isNaN(raw.getTime()))return raw.toISOString().slice(0,10);
+ if(raw instanceof Date&&!Number.isNaN(raw.getTime()))return localCalendarDate(raw);
  if(typeof raw==='string'){
   const trimmed=raw.trim();
   const direct=calendarDay(trimmed.slice(0,10));
@@ -117,13 +117,39 @@ export function evaluateNoteFrontmatter(
  return {state,statusText,missingProp,deferredUntil,created,description,sourceUrl,tags};
 }
 
-function formatYamlScalar(value:string|boolean):string {
+function formatYamlScalar(value:unknown):string {
+ if(value===null)return 'null';
  if(typeof value==='boolean')return value?'true':'false';
- if(/^[a-zA-Z0-9._-]+$/.test(value)&&!/^(?:true|false|null|yes|no|on|off)$/i.test(value))return value;
- return JSON.stringify(value);
+ if(typeof value==='number'&&Number.isFinite(value))return String(value);
+ const text=String(value);
+ if(/^[a-zA-Z0-9._-]+$/.test(text)&&!/^(?:true|false|null|yes|no|on|off)$/i.test(text))return text;
+ return JSON.stringify(text);
 }
 
-function patchFrontmatterText(text:string,updates:readonly {key:string;value:string|boolean|undefined}[]):string {
+function formatYamlEntry(key:string,value:unknown):string[] {
+ if(Array.isArray(value)){
+  if(!value.length)return [key+': []'];
+  return [key+':',...value.map(item=>'  - '+formatYamlScalar(item))];
+ }
+ return [key+': '+formatYamlScalar(value)];
+}
+
+function propertySpanEnd(lines:readonly string[],start:number):number {
+ let end=start+1;
+ while(end<lines.length){
+  const line=lines[end];
+  if(/^[ \t]+(?:\S|$)/.test(line)||/^-[ \t]/.test(line)||line==='-'){end++;continue;}
+  if(!line.trim()){
+   let look=end+1;
+   while(look<lines.length&&!lines[look].trim())look++;
+   if(look<lines.length&&(/^[ \t]+\S/.test(lines[look])||/^-[ \t]/.test(lines[look])||lines[look]==='-')){end++;continue;}
+  }
+  break;
+ }
+ return end;
+}
+
+function patchFrontmatterText(text:string,updates:readonly {key:string;value:unknown}[]):string {
  const nl=text.includes('\r\n')?'\r\n':'\n';
  const bom=text.startsWith('\uFEFF')?'\uFEFF':'';
  const content=bom?text.slice(1):text;
@@ -139,14 +165,15 @@ function patchFrontmatterText(text:string,updates:readonly {key:string;value:str
  }
  for(const {key,value} of updates){
   const escaped=key.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
-  const matcher=new RegExp('^'+escaped+'\\s*:.*$');
+  const matcher=new RegExp('^'+escaped+'\\s*:(?:\\s.*)?$');
   const index=lines.findIndex(line=>matcher.test(line));
+  const spanEnd=index>=0?propertySpanEnd(lines,index):index;
   if(value===undefined){
-   if(index>=0)lines.splice(index,1);
+   if(index>=0)lines.splice(index,spanEnd-index);
   }else{
-   const nextLine=key+': '+formatYamlScalar(value);
-   if(index>=0)lines[index]=nextLine;
-   else lines.push(nextLine);
+   const nextLines=formatYamlEntry(key,value);
+   if(index>=0)lines.splice(index,spanEnd-index,...nextLines);
+   else lines.push(...nextLines);
   }
  }
  if(!lines.length&&!fmMatch)return text;
@@ -166,21 +193,18 @@ function samePropValue(a:unknown,b:unknown):boolean {
 
 export type VaultDigestAction={kind:'digest'}|{kind:'undigest'}|{kind:'defer';until:string}|{kind:'undefer'};
 
-export async function updateVaultNoteDigest(
- data:HomeDataService,
- path:string,
+function planVaultDigest(
+ fm:Record<string,unknown>,
+ propKey:string,
+ deferKey:string|undefined,
  rule:ReviewFrontmatterSettings,
  action:VaultDigestAction
-):Promise<{undo:()=>Promise<void>;writtenValue?:string|boolean}> {
- if(!data.allowed(path))throw new SourceError('forbidden');
- const propKey=rule.property;
- const deferKey=rule.deferProperty;
- const beforeFm=await data.metadata(path).catch(()=>({} as Record<string,unknown>));
- const propHit=readPropertyCaseInsensitive(beforeFm,propKey);
+) {
+ const propHit=readPropertyCaseInsensitive(fm,propKey);
  const targetPropKey=propHit?.actualKey??propKey;
  const hadProp=propHit!==undefined;
  const prevProp=cloneProp(propHit?.value);
- const deferHit=deferKey?readPropertyCaseInsensitive(beforeFm,deferKey):undefined;
+ const deferHit=deferKey?readPropertyCaseInsensitive(fm,deferKey):undefined;
  const targetDeferKey=deferHit?.actualKey??deferKey;
  const hadDefer=deferHit!==undefined;
  const prevDefer=cloneProp(deferHit?.value);
@@ -209,29 +233,42 @@ export async function updateVaultNoteDigest(
   touchDefer=true;
   writtenDefer=undefined;
  }
+ return {targetPropKey,hadProp,prevProp,targetDeferKey,hadDefer,prevDefer,writtenProp,touchProp,writtenDefer,touchDefer};
+}
 
- const applyWrite=async(mutate:(fm:Record<string,unknown>)=>void,fallbackUpdates:{key:string;value:string|boolean|undefined}[])=>{
-  if(data.hasFrontmatterWriter()){
-   await data.updateFrontmatter(path,mutate);
-  }else{
-   await data.process(path,text=>patchFrontmatterText(text,fallbackUpdates));
-  }
- };
+export async function updateVaultNoteDigest(
+ data:HomeDataService,
+ path:string,
+ rule:ReviewFrontmatterSettings,
+ action:VaultDigestAction
+):Promise<{undo:()=>Promise<void>;writtenValue?:string|boolean}> {
+ if(!data.allowed(path))throw new SourceError('forbidden');
+ const propKey=rule.property;
+ const deferKey=rule.deferProperty;
+ if((action.kind==='defer'||action.kind==='undefer')&&!deferKey)throw new SourceError('conflict');
 
- const forwardUpdates:{key:string;value:string|boolean|undefined}[]=[];
- if(touchProp)forwardUpdates.push({key:targetPropKey,value:writtenProp});
- if(touchDefer&&targetDeferKey)forwardUpdates.push({key:targetDeferKey,value:writtenDefer});
+ let plan!:ReturnType<typeof planVaultDigest>;
 
- await applyWrite(fm=>{
-  if(touchProp){
-   if(writtenProp===undefined)delete fm[targetPropKey];
-   else fm[targetPropKey]=writtenProp;
-  }
-  if(touchDefer&&targetDeferKey){
-   if(writtenDefer===undefined)delete fm[targetDeferKey];
-   else fm[targetDeferKey]=writtenDefer;
-  }
- },forwardUpdates);
+ if(data.hasFrontmatterWriter()){
+  await data.updateFrontmatter(path,fm=>{
+   plan=planVaultDigest(fm,propKey,deferKey,rule,action);
+   if(plan.touchProp){
+    if(plan.writtenProp===undefined)delete fm[plan.targetPropKey];
+    else fm[plan.targetPropKey]=plan.writtenProp;
+   }
+   if(plan.touchDefer&&plan.targetDeferKey){
+    if(plan.writtenDefer===undefined)delete fm[plan.targetDeferKey];
+    else fm[plan.targetDeferKey]=plan.writtenDefer;
+   }
+  });
+ }else{
+  const beforeFm=await data.metadata(path).catch(()=>({} as Record<string,unknown>));
+  plan=planVaultDigest(beforeFm,propKey,deferKey,rule,action);
+  const forwardUpdates:{key:string;value:unknown}[]=[];
+  if(plan.touchProp)forwardUpdates.push({key:plan.targetPropKey,value:plan.writtenProp});
+  if(plan.touchDefer&&plan.targetDeferKey)forwardUpdates.push({key:plan.targetDeferKey,value:plan.writtenDefer});
+  await data.process(path,text=>patchFrontmatterText(text,forwardUpdates));
+ }
 
  let undone=false;
  const undo=async()=>{
@@ -239,25 +276,25 @@ export async function updateVaultNoteDigest(
   if(!data.allowed(path))throw new SourceError('forbidden');
   if(data.hasFrontmatterWriter()){
    await data.updateFrontmatter(path,fm=>{
-    if(touchProp&&!samePropValue(fm[targetPropKey],writtenProp))throw new SourceError('stale');
-    if(touchDefer&&targetDeferKey&&!samePropValue(fm[targetDeferKey],writtenDefer))throw new SourceError('stale');
-    if(touchProp){
-     if(!hadProp)delete fm[targetPropKey];
-     else fm[targetPropKey]=cloneProp(prevProp);
+    if(plan.touchProp&&!samePropValue(fm[plan.targetPropKey],plan.writtenProp))throw new SourceError('stale');
+    if(plan.touchDefer&&plan.targetDeferKey&&!samePropValue(fm[plan.targetDeferKey],plan.writtenDefer))throw new SourceError('stale');
+    if(plan.touchProp){
+     if(!plan.hadProp)delete fm[plan.targetPropKey];
+     else fm[plan.targetPropKey]=cloneProp(plan.prevProp);
     }
-    if(touchDefer&&targetDeferKey){
-     if(!hadDefer)delete fm[targetDeferKey];
-     else fm[targetDeferKey]=cloneProp(prevDefer);
+    if(plan.touchDefer&&plan.targetDeferKey){
+     if(!plan.hadDefer)delete fm[plan.targetDeferKey];
+     else fm[plan.targetDeferKey]=cloneProp(plan.prevDefer);
     }
    });
   }else{
-   const revertUpdates:{key:string;value:string|boolean|undefined}[]=[];
-   if(touchProp)revertUpdates.push({key:targetPropKey,value:hadProp?(typeof prevProp==='boolean'||typeof prevProp==='string'?prevProp:String(prevProp)):undefined});
-   if(touchDefer&&targetDeferKey)revertUpdates.push({key:targetDeferKey,value:hadDefer?String(prevDefer):undefined});
+   const revertUpdates:{key:string;value:unknown}[]=[];
+   if(plan.touchProp)revertUpdates.push({key:plan.targetPropKey,value:plan.hadProp?cloneProp(plan.prevProp):undefined});
+   if(plan.touchDefer&&plan.targetDeferKey)revertUpdates.push({key:plan.targetDeferKey,value:plan.hadDefer?cloneProp(plan.prevDefer):undefined});
    await data.process(path,text=>patchFrontmatterText(text,revertUpdates));
   }
   undone=true;
  };
 
- return {undo,writtenValue:touchProp?writtenProp:writtenDefer};
+ return {undo,writtenValue:plan.touchProp?plan.writtenProp:plan.writtenDefer};
 }

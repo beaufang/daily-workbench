@@ -96,6 +96,11 @@ describe('沉淀到笔记服务',()=>{
   await res.undo();
   expect(f.files['Notes/系统思考.md']).toBeUndefined();
   expect(f.files['Daily/2026-12-01.md']).not.toContain('wb:distilled');
+  const res2=await f.distill.createNote(rows,{folder:'Notes',title:'外部修改校验',includeSourceLink:true,markOriginal:true});
+  await f.data.read('Notes/外部修改校验.md');
+  f.files['Notes/外部修改校验.md']+='\n人工补充\n';
+  await expect(res2.undo()).rejects.toThrow('继续编辑');
+  expect(f.files['Notes/外部修改校验.md']).toContain('人工补充');
  });
 
  it('记录星标读写与正文编辑互不干扰，且支持撤销',async()=>{

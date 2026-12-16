@@ -41,20 +41,28 @@ function parseLine(row:MarkdownLine,path:string,version:string):GoalCheckinEntry
  const match=row.text.match(/^-[ \t]+(\d{4}-\d{2}-\d{2})(?:[ \t]+(.*))?$/);
  if(!match||!calendarDay(match[1]))return;
  let note=(match[2]??'').trim();
- const time=note.match(/^(\d{1,2}:\d{2})(?:\s|$)/)?.[1]?.padStart(5,'0');
+ let time=note.match(/^(\d{1,2}:\d{2})(?:\s|$)/)?.[1]?.padStart(5,'0');
  if(time){
   if(!clock.test(time))return;
   note=note.replace(/^\S+\s*/,'');
  }
  const entry:GoalCheckinEntry={path,line:row.line,fingerprint:row.text,version,date:match[1],time,note};
- const field=note.match(/^\[([^[\]:：]+?)\s*[:：]{1,2}\s*([^\]]*)\]/);
+ const field=note.match(/^\[([^[\]:：]+?)\s*([:：]{1,2})\s*([^\]]*)\]/);
  if(field){
-  entry.metricRaw=field[0];
-  entry.note=note.slice(field[0].length).trim();
-  const amount=field[2].trim().match(/^([+-]?(?:\d+(?:\.\d+)?|\.\d+))\s*([^\d.,+\-\s].*)?$/);
   const name=field[1].trim();
-  if(amount&&name&&positiveValue(Number(amount[1])))entry.metric={name,value:Number(amount[1]),unit:amount[2]??''};
-  else entry.metricInvalid=true;
+  const doubleColon=field[2].length===2;
+  const amount=field[3].trim().match(/^([+-]?(?:\d+(?:\.\d+)?|\.\d+))\s*([^\d.,+\-\s].*)?$/);
+  const numericName=/^\d+$/.test(name);
+  const valid=!!(amount&&name&&!numericName&&positiveValue(Number(amount[1])));
+  if(valid){
+   entry.metricRaw=field[0];
+   entry.note=note.slice(field[0].length).trim();
+   entry.metric={name,value:Number(amount[1]),unit:amount[2]??''};
+  }else if(doubleColon&&name&&!numericName){
+   entry.metricRaw=field[0];
+   entry.note=note.slice(field[0].length).trim();
+   entry.metricInvalid=true;
+  }
  }
  return entry;
 }
@@ -110,6 +118,16 @@ function metricField(metric:GoalValue){
  return '['+metric.name+':: '+amount+' '+metric.unit+']';
 }
 
+function expectedCheckinParts(inputTime:string|undefined,field:string|undefined,note:string){
+ if(inputTime===undefined&&!field){
+  const rawTime=note.match(/^(\d{1,2}:\d{2})(?:\s|$)/)?.[1];
+  if(rawTime&&clock.test(rawTime.padStart(5,'0'))){
+   return {time:rawTime.padStart(5,'0'),note:note.replace(/^\S+\s*/,'')};
+  }
+ }
+ return {time:inputTime,note};
+}
+
 export function insertCheckin(text:string,path:string,input:GoalCheckinInput,heading:string){
  if(!calendarDay(input.date)||(input.time!==undefined&&!clock.test(input.time)))throw new SourceError('conflict');
  const note=shortNote(input.note??'');
@@ -120,8 +138,9 @@ export function insertCheckin(text:string,path:string,input:GoalCheckinInput,hea
  const anchor=headings[0];
  const nl=text.includes('\r\n')?'\r\n':'\n';
  const next=anchor?text.slice(0,anchor.end)+(text[anchor.end-1]==='\n'?'':nl)+line+nl+text.slice(anchor.end):appendSection(text,heading,line,2);
- const entry=parseGoalCheckins(next,path)[0];
- if(!entry||entry.fingerprint!==line||entry.note!==note||entry.metricRaw!==field)throw new SourceError('conflict');
+ const expected=expectedCheckinParts(input.time,field,note);
+ const entry=parseGoalCheckins(next,path).find(item=>item.fingerprint===line&&(!anchor||item.line===anchor.line+1));
+ if(!entry||entry.date!==input.date||entry.time!==expected.time||entry.note!==expected.note||entry.metricRaw!==field)throw new SourceError('conflict');
  return {text:next,entry};
 }
 
@@ -136,8 +155,9 @@ export function changeCheckin(text:string,path:string,original:GoalCheckinEntry,
  const prefix=row.text.match(/^-[ \t]+\d{4}-\d{2}-\d{2}(?:[ \t]+\d{1,2}:\d{2}(?=\s|$))?/)![0];
  const line=[prefix,field,note].filter(Boolean).join(' ');
  const next=text.slice(0,row.start)+line+text.slice(row.start+row.text.length);
+ const expected=expectedCheckinParts(entry.time,field,note);
  const updated=parseGoalCheckins(next,path).find(item=>item.line===entry.line);
- if(!updated||updated.note!==note||updated.metricRaw!==field)throw new SourceError('conflict');
+ if(!updated||updated.fingerprint!==line||updated.time!==expected.time||updated.note!==expected.note||updated.metricRaw!==field)throw new SourceError('conflict');
  return {text:next,entry:updated};
 }
 
