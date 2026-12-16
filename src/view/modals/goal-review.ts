@@ -175,7 +175,7 @@ export class GoalReviewModal extends Modal {
   const leaf=this.app.workspace.getLeaf('tab');
   await leaf.openFile(file,{active:false,eState:{line}});
   if(current&&current!==leaf)this.app.workspace.setActiveLeaf(current,{focus:false});
-  new Notice('已在后台标签页打开：'+file.basename);
+  new Notice(this.plugin.t('goalReviewBgOpen').replace('{name}',file.basename));
  }
  private openAndClose(path:string,line:number){
   this.close();
@@ -454,7 +454,7 @@ export class GoalReviewModal extends Modal {
      status.textContent=t('reviewTaken');
     }else{
      status.textContent=t('reviewConflict')+' '+errorText(error)+' ';
-     button(status,'重新读取',()=>{
+     button(status,plugin.t('goalReviewReload'),()=>{
       void (async()=>{
        plugin.data.invalidateContent(goal.path);
        const refreshed=(await plugin.goals.list()).find(item=>item.path===goal.path);

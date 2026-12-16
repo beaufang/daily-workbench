@@ -19,23 +19,23 @@ export function renderRecordLinkSettings(parent:HTMLElement,p:HomePlugin,editor:
   const row=item.createDiv({cls:'wb-link-row'});
 
   const nameInput=row.createEl('input',{cls:'wb-link-name',type:'text'});
-  nameInput.placeholder=link?'触发名':'新增触发名，如 AI';
+  nameInput.placeholder=link?p.t('settingsLinkNamePlaceholder'):p.t('settingsLinkNewNamePlaceholder');
   nameInput.value=name;
-  settingsKey(nameInput,nameKey,link?link.name+'的快捷双链名称':'快捷双链名称');
+  settingsKey(nameInput,nameKey,link?link.name+' - '+p.t('settingsTabEntries'):p.t('settingsLinkNamePlaceholder'));
 
   const arrow=row.createSpan({cls:'wb-link-arrow'});
   arrow.setAttribute('aria-hidden','true');
   icon(arrow,'arrow-right');
 
   const pathInput=row.createEl('input',{cls:'wb-link-path',type:'text'});
-  pathInput.placeholder='Notes/常用笔记.md';
+  pathInput.placeholder=p.t('settingsLinkPathPlaceholder');
   pathInput.value=path;
-  settingsKey(pathInput,pathKey,link?link.name+'的目标笔记':'快捷双链目标笔记');
+  settingsKey(pathInput,pathKey,link?link.name+' - '+p.t('settingsLinkPickAria'):p.t('settingsLinkPickAria'));
 
   const pickBtn=row.createEl('button',{cls:'wb-link-icon-btn',attr:{type:'button'}});
   icon(pickBtn,'folder-open');
-  pickBtn.setAttribute('aria-label','选择目标笔记');
-  settingsKey(pickBtn,key+'-pick','选择快捷双链目标笔记');
+  pickBtn.setAttribute('aria-label',p.t('settingsLinkPickAria'));
+  settingsKey(pickBtn,key+'-pick',p.t('settingsLinkPickAria'));
 
   const error=settingsError(item);
   error.id=key+'-error';
@@ -50,13 +50,13 @@ export function renderRecordLinkSettings(parent:HTMLElement,p:HomePlugin,editor:
 
   const commit=(focusTarget?:string)=>{
    clear();
-   if(!normalizeRecordLinks([{name,path:'Notes/笔记.md'}]).length){fail('请输入 1–40 字的名称，不含 @、方括号或换行。',nameInput);return;}
+   if(!normalizeRecordLinks([{name,path:'Notes/笔记.md'}]).length){fail(p.t('settingsLinkErrName'),nameInput);return;}
    const normalized=normalizeRecordLinks([{name,path}])[0];
-   if(!normalized){fail('请填写有效的库内笔记路径，包含 .md 扩展名。',pathInput);return;}
-   if(p.settings.recordLinks.some(entry=>entry!==link&&entry.name.toLocaleLowerCase()===normalized.name.toLocaleLowerCase())){fail('已有同名快捷双链，请使用其他名称。',nameInput);return;}
-   if(!p.data.allowed(normalized.path)){fail('目标不在允许访问的范围内，请检查访问范围。',pathInput);return;}
-   if(!p.app.vault.getFileByPath(normalized.path)){fail('找不到目标笔记，请选择笔记或检查路径。',pathInput);return;}
-   if(p.data.sanitize(normalized.name,normalized.path).text!==normalized.name){fail('名称包含不可用的来源，请使用其他名称。',nameInput);return;}
+   if(!normalized){fail(p.t('settingsLinkErrPath'),pathInput);return;}
+   if(p.settings.recordLinks.some(entry=>entry!==link&&entry.name.toLocaleLowerCase()===normalized.name.toLocaleLowerCase())){fail(p.t('settingsLinkErrDup'),nameInput);return;}
+   if(!p.data.allowed(normalized.path)){fail(p.t('settingsLinkErrForbidden'),pathInput);return;}
+   if(!p.app.vault.getFileByPath(normalized.path)){fail(p.t('settingsLinkErrMissing'),pathInput);return;}
+   if(p.data.sanitize(normalized.name,normalized.path).text!==normalized.name){fail(p.t('settingsLinkErrSanitize'),nameInput);return;}
    const nextFocus=focusTarget??(link?'record-link-'+encodeURIComponent(normalized.name)+'-name':'record-link-new-name');
    void editor.commit(()=>{
     const before=p.settings.recordLinks;const i=link?before.indexOf(link):-1;

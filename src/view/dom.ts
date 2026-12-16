@@ -32,7 +32,7 @@ export function recoveryNotice(parent:HTMLElement,message:string,options:{stale?
 export function showMenuAt(anchor:HTMLElement,menu:Menu,event?:MouseEvent){
  if(event){menu.showAtMouseEvent(event);return;}
  const rect=anchor.getBoundingClientRect();
- menu.showAtPosition({x:rect.left,y:rect.bottom+4});
+ menu.showAtPosition({x:rect.left,y:rect.bottom+4},anchor.ownerDocument);
 }
 export async function copyText(text:string){try{await navigator.clipboard.writeText(text);return true;}catch{return false;}}
 export function staleItems<T extends {items:{path:string}[]}>(snapshot:T|undefined,cache:T|undefined,error:string,allowed:(path:string)=>boolean):{snapshot:T|undefined;stale:boolean}{

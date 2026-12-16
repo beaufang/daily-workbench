@@ -58,7 +58,7 @@
 .is-mobile .modal.wb-capture-modal .wb-capture-tools button.wb-icon-button { width:34px; height:34px; min-height:34px; }
 .is-mobile .modal.wb-record-modal:not(.wb-longform-modal) .wb-record-input { min-height:120px; max-height:38vh; }
 .is-mobile .wb-hover-card.wb-ann-popover { width:min(340px,calc(100vw - 16px)); }
-.is-mobile .wb-ann-popover-act { min-height:34px; padding:4px 10px; }
+body.is-mobile .wb-ann-popover button.wb-ann-popover-act { height:auto; min-height:34px; padding:4px 10px; }
 .is-mobile .modal.mod-settings .vertical-tab-container .vertical-tab-content.wb-settings { padding:14px 14px 24px; }
 .is-mobile .wb-settings .wb-settings-tab { padding:10px 12px; }
 

@@ -352,7 +352,7 @@ export class DailyReviewModal extends Modal {
    for(const [list,count] of weekly.completedByList)node('span',dist,'wb-chip',list+' · '+count);
   }
   if(weekly.topNotes.length||weekly.topTags.length){
-   const topics=node('div',pulse,'wb-weekly-chips');
+   const topics=node('div',pulse,'wb-weekly-chips wb-weekly-topics');
    node('span',topics,'wb-hint','高频主题：');
    for(const [path,count] of weekly.topNotes)node('span',topics,'wb-chip',path.replace(/\.md$/i,'').split('/').pop()+' · '+count);
    for(const [tag,count] of weekly.topTags)node('span',topics,'wb-chip',tag+' · '+count);

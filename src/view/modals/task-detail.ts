@@ -203,7 +203,7 @@ export class DetailModal extends Modal {
  private isOverlay(){
   if(!this.host)return true;
   const layout=this.host.closest<HTMLElement>('.wb-task-layout');
-  return !!layout&&getComputedStyle(layout).getPropertyValue('--wb-detail-overlay').trim()==='1';
+  return !!layout&&(layout.ownerDocument.defaultView??window).getComputedStyle(layout).getPropertyValue('--wb-detail-overlay').trim()==='1';
  }
  private runAfterFlush(after:()=>void,closeIfOverlay=true){
   if(closeIfOverlay&&this.isOverlay()){this.requestClose(after);return;}
@@ -321,8 +321,8 @@ export class DetailModal extends Modal {
   if(!this.source.goal){
   const listProp=addProp('list','清单');
   const listChip=button(listProp.slot,'',()=>showMoveMenu(listChip,this.lists.filter(item=>item!==this.row.list),target=>void this.runInstant('已移动到「'+target+'」',()=>this.source.move(this.row,target))),'wb-insp-chip');
-  icon(listChip,'folder');node('span',listChip,'',this.row.list);const listReason=structureReason(this.row);listChip.disabled=!!this.row.problem||!!listReason||this.busy;if(listReason)listChip.setAttribute('aria-label',this.row.list+'，'+listReason);listChip.dataset.wbFocus='detail-list';
-  listChip.setAttribute('aria-haspopup','menu');listChip.setAttribute('aria-label','清单：'+this.row.list);
+  icon(listChip,'folder');node('span',listChip,'',this.row.list);const listReason=structureReason(this.row);listChip.disabled=!!this.row.problem||!!listReason||this.busy;listChip.dataset.wbFocus='detail-list';
+  listChip.setAttribute('aria-haspopup','menu');listChip.setAttribute('aria-label',listReason?this.row.list+'，'+listReason:'清单：'+this.row.list);
   }
 
   const focusProp=addProp('focus',this.source.goal?'关注':'聚焦');

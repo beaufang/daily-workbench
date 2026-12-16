@@ -1623,6 +1623,7 @@ body .wb-slot-overflow-popup button.wb-text-button:hover { background:var(--wb-h
 
 .wb-page.is-record-privacy .wb-col-records .wb-record-text,
 .wb-page.is-record-privacy .wb-col-records .wb-record-annref-src,
+.wb-page.is-record-privacy .wb-col-records .wb-record-noteref-title,
 .wb-page.is-record-privacy .wb-col-records .wb-ann-item-text,
 .wb-page.is-record-privacy .wb-col-records .wb-record-distilled,
 .wb-page.is-record-privacy .wb-col-records .wb-capture-input:not(:focus),
@@ -1636,6 +1637,10 @@ body .wb-slot-overflow-popup button.wb-text-button:hover { background:var(--wb-h
 .wb-record-studio.is-record-privacy .wb-attachment-bar,
 .wb-record-sidebar.is-record-privacy .wb-record-input:not(:focus),
 .wb-record-sidebar.is-record-privacy .wb-sidebar-history-text,
+.wb-record-sidebar.is-record-privacy .wb-sidebar-quote-source,
+.wb-record-sidebar.is-record-privacy .wb-sidebar-quote-body,
+.wb-record-sidebar.is-record-privacy .wb-sidebar-quote-ref-text,
+.wb-record-sidebar.is-record-privacy .wb-sidebar-quote-ref-sec,
 .wb-record-sidebar.is-record-privacy .wb-attachment-bar,
 .wb-longform.is-record-privacy .wb-capture-input:not(:focus),
 .wb-longform.is-record-privacy .wb-record-input:not(:focus),
@@ -1652,6 +1657,7 @@ body .wb-slot-overflow-popup button.wb-text-button:hover { background:var(--wb-h
 .wb-topics-popup.is-record-privacy .wb-topics-search:not(:focus),
 .wb-topics-popup.is-record-privacy .wb-topics-save-input:not(:focus),
 .wb-record-modal.is-record-privacy .wb-record-input:not(:focus),
+.wb-record-modal.is-record-privacy .wb-attachment-bar,
 .wb-annotate-modal.is-record-privacy .wb-annotate-source,
 .wb-annotate-modal.is-record-privacy .wb-note-quote-preview,
 .wb-annotate-modal.is-record-privacy .wb-record-input:not(:focus),
@@ -1661,6 +1667,7 @@ body .wb-slot-overflow-popup button.wb-text-button:hover { background:var(--wb-h
 .wb-record-review.is-record-privacy .wb-review-highlight-open,
 .wb-record-review.is-record-privacy .wb-review-vault-tags,
 .wb-daily-review.is-record-privacy .wb-review-rec-item .wb-review-rec-excerpt,
+.wb-daily-review.is-record-privacy .wb-weekly-topics .wb-chip,
 .wb-hover-card.is-record-privacy .wb-hover-card-name,
 .wb-hover-card.is-record-privacy .wb-hover-card-note {
  filter:blur(6px); opacity:.68; user-select:none;
@@ -1668,6 +1675,7 @@ body .wb-slot-overflow-popup button.wb-text-button:hover { background:var(--wb-h
 
 .wb-page.is-record-privacy .wb-col-records .wb-record:is(:hover,:focus-within) .wb-record-text,
 .wb-page.is-record-privacy .wb-col-records .wb-record:is(:hover,:focus-within) .wb-record-annref-src,
+.wb-page.is-record-privacy .wb-col-records .wb-record:is(:hover,:focus-within) .wb-record-noteref-title,
 .wb-page.is-record-privacy .wb-col-records .wb-record:is(:hover,:focus-within) .wb-ann-item-text,
 .wb-page.is-record-privacy .wb-col-records .wb-record:is(:hover,:focus-within) .wb-record-distilled,
 .wb-page.is-record-privacy .wb-col-records .wb-capture:hover .wb-attachment-bar,
@@ -1677,6 +1685,10 @@ body .wb-slot-overflow-popup button.wb-text-button:hover { background:var(--wb-h
 .wb-record-studio.is-record-privacy .wb-studio-log-row:is(:hover,:focus-within) .wb-studio-log-excerpt,
 .wb-record-studio.is-record-privacy .wb-studio-canvas:hover .wb-attachment-bar,
 .wb-record-sidebar.is-record-privacy .wb-sidebar-history-item:is(:hover,:focus-within) .wb-sidebar-history-text,
+.wb-record-sidebar.is-record-privacy .wb-sidebar-history-item:is(:hover,:focus-within) .wb-sidebar-quote-ref-text,
+.wb-record-sidebar.is-record-privacy .wb-sidebar-history-item:is(:hover,:focus-within) .wb-sidebar-quote-ref-sec,
+.wb-record-sidebar.is-record-privacy .wb-sidebar-quote:hover .wb-sidebar-quote-source,
+.wb-record-sidebar.is-record-privacy .wb-sidebar-quote:hover .wb-sidebar-quote-body,
 .wb-record-sidebar.is-record-privacy .wb-sidebar-field:hover .wb-attachment-bar,
 .wb-longform.is-record-privacy .wb-longform-preview:hover .wb-studio-preview-body,
 .wb-longform.is-record-privacy .wb-capture:hover .wb-attachment-bar,
@@ -1694,7 +1706,9 @@ body .wb-slot-overflow-popup button.wb-text-button:hover { background:var(--wb-h
 .wb-record-review.is-record-privacy .wb-review-card:is(:hover,:focus-within) .wb-review-vault-title,
 .wb-record-review.is-record-privacy .wb-review-card:is(:hover,:focus-within) .wb-review-highlight-open,
 .wb-record-review.is-record-privacy .wb-review-card:is(:hover,:focus-within) .wb-review-vault-tags,
+.wb-record-modal.is-record-privacy:hover .wb-attachment-bar,
 .wb-daily-review.is-record-privacy .wb-review-rec-item:is(:hover,:focus-within) .wb-review-rec-excerpt,
+.wb-daily-review.is-record-privacy .wb-weekly-topics:hover .wb-chip,
 .wb-hover-card.is-record-privacy:hover .wb-hover-card-name,
 .wb-hover-card.is-record-privacy:hover .wb-hover-card-note {
  filter:none; opacity:1; user-select:text;
@@ -3662,7 +3676,7 @@ body .wb-ann-popover button.wb-ann-popover-act:focus-visible {
 .is-mobile .modal.wb-capture-modal .wb-capture-tools button.wb-icon-button { width:34px; height:34px; min-height:34px; }
 .is-mobile .modal.wb-record-modal:not(.wb-longform-modal) .wb-record-input { min-height:120px; max-height:38vh; }
 .is-mobile .wb-hover-card.wb-ann-popover { width:min(340px,calc(100vw - 16px)); }
-.is-mobile .wb-ann-popover-act { min-height:34px; padding:4px 10px; }
+body.is-mobile .wb-ann-popover button.wb-ann-popover-act { height:auto; min-height:34px; padding:4px 10px; }
 .is-mobile .modal.mod-settings .vertical-tab-container .vertical-tab-content.wb-settings { padding:14px 14px 24px; }
 .is-mobile .wb-settings .wb-settings-tab { padding:10px 12px; }
 

@@ -259,10 +259,10 @@ export class HomeView extends ItemView {
   icon(pill,tone==='error'?'alert-circle':'check-circle-2');
   setTooltip(node('span',pill,'wb-toast-text',shown),shown);
   if(hasUndo){
-   const undoBtn=button(pill,'撤销',()=>{this.runLatestUndo();},'wb-toast-undo');
-   undoBtn.setAttribute('aria-label','撤销最近一次操作');
+   const undoBtn=button(pill,this.plugin.t('toastUndo'),()=>{this.runLatestUndo();},'wb-toast-undo');
+   undoBtn.setAttribute('aria-label',this.plugin.t('toastUndo'));
   }
-  const close=button(pill,'',()=>{this.session.message='';},'wb-toast-close');icon(close,'x');close.setAttribute('aria-label','关闭提示');
+  const close=button(pill,'',()=>{this.session.message='';},'wb-toast-close');icon(close,'x');close.setAttribute('aria-label',this.plugin.t('toastClose'));
  }
  private lastToastKey='';
  private maskToastText(text:string):string{return maskPrivacyToast(text);}
@@ -439,7 +439,7 @@ export class HomeView extends ItemView {
   const reads:Promise<unknown>[]=[];
   if(paintTop||dirty.has('tasks')||!snapshot){
    reads.push(this.plugin.workbench.snapshot().then(next=>{snapshot=next;},()=>{
-    snapshot=undefined;error='日记来源尚未就绪。请启用核心日记，并确认日记目录未被排除。';
+    snapshot=undefined;error=this.plugin.t('errDailySourceUnavailable');
    }));
   }
   if(paintTop||dirty.has('records')||!records){
@@ -581,7 +581,7 @@ export class HomeView extends ItemView {
  private renderSeam(studio:HTMLElement,layout:WorkbenchLayout){
   const handle=node('div',studio,'wb-handle');
   handle.tabIndex=0;handle.setAttribute('role','separator');handle.setAttribute('aria-orientation','vertical');
-  handle.setAttribute('aria-label','调整双栏比例：拖动、方向键微调，双击或 Home 恢复默认');
+  handle.setAttribute('aria-label',this.plugin.t('splitSeamAria'));
   handle.setAttribute('aria-valuenow',String(Math.round(layout.splitRatio)));
   handle.addEventListener('pointerdown',event=>this.seamDrag(event,studio,handle));
   handle.addEventListener('keydown',event=>this.seamKey(event,studio,handle));
@@ -710,7 +710,7 @@ export class HomeView extends ItemView {
   const shortcutsBtn=button(right,'',()=>this.openShortcuts(),'wb-icon-button wb-top-shortcuts');
   icon(shortcutsBtn,'keyboard');shortcutsBtn.setAttribute('aria-label',t('topShortcutsLabel'));shortcutsBtn.dataset.wbFocus='shortcuts';
   const settings=button(right,'',()=>this.plugin.openSettings(),'wb-icon-button wb-top-settings');
-  icon(settings,'settings-2');settings.setAttribute('aria-label',t('workbenchSettings'));setTooltip(settings,t('settings'));
+  icon(settings,'settings-2');setTooltip(settings,t('workbenchSettings'));settings.setAttribute('aria-description',t('settings'));
  }
  private addTask(draft?:TaskDraft){
   const list=draft?.list||this.tasks.addDestination;
@@ -739,17 +739,19 @@ export class HomeView extends ItemView {
   },'wb-text-button');
   dismiss.dataset.wbFocus='onboarding-dismiss';
 
+  const openParen=this.plugin.resolvedLocale()==='zh'?'（':' (';
+  const closeParen=this.plugin.resolvedLocale()==='zh'?'）':')';
   const steps=node('div',card,'wb-onboarding-steps');
   const s1=node('div',steps,'wb-onboarding-step'+(dailyUsable?' is-done':''));
   icon(s1,dailyUsable?'check-circle-2':'circle');
   const folderLabel=daily?daily.folder.path||this.plugin.t('vaultRoot'):'';
-  node('span',s1,'',daily?(dailyUsable?this.plugin.t('onboardingStepDaily')+'（'+folderLabel+'）':this.plugin.t('onboardingExcluded').replace('{folder}',folderLabel)):this.plugin.t('onboardingStepDaily'));
+  node('span',s1,'',daily?(dailyUsable?this.plugin.t('onboardingStepDaily')+openParen+folderLabel+closeParen:this.plugin.t('onboardingExcluded').replace('{folder}',folderLabel)):this.plugin.t('onboardingStepDaily'));
   if(!daily)button(s1,this.plugin.t('onboardingOpenDaily'),()=>openObsidianSettings(this.plugin.app,'daily-notes'),'wb-text-button');
   else if(!dailyUsable)button(s1,this.plugin.t('onboardingCheckExclude'),()=>this.plugin.openSettings(),'wb-text-button');
 
   const s2=node('div',steps,'wb-onboarding-step is-done');
   icon(s2,'check-circle-2');
-  node('span',s2,'',this.plugin.t('onboardingStepSections')+'（## '+this.plugin.settings.sections.records+' / ## '+this.plugin.settings.sections.workbench+'）');
+  node('span',s2,'',this.plugin.t('onboardingStepSections')+openParen+'## '+this.plugin.settings.sections.records+' / ## '+this.plugin.settings.sections.workbench+closeParen);
   button(s2,this.plugin.t('onboardingOpenSettings'),()=>this.plugin.openSettings(),'wb-text-button');
 
   const s3=node('div',steps,'wb-onboarding-step');

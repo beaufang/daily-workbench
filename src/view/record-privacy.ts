@@ -14,7 +14,7 @@ export function bindRecordPrivacy(
  targets:readonly HTMLElement[],
  options:BindPrivacyOptions={}
 ):()=>void {
- const blurSelector=options.blurSelector??'.wb-record-input,.wb-capture-input,.wb-studio-input,.wb-agent-preview';
+ const blurSelector=options.blurSelector??'.wb-record-input,.wb-capture-input,.wb-studio-input,.wb-agent-preview,.wb-topics-search,.wb-topics-save-input';
  const sync=(enabled:boolean)=>{
   for(const target of targets)target.classList.toggle('is-record-privacy',enabled);
   if(enabled){

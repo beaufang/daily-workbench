@@ -481,7 +481,7 @@ export class TasksPane {
    icon(addBtn,'plus');node('span',addBtn,'','新建目标');
    const allBtn=button(foot,'',()=>{this.closeFilterPopup(false);this.selectGoal(undefined,this.archivedGoals,'long-term-goals');},'wb-tfp-act');
    icon(allBtn,'layout-list');node('span',allBtn,'','全部目标');
-   window.requestAnimationFrame(()=>input.focus({preventScroll:true}));
+   (input.ownerDocument.defaultView??window).requestAnimationFrame(()=>input.focus({preventScroll:true}));
   },'left');
  }
  private renderGoalHeading(panel:HTMLElement,goal:LongTermGoal,goals:LongTermGoal[],today:string,signal:AbortSignal){
@@ -815,7 +815,7 @@ export class TasksPane {
   if(readError)recoveryNotice(panel,readError,{stale:!goalMode&&staleView.stale,retry:()=>this.retryTasks(),settings:()=>this.plugin.openSettings()});
   if(!snapshot)return;
   if(snapshot.failures)node('p',panel,'wb-warning',snapshot.failures+' 份日记暂时读取失败，当前列表可能不完整。请刷新后重试。');
-  const bands=createDiv();
+  const bands=panel.ownerDocument.createElement('div');
   if(this.session.clipboard){
    const clipBar=node('div',bands,'wb-clip-banner');
    node('span',clipBar,'wb-clipboard','已剪切：'+this.session.clipboard.name+'（在目标任务「⋯」菜单粘贴）');
@@ -835,7 +835,7 @@ export class TasksPane {
    const sliceBar=node('div',bands,'wb-day-slice-bar'+(sliceOn?' is-active':''));
    icon(sliceBar,'calendar-days');
    node('span',sliceBar,'wb-day-slice-text',recordDate.slice(5)+' · 当日完成 '+doneOnDay+' / 新增 '+createdOnDay);
-   const toggleSlice=button(sliceBar,sliceOn?this.plugin.t('daySliceExit'):'查看当日切片',()=>{
+   const toggleSlice=button(sliceBar,sliceOn?this.plugin.t('daySliceExit'):this.plugin.t('daySlice'),()=>{
     this.session.daySlice=sliceOn?undefined:recordDate;
     void this.shell.render();
    },'wb-text-button');
@@ -850,10 +850,19 @@ export class TasksPane {
    const slot=node('div',panel,'wb-task-status-slot');const band=strips[primary]!;slot.append(band);
    if(overflow.length){
     const more=button(band.querySelector('.wb-now-actions')??band,'+'+overflow.length,()=>this.openTaskPopup(more,'wb-slot-overflow-popup','更多任务状态',popup=>{
-     for(const key of overflow)popup.append(strips[key]!);
+     for(const key of overflow){
+      const el=strips[key]!;
+      const started=el.dataset.wbStartedAt;
+      if(started){
+       const elapsed=el.querySelector<HTMLElement>('.wb-now-elapsed');
+       const mins=Math.max(0,Math.floor((Date.now()-Number(started))/60000));
+       if(elapsed)elapsed.textContent=mins?mins+' 分钟':'刚开始';
+      }
+      popup.append(el);
+     }
     }),'wb-slot-overflow');
     more.dataset.wbFocus='slot-overflow';more.setAttribute('aria-haspopup','dialog');more.setAttribute('aria-expanded','false');
-    more.setAttribute('aria-label','更多任务状态（'+overflow.length+'）');setTooltip(more,'查看其他任务状态');
+    setTooltip(more,'更多任务状态（'+overflow.length+'）');
    }
   }
   if(kind==='due'||kind==='today'||kind==='overdue'){
@@ -972,7 +981,7 @@ export class TasksPane {
    const sync=()=>{
     if(!page.isConnected)return;
     layout.style.setProperty('--wb-detail-height',Math.max(220,page.clientHeight)+'px');
-    const overlay=getComputedStyle(layout).getPropertyValue('--wb-detail-overlay').trim()==='1';
+    const overlay=(layout.ownerDocument.defaultView??window).getComputedStyle(layout).getPropertyValue('--wb-detail-overlay').trim()==='1';
     panel.inert=overlay;detail.setAttribute('role',overlay?'dialog':'region');
     if(overlay){panel.setAttribute('aria-hidden','true');detail.setAttribute('aria-modal','true');}
     else{panel.removeAttribute('aria-hidden');detail.removeAttribute('aria-modal');}
@@ -1089,6 +1098,8 @@ export class TasksPane {
    if(event.key==='Tab'){
     const focusables=Array.from(popup.querySelectorAll<HTMLElement>('input:not(:disabled),button:not(:disabled),[tabindex]:not([tabindex="-1"])')).filter(el=>el.offsetParent!==null);
     if(!focusables.length)return;
+    const idx=focusables.indexOf(doc.activeElement as HTMLElement);
+    if(idx<0){event.preventDefault();(event.shiftKey?focusables[focusables.length-1]:focusables[0]).focus({preventScroll:true});return;}
     const first=focusables[0],last=focusables[focusables.length-1];
     if(event.shiftKey&&doc.activeElement===first){event.preventDefault();last.focus({preventScroll:true});}
     else if(!event.shiftKey&&doc.activeElement===last){event.preventDefault();first.focus({preventScroll:true});}
@@ -2652,6 +2663,7 @@ export class TasksPane {
   if(this.goalReadOnly||!row||row.problem||(row.state!=='doing'&&row.state!=='pending')){this.session.nowTask=undefined;return;}
   const elapsedLabel=()=>{const mins=Math.max(0,Math.floor((Date.now()-active.startedAt)/60000));return mins?mins+' 分钟':'刚开始';};
   const bar=node('div',parent,'wb-now-bar');
+  bar.dataset.wbStartedAt=String(active.startedAt);
   bar.setAttribute('role','region');bar.setAttribute('aria-label','正在专注的任务');
   const left=node('div',bar,'wb-now-left');
   node('span',left,'wb-doing-dot');

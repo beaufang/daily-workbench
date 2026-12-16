@@ -32,21 +32,24 @@ class AnnotationBadgeWidget extends WidgetType {
  eq(other:AnnotationBadgeWidget):boolean {
   return this.count===other.count&&this.ids.length===other.ids.length&&this.ids.every((id,i)=>id===other.ids[i]);
  }
- toDOM():HTMLElement {
-  const btn=createEl('button');
+ toDOM(view:EditorView):HTMLElement {
+  const doc=view.dom.ownerDocument;
+  const btn=doc.createElement('button');
   btn.type='button';
   btn.className='wb-note-ann-badge';
   btn.dataset.wbAnnIds=this.ids.join('\n');
   btn.tabIndex=-1;
   btn.setAttribute('aria-label',this.count>1?'查看 '+this.count+' 条工作台批注':'查看工作台批注');
-  const glyph=btn.createSpan();
+  const glyph=doc.createElement('span');
   glyph.className='wb-note-ann-badge-icon';
   glyph.setAttribute('aria-hidden','true');
   setIcon(glyph,'message-square');
+  btn.append(glyph);
   if(this.count>1){
-   const num=btn.createSpan();
+   const num=doc.createElement('span');
    num.className='wb-note-ann-badge-count';
    num.textContent=String(this.count);
+   btn.append(num);
   }
   return btn;
  }

@@ -149,6 +149,7 @@
 
 .wb-page.is-record-privacy .wb-col-records .wb-record-text,
 .wb-page.is-record-privacy .wb-col-records .wb-record-annref-src,
+.wb-page.is-record-privacy .wb-col-records .wb-record-noteref-title,
 .wb-page.is-record-privacy .wb-col-records .wb-ann-item-text,
 .wb-page.is-record-privacy .wb-col-records .wb-record-distilled,
 .wb-page.is-record-privacy .wb-col-records .wb-capture-input:not(:focus),
@@ -162,6 +163,10 @@
 .wb-record-studio.is-record-privacy .wb-attachment-bar,
 .wb-record-sidebar.is-record-privacy .wb-record-input:not(:focus),
 .wb-record-sidebar.is-record-privacy .wb-sidebar-history-text,
+.wb-record-sidebar.is-record-privacy .wb-sidebar-quote-source,
+.wb-record-sidebar.is-record-privacy .wb-sidebar-quote-body,
+.wb-record-sidebar.is-record-privacy .wb-sidebar-quote-ref-text,
+.wb-record-sidebar.is-record-privacy .wb-sidebar-quote-ref-sec,
 .wb-record-sidebar.is-record-privacy .wb-attachment-bar,
 .wb-longform.is-record-privacy .wb-capture-input:not(:focus),
 .wb-longform.is-record-privacy .wb-record-input:not(:focus),
@@ -178,6 +183,7 @@
 .wb-topics-popup.is-record-privacy .wb-topics-search:not(:focus),
 .wb-topics-popup.is-record-privacy .wb-topics-save-input:not(:focus),
 .wb-record-modal.is-record-privacy .wb-record-input:not(:focus),
+.wb-record-modal.is-record-privacy .wb-attachment-bar,
 .wb-annotate-modal.is-record-privacy .wb-annotate-source,
 .wb-annotate-modal.is-record-privacy .wb-note-quote-preview,
 .wb-annotate-modal.is-record-privacy .wb-record-input:not(:focus),
@@ -187,6 +193,7 @@
 .wb-record-review.is-record-privacy .wb-review-highlight-open,
 .wb-record-review.is-record-privacy .wb-review-vault-tags,
 .wb-daily-review.is-record-privacy .wb-review-rec-item .wb-review-rec-excerpt,
+.wb-daily-review.is-record-privacy .wb-weekly-topics .wb-chip,
 .wb-hover-card.is-record-privacy .wb-hover-card-name,
 .wb-hover-card.is-record-privacy .wb-hover-card-note {
  filter:blur(6px); opacity:.68; user-select:none;
@@ -194,6 +201,7 @@
 
 .wb-page.is-record-privacy .wb-col-records .wb-record:is(:hover,:focus-within) .wb-record-text,
 .wb-page.is-record-privacy .wb-col-records .wb-record:is(:hover,:focus-within) .wb-record-annref-src,
+.wb-page.is-record-privacy .wb-col-records .wb-record:is(:hover,:focus-within) .wb-record-noteref-title,
 .wb-page.is-record-privacy .wb-col-records .wb-record:is(:hover,:focus-within) .wb-ann-item-text,
 .wb-page.is-record-privacy .wb-col-records .wb-record:is(:hover,:focus-within) .wb-record-distilled,
 .wb-page.is-record-privacy .wb-col-records .wb-capture:hover .wb-attachment-bar,
@@ -203,6 +211,10 @@
 .wb-record-studio.is-record-privacy .wb-studio-log-row:is(:hover,:focus-within) .wb-studio-log-excerpt,
 .wb-record-studio.is-record-privacy .wb-studio-canvas:hover .wb-attachment-bar,
 .wb-record-sidebar.is-record-privacy .wb-sidebar-history-item:is(:hover,:focus-within) .wb-sidebar-history-text,
+.wb-record-sidebar.is-record-privacy .wb-sidebar-history-item:is(:hover,:focus-within) .wb-sidebar-quote-ref-text,
+.wb-record-sidebar.is-record-privacy .wb-sidebar-history-item:is(:hover,:focus-within) .wb-sidebar-quote-ref-sec,
+.wb-record-sidebar.is-record-privacy .wb-sidebar-quote:hover .wb-sidebar-quote-source,
+.wb-record-sidebar.is-record-privacy .wb-sidebar-quote:hover .wb-sidebar-quote-body,
 .wb-record-sidebar.is-record-privacy .wb-sidebar-field:hover .wb-attachment-bar,
 .wb-longform.is-record-privacy .wb-longform-preview:hover .wb-studio-preview-body,
 .wb-longform.is-record-privacy .wb-capture:hover .wb-attachment-bar,
@@ -220,7 +232,9 @@
 .wb-record-review.is-record-privacy .wb-review-card:is(:hover,:focus-within) .wb-review-vault-title,
 .wb-record-review.is-record-privacy .wb-review-card:is(:hover,:focus-within) .wb-review-highlight-open,
 .wb-record-review.is-record-privacy .wb-review-card:is(:hover,:focus-within) .wb-review-vault-tags,
+.wb-record-modal.is-record-privacy:hover .wb-attachment-bar,
 .wb-daily-review.is-record-privacy .wb-review-rec-item:is(:hover,:focus-within) .wb-review-rec-excerpt,
+.wb-daily-review.is-record-privacy .wb-weekly-topics:hover .wb-chip,
 .wb-hover-card.is-record-privacy:hover .wb-hover-card-name,
 .wb-hover-card.is-record-privacy:hover .wb-hover-card-note {
  filter:none; opacity:1; user-select:text;

@@ -978,12 +978,12 @@ export class RecordsPane {
 
   const actions=node('div',body,'wb-rec-actions');
   const act=(iconName:string,label:string,run:()=>unknown,extra='')=>{const b=button(actions,'',run,'wb-rec-act-btn'+(extra?' '+extra:''));icon(b,iconName);b.tabIndex=-1;b.setAttribute('aria-label',label);return b;};
-  act('star',row.starred?this.plugin.t('unstar'):'添加星标',()=>void this.toggleRecordStar(row),row.starred?'is-starred':'');
+  act('star',row.starred?this.plugin.t('unstar'):this.plugin.t('starAdd'),()=>void this.toggleRecordStar(row),row.starred?'is-starred':'');
   act('sparkles',this.plugin.t('distill'),()=>this.distillRecords([row]));
   act('pencil','原位编辑（或双击正文）',()=>this.editInline(article,row));
   act('message-square','添加批注',()=>this.annotateFrom(row));
   const promoteBtn=act('list-todo',this.plugin.t('recordQuickPromote'),()=>this.promote(row));
-  setTooltip(promoteBtn,this.plugin.t('recordQuickPromoteTip'));
+  promoteBtn.setAttribute('aria-description',this.plugin.t('recordQuickPromoteTip'));
   const menu=act('ellipsis','记录操作：'+firstLine,()=>this.recordMenu(menu,row,article,meta.annotationLinks.get(recordKey(row)),meta.noteAnnotations.get(recordKey(row))),'wb-record-menu');
   menu.dataset.wbFocus=recordPartKey(row,'menu');
 
@@ -1302,7 +1302,7 @@ export class RecordsPane {
  }
  private recordMenu(anchor:HTMLElement,row:RecordEntry,article:HTMLElement,link?:{file:string;anchor:string},noteAnn?:NoteAnnotation){
   const menu=new Menu();
-  menu.addItem(item=>item.setTitle(row.starred?this.plugin.t('unstar'):'添加星标').setIcon('star').onClick(()=>void this.toggleRecordStar(row)));
+  menu.addItem(item=>item.setTitle(row.starred?this.plugin.t('unstar'):this.plugin.t('starAdd')).setIcon('star').onClick(()=>void this.toggleRecordStar(row)));
   menu.addItem(item=>item.setTitle(this.plugin.t('distill')).setIcon('sparkles').onClick(()=>this.distillRecords([row])));
   menu.addItem(item=>item.setTitle('编辑内容').setIcon('pencil').onClick(()=>this.editInline(article,row)));
   menu.addItem(item=>item.setTitle('弹窗长文编辑').setIcon('maximize-2').onClick(()=>new RecordEditModal(this.plugin,row,undo=>{this.rememberRecordUndo(undo,'已保存记录修改');}).open()));

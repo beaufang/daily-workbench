@@ -235,7 +235,7 @@ export class RecordSidebarView extends ItemView {
   },'wb-sidebar-context-pill'+(on?' is-active':''));
   pill.setAttribute('aria-pressed',String(on));
   pill.setAttribute('aria-label',on?'关闭自动带入当前笔记双链':'开启自动带入当前笔记双链');
-  setTooltip(pill,this.plugin.t('sidebarLinkActive'));
+  pill.setAttribute('aria-description',this.plugin.t('sidebarLinkActive'));
   icon(pill,on?'link-2':'link-2-off');
   node('span',pill,'',on?'关联 [['+name+']]':'未关联 '+name);
   const pick=button(host,'',()=>void this.plugin.pickActiveNoteSelection(),'wb-sidebar-quote-pick');
