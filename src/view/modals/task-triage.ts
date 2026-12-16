@@ -29,7 +29,7 @@ export class TaskTriageModal extends Modal {
   this.titleEl.classList.add('wb-modal-title');
   this.titleEl.textContent='静置任务分拣';
   this.contentEl.classList.add('wb-modal','wb-triage');
-  this.contentEl.addEventListener('keydown',this.keys,true);
+  this.modalEl.addEventListener('keydown',this.keys,true);
   const loading=node('div',this.contentEl,'wb-loading');
   icon(loading,'loader');
   node('p',loading,'wb-hint','正在扫描静置任务…');
@@ -39,7 +39,7 @@ export class TaskTriageModal extends Modal {
  close(){if(!this.busy)super.close();}
  onClose(){
   this.closed=true;
-  this.contentEl.removeEventListener('keydown',this.keys,true);
+  this.modalEl.removeEventListener('keydown',this.keys,true);
   this.host.closed();
  }
 
@@ -54,6 +54,7 @@ export class TaskTriageModal extends Modal {
   if(!current||event.ctrlKey||event.metaKey||event.altKey)return;
   if(event.key==='1'){event.preventDefault();void this.act('focus',current);}
   else if(event.key==='2'){event.preventDefault();void this.act('tomorrow',current);}
+  else if(event.key==='d'||event.key==='D'){event.preventDefault();void this.act('due',current);}
   else if(event.key==='3'){event.preventDefault();void this.act('pause',current);}
   else if(event.key==='4'){event.preventDefault();void this.act('abandon',current);}
   else if(event.key===' '){event.preventDefault();this.skipped.add(current.row.id);this.draw();}
@@ -63,14 +64,14 @@ export class TaskTriageModal extends Modal {
   return this.items.find(item=>!this.skipped.has(item.row.id));
  }
 
- private async load(){
+ private async load(redraw=true){
   try{
    const snapshot=await this.plugin.workbench.snapshot();
    if(this.closed)return;
    const today=calendarDate(localCalendar(this.plugin.capture.environment.now()));
    const days=Math.max(1,this.plugin.settings.staleDays||14);
    this.items=staleTasks(snapshot.items,today,days);
-   this.draw();
+   if(redraw)this.draw();
   }catch(error){
    if(this.closed)return;
    this.contentEl.replaceChildren();
@@ -89,12 +90,11 @@ export class TaskTriageModal extends Modal {
    this.handled=Math.max(0,this.handled-1);
    this.message='已撤销上次分拣操作';
    this.messageTone='ok';
-   await this.load();
+   await this.load(false);
   }catch(error){
    if(this.closed)return;
    this.message=errorText(error);
    this.messageTone='error';
-   this.draw();
   }finally{
    this.busy=false;
    if(!this.closed)this.draw();
@@ -138,12 +138,11 @@ export class TaskTriageModal extends Modal {
    this.message=label;
    this.messageTone='ok';
    this.plugin.refresh();
-   await this.load();
+   await this.load(false);
   }catch(error){
    if(this.closed)return;
    this.message=errorText(error);
    this.messageTone='error';
-   this.draw();
   }finally{
    this.busy=false;
    if(!this.closed)this.draw();
@@ -152,6 +151,8 @@ export class TaskTriageModal extends Modal {
 
  private draw(){
   const el=this.contentEl;
+  const doc=el.ownerDocument;
+  const hadFocus=doc.activeElement&&this.modalEl.contains(doc.activeElement);
   el.replaceChildren();
   const remaining=this.items.filter(item=>!this.skipped.has(item.row.id));
 
@@ -167,6 +168,13 @@ export class TaskTriageModal extends Modal {
    st.setAttribute('role','status');
   }
 
+  const restoreModalFocus=()=>{
+   if(this.busy)return;
+   const target=el.querySelector<HTMLElement>('.wb-triage-btn:not(:disabled), .wb-modal-actions button:not(:disabled)')??el;
+   if(target===el)el.tabIndex=-1;
+   if(!hadFocus||!doc.activeElement||doc.activeElement===doc.body||!this.modalEl.contains(doc.activeElement))target.focus({preventScroll:true});
+  };
+
   const current=remaining[0];
   if(!current){
    const empty=node('div',el,'wb-empty wb-triage-empty');
@@ -177,6 +185,7 @@ export class TaskTriageModal extends Modal {
    }
    const foot=node('div',el,'wb-modal-actions');
    button(foot,'关闭',()=>this.close(),'wb-primary');
+   restoreModalFocus();
    return;
   }
 
@@ -207,5 +216,6 @@ export class TaskTriageModal extends Modal {
   makeBtn('3','以后再说','pause','',()=>void this.act('pause',current));
   makeBtn('4','优雅放弃','x-circle','is-danger',()=>void this.act('abandon',current));
   makeBtn('Space','先跳过','skip-forward','',()=>{this.skipped.add(current.row.id);this.draw();});
+  restoreModalFocus();
  }
 }

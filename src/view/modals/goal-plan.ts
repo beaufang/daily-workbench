@@ -51,10 +51,12 @@ export function planEditor(plugin:HomePlugin,host:HTMLElement,goal:LongTermGoal,
   form.inert=true;
   try{
    await plugin.goals.setPlan(goal,value);
+   goal.version=await plugin.data.read(goal.path).catch(()=>goal.version);
    plugin.refresh(goal.path);
    if(adjust){
     host.replaceChildren();
-    node('strong',host,'',t('planSaved'));
+    node('strong',host,'wb-goal-plan-saved',t('planSaved'));
+    close();
    }else close();
   }catch(error){
    status.textContent=(adjust?t('planFailure')+' ':'')+errorText(error);

@@ -60,19 +60,20 @@ function parseSlashOrDotDate(token:string,today:string):string|undefined {
 }
 
 function tokenDate(token:string,now:Date,today:string):string|undefined {
- if(Object.hasOwn(relativeDates,token))return shift(now,relativeDates[token]);
- if(token==='月底')return monthEndDate(today);
- if(Object.hasOwn(englishWeekdays,token))return shift(now,(englishWeekdays[token]-utcWeekday(today)+7)%7||7);
- if(/^周[一二三四五六日]$/.test(token))return shift(now,(weekdays.indexOf(token[1])-utcWeekday(today)+7)%7||7);
- if(/^本周[一二三四五六日]$/.test(token))return thisWeekDate(weekdays.indexOf(token[2]),now,today);
- if(/^下周[一二三四五六日]$/.test(token))return nextWeekDate(weekdays.indexOf(token[2]),now,today);
- const daysAfter=token.match(/^(?:(\d{1,3})天后|\+(\d{1,3})(?:d|天))$/);
+ const normalized=token.replace(/星期/,'周').replace(/((?:本|下)?周)天$/,'$1日');
+ if(Object.hasOwn(relativeDates,normalized))return shift(now,relativeDates[normalized]);
+ if(normalized==='月底')return monthEndDate(today);
+ if(Object.hasOwn(englishWeekdays,normalized))return shift(now,(englishWeekdays[normalized]-utcWeekday(today)+7)%7||7);
+ if(/^周[一二三四五六日]$/.test(normalized))return shift(now,(weekdays.indexOf(normalized[1])-utcWeekday(today)+7)%7||7);
+ if(/^本周[一二三四五六日]$/.test(normalized))return thisWeekDate(weekdays.indexOf(normalized[2]),now,today);
+ if(/^下周[一二三四五六日]$/.test(normalized))return nextWeekDate(weekdays.indexOf(normalized[2]),now,today);
+ const daysAfter=normalized.match(/^(?:(\d{1,3})天后|\+(\d{1,3})(?:d|天))$/);
  if(daysAfter){const n=Number(daysAfter[1]||daysAfter[2]);if(n>=1&&n<=365)return shift(now,n);}
- const weeksAfter=token.match(/^(?:(\d{1,2})周后|\+(\d{1,2})(?:w|周))$/);
+ const weeksAfter=normalized.match(/^(?:(\d{1,2})周后|\+(\d{1,2})(?:w|周))$/);
  if(weeksAfter){const n=Number(weeksAfter[1]||weeksAfter[2]);if(n>=1&&n<=52)return shift(now,n*7);}
- const exact=calendarDay(token);
+ const exact=calendarDay(normalized);
  if(exact)return exact;
- return parseSlashOrDotDate(token,today);
+ return parseSlashOrDotDate(normalized,today);
 }
 
 export function quickAtOptions(now:Date,today:string):QuickAtOption[] {

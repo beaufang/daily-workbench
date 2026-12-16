@@ -210,17 +210,20 @@ function metricKey(metric:GoalMetric){
  return JSON.stringify([metric.name,metric.unit]);
 }
 
+const MAX_ALL_MONTHS=240;
+
 function goalBuckets(range:GoalRange,today:string,entries:readonly MetricEntry[]){
  const month=today.slice(0,7);
  const buckets=new Map<string,GoalBucket>();
  const add=(key:string,label:string)=>buckets.set(key,{key,label,count:0,missingCount:0,primaryValue:undefined,level:0});
  if(range==='all'){
+  const endMonth=+month.slice(0,4)*12+(+month.slice(5,7)-1);
   const first=entries.reduce((date,entry)=>entry.date<date?entry.date:date,today);
-  const cursor=new Date(first.slice(0,7)+'-01');
-  for(let key=first.slice(0,7);key<=month;key=cursor.toISOString().slice(0,7)){
+  const rawStart=+first.slice(0,4)*12+(+first.slice(5,7)-1);
+  const startMonth=Math.max(rawStart,endMonth-MAX_ALL_MONTHS+1);
+  for(let m=startMonth;m<=endMonth;m++){
+   const key=`${String(Math.floor(m/12)).padStart(4,'0')}-${String(m%12+1).padStart(2,'0')}`;
    add(key,key);
-   if(key===month)break;
-   cursor.setUTCMonth(cursor.getUTCMonth()+1);
   }
  }else{
   const start=range==='week'?Date.parse(weekStartOf(today)):range==='month'?Date.parse(month+'-01'):Date.parse(today)-89*dayMs;

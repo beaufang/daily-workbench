@@ -51,7 +51,7 @@ interface TasksShell extends GoalPanelHost {
  toggleWideTasks():void;
  openTriage?():void;
  activeRecordDate?():string|undefined;
- promoteRecordDrop?(recordId:string,overrides?:{list?:string;due?:string}):Promise<void>;
+ promoteRecordDrop?(recordId:string,overrides?:{list?:string;due?:string;state?:'pending'|'doing';priority?:Priority}):Promise<void>;
 }
 type BatchState=TaskFilterState;
 const STATE_LABELS:Record<TaskFilterState,string>={active:'未完成',doing:'仅进行中',done:'已完成',abandoned:'已取消',paused:'已暂停'};
@@ -87,6 +87,10 @@ export class TasksPane {
  private goalsCache:LongTermGoal[]=[];
  private readonly goalPanel:GoalPanel;
  private goalFilterText='';
+ private goalFilterComposing=false;
+ private goalFilterTimer?:number;
+ private nowTimer?:number;
+ private nowTimerWin?:Window;
  private overviewScroll=0;
  private resumeLastGoal=false;
  get scopeKey(){return this.goalSelection?'goal:'+this.goalSelection:viewKey(this.taskScope);}
@@ -163,10 +167,13 @@ export class TasksPane {
   this.hoverCard=new TaskHoverCard(this.plugin,this.shell.contentEl);
   this.receiptFlash.attach(text=>{if(!text){this.createdReceipt=undefined;this.shell.contentEl.querySelector('.wb-tasks .wb-create-receipt')?.remove();}});
  }
+ private clearNowTimer(){this.nowTimerWin?.clearInterval(this.nowTimer);this.nowTimer=undefined;this.nowTimerWin=undefined;}
+ private clearGoalFilterTimer(){window.clearTimeout(this.goalFilterTimer);this.goalFilterTimer=undefined;}
  private clearSourceSession(){
+  this.clearNowTimer();
   this.dropSelection();this.session.clipboard=undefined;this.session.gate=undefined;this.session.echo=undefined;
   this.session.stepAdd=undefined;this.session.rowError=undefined;this.session.nowTask=undefined;this.session.crossDrag=undefined;
-  this.session.quickError=undefined;this.session.quickFocusUntil=0;this.boardAddCol=undefined;this.taskDragId=undefined;
+  this.session.quickError=undefined;this.session.quickFocusUntil=0;this.boardAddCol=undefined;this.boardDragId=undefined;this.taskDragId=undefined;
   this.receiptFlash.clear();this.detailReturnId=undefined;
  }
  private leaveGoals(){
@@ -342,8 +349,15 @@ export class TasksPane {
    const filterInput=node('input',filterWrap,'wb-goal-filter-input');
    filterInput.type='search';filterInput.placeholder='筛选目标…';filterInput.setAttribute('aria-label','筛选目标');
    filterInput.value=this.goalFilterText;filterInput.dataset.wbFocus='goal-list-filter';
-   filterInput.addEventListener('input',()=>{this.goalFilterText=filterInput.value;void this.shell.render();});
-   filterInput.addEventListener('keydown',event=>{if(event.key==='Escape'&&!event.isComposing&&this.goalFilterText){event.preventDefault();this.goalFilterText='';void this.shell.render();}});
+   filterInput.addEventListener('compositionstart',()=>{this.goalFilterComposing=true;});
+   filterInput.addEventListener('compositionend',()=>{this.goalFilterComposing=false;this.goalFilterText=filterInput.value;this.clearGoalFilterTimer();void this.shell.render();});
+   filterInput.addEventListener('input',()=>{
+    this.goalFilterText=filterInput.value;
+    if(this.goalFilterComposing)return;
+    this.clearGoalFilterTimer();
+    this.goalFilterTimer=window.setTimeout(()=>{this.goalFilterTimer=undefined;if(!this.goalFilterComposing)void this.shell.render();},180);
+   });
+   filterInput.addEventListener('keydown',event=>{if(event.key==='Escape'&&!event.isComposing&&this.goalFilterText){event.preventDefault();this.clearGoalFilterTimer();this.goalFilterText='';void this.shell.render();}});
   }
   const rows=needle?baseRows.filter(goal=>goal.title.toLocaleLowerCase().includes(needle)):baseRows;
   if(!rows.length){
@@ -522,7 +536,8 @@ export class TasksPane {
  private clearDetailScope(){if(this.detailScope){this.plugin.app.keymap.popScope(this.detailScope);this.detailScope=undefined;}}
  dispose(){
   this.closeFilterPopup(false);
-  this.taskDragId=undefined;
+  this.boardDragId=undefined;this.taskDragId=undefined;this.goalFilterComposing=false;
+  this.clearGoalFilterTimer();this.clearNowTimer();
   window.clearTimeout(this.justAddedTimer);this.justAddedTimer=undefined;
   this.hoverCard.dispose();this.receiptFlash.clear();this.receiptFlash.dispose();
   this.detailObserver?.disconnect();this.detailObserver=undefined;this.clearDetailScope();
@@ -533,7 +548,8 @@ export class TasksPane {
  }
  unmount(){
   this.closeFilterPopup(false);
-  this.taskDragId=undefined;
+  this.boardDragId=undefined;this.taskDragId=undefined;this.goalFilterComposing=false;
+  this.clearGoalFilterTimer();this.clearNowTimer();
   this.detailObserver?.disconnect();this.detailObserver=undefined;this.clearDetailScope();this.batch=undefined;
   this.renderAbort?.abort();this.renderAbort=undefined;
   this.hoverCard.close();
@@ -571,9 +587,9 @@ export class TasksPane {
    this.activeGoal=goal;
    if(!goal&&!goalError){this.goalSelection=undefined;this.goalSource=undefined;}
   }else{
-   const focus=this.taskScope.scope==='smart'&&this.taskScope.smart==='focus'&&!this.taskScope.list;
-   goals=await this.plugin.goals.list(!focus).catch(()=>[]);
+   goals=await this.plugin.goals.list(false).catch(()=>[]);
    if(!current()||this.goalsOpen)return;
+   this.goalsCache=goals;
   }
   this.renderAbort=new AbortController();
   const layout=node('section',page,'wb-tasks wb-task-layout');layout.classList.toggle('wb-has-detail',!!this.detail);page.closest('.wb-col-tasks')?.classList.toggle('is-has-detail',!!this.detail);
@@ -616,17 +632,32 @@ export class TasksPane {
   const allStates=splitStates(allFlat);
   const focusStates=splitStates(smartRows(scoped,'focus',today));
   const scopeStates=splitStates(kind==='all'?scoped:smartRows(scoped,kind,today));
-  const split=kind==='all'&&scope.scope==='smart'?{...allStates,active:scopeStates.active}:scopeStates;
+  let activeTreeRows=scopeStates.active;
+  if(kind==='all'&&scope.scope==='smart'){
+   const included=new Set<string>();
+   for(const root of activeTreeRows)for(const node of walk(root))included.add(node.id);
+   const extras:WorkbenchRecord[]=[];
+   for(const root of scoped){
+    if(isActiveRow(root))continue;
+    for(const node of scopedDescendants(root)){
+     if(!isActiveRow(node)||included.has(node.id))continue;
+     extras.push(node);
+     for(const desc of walk(node))included.add(desc.id);
+    }
+   }
+   if(extras.length)activeTreeRows=[...activeTreeRows,...extras];
+  }
+  const split=kind==='all'&&scope.scope==='smart'?{...allStates,active:activeTreeRows}:scopeStates;
   const sourceRows=split[view.state];
   const query=kind==='due'&&view.query.sort==='source'?{...view.query,sort:'due' as const}:view.query;
   const visibleRows=queryRecords(sourceRows,query,today,row=>this.searchText(row),(row,tag)=>
-   flat?taskHasTag(row,tag):[...walk(row)].some(node=>node.depth<=3&&taskHasTag(node,tag)));
+   flat?taskHasTag(row,tag):[...walk(row)].some(node=>node.depth<=3&&taskHasTag(node,tag)),!flat);
   if(kind==='focus'&&view.query.sort==='source'){
    const bucket=(row:WorkbenchRecord)=>row.pinned?0:row.state==='doing'?1:row.due&&row.due<today?2:row.due===today?3:4;
    visibleRows.sort((a,b)=>bucket(a)-bucket(b));
   }
   const done=view.state==='done'?splitCompleted(visibleRows,view.range,today,weekStartOf(today)):undefined;
-  const listed=done?done.dated:visibleRows;const shown=listed.slice(0,Math.max(TASK_PAGE,view.limit));this.taskOrder=shown.map(row=>'source-'+row.id);
+  const listed=done?done.dated:visibleRows;const shown=listed.slice(0,Math.max(TASK_PAGE,view.limit));this.taskOrder=shown.map(row=>'title-'+row.id);
   const dailyRows=goalMode?(daily?.items??[]).filter(row=>!this.taskScope.list||row.list===this.taskScope.list):scoped;
   const activeSmart=goalMode?splitStates(smartRows(dailyRows,'all',today)).active:allStates.active;
   const smartCounts:Record<SmartKind,number>={
@@ -897,9 +928,10 @@ export class TasksPane {
     if(view.range!=='all')button(empty,'查看全部完成',()=>{view.range='all';void this.shell.render();},'wb-text-button');
    }
    const scheduleGroupNames:Record<string,string>={overdue:'已逾期',today:'今天',tomorrow:'明天',week:'本周内',later:'以后',none:'无日期'};
+   const showGroupHeads=(kind==='focus'&&view.query.sort==='source')||(kind==='due'&&(view.query.sort==='source'||view.query.sort==='due'));
    let group='';
    if(!sliceRows)for(const row of shown){
-    if(kind==='focus'||kind==='due'){
+    if(showGroupHeads){
      const label=row.pinned?'已置顶':kind==='focus'?(row.state==='doing'?'进行中':row.due&&row.due<today?'已逾期':row.due===today?'今天到期':'已关注'):(scheduleGroupNames[scheduleColumn(row.due,today)]??'以后');
      if(label!==group){
       const headEl=node('div',list,'wb-task-group');
@@ -912,7 +944,7 @@ export class TasksPane {
     await this.renderRow(list,row,component,today,scope.scope==='smart',view.query.text);if(!current()||this.taskRender!==component)return;
    }
    if(!sliceRows&&listed.length>shown.length){
-    const more=button(list,'',()=>{view.limit=shown.length+TASK_PAGE;this.rememberView(key,view);this.session.pendingFocus=listed.length>view.limit?'tasks-more':'source-'+listed[Math.min(view.limit,listed.length)-1].id;void this.shell.render();},'wb-load-more');
+    const more=button(list,'',()=>{view.limit=shown.length+TASK_PAGE;this.rememberView(key,view);this.session.pendingFocus=listed.length>view.limit?'tasks-more':'title-'+listed[Math.min(view.limit,listed.length)-1].id;void this.shell.render();},'wb-load-more');
     more.dataset.wbFocus='tasks-more';icon(more,'chevron-down');node('span',more,'','继续加载 · 已显示 '+shown.length+' / '+listed.length);
    }
    if(this.session.selecting)this.renderBatchBar(panel,list,view.state);
@@ -1115,7 +1147,7 @@ export class TasksPane {
     columns.push({key:name,title:name,tone:name===selectedList?'doing':'pending',rows:open.filter(row=>row.list===name),addDefaults:{list:name,state:'pending',focused:scopeTab==='focus'}});
    }
   }else if(group==='due'){
-   const open=filtered.filter(row=>row.state==='pending'||row.state==='doing');
+   const open=filtered.filter(row=>row.problem||row.state==='pending'||row.state==='doing');
    const buckets=new Map<string,WorkbenchRecord[]>();
    for(const row of open){
     const key=scheduleColumn(row.due,today);
@@ -1146,21 +1178,22 @@ export class TasksPane {
    if(group==='stage'&&col.key==='doing'&&wip)node('div',colEl,'wb-wip-hint',wip);
    const body=node('div',colEl,'wb-kcol-body');
    const canSchedule=group!=='due'||col.addDefaults.due!==undefined;
+   const canDropRecord=canSchedule&&(group!=='stage'||(col.key!=='done'&&col.key!=='paused'));
    colEl.addEventListener('dragover',event=>{
     const recDrag=Array.from(event.dataTransfer?.types??[]).includes('application/x-wb-record')||this.session.crossDrag?.kind==='record';
-    if(this.goalReadOnly||(recDrag&&this.goalsOpen)||(!this.boardDragId&&!recDrag)||!canSchedule)return;
+    if(this.goalReadOnly||(recDrag&&(this.goalsOpen||!canDropRecord))||(!this.boardDragId&&!recDrag)||!canSchedule)return;
     event.preventDefault();if(event.dataTransfer)event.dataTransfer.dropEffect=recDrag?'copy':'move';colEl.classList.add('is-drag-over');
    });
    colEl.addEventListener('dragleave',event=>{if(isNodeTarget(event.relatedTarget)&&colEl.contains(event.relatedTarget))return;colEl.classList.remove('is-drag-over');});
    colEl.addEventListener('drop',event=>{
     event.preventDefault();colEl.classList.remove('is-drag-over');
     const recId=event.dataTransfer?.getData('application/x-wb-record')||(this.session.crossDrag?.kind==='record'?this.session.crossDrag.key:'');
-    if(recId&&!this.goalsOpen&&this.shell.promoteRecordDrop&&canSchedule){
+    if(recId&&!this.goalsOpen&&this.shell.promoteRecordDrop&&canDropRecord){
      this.session.crossDrag=undefined;
-     void this.shell.promoteRecordDrop(recId,{list:col.addDefaults.list,due:col.addDefaults.due});
+     void this.shell.promoteRecordDrop(recId,{list:col.addDefaults.list,due:col.addDefaults.due,state:col.addDefaults.state,priority:col.addDefaults.priority});
      return;
     }
-    const id=event.dataTransfer?.getData('text/plain')||this.boardDragId;this.boardDragId=undefined;
+    const id=event.dataTransfer?.getData('application/x-wb-board-task')||this.boardDragId;this.boardDragId=undefined;
     if(!id||!canSchedule||this.goalReadOnly)return;
     const row=this.rowIndex.get(id);if(!row)return;
     void this.handleBoardDrop(row,group,col);
@@ -1192,7 +1225,7 @@ export class TasksPane {
      input.addEventListener('keydown',event=>{
       if(event.isComposing)return;
       if(event.key==='Escape'){event.preventDefault();boardSuggest.dismiss();this.boardAddCol=undefined;void this.shell.render();}
-      else if(event.key==='Enter'){if(boardSuggest.justSelected())return;boardSuggest.dismiss();event.preventDefault();void this.submitBoardAdd(input,col,now,today,draftKey);}
+      else if(event.key==='Enter'){if(boardSuggest.justSelected())return;boardSuggest.dismiss();event.preventDefault();void this.submitBoardAdd(input,col,draftKey);}
      });
      input.addEventListener('blur',()=>{if(!input.value.trim()){this.boardAddCol=undefined;void this.shell.render();}});
     }else{
@@ -1209,7 +1242,7 @@ export class TasksPane {
   if(!Platform.isMobile){
    card.draggable=!this.goalReadOnly&&!row.problem;
    card.addEventListener('dragstart',event=>{
-    this.boardDragId=row.id;card.classList.add('is-dragging');event.dataTransfer?.setData('text/plain',row.id);
+    this.boardDragId=row.id;card.classList.add('is-dragging');event.dataTransfer?.setData('application/x-wb-board-task',row.id);
     if(!this.goalsOpen){this.session.crossDrag={kind:'task',id:row.id};event.dataTransfer?.setData('application/x-wb-task',row.id);}
     if(event.dataTransfer)event.dataTransfer.effectAllowed='move';
    });
@@ -1257,6 +1290,7 @@ export class TasksPane {
   if(group==='stage'){
    const stage=targetKey as 'pending'|'doing'|'done'|'paused';
    if(row.state===stage)return;
+   if(stage==='done'){await this.toggleCheckbox(row,true);return;}
    await this.mutateStage(row,stage);
   }else if(group==='list'){
    if(row.list===targetKey&&!row.parentId)return;
@@ -1272,10 +1306,12 @@ export class TasksPane {
   }
  }
 
- private async submitBoardAdd(input:HTMLInputElement,col:BoardColumn,now:Date,today:string,draftKey:string){
+ private async submitBoardAdd(input:HTMLInputElement,col:BoardColumn,draftKey:string){
   const raw=input.value.trim();
   if(!raw){this.boardAddCol=undefined;await this.shell.render();return;}
   if(this.session.quickAdding)return;
+  const now=this.plugin.workbench.capture.environment.now();
+  const today=calendarDate(localCalendar(now));
   const {title,list,due,priority,focused,pinned,state,recurrence}=this.quickValues(raw,now,today,col.addDefaults);
   if(!title){this.shell.notify('请填写任务名称。','error');return;}
   this.session.quickAdding=true;input.disabled=true;
@@ -1367,7 +1403,7 @@ export class TasksPane {
    node('span',doingBadge,'wb-doing-dot');node('span',doingBadge,'','进行中');
   }
   if(smart&&!this.goalsOpen)this.renderListBadge(metadata,row);
-  if(flat){const trail=ancestorTrail(row,id=>this.rowIndex.get(id));if(trail.text){const crumb=node('span',metadata,'wb-ancestor-chip',trail.text);setTooltip(crumb,trail.full);}}
+  if(flat||row.parentId){const trail=ancestorTrail(row,id=>this.rowIndex.get(id));if(trail.text){const crumb=node('span',metadata,'wb-ancestor-chip',trail.text);setTooltip(crumb,trail.full);}}
   this.progressRow(metadata,row,needle,flat);
   this.renderRecurrence(metadata,row);
   if(row.due){
@@ -1412,7 +1448,7 @@ export class TasksPane {
   const reason=row.problem||structureReason(row);
   if(reason){setTooltip(node('span',parent,'wb-meta-list',row.list),reason);return;}
   const badge=button(parent,row.list,()=>this.showListMoveMenu(badge,row),'wb-meta-list');
-  badge.tabIndex=0;badge.disabled=this.session.busy.has(row.id);
+  badge.tabIndex=-1;badge.disabled=this.session.busy.has(row.id);
   badge.dataset.wbFocus='task-list-'+row.id;
   badge.setAttribute('aria-haspopup','menu');
   badge.setAttribute('aria-label','更改清单，当前为 '+row.list);
@@ -1844,7 +1880,7 @@ export class TasksPane {
    if(event.key==='Backspace'&&!input.value&&this.quickDraft.parentId){
     event.preventDefault();this.quickDraft.parentId=undefined;syncParentChip();refreshPreview();return;
    }
-   if(event.key==='Enter'){if(suggest.justSelected())return;suggest.dismiss();event.preventDefault();void this.submitQuickAdd(input,target,now,today);}
+   if(event.key==='Enter'){if(suggest.justSelected())return;suggest.dismiss();event.preventDefault();void this.submitQuickAdd(input,target);}
    else if(event.key==='Escape'){event.preventDefault();suggest.dismiss();input.blur();}
   });
 
@@ -1852,7 +1888,7 @@ export class TasksPane {
   const lists=visibleLists(readLists(this.plugin.settings));
   const listChip=this.goalsOpen?undefined:button(chips,'',()=>{
    const menu=new Menu();
-   for(const list of lists)menu.addItem(item=>item.setTitle(list.name).setChecked(list.name===target).onClick(()=>{this.quickTarget=list.name;void this.shell.render();}));
+   for(const list of lists)menu.addItem(item=>item.setTitle(list.name).setChecked(list.name===target).onClick(()=>{this.quickTarget=list.name;this.session.pendingFocus='quick-add';void this.shell.render();}));
    if(listChip)showMenuAt(listChip,menu);
   },'wb-quick-chip');
   const listChipLabel=listChip?node('span',listChip,'',target||'清单'):undefined;
@@ -1860,15 +1896,15 @@ export class TasksPane {
 
   const dueChip=button(chips,'',()=>{
    showTaskDueMenu(dueChip,this.plugin.app,this.quickDraft.due,now,'draft',due=>{
-    this.quickDraft.due=due;void this.shell.render();
+    this.quickDraft.due=due;this.session.pendingFocus='quick-add';void this.shell.render();
    });
   },'wb-quick-chip'+(this.quickDraft.due?' is-set':''));
   icon(dueChip,'calendar');const dueChipLabel=node('span',dueChip,'',this.quickDraft.due?shortDate(this.quickDraft.due,today):'日期');dueChip.dataset.wbFocus='quick-due';dueChip.disabled=this.session.quickAdding;dueChip.setAttribute('aria-haspopup','menu');dueChip.setAttribute('aria-label','截止日期：'+(this.quickDraft.due?shortDate(this.quickDraft.due,today):'未设置'));
 
   const prioChip=button(chips,'',()=>{
-   showTaskPriorityMenu(prioChip,this.quickDraft.priority,value=>{this.quickDraft.priority=value;void this.shell.render();});
+   showTaskPriorityMenu(prioChip,this.quickDraft.priority,value=>{this.quickDraft.priority=value;this.session.pendingFocus='quick-add';void this.shell.render();});
   },'wb-quick-chip'+(this.quickDraft.priority!=='normal'?' is-set':''));
-  icon(prioChip,'flag');const prioChipLabel=node('span',prioChip,'',this.quickDraft.priority==='normal'?'优先级':PRIORITY_SHORT[this.quickDraft.priority]);prioChip.disabled=this.session.quickAdding;prioChip.setAttribute('aria-haspopup','menu');prioChip.setAttribute('aria-label','优先级：'+(this.quickDraft.priority==='normal'?'未设置':priorities[this.quickDraft.priority].label));
+  icon(prioChip,'flag');const prioChipLabel=node('span',prioChip,'',this.quickDraft.priority==='normal'?'优先级':PRIORITY_SHORT[this.quickDraft.priority]);prioChip.dataset.wbFocus='quick-prio';prioChip.disabled=this.session.quickAdding;prioChip.setAttribute('aria-haspopup','menu');prioChip.setAttribute('aria-label','优先级：'+(this.quickDraft.priority==='normal'?'未设置':priorities[this.quickDraft.priority].label));
 
   const values=()=>this.quickValues(input.value,now,today,{list:target,focused:this.addingFocused},this.quickDraft);
   const fullBtn=button(chips,'',()=>{
@@ -1904,8 +1940,10 @@ export class TasksPane {
 
   if(this.session.quickError){const error=node('p',parent,'wb-warning wb-quick-add-warning',this.session.quickError);error.setAttribute('role','alert');}
  }
- async submitQuickAdd(input:HTMLInputElement,target:string,now:Date,today:string){
+ async submitQuickAdd(input:HTMLInputElement,target:string){
   const raw=input.value.trim();this.quickDraft.title=input.value;if(!raw||!target||this.session.quickAdding)return;
+  const now=this.plugin.workbench.capture.environment.now();
+  const today=calendarDate(localCalendar(now));
   const {title,list,due,priority,focused,pinned,state,recurrence,parent}=this.quickValues(raw,now,today,{list:target,focused:this.addingFocused},this.quickDraft);
   if(!title){
    this.session.quickError='请填写任务名称。';
@@ -1981,7 +2019,10 @@ export class TasksPane {
   if(this.session.busy.has(row.id))return;
   const source=this.sourceFor(row);
   let current:WorkbenchRecord|undefined;
-  try{current=(await source.snapshot()).byId.get(row.id);}catch{await this.shell.render();return;}
+  this.session.busy.add(row.id);
+  try{current=(await source.snapshot()).byId.get(row.id);}
+  catch{this.session.busy.delete(row.id);await this.shell.render();return;}
+  finally{this.session.busy.delete(row.id);}
   if(!current){await this.shell.render();return;}
   if(current.state==='paused'){await this.mutatePaused(current,false);return;}
   const open=unresolvedDescendants(current);
@@ -2171,7 +2212,7 @@ export class TasksPane {
    const siblings=parent?.children.map(child=>'title-'+child.id)??[];
    this.session.pendingFocus=neighborKey(siblings,'title-'+row.id)??'title-'+row.parentId;
   }
-  else if(this.taskOrder.length)this.session.pendingFocus=neighborKey(this.taskOrder,'source-'+rootId);
+  else if(this.taskOrder.length)this.session.pendingFocus=neighborKey(this.taskOrder,'title-'+rootId);
  }
  private failRow(id:string,error:unknown){const text=errorText(error);this.session.rowError={id,text};this.shell.notify(text,'error');this.session.announce(text);}
  async runUndo(){
@@ -2502,14 +2543,16 @@ export class TasksPane {
   finally{this.session.busy.delete(row.id);await this.shell.render();}
  }
  async mutateStage(row:WorkbenchRecord,target:'pending'|'doing'|'done'|'paused'){
-  if(this.session.busy.has(row.id))return;this.session.busy.add(row.id);this.session.rowError=undefined;
+  if(this.session.busy.has(row.id))return false;this.session.busy.add(row.id);this.session.rowError=undefined;
   const name=this.plugin.workbench.display(row)||'任务';
   const labels={pending:'待开始',doing:'进行中',done:'已完成',paused:'已暂停'};
+  let ok=false;
   try{
-   const token=await this.sourceFor(row).setStage(row,target);
+   const token=await this.sourceFor(row).setStage(row,target);ok=true;
    this.afterRowChange(row,'已移至「'+labels[target]+'」：'+name,()=>token.undo(),'title-'+row.id);
   }catch(error){this.failRow(row.id,error);}
   finally{this.session.busy.delete(row.id);await this.shell.render();}
+  return ok;
  }
  async mutate(row:WorkbenchRecord,done:boolean){
   if(this.session.busy.has(row.id))return false;this.session.busy.add(row.id);this.session.rowError=undefined;
@@ -2586,29 +2629,49 @@ export class TasksPane {
   this.session.pendingFocus='filters-toggle';
  }
  private async startNowFocus(row:WorkbenchRecord){
+  const prev=this.session.nowTask;
   this.session.nowTask={id:row.id,startedAt:Date.now()};
-  await this.mutateStage(row,'doing');
+  const ok=await this.mutateStage(row,'doing');
+  if(!ok){this.session.nowTask=prev;await this.shell.render();}
  }
  private renderNowBar(parent:HTMLElement){
+  this.clearNowTimer();
   const active=this.session.nowTask;
   if(!active)return;
   const row=this.rowIndex.get(active.id);
   if(this.goalReadOnly||!row||row.problem||(row.state!=='doing'&&row.state!=='pending')){this.session.nowTask=undefined;return;}
-  const mins=Math.max(0,Math.floor((Date.now()-active.startedAt)/60000));
+  const elapsedLabel=()=>{const mins=Math.max(0,Math.floor((Date.now()-active.startedAt)/60000));return mins?mins+' 分钟':'刚开始';};
   const bar=node('div',parent,'wb-now-bar');
   bar.setAttribute('role','region');bar.setAttribute('aria-label','正在专注的任务');
   const left=node('div',bar,'wb-now-left');
   node('span',left,'wb-doing-dot');
   const title=button(left,this.plugin.workbench.display(row)||'未命名任务',()=>this.details(row),'wb-now-title');
   title.dataset.wbFocus='now-title';
-  node('span',left,'wb-now-elapsed',mins?mins+' 分钟':'刚开始');
+  const elapsed=node('span',left,'wb-now-elapsed',elapsedLabel());
+  const win=bar.ownerDocument.defaultView??window;
+  this.nowTimerWin=win;
+  this.nowTimer=win.setInterval(()=>{
+   if(!elapsed.isConnected||this.session.nowTask?.id!==active.id){this.clearNowTimer();return;}
+   elapsed.textContent=elapsedLabel();
+  },60000);
   const acts=node('div',bar,'wb-now-actions');
-  const doneBtn=button(acts,'完成',()=>{this.session.nowTask=undefined;void this.toggleCheckbox(row,true);},'wb-review-pill is-accent');
+  const doneBtn=button(acts,'完成',()=>{void this.toggleCheckbox(row,true);},'wb-review-pill is-accent');
   doneBtn.dataset.wbFocus='now-done';
   const progBtn=button(acts,this.plugin.t('taskCapture')+' ▾',()=>showMenuAt(progBtn,taskCaptureMenu(this.plugin,kind=>this.shell.logProgress(row,kind))),'wb-review-pill');
   progBtn.dataset.wbFocus='now-progress';
   progBtn.setAttribute('aria-haspopup','menu');
-  const stopBtn=button(acts,'结束',()=>{this.session.nowTask=undefined;if(row.state==='doing')void this.mutateStage(row,'pending');else void this.shell.render();},'wb-text-button');
+  const stopBtn=button(acts,'结束',()=>{
+   void (async()=>{
+    const prev=this.session.nowTask;
+    this.session.nowTask=undefined;
+    if(row.state==='doing'){
+     const ok=await this.mutateStage(row,'pending');
+     if(!ok){this.session.nowTask=prev;await this.shell.render();}
+    }else{
+     await this.shell.render();
+    }
+   })();
+  },'wb-text-button');
   stopBtn.dataset.wbFocus='now-stop';
  }
  private renderVaultTasks(parent:HTMLElement,current:()=>boolean,component:Component){

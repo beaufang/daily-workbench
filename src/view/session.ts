@@ -16,6 +16,7 @@ export class ViewSession {
  get message(){return this.messageFlash.text;}
  set message(value:string){if(value)this.flash(value);else this.messageFlash.clear();}
  get messageTone(){return this.messageFlash.tone;}
+ get messageSeq(){return this.messageFlash.seq;}
  undoVisible=false;
  flash(text:string,tone:FlashTone='ok',ttl?:number,undo=false){
   this.undoVisible=undo;if(!undo)this.echo=undefined;
@@ -48,6 +49,7 @@ export class ViewSession {
  get hasUndo(){return this.undoStack.length>0;}
  peekUndo(){return this.undoStack.at(-1);}
  popUndo(){return this.undoStack.pop();}
+ removeUndo(entry:UndoEntry){const idx=this.undoStack.lastIndexOf(entry);if(idx<0)return false;this.undoStack.splice(idx,1);return true;}
  get undoAction():{label:string;run:()=>Promise<unknown>}|undefined{
   const hit=this.latestOf('tasks');return hit?{label:hit.label,run:hit.run}:undefined;
  }

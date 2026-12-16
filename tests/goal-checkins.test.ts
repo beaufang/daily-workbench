@@ -284,4 +284,9 @@ describe('常用目标、数值与周报',()=>{
   expect(readSpy).toHaveBeenCalledTimes(1);
   expect(readSpy).toHaveBeenCalledWith(path);
  });
+ it('goalBuckets all 范围遇到异常早年打卡时上限 240 个月不崩溃',()=>{
+  const stats=goalMetricStats([{date:'0026-12-16'},{date:today}],'all',today);
+  expect(stats.buckets).toHaveLength(240);
+  expect(stats.buckets.at(-1)?.key).toBe('2026-12');
+ });
 });

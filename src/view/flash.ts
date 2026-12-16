@@ -4,6 +4,7 @@ export const UNDO_FEEDBACK_MS=6500;
 
 export class FlashText {
  text='';tone:FlashTone='info';
+ seq=0;
  private timer?:number;
  private deadline=0;
  private remaining=0;
@@ -13,6 +14,7 @@ export class FlashText {
  attach(sink:(text:string,tone:FlashTone)=>void){this.sink=sink;sink(this.text,this.tone);}
  set(text:string,tone:FlashTone='ok',ttl=this.ttl){
   this.stop();this.paused=false;this.remaining=0;this.deadline=0;
+  this.seq++;
   if(!text){this.text='';this.tone='info';this.publish();return;}
   this.text=text;this.tone=tone;this.publish();
   if(tone!=='error'&&ttl>0)this.arm(ttl);
@@ -29,7 +31,7 @@ export class FlashText {
   if(!this.text||this.tone==='error'||this.remaining<=0){this.remaining=0;return;}
   this.arm(this.remaining);
  }
- clear(){this.stop();this.paused=false;this.remaining=0;this.deadline=0;this.text='';this.tone='info';this.publish();}
+ clear(){this.stop();this.paused=false;this.remaining=0;this.deadline=0;this.seq++;this.text='';this.tone='info';this.publish();}
  dispose(){this.stop();this.paused=false;this.remaining=0;this.deadline=0;this.sink=undefined;}
  private arm(ms:number){
   this.deadline=Date.now()+ms;

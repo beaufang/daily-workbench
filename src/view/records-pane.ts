@@ -25,7 +25,7 @@ import { RecordReviewModal } from './modals/record-review';
 import { AgentRecordReviewModal } from './modals/agent-drafts';
 import { recordDraftState } from '../record-draft';
 import type { TaskDraft } from './modals/task-add';
-import type { ViewSession } from './session';
+import type { UndoEntry, ViewSession } from './session';
 import { DeferredSave } from './deferred-save';
 import { RecordInput, type RecordSelection } from './record-input';
 import { RecordEditor } from './record-editor';
@@ -92,6 +92,7 @@ export class RecordsPane {
  private review?:RecordReviewModal;
  private agentDraft?:AgentRecordReviewModal;
  calendarOpen=false;calendarMonth?:string;
+ get isCalendarOpen(){return this.calendarOpen;}
  private calendarDismiss?:()=>void;
  private readonly feedbackFlash=new FlashText();
  get recordFeedback(){return this.feedbackFlash.text;}
@@ -250,28 +251,46 @@ export class RecordsPane {
  openReview(mode:'history'|'random'|'highlights'='random'){
   if(this.review){this.review.showMode(mode);return;}
   this.topicsPopover.close(false);
+  const modalUndos:UndoEntry[]=[];
+  const trackSessionUndo=(undo:()=>Promise<void>,message:string)=>{
+   this.rememberRecordUndo(undo,message);
+   const top=this.session.peekUndo();
+   if(top)modalUndos.push(top);
+  };
   this.review=new RecordReviewModal(this.plugin,{
    annotate:(row,onSaved)=>this.annotateFrom(row,onSaved),
    annotateHighlight:(item,onSaved)=>void this.annotateHighlightFrom(item,onSaved),
-   promote:row=>this.promote(row),
+   promote:async row=>{
+    const prev=this.session.peekUndo();
+    const ok=await this.promote(row);
+    const next=this.session.peekUndo();
+    if(ok&&next&&next!==prev)modalUndos.push(next);
+    return ok;
+   },
    distill:(rows,onSaved)=>this.distillRecords(rows,onSaved),
    promoteVaultNote:async note=>{
     const link=await this.plugin.data.shortestLinkPath(note.path).catch(()=>note.name);
-    return this.shell.promoteToTask({title:'阅读并整理 [['+link+']]',note:'待消化笔记：[['+link+']]',source:note.name,focused:false});
+    const prev=this.session.peekUndo();
+    const ok=await this.shell.promoteToTask({title:'阅读并整理 [['+link+']]',note:'待消化笔记：[['+link+']]',source:note.name,focused:false});
+    const next=this.session.peekUndo();
+    if(ok&&next&&next!==prev)modalUndos.push(next);
+    return ok;
    },
    stageVaultNote:async note=>{
     const link=await this.plugin.data.shortestLinkPath(note.path).catch(()=>note.name);
     await this.appendCapture('[['+link+']]：');
    },
-   rememberUndo:(undo,message)=>this.rememberRecordUndo(undo,message),
+   rememberUndo:(undo,message)=>trackSessionUndo(undo,message),
    undo:async()=>{
-    const entry=this.session.popUndo();
+    const entry=modalUndos.pop();
     if(!entry)throw Error('没有可撤销的操作。');
+    this.session.removeUndo(entry);
     try{await entry.run();this.session.flash('已撤销');this.session.announce('已撤销');}
     finally{await this.shell.render();}
    },
    reveal:row=>void this.revealRecord(row),
    closed:()=>{
+    modalUndos.length=0;
     this.review=undefined;
     this.shell.contentEl.querySelector<HTMLElement>('[data-wb-focus="records-review"]')?.focus({preventScroll:true});
    }
@@ -1224,7 +1243,7 @@ export class RecordsPane {
   }));
   menu.addItem(item=>item.setTitle('打开所在日记').setIcon('book-open').onClick(()=>{void this.plugin.openTarget({kind:'note',path:row.path,line:row.line}).catch(error=>new Notice(errorText(error)));}));
   menu.addSeparator();
-  menu.addItem(item=>item.setTitle('删除').setIcon('trash-2').onClick(()=>{const focus=shiftedNeighborKeyBeforeDelete(this.recordShown,row);new DeleteModal(this.plugin,{title:'删除记录',target:this.plugin.recordPrivacy?row.date+' '+row.time.slice(0,5)+' 的记录':row.text.split('\n')[0],hint:['该记录将从原日记移除。','可在当前工作台撤销最近一次删除；插件重载或日记继续编辑后，需从日记历史恢复。'],remove:()=>this.plugin.records.remove(row),deleted:undo=>{this.session.recordUndo=undo;this.recordMessage='已删除记录';this.session.flash('已删除记录','ok',0,true);this.session.announce('已删除记录，可按 '+modKey()+'+Z 撤销');this.session.pendingFocus=focus;void this.shell.render();}}).open();}));
+  menu.addItem(item=>item.setTitle('删除').setIcon('trash-2').onClick(()=>{const focus=shiftedNeighborKeyBeforeDelete(this.recordShown,row);new DeleteModal(this.plugin,{title:'删除记录',target:this.plugin.recordPrivacy?row.date+' '+row.time.slice(0,5)+' 的记录':row.text.split('\n')[0],hint:['该记录将从原日记移除。','可在当前工作台撤销最近一次删除；插件重载或日记继续编辑后，需从日记历史恢复。'],remove:()=>this.plugin.records.remove(row),deleted:undo=>{this.session.recordUndo=undo;this.recordMessage='已删除记录';this.session.flash('已删除记录','ok',undefined,true);this.session.announce('已删除记录，可按 '+modKey()+'+Z 撤销');this.session.pendingFocus=focus;void this.shell.render();}}).open();}));
   showMenuAt(anchor,menu);
  }
  private rememberRecordUndo(undo:(()=>Promise<void>)|undefined,message:string){

@@ -49,6 +49,7 @@ export class DailyReviewModal extends Modal {
  private readonly promoted=new Set<string>();
  private readonly distilled=new Set<string>();
  private readonly expandedTasks=new Set<string>();
+ private readonly undoKinds:{promoteKey?:string;distillKey?:string}[]=[];
  private unbindPrivacy?:()=>void;
 
  constructor(readonly plugin:HomePlugin,private readonly host:ReviewHost,initialMode:'daily'|'weekly'='daily'){super(plugin.app);this.mode=initialMode;}
@@ -60,7 +61,7 @@ export class DailyReviewModal extends Modal {
   this.contentEl.classList.add('wb-modal','wb-daily-review');
   this.unbindPrivacy=this.plugin.onRecordPrivacy(enabled=>this.syncPrivacy(enabled));
   this.syncPrivacy(this.plugin.recordPrivacy);
-  this.contentEl.addEventListener('keydown',this.keys,true);
+  this.modalEl.addEventListener('keydown',this.keys,true);
   const loading=node('div',this.contentEl,'wb-loading');
   icon(loading,'loader');node('p',loading,'wb-hint','正在读取收口数据…');
   void this.load();
@@ -73,7 +74,7 @@ export class DailyReviewModal extends Modal {
  onClose(){
   this.closed=true;
   this.unbindPrivacy?.();this.unbindPrivacy=undefined;
-  this.contentEl.removeEventListener('keydown',this.keys,true);
+  this.modalEl.removeEventListener('keydown',this.keys,true);
   this.host.closed();
  }
  private keys=(event:KeyboardEvent)=>{
@@ -108,11 +109,17 @@ export class DailyReviewModal extends Modal {
    const today=calendarDate(localCalendar(now));
    const tomorrow=calendarDate(calendarShiftParts(now,1));
    const todayRecords=records.items.filter(record=>record.date===today&&this.plugin.data.allowed(record.path));
-   this.contributions=weeklyGoals(goals,today);
    this.checkedGoals=goals.map(goal=>({goal,count:goal.checkins.filter(entry=>entry.date===today).length})).filter(item=>item.count&&item.goal.status!=='invalid');
    const summary=dailyTaskSummary(tasks.items,today);
-   const weekly=buildWeeklySummary(tasks.items,records.items,today,this.plugin.settings.staleDays,this.plugin.data);
-   this.draw(todayRecords,summary,weekly,today,tomorrow,!!(records.failures||tasks.failures));
+   let cachedWeekly:WeeklySummary|undefined;
+   const getWeekly=()=>{
+    if(!cachedWeekly){
+     this.contributions=weeklyGoals(goals,today);
+     cachedWeekly=buildWeeklySummary(tasks.items,records.items,today,this.plugin.settings.staleDays,this.plugin.data);
+    }
+    return cachedWeekly;
+   };
+   this.draw(todayRecords,summary,getWeekly,today,tomorrow,!!(records.failures||tasks.failures));
   }catch(error){
    if(this.closed||revision!==this.generation)return;
    this.contentEl.replaceChildren();
@@ -120,8 +127,9 @@ export class DailyReviewModal extends Modal {
    button(this.contentEl,'重新读取',()=>this.load(),'wb-text-button');
   }
  }
- private draw(records:RecordEntry[],summary:ReturnType<typeof dailyTaskSummary>,weekly:WeeklySummary,today:string,tomorrow:string,incomplete:boolean){
+ private draw(records:RecordEntry[],summary:ReturnType<typeof dailyTaskSummary>,getWeekly:()=>WeeklySummary,today:string,tomorrow:string,incomplete:boolean){
   const el=this.contentEl;
+  const prevScroll=el.scrollTop;
   const active=el.ownerDocument.activeElement;
   const focusKey=active&&el.contains(active)?active.getAttribute('data-wb-focus')??undefined:undefined;
   const expanded=el.querySelector('details')?.open??false;
@@ -133,7 +141,7 @@ export class DailyReviewModal extends Modal {
   modeTabs.setAttribute('role','group');modeTabs.setAttribute('aria-label','复盘周期');
   for(const [id,label] of [['daily','今日收口'],['weekly','本周复盘']] as const){
    const on=this.mode===id;
-   const tab=button(modeTabs,label,()=>{if(this.mode!==id){this.mode=id;this.draw(records,summary,weekly,today,tomorrow,incomplete);}},'wb-review-tab'+(on?' is-active':''));
+   const tab=button(modeTabs,label,()=>{if(this.mode!==id){this.mode=id;this.draw(records,summary,getWeekly,today,tomorrow,incomplete);}},'wb-review-tab'+(on?' is-active':''));
    tab.dataset.wbFocus='review-period-'+id;
    tab.setAttribute('aria-pressed',String(on));
   }
@@ -150,7 +158,8 @@ export class DailyReviewModal extends Modal {
   if(incomplete)node('p',el,'wb-warning','部分日记暂不可读，请重新读取后核对。');
 
   if(this.mode==='weekly'){
-   this.drawWeekly(el,weekly,focusKey);
+   this.drawWeekly(el,getWeekly(),focusKey);
+   el.scrollTop=prevScroll;
    return;
   }
 
@@ -230,7 +239,7 @@ export class DailyReviewModal extends Modal {
      const nameBtn=button(info,this.taskTitle(row),()=>{
       if(this.expandedTasks.has(row.id))this.expandedTasks.delete(row.id);
       else this.expandedTasks.add(row.id);
-      this.draw(records,summary,weekly,today,tomorrow,incomplete);
+      this.draw(records,summary,getWeekly,today,tomorrow,incomplete);
      },'wb-review-name wb-review-name-btn');
      nameBtn.setAttribute('aria-expanded',String(openDetail));
      nameBtn.dataset.wbFocus='review-name-'+row.id;
@@ -283,7 +292,7 @@ export class DailyReviewModal extends Modal {
   else{
    const recList=node('div',preview,'wb-review-list');
    for(const record of records){
-    const recKey=record.path+'#'+record.heading;
+    const recKey=record.path+'#'+record.line+'#'+record.heading;
     const donePromote=this.promoted.has(recKey);
     const line=node('div',recList,'wb-review-item wb-review-rec-item');
     node('span',line,'wb-related-time',record.time.slice(0,5));
@@ -300,6 +309,7 @@ export class DailyReviewModal extends Modal {
      new RecordDistillModal(this.plugin,[record],{
       onDistilled:res=>{
        this.distilled.add(recKey);
+       this.undoKinds.push({distillKey:recKey});
        this.host.rememberUndo(res.undo);
        this.hasUndo=true;
        this.setStatus(this.plugin.recordPrivacy?'已沉淀到笔记':'已沉淀到 '+res.path.replace(/\.md$/i,''),'ok');
@@ -313,6 +323,7 @@ export class DailyReviewModal extends Modal {
   }
   const controls=Array.from(el.querySelectorAll<HTMLElement>('[data-wb-focus]'));
   (controls.find(control=>control.dataset.wbFocus===focusKey)??(focusKey?copy:undefined))?.focus({preventScroll:true});
+  el.scrollTop=prevScroll;
  }
  private drawWeekly(el:HTMLElement,weekly:WeeklySummary,focusKey?:string){
   const contributions=weeklyGoalLines(this.plugin,this.contributions.filter(({goal})=>this.plugin.goals.owns(goal.path)));
@@ -380,7 +391,7 @@ export class DailyReviewModal extends Modal {
   if(weekly.highlightRecords.length>1){
    const synth=button(distillHead,'',()=>{
     new RecordDistillModal(this.plugin,weekly.highlightRecords,{
-     onDistilled:res=>{this.host.rememberUndo(res.undo);this.hasUndo=true;this.setStatus(this.plugin.recordPrivacy?'已合成笔记':'已合成到 '+res.path.replace(/\.md$/i,''),'ok');void this.load();}
+     onDistilled:res=>{this.undoKinds.push({});this.host.rememberUndo(res.undo);this.hasUndo=true;this.setStatus(this.plugin.recordPrivacy?'已合成笔记':'已合成到 '+res.path.replace(/\.md$/i,''),'ok');void this.load();}
     }).open();
    },'wb-review-pill');
    icon(synth,'sparkles');node('span',synth,'','一键合成笔记');
@@ -390,7 +401,7 @@ export class DailyReviewModal extends Modal {
   }else{
    const list=node('div',distillSec,'wb-review-list');
    for(const rec of weekly.highlightRecords){
-    const recKey=rec.path+'#'+rec.heading;
+    const recKey=rec.path+'#'+rec.line+'#'+rec.heading;
     const item=node('div',list,'wb-review-item wb-review-rec-item');
     node('span',item,'wb-related-time',rec.date.slice(5)+' '+rec.time.slice(0,5));
     const ex=this.recordText(rec);
@@ -398,7 +409,7 @@ export class DailyReviewModal extends Modal {
     const doneDistill=this.distilled.has(recKey)||!!rec.distilled?.length;
     const dBtn=button(item,'',()=>{
      new RecordDistillModal(this.plugin,[rec],{
-      onDistilled:res=>{this.distilled.add(recKey);this.host.rememberUndo(res.undo);this.hasUndo=true;this.setStatus(this.plugin.recordPrivacy?'已沉淀到笔记':'已沉淀到 '+res.path.replace(/\.md$/i,''),'ok');void this.load();}
+      onDistilled:res=>{this.distilled.add(recKey);this.undoKinds.push({distillKey:recKey});this.host.rememberUndo(res.undo);this.hasUndo=true;this.setStatus(this.plugin.recordPrivacy?'已沉淀到笔记':'已沉淀到 '+res.path.replace(/\.md$/i,''),'ok');void this.load();}
      }).open();
     },'wb-review-pill'+(doneDistill?' is-done':''));
     icon(dBtn,doneDistill?'check':'sparkles');node('span',dBtn,'',doneDistill?'已沉淀':'沉淀');
@@ -484,8 +495,8 @@ export class DailyReviewModal extends Modal {
     const change=await this.writeTask(row,action,tomorrow);
     remember(change.undo);
    },(done,total)=>this.setStatus('正在处理 '+done+'/'+total));
-   if(result.undo){this.host.rememberUndo(result.undo);this.hasUndo=true;}
-   const failed=result.failed.map(({row,error})=>this.taskTitle(row)+'（'+errorText(error)+'）');
+   if(result.undo){this.undoKinds.push({});this.host.rememberUndo(result.undo);this.hasUndo=true;}
+   const failed=result.failed.map(({row,error})=>(this.taskTitle(row)+'（'+errorText(error)+'）'));
    this.message='已处理 '+result.changed.length+' 项'+(failed.length?'，以下任务未处理：'+failed.join('、'):'');
    this.messageTone=failed.length?'error':'ok';
    await this.load();
@@ -493,21 +504,30 @@ export class DailyReviewModal extends Modal {
  }
  private async undo(){
   if(this.busy||!this.hasUndo)return;
-  this.setBusy(true);this.hasUndo=false;
+  this.setBusy(true);
+  const meta=this.undoKinds.pop();
+  this.hasUndo=this.undoKinds.length>0;
   try{
    await this.host.undo();
+   if(meta?.promoteKey)this.promoted.delete(meta.promoteKey);
+   if(meta?.distillKey)this.distilled.delete(meta.distillKey);
    this.message='已撤销上次操作';
    this.messageTone='ok';
-  }catch(error){this.message=errorText(error);this.messageTone='error';}
+  }catch(error){
+   if(meta){this.undoKinds.push(meta);this.hasUndo=true;}
+   this.message=errorText(error);this.messageTone='error';
+  }
   finally{await this.load();this.setBusy(false);}
  }
  private async promote(record:RecordEntry){
   if(this.busy)return;
   this.setBusy(true);
+  const recKey=record.path+'#'+record.line+'#'+record.heading;
   try{
    const ok=await this.host.promote(record);
    if(ok){
-    this.promoted.add(record.path+'#'+record.heading);
+    this.promoted.add(recKey);
+    this.undoKinds.push({promoteKey:recKey});
     this.hasUndo=true;
     this.message=this.plugin.recordPrivacy?'已转为任务':'已转为任务：'+this.recordText(record);
     this.messageTone='ok';

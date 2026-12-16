@@ -1,4 +1,4 @@
-import { Component, Modal, setTooltip } from 'obsidian';
+import { Notice, Component, Modal, setTooltip } from 'obsidian';
 import { calendarDay } from '../../calendar';
 import { calendarDate, calendarShiftParts, localCalendar } from '../../capture-service';
 import type { MessageKey } from '../../i18n';
@@ -87,7 +87,7 @@ function segments<T extends string>(host:HTMLElement,items:readonly (readonly [T
 export class GoalReviewModal extends Modal {
  private previewComponent?:Component;
  private previewRun=0;
- constructor(private readonly plugin:HomePlugin,private readonly goal:LongTermGoal,private readonly options:{initialRange?:'week'|'last';onReturn?:()=>void}={}){super(plugin.app);}
+ constructor(private readonly plugin:HomePlugin,private goal:LongTermGoal,private readonly options:{initialRange?:'week'|'last';onReturn?:()=>void}={}){super(plugin.app);}
  private clearPreview(){
   this.previewRun++;
   this.previewComponent?.unload();
@@ -115,7 +115,7 @@ export class GoalReviewModal extends Modal {
  }
  private async load(){
   const {plugin,goal,contentEl:host}=this;
-  const [records]=await Promise.all([plugin.records.snapshot().catch(()=>({items:[],failures:1})),plugin.data.ensureLinkCandidates()]);
+  const [records]=await Promise.all([plugin.records.snapshot().catch(()=>({items:[],failures:1})),plugin.data.ensureLinkCandidates().catch(()=>undefined)]);
   if(!host.isConnected)return;
   const tasks=scanWorkbench(goal.version,goal.path,GOAL_TASK_SECTION).items.flatMap(row=>[...walk(row)]).filter(task=>task.depth<=3);
   const now=plugin.capture.environment.now();
@@ -143,12 +143,14 @@ export class GoalReviewModal extends Modal {
    }
    const evidence=collectGoalReviewEvidence({goal,from:from.value,to:to.value,tasks,records:records.items,data:plugin.data,today});
    const {existing}=reviewContext(goal.reviews,evidence.from,evidence.to);
-   const compose=()=>this.compose(body,evidence,records.failures);
+   const compose=(separateTaken=false)=>this.compose(body,evidence,records.failures,separateTaken);
    if(existing){
+    const separatePath=plugin.goals.reviewPath(goal,evidence.from,evidence.to);
+    const separateTaken=existing.path!==goal.path||!!this.app.vault.getAbstractFileByPath(separatePath);
     const card=node('div',body,'wb-goal-duplicate');
     node('strong',card,'',t('reviewExists'));
     button(card,t('reviewOpenExisting'),()=>{const target=plugin.goals.reviewTarget(existing);return this.openAndClose(target.path,target.line);},'wb-primary');
-    button(card,t('reviewAnother'),()=>{card.remove();compose();},'wb-text-button');
+    button(card,t('reviewAnother'),()=>{card.remove();compose(separateTaken);},'wb-text-button');
    }else compose();
   };
   const ranges=[['week',t('goalWeek')],['last',t('reviewLast')],['month',t('goalMonth')],['custom',t('reviewCustom')]] as const;
@@ -173,6 +175,7 @@ export class GoalReviewModal extends Modal {
   const leaf=this.app.workspace.getLeaf('tab');
   await leaf.openFile(file,{active:false,eState:{line}});
   if(current&&current!==leaf)this.app.workspace.setActiveLeaf(current,{focus:false});
+  new Notice('已在后台标签页打开：'+file.basename);
  }
  private openAndClose(path:string,line:number){
   this.close();
@@ -259,8 +262,11 @@ export class GoalReviewModal extends Modal {
    count.textContent=t('reviewSelected').replace('{n}',String(n));
   };
   const setAll=(checked:boolean)=>{
-   if(!checked)draft.selected.clear();
-   else for(const row of rows)if(!sections.get(row.group)?.hidden)draft.selected.add(row.id);
+   for(const row of rows){
+    if(sections.get(row.group)?.hidden)continue;
+    if(checked)draft.selected.add(row.id);
+    else draft.selected.delete(row.id);
+   }
    sync();change();
   };
   button(tools,t('reviewSelectAll'),()=>setAll(true),'wb-text-button');
@@ -319,7 +325,7 @@ export class GoalReviewModal extends Modal {
    for(const note of e.relatedNotes)button(details,note.title+' · '+note.count,()=>this.openLine(note.path,0),'wb-text-button');
   }
  }
- private compose(host:HTMLElement,e:GoalEvidence,failures:number){
+ private compose(host:HTMLElement,e:GoalEvidence,failures:number,separateTaken=false){
   const {plugin,goal}=this;
   const t=plugin.t.bind(plugin);
   const locale=plugin.resolvedLocale();
@@ -329,6 +335,7 @@ export class GoalReviewModal extends Modal {
   sessions.set(plugin,drafts);
   const rows=choicesFor(plugin,e);
   const draft:Draft=drafts.get(key)??{useful:'',blocker:'',nextAdjustment:'',selected:new Set(rows.filter(row=>row.high).map(row=>row.id)),separate:false};
+  if(separateTaken&&draft.separate)draft.separate=false;
   const tabs=node('div',host,'wb-goal-review-tabs');
   const columns=node('div',host,'wb-goal-review-columns');
   const left=node('section',columns,'wb-goal-review-left');
@@ -389,8 +396,10 @@ export class GoalReviewModal extends Modal {
   };
   const change=()=>{drafts.set(key,draft);status.textContent='';refresh();};
   const highlightDestination=segments(options,[['append',t('reviewAppend')],['separate',t('reviewSeparate')]],value=>{
+   if(separateTaken&&value==='separate')return;
    draft.separate=value==='separate';showPath();change();
   });
+  if(separateTaken){const sepBtn=options.querySelectorAll('button')[1];if(sepBtn){sepBtn.disabled=true;setTooltip(sepBtn,t('reviewTaken'));}}
   const heading=goalReviewHeading(goal.version);
   const showPath=()=>{
    highlightDestination(draft.separate?'separate':'append');
@@ -440,7 +449,21 @@ export class GoalReviewModal extends Modal {
      line=await plugin.goals.appendGoalReview(goal,text);
     }
    }catch(error){
-    status.textContent=error instanceof ReviewNoteExists?t('reviewTaken'):t('reviewConflict')+' '+errorText(error);
+    status.replaceChildren();
+    if(error instanceof ReviewNoteExists){
+     status.textContent=t('reviewTaken');
+    }else{
+     status.textContent=t('reviewConflict')+' '+errorText(error)+' ';
+     button(status,'重新读取',()=>{
+      void (async()=>{
+       plugin.data.invalidateContent(goal.path);
+       const refreshed=(await plugin.goals.list()).find(item=>item.path===goal.path);
+       if(refreshed)this.goal=refreshed;
+       this.contentEl.replaceChildren();
+       void this.load();
+      })();
+     },'wb-text-button');
+    }
     return;
    }finally{this.contentEl.inert=false;}
    drafts.delete(key);
@@ -485,7 +508,7 @@ export class GoalReviewModal extends Modal {
   if(goal.checkinEnabled||goal.plan){
    const panel=node('section',main,'wb-goal-adjust');
    node('h4',panel,'',t('planAdjust'));
-   planEditor(plugin,panel,saved,true,()=>{panel.remove();promote();});
+   planEditor(plugin,panel,saved,true,()=>{if(!panel.querySelector('.wb-goal-plan-saved'))panel.remove();promote();});
   }
   if(e.shape==='habit'&&adjustment.trim())tasks();
   main.append(footer);

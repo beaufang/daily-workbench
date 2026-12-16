@@ -1,7 +1,7 @@
 import { ItemView, Platform, setTooltip, type ViewStateResult, type WorkspaceLeaf } from 'obsidian';
 import type HomePlugin from './main';
 import type { Domain, RecordRange } from './settings';
-import type { BoardGroup } from './task-view-settings';
+import type { BoardGroup, Priority } from './task-view-settings';
 import type { WorkbenchRecord, WorkbenchSnapshot } from './workbench/parse';
 import { dailyTaskSummary, type TaskScope } from './workbench/query';
 import { calendarDate, localCalendar } from './capture-service';
@@ -20,7 +20,7 @@ import { openSettings as openObsidianSettings } from './feature-api';
 import { readLists, visibleLists } from './workbench/lists';
 import type { AgentTaskDraft } from './agent-gateway';
 import { DailyPicker } from './view/daily-picker';
-import { ViewSession, type UndoDeletion } from './view/session';
+import { ViewSession, type UndoDeletion, type UndoEntry } from './view/session';
 import { RecordsPane, recordErrorText } from './view/records-pane';
 import { TasksPane } from './view/tasks-pane';
 import { RenderQueue } from './view/render-queue';
@@ -180,11 +180,11 @@ export class HomeView extends ItemView {
   const layout=this.ensureLayout();if(layout.boardGroup===next)return;
   layout.boardGroup=next;this.session.pendingFocus='board-group-'+next;this.persistLayout();void this.render(['tasks']);
  }
- private async promoteToTask(input:{title:string;note:string;source:string;focused?:boolean;list?:string;due?:string}){
+ private async promoteToTask(input:{title:string;note:string;source:string;focused?:boolean;list?:string;due?:string;state?:'pending'|'doing';priority?:Priority}){
   const target=input.list||this.tasks.addDestination;
   try{
    const focused=input.focused===undefined?this.tasks.addingFocused:input.focused;
-   const added=await this.plugin.workbench.add(target,{title:input.title||'来自记录的任务',note:input.note,due:input.due,focused});
+   const added=await this.plugin.workbench.add(target,{title:input.title||'来自记录的任务',note:input.note,due:input.due,focused,state:input.state,priority:input.priority});
    this.tasks.highlightAdded(added.id);
    if(this.narrow)this.narrowTab='tasks';
    else if(this.ensureLayout().mode==='records')this.ensureLayout().mode='dual';
@@ -195,13 +195,13 @@ export class HomeView extends ItemView {
    return true;
   }catch(error){this.notify('转为任务失败：'+errorText(error),'error');return false;}
  }
- private async promoteRecordDrop(recordId:string,overrides?:{list?:string;due?:string}){
+ private async promoteRecordDrop(recordId:string,overrides?:{list?:string;due?:string;state?:'pending'|'doing';priority?:Priority}){
   const row=this.records.findRecordById(recordId);
   if(!row)return;
   try{
    const citation=await this.plugin.records.citation(row);
    const title=this.plugin.data.sanitize(row.text,row.path).text.split('\n').map(l=>l.trim()).find(Boolean)||'来自记录的任务';
-   await this.promoteToTask({title:title.slice(0,80),note:'来源：'+citation.link,source:row.date+' '+row.time.slice(0,5),list:overrides?.list,due:overrides?.due});
+   await this.promoteToTask({title:title.slice(0,80),note:'来源：'+citation.link,source:row.date+' '+row.time.slice(0,5),list:overrides?.list,due:overrides?.due,state:overrides?.state,priority:overrides?.priority});
   }catch(error){this.notify(errorText(error),'error');}
  }
  private async rescheduleTaskById(id:string,due:string){
@@ -241,8 +241,13 @@ export class HomeView extends ItemView {
   return true;
  }
  private paintToast(text:string,tone:FlashTone){
-  if(!text){this.toastWrap?.remove();this.toastWrap=undefined;return;}
+  if(!text){this.lastToastKey='';this.toastWrap?.remove();this.toastWrap=undefined;return;}
   const shown=this.plugin.recordPrivacy?this.maskToastText(text):text;
+  const hasUndo=this.session.undoVisible&&this.session.hasUndo;
+  const key=`${this.session.messageSeq}|${shown}|${tone}|${hasUndo}`;
+  if(this.toastWrap?.isConnected&&this.lastToastKey===key)return;
+  this.lastToastKey=key;
+  this.session.resumeMessage();
   const wrap=this.toastWrap?.isConnected?this.toastWrap:node('div',this.containerEl,'wb-toast-wrap');
   this.toastWrap=wrap;wrap.replaceChildren();
   const pill=node('div',wrap,'wb-toast is-visible'+(tone==='error'?' is-error':''));pill.setAttribute('role','status');
@@ -252,12 +257,13 @@ export class HomeView extends ItemView {
   pill.addEventListener('focusout',()=>this.session.resumeMessage());
   icon(pill,tone==='error'?'alert-circle':'check-circle-2');
   setTooltip(node('span',pill,'wb-toast-text',shown),shown);
-  if(this.session.undoVisible&&this.session.hasUndo){
+  if(hasUndo){
    const undoBtn=button(pill,'撤销',()=>{this.runLatestUndo();},'wb-toast-undo');
    undoBtn.setAttribute('aria-label','撤销最近一次操作');
   }
   const close=button(pill,'',()=>{this.session.message='';},'wb-toast-close');icon(close,'x');close.setAttribute('aria-label','关闭提示');
  }
+ private lastToastKey='';
  private maskToastText(text:string):string{return maskPrivacyToast(text);}
  syncPrivacyClass(){
   const enabled=this.plugin.recordPrivacy;
@@ -272,7 +278,7 @@ export class HomeView extends ItemView {
   this.taskTriage?.close();
   this.agentTasks?.close();
   this.session.setAnnouncer(()=>{});window.clearTimeout(this.announceTimer);this.announceTimer=undefined;this.liveEl?.remove();this.liveEl=undefined;
-  this.toastWrap?.remove();this.toastWrap=undefined;
+  this.lastToastKey='';this.toastWrap?.remove();this.toastWrap=undefined;
   this.renders.close();this.dirtyTargets.clear();this.searchTargets.clear();
   this.shellPage?.remove();this.shellPage=this.shellTop=this.shellOnboarding=this.shellNarrow=this.shellStudio=undefined;
   this.shellRecCol=this.shellHandle=this.shellTaskCol=undefined;this.relatedItems=undefined;this.relatedTasksSnap=undefined;this.relatedToday=undefined;this.relatedRecords=undefined;
@@ -284,12 +290,18 @@ export class HomeView extends ItemView {
   this.dragCleanup?.();this.dragCleanup=undefined;this.session.clear();
   await Promise.all([this.records.dispose(),this.tasks.dispose(),layoutPending?this.plugin.savePrefs():Promise.resolve()]);
  }
+ private hasOpenPopover(){
+  if(this.dailyPicker.isOpen||this.records.isCalendarOpen)return true;
+  try{return !!this.contentEl.ownerDocument.querySelector('[popover]:popover-open');}
+  catch{return false;}
+ }
  private viewKeys=(event:KeyboardEvent)=>{
   if(!event.isComposing&&event.altKey&&!event.ctrlKey&&!event.metaKey&&event.key.toLowerCase()==='p'){
    event.preventDefault();event.stopPropagation();
    this.plugin.setRecordPrivacy(!this.plugin.recordPrivacy);
    return;
   }
+  if(this.hasOpenPopover())return;
   const target=event.target as HTMLElement|null;
   if(target?.closest('.wb-detail-editor'))return;
   const editing=!!target&&(target.instanceOf(HTMLInputElement)||target.instanceOf(HTMLTextAreaElement)||target.isContentEditable);
@@ -472,6 +484,15 @@ export class HomeView extends ItemView {
   const caret=focus&&(active?.instanceOf(HTMLInputElement)||active?.instanceOf(HTMLTextAreaElement))?{start:active.selectionStart,end:active.selectionEnd,direction:active.selectionDirection}:null;
   const recScroll=renderRecordsNow?this.shellRecCol?.scrollTop??0:0;
   const taskScroll=renderTasksNow?this.shellTaskCol?.scrollTop??0:0;
+  const boardWrap=renderTasksNow?this.shellTaskCol?.querySelector<HTMLElement>('.wb-kanban-wrap'):null;
+  const boardScrollLeft=boardWrap?.scrollLeft??0;
+  const colScrolls=new Map<string,number>();
+  if(boardWrap){
+   for(const col of Array.from(boardWrap.querySelectorAll<HTMLElement>('.wb-kanban-col'))){
+    const colKey=col.dataset.wbCol;const colBody=col.querySelector<HTMLElement>('.wb-kcol-body');
+    if(colKey&&colBody&&colBody.scrollTop)colScrolls.set(colKey,colBody.scrollTop);
+   }
+  }
 
   if(mount){
    root.querySelector('.wb-loading')?.remove();root.classList.add('daily-workbench','home-workbench');
@@ -524,12 +545,25 @@ export class HomeView extends ItemView {
   await Promise.all(jobs);
   if(!current())return;
   if(renderRecordsNow){this.records.syncRecords();this.shellRecCol!.scrollTop=recScroll;}
-  if(renderTasksNow)this.shellTaskCol!.scrollTop=taskScroll;
+  if(renderTasksNow){
+   this.shellTaskCol!.scrollTop=taskScroll;
+   const nextBoard=this.shellTaskCol?.querySelector<HTMLElement>('.wb-kanban-wrap');
+   if(nextBoard){
+    if(boardScrollLeft)nextBoard.scrollLeft=boardScrollLeft;
+    if(colScrolls.size){
+     for(const col of Array.from(nextBoard.querySelectorAll<HTMLElement>('.wb-kanban-col'))){
+      const savedTop=col.dataset.wbCol?colScrolls.get(col.dataset.wbCol):undefined;
+      const colBody=savedTop?col.querySelector<HTMLElement>('.wb-kcol-body'):null;
+      if(colBody&&savedTop)colBody.scrollTop=savedTop;
+     }
+    }
+   }
+  }
   if(focus&&owner&&(!root.ownerDocument.activeElement||root.ownerDocument.activeElement===root.ownerDocument.body||owner.contains(root.ownerDocument.activeElement))){
    const matched=Array.from(owner.querySelectorAll<HTMLElement>('[data-wb-focus]')).find(el=>el.dataset.wbFocus===focus);
    if(matched&&!matched.isContentEditable)matched.focus({preventScroll:true});
    if(caret&&(matched?.instanceOf(HTMLInputElement)||matched?.instanceOf(HTMLTextAreaElement))){try{matched.setSelectionRange(caret.start??0,caret.end??caret.start??0,caret.direction??undefined);}catch{void 0;}}
-   if(matched?.instanceOf(HTMLTextAreaElement))this.records.grow(matched);
+   if(matched?.instanceOf(HTMLTextAreaElement)&&!matched.closest('.wb-detail-editor'))this.records.grow(matched);
   }
   const focused=root.ownerDocument.activeElement;
   if(renderRecordsNow&&(focused===root.ownerDocument.body||this.shellRecCol?.contains(focused)))this.records.restoreInputFocus();
@@ -735,6 +769,7 @@ export class HomeView extends ItemView {
  }
  openDailyReview(mode:'daily'|'weekly'='daily'){
   if(this.dailyReview)return;
+  const modalUndos:UndoEntry[]=[];
   this.dailyReview=new DailyReviewModal(this.plugin,{
    returnWeekly:()=>this.openDailyReview('weekly'),
    openGoal:goal=>{
@@ -742,20 +777,30 @@ export class HomeView extends ItemView {
     this.tasks.selectGoal(goal.path,goal.status!=='active','goal-switch');
     void this.render(['shell','top','tasks']);
    },
-   promote:record=>this.records.promote(record,false,false),
+   promote:async record=>{
+    const prev=this.session.peekUndo();
+    const ok=await this.records.promote(record,false,false);
+    const next=this.session.peekUndo();
+    if(ok&&next&&next!==prev)modalUndos.push(next);
+    return ok;
+   },
    openTriage:()=>this.openTaskTriage(),
    rememberUndo:undo=>{
     this.session.undoAction={label:'撤销',run:undo};
+    const entry=this.session.peekUndo();
+    if(entry)modalUndos.push(entry);
     this.session.flash('已更新待收尾任务','ok',undefined,true);
     void this.render();
    },
    undo:async()=>{
-    const entry=this.session.popUndo();
+    const entry=modalUndos.pop();
     if(!entry)throw Error('没有可撤销的操作。');
+    this.session.removeUndo(entry);
     try{await entry.run();this.session.flash('已撤销');this.session.announce('已撤销');}
     finally{await this.render();}
    },
    closed:()=>{
+    modalUndos.length=0;
     this.dailyReview=undefined;
     const trigger=this.contentEl.querySelector<HTMLElement>('[data-wb-focus="daily-review"]');
     trigger?.focus({preventScroll:true});
@@ -765,19 +810,24 @@ export class HomeView extends ItemView {
  }
  openTaskTriage(){
   if(this.taskTriage)return;
+  const modalUndos:UndoEntry[]=[];
   this.taskTriage=new TaskTriageModal(this.plugin,{
    rememberUndo:undo=>{
     this.session.undoAction={label:'撤销',run:undo};
+    const entry=this.session.peekUndo();
+    if(entry)modalUndos.push(entry);
     this.session.flash('已处理静置任务','ok',undefined,true);
     void this.render(['top','tasks']);
    },
    undo:async()=>{
-    const entry=this.session.popUndo();
+    const entry=modalUndos.pop();
     if(!entry)throw Error('没有可撤销的操作。');
+    this.session.removeUndo(entry);
     try{await entry.run();this.session.flash('已撤销');this.session.announce('已撤销');}
     finally{await this.render(['top','tasks']);}
    },
    closed:()=>{
+    modalUndos.length=0;
     this.taskTriage=undefined;
     void this.render(['top','tasks']);
    },

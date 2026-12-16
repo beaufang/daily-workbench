@@ -55,14 +55,22 @@ export function splitStates(rows:WorkbenchRecord[]){
 export function taskHasTag(row:WorkbenchRecord,tag:string){
  return hasTag(markdownTags(row.title+'\n'+row.note),tag);
 }
-export function queryRecords(rows:WorkbenchRecord[],query:WorkbenchQuery,today:string,searchable:(row:WorkbenchRecord)=>string,tagged=taskHasTag){
+export function queryRecords(rows:WorkbenchRecord[],query:WorkbenchQuery,today:string,searchable:(row:WorkbenchRecord)=>string,tagged=taskHasTag,subtree=false){
  const text=query.text.trim().toLocaleLowerCase();
  const textTag=text.startsWith('#')?normalizeTag(text):'';
+ const matchNode=(node:WorkbenchRecord)=>{
+  if(query.priority!=='all'&&node.priority!==query.priority)return false;
+  if(query.date==='undated'&&node.due)return false;
+  if(query.date==='dated'&&!node.due)return false;
+  if(query.date==='overdue'&&(!node.due||node.due>=today||node.state==='done'||node.state==='abandoned'||node.state==='paused'))return false;
+  return true;
+ };
  const found=rows.filter(row=>{
   if(query.tag&&!tagged(row,query.tag))return false;
   if(textTag?!tagged(row,textTag):text&&!searchable(row).toLocaleLowerCase().includes(text))return false;
-  if(query.priority!=='all'&&row.priority!==query.priority)return false;
-  if(query.date==='undated'&&row.due)return false;if(query.date==='dated'&&!row.due)return false;if(query.date==='overdue'&&(!row.due||row.due>=today||row.state==='done'||row.state==='abandoned'||row.state==='paused'))return false;return true;
+  if(matchNode(row))return true;
+  if(!subtree)return false;
+  return scopedDescendants(row).some(matchNode);
  });
  const pin=(a:WorkbenchRecord,b:WorkbenchRecord)=>query.sort==='completed'?0:Number(!!b.pinned)-Number(!!a.pinned);
  const due=(a:WorkbenchRecord,b:WorkbenchRecord)=>(a.due||'9999-99-99').localeCompare(b.due||'9999-99-99');

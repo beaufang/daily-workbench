@@ -53,6 +53,10 @@ it('快捷录入保持未知标签，支持跨年和星期',()=>{
  });
  expect(parseQuickTask('梳理 #未来 @01-02',now,today,['工作'])).toEqual({title:'梳理 #未来',due:'2027-01-02'});
  expect(parseQuickTask('复盘 @周日',now,today,[]).due).toBe('2026-12-06');
+ expect(parseQuickTask('复盘 @周天',now,today,[]).due).toBe('2026-12-06');
+ expect(parseQuickTask('周报 @本周天',now,today,[]).due).toBe('2026-11-29');
+ expect(parseQuickTask('复盘 @星期一',now,today,[]).due).toBe('2026-11-30');
+ expect(parseQuickTask('复盘 @下星期天',now,today,[]).due).toBe('2026-12-06');
  expect(parseQuickTask('核心修复 !高 @置顶',now,today,[])).toEqual({title:'核心修复',priority:'high',pinned:true});
  expect(parseQuickTask('错误日期 @2026-02-29',now,today,[]).title).toContain('@2026-02-29');
 });
