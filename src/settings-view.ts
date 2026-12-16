@@ -101,7 +101,7 @@ export function renderHomeSettings(el:HTMLElement,p:HomePlugin,redisplay:()=>voi
    const next=[...new Set(value.split(/\r?\n/).map(path=>path.trim()).filter(Boolean))];
    if(next.some(path=>!normalizePath(path))){error.classList.remove('is-pending');error.textContent=p.t('settingsInvalidRelPath');area.setAttribute('aria-invalid','true');area.focus();return;}
    const normalized=next.map(path=>normalizePath(path)!);
-   void editor.commit(()=>{const before={value:p.settings.policy[key],cards:p.settings.cards,history:p.settings.history,featureSettings:p.settings.featureSettings};p.settings.policy[key]=normalized;return()=>{p.settings.policy[key]=before.value;p.settings.cards=before.cards;p.settings.history=before.history;p.settings.featureSettings=before.featureSettings;};},()=>editor.drafts.delete(key),key);
+   void editor.commit(()=>{const before={value:p.settings.policy[key],history:p.settings.history,featureSettings:p.settings.featureSettings};p.settings.policy[key]=normalized;return()=>{p.settings.policy[key]=before.value;p.settings.history=before.history;p.settings.featureSettings=before.featureSettings;};},()=>editor.drafts.delete(key),key);
   });});
   row.addButton(button=>{discard=button;settingsKey(button.buttonEl,'discard-'+key,p.t('settingsDiscard'));button.setButtonText(p.t('settingsDiscard')).setDisabled(value===saved).onClick(()=>{editor.drafts.delete(key);editor.redraw(key);});});
   area!.setAttribute('aria-describedby',error.id);

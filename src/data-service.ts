@@ -255,19 +255,18 @@ export class HomeDataService {
   }
  }
  updateSettings(settings:HomeSettings):boolean{this.settings=settings;this.normalizeSettings();const fingerprint=JSON.stringify(settings.policy);const changed=fingerprint!==this.policyFingerprint;if(changed){this.policyRev++;this.policyFingerprint=fingerprint;this.compiled=undefined;this.allowedCache.clear();this.invalidate();}this.prune();return changed;}
- private normalizeSettings(){this.settings.policy.excludePaths=this.settings.policy.excludePaths.map(path=>normalizePath(path)).filter((path):path is string=>!!path);for(const card of this.settings.cards)card.path=normalizePath(card.path)||'';for(const item of this.settings.history)item.path=normalizePath(item.path)||'';this.settings.featureSettings=this.featureTargets(this.settings.featureSettings) as Record<string,unknown>;}
+ private normalizeSettings(){this.settings.policy.excludePaths=this.settings.policy.excludePaths.map(path=>normalizePath(path)).filter((path):path is string=>!!path);for(const item of this.settings.history)item.path=normalizePath(item.path)||'';this.settings.featureSettings=this.featureTargets(this.settings.featureSettings) as Record<string,unknown>;}
  private featureTargets(value:unknown,rename?:(path:string)=>string):unknown {
   if(Array.isArray(value))return value.map(x=>this.featureTargets(x,rename)).filter(x=>x!==undefined);
   if(!value||typeof value!=='object')return value;
   const object=value as Record<string,unknown>;if(isFileKind(String(object.kind))&&typeof object.path==='string'){const normalized=normalizePath(object.path);if(!normalized)return undefined;const path=rename?rename(normalized):normalized;return this.allowed(path)?{...object,path}:undefined;}
   return Object.fromEntries(Object.entries(object).map(([key,v])=>[key,this.featureTargets(v,rename)]).filter(([,v])=>v!==undefined));
  }
- private prune(){this.settings.history=this.settings.history.filter(x=>this.allowed(x.path));this.settings.cards=this.settings.cards.map(c=>c.path&&!this.allowed(c.path)?{...c,path:'',heading:''}:c);this.settings.featureSettings=this.featureTargets(this.settings.featureSettings) as Record<string,unknown>;}
+ private prune(){this.settings.history=this.settings.history.filter(x=>this.allowed(x.path));this.settings.featureSettings=this.featureTargets(this.settings.featureSettings) as Record<string,unknown>;}
  recordOpen(path:string,openedAt=Date.now()){if(!this.allowed(path))return;const normalized=normalizePath(path)!;this.settings.history=[{path:normalized,openedAt},...this.settings.history.filter(x=>x.path!==normalized)].sort((a,b)=>b.openedAt-a.openedAt).slice(0,50);}
  private settingsFingerprint():string{
   return JSON.stringify({
    excludePaths:this.settings.policy.excludePaths,
-   cards:this.settings.cards,
    history:this.settings.history,
    recordLinks:this.settings.recordLinks,
    featureSettings:this.settings.featureSettings
@@ -281,7 +280,6 @@ export class HomeDataService {
   this.normalizeSettings();
   const replace=(path:string)=>within(path,old)?next+path.slice(old.length):path;
   this.settings.policy.excludePaths=this.settings.policy.excludePaths.map(replace);
-  for(const card of this.settings.cards)card.path=replace(card.path);
   for(const h of this.settings.history)h.path=replace(h.path);
   for(const link of this.settings.recordLinks)link.path=replace(link.path);
   this.settings.featureSettings=this.featureTargets(this.settings.featureSettings,replace) as Record<string,unknown>;

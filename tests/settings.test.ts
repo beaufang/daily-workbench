@@ -1,7 +1,7 @@
 import { it, expect } from 'vitest';
 import { applyViewState, defaultSettings, legacyViewSnapshot, normalizeHistory, restoreSettings, sharedSettingsSnapshot, viewStateSnapshot, type HomeSettings } from '../src/settings';
 import { normalizeLayout } from '../src/workbench/layout';
-it('旧配置归一化：保留工作页签设置，清除总览隐藏标记，截断过大的卡片条数',()=>{const input=defaultSettings();input.tabs[0].hidden=true;input.tabs[1].name='项目';input.tabs[1].hidden=true;input.cards[0].limit=99;const restored=restoreSettings(JSON.parse(JSON.stringify(input)));expect(restored.tabs[0].hidden).toBe(false);expect(restored.tabs[1]).toEqual({id:'work',name:'项目',hidden:true});expect(restored.cards[0].limit).toBe(6);expect(defaultSettings().openOnStartup).toBe(false);});
+it('旧配置归一化：丢弃已废弃的 tabs 与 cards 字段并保持默认启动关闭',()=>{const legacy={...defaultSettings(),tabs:[{id:'overview',name:'总览',hidden:true}],cards:[{id:'focus',kind:'focus',tab:'overview',name:'今日聚焦',path:'',heading:'',limit:99}]};const restored=restoreSettings(legacy as Partial<HomeSettings>);expect(restored).not.toHaveProperty('tabs');expect(restored).not.toHaveProperty('cards');expect(defaultSettings().openOnStartup).toBe(false);});
 it('旧设置的待读清单目标在加载时清除，其余阅读配置保留',()=>{const raw=defaultSettings();raw.featureSettings.reading={filter:'article',types:{article:['web-clip']},queue:{kind:'heading',path:'Notes/Queue.md',heading:'队列'}};const restored=restoreSettings(JSON.parse(JSON.stringify(raw)));expect(restored.featureSettings.reading).toEqual({filter:'article',types:{article:['web-clip']}});});
 it('工作台主题以共享设置保存，旧版和无效设置默认使用内置主题',()=>{
  expect(restoreSettings({}).theme).toBe('builtin');

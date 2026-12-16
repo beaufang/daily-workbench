@@ -156,7 +156,6 @@ export class TasksPane {
  searchOpen:Record<string,boolean|undefined>={};
  taskOrder:string[]=[];
  rowIndex=new Map<string,WorkbenchRecord>();
- freshPane?:string;
  private batch?:BatchView;
  private readonly preferences=new DeferredSave(()=>this.plugin.savePrefs());
  constructor(readonly plugin:HomePlugin,readonly session:ViewSession,readonly shell:TasksShell){

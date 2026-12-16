@@ -766,29 +766,3 @@ export class RecordReviewModal extends Modal {
   restoreFocus();
  }
 }
-
-export class SaveRecordFilterModal extends Modal {
- constructor(app:HomePlugin['app'],private readonly save:(name:string)=>Promise<void>){super(app);}
- onOpen(){
-  this.modalEl.classList.add('wb-shell-modal');
-  this.titleEl.textContent='保存常用筛选器';
-  this.titleEl.classList.add('wb-modal-title');
-  const el=this.contentEl;
-  el.classList.add('wb-modal');
-  const label=node('label',el,'wb-field','筛选器名称');
-  const name=node('input',label);name.type='text';name.maxLength=36;name.placeholder='例如：AI 复盘、本周产品思考';
-  const status=node('p',el,'wb-form-status');status.setAttribute('role','status');
-  const actions=node('div',el,'wb-modal-actions');
-  button(actions,'取消',()=>this.close(),'wb-quiet');
-  const commit=button(actions,'保存',async()=>{
-   if(!name.value.trim()){status.textContent='请填写名称。';name.focus();return;}
-   commit.disabled=true;
-   try{await this.save(name.value.trim());this.close();}
-   catch(error){status.textContent=errorText(error);commit.disabled=false;}
-  },'wb-primary');
-  name.addEventListener('keydown',event=>{
-   if(event.key==='Enter'&&!event.isComposing){event.preventDefault();commit.click();}
-  });
-  name.focus();
- }
-}

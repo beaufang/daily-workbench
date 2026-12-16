@@ -12,11 +12,9 @@
     "check:comments": "node scripts/comments.mjs --check",
     "check:changelog": "node scripts/changelog.mjs --check"
   },
-  "dependencies": {
-    "@codemirror/state": "^6.7.6",
-    "@codemirror/view": "^6.43.13"
-  },
   "devDependencies": {
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.43.13",
     "@types/node": "22.15.17",
     "esbuild": "0.25.5",
     "eslint": "9.39.5",

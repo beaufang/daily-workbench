@@ -1,6 +1,6 @@
 import { ItemView, Platform, setTooltip, type ViewStateResult, type WorkspaceLeaf } from 'obsidian';
 import type HomePlugin from './main';
-import type { Domain, RecordRange } from './settings';
+import type { RecordRange } from './settings';
 import type { BoardGroup, Priority } from './task-view-settings';
 import type { WorkbenchRecord, WorkbenchSnapshot } from './workbench/parse';
 import { dailyTaskSummary, type TaskScope } from './workbench/query';
@@ -343,7 +343,6 @@ export class HomeView extends ItemView {
   this.tasks.taskScope=scope;this.session.gate=undefined;this.session.echo=undefined;this.session.selecting=undefined;this.session.selectAnchor=undefined;this.session.pendingFocus=focus;void this.render(['top','tasks']);
  }
  private loading(){const root=this.contentEl;root.classList.add('daily-workbench','home-workbench');const body=node('div',root,'wb-loading');icon(body,'loader');node('p',body,'wb-hint',this.plugin.t('loadingDaily'));}
- async show(tab:Domain){const name=tab==='learning'?'学习':tab==='reading'?'阅读':'工作';this.tasks.taskScope={scope:'list',list:name};this.ensureTasksVisible();await this.render();this.contentEl.querySelector<HTMLElement>('[data-wb-focus="list-summary"]')?.focus();}
  private ensureTasksVisible(){const layout=this.ensureLayout();if(layout.mode==='records')layout.mode='dual';this.narrowTab='tasks';this.persistLayout();}
  private ensureRecordsVisible(){
   const layout=this.ensureLayout();

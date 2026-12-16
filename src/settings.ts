@@ -5,11 +5,8 @@ import { normalizePath, stripControlChars } from './source';
 import { normalizeTags, type RecordLinkFilter } from './markdown-tokens';
 import { calendarDay } from './calendar';
 
-export type Domain = 'overview'|'work'|'learning'|'reading'|'writing';
 export type WorkbenchTheme = 'builtin'|'obsidian';
 interface SourcePolicy { excludePaths:string[] }
-interface TabSettings { id:Domain; name:string; hidden:boolean }
-interface CardSettings { id:string; kind:string; tab:Domain; name:string; path:string; heading:string; limit:number }
 export interface Target { kind:'note'|'heading'|'folder'|'url'|'command'|'daily'; path:string; heading?:string; line?:number }
 export function isFileKind(kind:string):boolean{return kind==='note'||kind==='heading'||kind==='folder';}
 export interface OpenHistory { path:string; openedAt:number }
@@ -160,7 +157,7 @@ export function normalizeWipLimit(value:unknown):number {
  return typeof value==='number'&&Number.isInteger(value)&&value>=0?Math.min(99,value):3;
 }
 export interface HomeSettings {
- policy:SourcePolicy; tabs:TabSettings[]; cards:CardSettings[]; openOnStartup:boolean; theme:WorkbenchTheme;
+ policy:SourcePolicy; openOnStartup:boolean; theme:WorkbenchTheme;
  history:OpenHistory[]; recordLinks:RecordLink[]; savedRecordFilters:SavedRecordFilter[]; wipLimit:number;
  sections:SectionSettings; dailySource:DailySourceOverride;
  onboardingDismissed:boolean; distill:DistillSettings;
@@ -171,8 +168,6 @@ export interface HomeSettings {
 }
 export function defaultSettings():HomeSettings {return {
  policy:{excludePaths:[]},openOnStartup:false,theme:'builtin',
- tabs:([{id:'overview',name:'总览'},{id:'work',name:'工作'},{id:'learning',name:'学习'},{id:'reading',name:'阅读'},{id:'writing',name:'写作'}] as const).map(t=>({...t,hidden:false})),
- cards:[['focus','今日聚焦','overview'],['queue','任务队列','overview'],['inbox','Inbox','overview'],['domains','领域入口','overview'],['work','当前工作','overview'],['learning','继续学习','overview'],['reading','阅读资料','overview'],['growth','成长实践','overview'],['writing','写作入口','overview'],['work','当前工作集','work'],['learning','课程与学习记录','learning'],['growth','成长实践','learning'],['reading','阅读资料','reading'],['writing','写作入口','writing']].map(([kind,name,tab])=>({id:kind+'-'+tab,kind,tab:tab as Domain,name,path:'',heading:'',limit:3})),
  history:[],recordLinks:[],savedRecordFilters:[],wipLimit:3,
  sections:{records:'记录',workbench:'工作台',quickTask:'待跟进'},
  dailySource:{folder:'',format:'',template:''},
@@ -194,14 +189,9 @@ export function restoreSettings(raw:Partial<HomeSettings>|null):HomeSettings {
  value.theme=raw.theme==='obsidian'?'obsidian':defaults.theme;
  delete (value as Record<string,unknown>).shortcuts;
  delete (value as Record<string,unknown>).work;
+ delete (value as Record<string,unknown>).tabs;
+ delete (value as Record<string,unknown>).cards;
  value.policy={excludePaths:(raw.policy?.excludePaths??[]).filter((path):path is string=>typeof path==='string')};
- value.tabs=defaults.tabs.map(t=>({...t,...raw.tabs?.find(x=>x.id===t.id),hidden:t.id==='overview'?false:!!raw.tabs?.find(x=>x.id===t.id)?.hidden})).sort((a,b)=>{const order=raw.tabs?.map(t=>t.id)||defaults.tabs.map(t=>t.id);return order.indexOf(a.id)-order.indexOf(b.id);});
- value.cards=(raw.cards||defaults.cards).map(c=>({...c,limit:Math.min(6,Math.max(1,Math.trunc(c.limit)||3))}));
- const hasQueue=value.cards.some(c=>c.kind==='queue');let migrated=false;
- value.cards=value.cards.flatMap(c=>{
-  if(c.kind!=='today'&&c.kind!=='tasks')return [c];
-  if(hasQueue||migrated)return [];
-  migrated=true;return [{...c,kind:'queue',name:['今日行动','历史待跟进'].includes(c.name)?'任务队列':c.name,path:'',heading:''}];});
  const legacyWindow=(raw.featureSettings as {tasks?:{window?:number}}|undefined)?.tasks?.window;
  if(value.featureSettings.queue===undefined&&typeof legacyWindow==='number')value.featureSettings.queue={window:legacyWindow};
  value.layout=normalizeLayout(raw.layout);

@@ -11,7 +11,7 @@ describe('视图会话态',()=>{
   s.gate={id:'a',kind:'offer'};s.echo={key:'list:工作',index:0,text:'已删除'};
   s.undoAction={label:'撤销',run:async()=>{}};s.recordUndo={undo:async()=>{}};
   s.collapsedSteps.add('a');s.stepAdd='a';s.quickAdding=true;s.quickError='失败';s.quickFocusUntil=1;
-  s.batchBusy=true;s.refreshing=true;
+  s.batchBusy=true;
   s.clear();
   expect(s.pendingFocus).toBeUndefined();
   expect(s.busy.size).toBe(0);
@@ -30,7 +30,6 @@ describe('视图会话态',()=>{
   expect(s.quickError).toBeUndefined();
   expect(s.quickFocusUntil).toBe(0);
   expect(s.batchBusy).toBe(false);
-  expect(s.refreshing).toBe(false);
  });
  it('clear 之后可直接复用（折叠集合不残留旧实例）',()=>{
   const s=new ViewSession();
