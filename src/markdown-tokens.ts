@@ -1,15 +1,18 @@
 import { markdownLines, stripProseNoise } from './markdown';
 
+const MAYBE_PROSE_NOISE=/[`\r\t]|<!--|%%|~~~|^\uFEFF?---|(?:^|\n)[^\S\n]{4}/;
+
 export function markdownProse(text:string):string {
+ if(!MAYBE_PROSE_NOISE.test(text))return text.endsWith('\n')?text.slice(0,-1):text;
  const active=markdownLines(text).map(line=>line.active?line.text:'').join('\n');
  return stripProseNoise(active);
 }
 
 export interface WikiLink {target:string; label:string; heading?:string}
 
-export function wikiLinks(text:string):WikiLink[] {
+function wikiLinksInProse(prose:string):WikiLink[] {
  const links:WikiLink[]=[];
- const prose=markdownProse(text);
+ if(!prose.includes('[['))return links;
  for(const match of prose.matchAll(/\[\[([^[\]\r\n]+)\]\]/g)){
   const prev=match.index>0?prose[match.index-1]:'';
   if(prev==='!'||prev==='\\')continue;
@@ -21,6 +24,11 @@ export function wikiLinks(text:string):WikiLink[] {
   links.push({target,label:label.trim(),heading});
  }
  return links;
+}
+
+export function wikiLinks(text:string):WikiLink[] {
+ if(!text.includes('[['))return [];
+ return wikiLinksInProse(markdownProse(text));
 }
 
 const tagBody=/^[\p{L}\p{M}\p{N}_-]+(?:\/[\p{L}\p{M}\p{N}_-]+)*$/u;
@@ -38,6 +46,7 @@ export function normalizeTags(value:unknown):string[]{
 }
 
 export function textTagSpans(text:string){
+ if(!text.includes('#'))return [];
  const masked=text.replace(/!?\[\[[^\]\n]+\]\]|\]\([^\n)]*\)|<[^\n>]+>|(?:\b[a-z][a-z\d+.-]*:\/\/|\bwww\.)[^\s<>()]+/gi,part=>' '.repeat(part.length));
  const result:{tag:string; text:string; start:number; end:number}[]=[];
  for(const match of masked.matchAll(/(?:^|[^\p{L}\p{M}\p{N}_/\\#-])(#[\p{L}\p{M}\p{N}_-]+(?:\/[\p{L}\p{M}\p{N}_-]+)*)(?![\p{L}\p{M}\p{N}_/-])/gu)){
@@ -50,7 +59,19 @@ export function textTagSpans(text:string){
 }
 
 export function markdownTags(text:string):string[]{
+ if(!text.includes('#'))return [];
  return [...new Set(textTagSpans(markdownProse(text)).map(match=>match.tag))];
+}
+
+export function recordProseTokens(text:string):{tags:string[];links:WikiLink[]}{
+ const hasHash=text.includes('#');
+ const hasWiki=text.includes('[[');
+ if(!hasHash&&!hasWiki)return {tags:[],links:[]};
+ const prose=markdownProse(text);
+ return {
+  tags:hasHash&&prose.includes('#')?[...new Set(textTagSpans(prose).map(match=>match.tag))]:[],
+  links:hasWiki&&prose.includes('[[')?wikiLinksInProse(prose):[],
+ };
 }
 
 export function hasTag(tags:readonly string[],wanted:string):boolean {

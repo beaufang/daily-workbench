@@ -1,9 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { localCalendarDate } from '../src/calendar';
 import { HomeDataService } from '../src/data-service';
 import type { RecordEntry } from '../src/record-service';
-import { reviewSample, sampleVaultNotes } from '../src/record-topics';
-import { defaultSettings } from '../src/settings';
+import { queryVaultReviewNotes, recordTopics, reviewSample, sampleVaultNotes } from '../src/record-topics';
+import { defaultReviewFrontmatter, defaultSettings } from '../src/settings';
 import type { SafeStore } from '../src/source';
 import { scanWorkbench } from '../src/workbench/parse';
 import { buildWeeklySummary, formatWeeklyMarkdown, staleTasks, taskAgeDays, taskOriginDate } from '../src/workbench/triage';
@@ -81,5 +81,35 @@ describe('静置任务分拣、周复盘与扩展回顾',()=>{
   expect(sampled[0].excerpt).toContain('待消化笔记的正文');
   const midnightUtc='2026-12-01T20:30:00.000Z';
   expect(taskOriginDate({recordedAt:midnightUtc,path:'Daily/2026-12-01.md',text:''})).toBe(localCalendarDate(Date.parse(midnightUtc)));
+ });
+ it('recordTopics 与 queryVaultReviewNotes 命中缓存且随内容与排除变化即时失效',async()=>{
+  const data=dataFixture({
+   'Notes/思考.md':'# 思考\n',
+   'Inbox/A.md':'---\ncreated: 2026-11-01\n---\n正文 A',
+   'Inbox/B.md':'---\ncreated: 2026-11-02\n---\n正文 B',
+  });
+  const rows:RecordEntry[]=[
+   {path:'Daily/2026-11-01.md',date:'2026-11-01',time:'09:00',heading:'09:00',text:'[[思考]] #work 观点',line:1,lastLine:2,version:'1'},
+  ];
+  const t1=recordTopics(rows,data);
+  const t2=recordTopics([...rows],data);
+  expect(t2).toEqual(t1);
+  data.settings.policy.excludePaths.push('Daily');
+  expect(recordTopics(rows,data)).toEqual({tags:[],notes:[]});
+  data.settings.policy.excludePaths.length=0;
+  expect(recordTopics(rows,data).tags).toEqual([['#work',1]]);
+
+  const metaSpy=vi.spyOn(data,'metadata');
+  const rule={...defaultReviewFrontmatter(),enabled:false};
+  const r1=await queryVaultReviewNotes(data,['Inbox'],rule,{today:'2026-12-01',sort:'newest',count:3});
+  expect(r1.counts.total).toBe(2);
+  expect(metaSpy).toHaveBeenCalledTimes(2);
+  metaSpy.mockClear();
+  const r2=await queryVaultReviewNotes(data,['Inbox'],rule,{today:'2026-12-01',sort:'oldest',folder:'Inbox',count:3});
+  expect(r2.items[0].path).toBe('Inbox/A.md');
+  expect(metaSpy).toHaveBeenCalledTimes(0);
+  data.invalidateContent('Inbox/A.md');
+  await queryVaultReviewNotes(data,['Inbox'],rule,{today:'2026-12-01',sort:'oldest',count:3});
+  expect(metaSpy).toHaveBeenCalledTimes(2);
  });
 });

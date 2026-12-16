@@ -131,4 +131,29 @@ describe('日记派生索引的一致性与恢复',()=>{
   const source=new IndexedSource(f.data,()=>({root:'Daily',format:'YYYY-MM-DD'}),{...f.adapter,admit:relative=>!relative.startsWith('2026-10-14'),parse:(text,path)=>text==='空'?null:{path,text}});
   expect(await source.collect()).toEqual({files:[],failures:0});expect(f.visits.filter(visit=>visit.startsWith('read:'))).toEqual(['read:'+b]);
  });
+ it('全量冷启动并发扫描保持输入顺序并限制并发数，非日记 markDirty 不改变索引版本',async()=>{
+  const files:Record<string,string>={};
+  for(let i=0;i<24;i++){
+   const day=String(i+1).padStart(2,'0');
+   files[`Daily/2026-10-${day}.md`]=`body-${day}`;
+  }
+  const f=fixture(files);
+  let active=0;let maxActive=0;
+  const origRead=f.data.read.bind(f.data);
+  f.data.read=async path=>{
+   active++;if(active>maxActive)maxActive=active;
+   await new Promise(resolve=>setTimeout(resolve,path.endsWith('01.md')?15:2));
+   try{return await origRead(path);}finally{active--;}
+  };
+  const v0=f.source.version;
+  const snap=await f.source.collect();
+  expect(maxActive).toBeGreaterThan(1);
+  expect(maxActive).toBeLessThanOrEqual(16);
+  expect(snap.files.map(x=>x.ok?x.items.path:'')).toEqual(Object.keys(files));
+  const v1=f.source.version;
+  expect(v1).toBeGreaterThan(v0);
+  f.source.markDirty('Notes/unrelated.md');
+  expect(f.source.version).toBe(v1);
+  expect(f.source.isWarm).toBe(true);
+ });
 });

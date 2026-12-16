@@ -1,30 +1,81 @@
 import { localCalendarDate } from './calendar';
 import type { HomeDataService } from './data-service';
-import { hasTag, markdownTags, wikiLinks } from './markdown-tokens';
+import { hasTag, markdownTags, recordProseTokens, type WikiLink } from './markdown-tokens';
 import type { RecordEntry } from './record-service';
 import { evaluateNoteFrontmatter, type VaultDigestState, type VaultReviewSort, type VaultReviewStatusFilter } from './review-frontmatter';
 import { defaultReviewFrontmatter, type ReviewFrontmatterSettings } from './settings';
 
-export function recordMentionPaths(record:RecordEntry,data:HomeDataService):string[]{
+const recordTokenCache=new WeakMap<RecordEntry,{text:string;tokens:{tags:string[];links:WikiLink[]}}>();
+const mentionCache=new WeakMap<HomeDataService,WeakMap<RecordEntry,{text:string;path:string;treeVer:number;policyVer:number;hasCand:boolean;notes:string[]}>>();
+const topicsCache=new WeakMap<HomeDataService,{records:readonly RecordEntry[];paths:string[];texts:string[];treeVer:number;policyVer:number;hasCand:boolean;tags:[string,number][];notes:[string,number][]}>();
+
+function cachedRecordTokens(record:RecordEntry){
+ const hit=recordTokenCache.get(record);
+ if(hit&&hit.text===record.text)return hit.tokens;
+ const tokens=recordProseTokens(record.text);
+ recordTokenCache.set(record,{text:record.text,tokens});
+ return tokens;
+}
+
+function recordMentionPathsCached(record:RecordEntry,data:HomeDataService):readonly string[]{
+ const tokens=cachedRecordTokens(record);
+ if(!tokens.links.length)return [];
+ const treeVer=data.treeVersion;
+ const policyVer=data.policyVersion;
+ const hasCand=data.hasLinkCandidates();
+ let byRecord=mentionCache.get(data);
+ if(!byRecord){byRecord=new WeakMap();mentionCache.set(data,byRecord);}
+ const cached=byRecord.get(record);
+ if(cached&&cached.text===record.text&&cached.path===record.path&&cached.treeVer===treeVer&&cached.policyVer===policyVer&&cached.hasCand===hasCand){
+  return cached.notes;
+ }
  const found=new Set<string>();
- for(const link of wikiLinks(record.text)){
+ for(const link of tokens.links){
   const target=data.resolveLink(link.target,record.path);
   if(target&&/\.md$/i.test(target.path)&&data.allowed(target.path))found.add(target.path);
  }
- return [...found];
+ const notes=[...found];
+ byRecord.set(record,{text:record.text,path:record.path,treeVer,policyVer,hasCand,notes});
+ return notes;
+}
+
+export function recordMentionPaths(record:RecordEntry,data:HomeDataService):string[]{
+ return [...recordMentionPathsCached(record,data)];
 }
 
 export function recordTopics(records:readonly RecordEntry[],data:HomeDataService){
+ const treeVer=data.treeVersion;
+ const policyVer=data.policyVersion;
+ const hasCand=data.hasLinkCandidates();
+ const prev=topicsCache.get(data);
+ if(prev&&prev.treeVer===treeVer&&prev.policyVer===policyVer&&prev.hasCand===hasCand&&prev.records.length===records.length){
+  let same=true;
+  for(let i=0;i<records.length;i++){
+   if(prev.records[i]!==records[i]||prev.texts[i]!==records[i].text||prev.paths[i]!==records[i].path){same=false;break;}
+  }
+  if(same)return {tags:prev.tags.map(([k,v])=>[k,v] as [string,number]),notes:prev.notes.map(([k,v])=>[k,v] as [string,number])};
+ }
  const tags=new Map<string,number>();
  const notes=new Map<string,number>();
  const add=(counts:Map<string,number>,key:string)=>counts.set(key,(counts.get(key)??0)+1);
  for(const record of records){
   if(!data.allowed(record.path))continue;
-  for(const tag of markdownTags(record.text))add(tags,tag);
-  for(const note of recordMentionPaths(record,data))add(notes,note);
+  for(const tag of cachedRecordTokens(record).tags)add(tags,tag);
+  for(const note of recordMentionPathsCached(record,data))add(notes,note);
  }
  const sorted=(counts:Map<string,number>)=>[...counts].sort(([left,a],[right,b])=>b-a||left.localeCompare(right,'zh-CN'));
- return {tags:sorted(tags),notes:sorted(notes)};
+ const result={tags:sorted(tags),notes:sorted(notes)};
+ topicsCache.set(data,{
+  records:[...records],
+  paths:records.map(r=>r.path),
+  texts:records.map(r=>r.text),
+  treeVer,
+  policyVer,
+  hasCand,
+  tags:result.tags.map(([k,v])=>[k,v] as [string,number]),
+  notes:result.notes.map(([k,v])=>[k,v] as [string,number]),
+ });
+ return result;
 }
 
 export function historicalRecords(records:readonly RecordEntry[],today:string){
@@ -105,6 +156,64 @@ function noteSortKey(created:string|undefined,mtime:number):string {
  return '';
 }
 
+interface CachedReviewPool {
+ availableFolders:string[];
+ entries:{item:{path:string;mtime:number};info:ReturnType<typeof evaluateNoteFrontmatter>}[];
+}
+const reviewPoolCache=new WeakMap<HomeDataService,Map<string,Promise<CachedReviewPool>>>();
+const REVIEW_POOL_LRU_LIMIT=8;
+
+async function getEvaluatedReviewPool(
+ data:HomeDataService,
+ folders:readonly string[],
+ rule:ReviewFrontmatterSettings,
+ today:string
+):Promise<CachedReviewPool>{
+ const folderOf=(path:string)=>{const slash=path.lastIndexOf('/');return slash>0?path.slice(0,slash):'';};
+ const key=JSON.stringify([data.treeVersion,data.contentVersion,data.policyVersion,today,rule,rule.enabled?null:folders]);
+ let lru=reviewPoolCache.get(data);
+ if(!lru){lru=new Map();reviewPoolCache.set(data,lru);}
+ const hit=lru.get(key);
+ if(hit){
+  lru.delete(key);
+  lru.set(key,hit);
+  return hit;
+ }
+ while(lru.size>=REVIEW_POOL_LRU_LIMIT){
+  const oldest=lru.keys().next().value;
+  if(oldest===undefined)break;
+  lru.delete(oldest);
+ }
+ const pending=(async()=>{
+  if(rule.enabled){
+   const entries=(await data.list()).filter(entry=>!entry.folder&&/\.md$/i.test(entry.path)&&data.allowed(entry.path)).map(entry=>({path:entry.path,mtime:entry.mtime??0}));
+   const allEvaluated=await Promise.all(entries.map(async item=>{
+    const fm=await data.metadata(item.path).catch(()=>({} as Record<string,unknown>));
+    const info=evaluateNoteFrontmatter(fm,rule,today);
+    return {item,info};
+   }));
+   const tracked=allEvaluated.filter(entry=>entry.info.state!=='untracked');
+   const availableFolders=[...new Set(tracked.map(entry=>folderOf(entry.item.path)).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'zh-CN'));
+   return {availableFolders,entries:tracked};
+  }
+  const {entries:all}=await listReviewNotes(data,folders);
+  const availableFolders=[...new Set(folders.filter(folder=>data.allowed(folder)))];
+  const entries=await Promise.all(all.map(async item=>{
+   const fm=await data.metadata(item.path).catch(()=>({} as Record<string,unknown>));
+   const info=evaluateNoteFrontmatter(fm,rule,today);
+   return {item,info};
+  }));
+  return {availableFolders,entries};
+ })();
+ lru.set(key,pending);
+ try{
+  return await pending;
+ }catch(error){
+  if(lru.get(key)===pending)lru.delete(key);
+  throw error;
+ }
+}
+
 export async function queryVaultReviewNotes(
  data:HomeDataService,
  folders:readonly string[],
@@ -120,31 +229,9 @@ export async function queryVaultReviewNotes(
   random?:()=>number;
  }
 ):Promise<VaultReviewQueryResult> {
- const folderOf=(path:string)=>{const slash=path.lastIndexOf('/');return slash>0?path.slice(0,slash):'';};
- let availableFolders:string[];
- let evaluated:{item:{path:string;mtime:number};info:ReturnType<typeof evaluateNoteFrontmatter>}[];
- if(rule.enabled){
-  const entries=(await data.list()).filter(entry=>!entry.folder&&/\.md$/i.test(entry.path)&&data.allowed(entry.path)).map(entry=>({path:entry.path,mtime:entry.mtime??0}));
-  const allEvaluated=await Promise.all(entries.map(async item=>{
-   const fm=await data.metadata(item.path).catch(()=>({} as Record<string,unknown>));
-   const info=evaluateNoteFrontmatter(fm,rule,options.today);
-   return {item,info};
-  }));
-  const tracked=allEvaluated.filter(entry=>entry.info.state!=='untracked');
-  availableFolders=[...new Set(tracked.map(entry=>folderOf(entry.item.path)).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'zh-CN'));
-  const selectedFolder=options.folder&&availableFolders.includes(options.folder)?options.folder:undefined;
-  evaluated=selectedFolder?tracked.filter(entry=>entry.item.path.startsWith(selectedFolder+'/')):tracked;
- }else{
-  const {entries:all}=await listReviewNotes(data,folders);
-  availableFolders=[...new Set(folders.filter(folder=>data.allowed(folder)))];
-  const selectedFolder=options.folder&&availableFolders.includes(options.folder)?options.folder:undefined;
-  const scoped=selectedFolder?all.filter(item=>item.path.startsWith(selectedFolder+'/')):all;
-  evaluated=await Promise.all(scoped.map(async item=>{
-   const fm=await data.metadata(item.path).catch(()=>({} as Record<string,unknown>));
-   const info=evaluateNoteFrontmatter(fm,rule,options.today);
-   return {item,info};
-  }));
- }
+ const {availableFolders,entries}=await getEvaluatedReviewPool(data,folders,rule,options.today);
+ const selectedFolder=options.folder&&availableFolders.includes(options.folder)?options.folder:undefined;
+ const evaluated=selectedFolder?entries.filter(entry=>entry.item.path.startsWith(selectedFolder+'/')):entries;
  const counts={undigested:0,digested:0,deferred:0,total:evaluated.length};
  for(const entry of evaluated){
   if(entry.info.state==='digested')counts.digested++;

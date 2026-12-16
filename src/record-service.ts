@@ -115,8 +115,9 @@ export function scanRecords(text:string,path:string,date:string,sectionHeading='
 }
 function indentOf(raw:string){return raw.match(/^\s*/)?.[0].replace(/\t/g,'    ').length||0;}
 function compareRecords(a:RecordEntry,b:RecordEntry):number {
- if(a.date!==b.date)return b.date.localeCompare(a.date);
- return b.time.localeCompare(a.time)||b.line-a.line;
+ if(a.date!==b.date)return a.date<b.date?1:-1;
+ if(a.time!==b.time)return a.time<b.time?1:-1;
+ return b.line-a.line;
 }
 export function locateRecord(text:string,original:RecordEntry,sectionHeading='记录'):RecordEntry {
  const matches=scanRecords(text,original.path,original.date,sectionHeading).filter(record=>record.version===original.version);
@@ -154,6 +155,7 @@ function assertRoundTrip(composed:string,expected:{time:string;heading:string;te
 }
 export class RecordService {
  private readonly index:IndexedSource<{path:string;date:string;items:RecordEntry[]}>;
+ private cachedSnap?:{indexVersion:number;policyVersion:number;configKey:string;snapshot:RecordSnapshot};
  constructor(readonly data:HomeDataService,readonly capture:CaptureService,readonly environment:RecordEnvironment){
   this.index=new IndexedSource<{path:string;date:string;items:RecordEntry[]}>(data,()=>dailyConfig(data,capture),{
    isDaily:(relative,format)=>environment.isDaily(relative,format),
@@ -167,19 +169,37 @@ export class RecordService {
  isDaily(path:string):boolean{return this.index.inDaily(path);}
  markDirty(path:string){this.index.markDirty(path);}
  dropPath(path:string){this.index.dropPath(path);}
- resetIndex(){this.index.resetIndex();}
+ resetIndex(){this.cachedSnap=undefined;this.index.resetIndex();}
+ private snapshotCacheKey():string{
+  const config=dailyConfig(this.data,this.capture);
+  return JSON.stringify([config.root,config.format,this.sectionHeading()]);
+ }
  async snapshot(force=false):Promise<RecordSnapshot>{
-  const {files,failures}=await this.index.collect(force);
-  const result:RecordSnapshot={items:[],failures,dates:[]};
-  const dates=new Set<string>();
-  for(const entry of files){
-   if(!entry.ok||!this.data.allowed(entry.items.path))continue;
-   dates.add(entry.items.date);
-   result.items.push(...entry.items.items);
-  }
-  result.items=result.items.filter(record=>this.data.allowed(record.path)).sort(compareRecords);
-  result.dates=[...dates].sort();
-  return result;
+  return this.index.run(async reader=>{
+   let cacheKey:string|undefined;
+   if(!force&&this.index.isWarm){
+    try{cacheKey=this.snapshotCacheKey();}catch{cacheKey=undefined;}
+    if(cacheKey&&this.cachedSnap&&this.cachedSnap.configKey===cacheKey&&this.cachedSnap.indexVersion===this.index.version&&this.cachedSnap.policyVersion===this.data.policyVersion){
+     const hit=this.cachedSnap.snapshot;
+     return {items:[...hit.items],failures:hit.failures,dates:[...(hit.dates??[])]};
+    }
+   }
+   const {files,failures}=await reader.collect(force);
+   const result:RecordSnapshot={items:[],failures,dates:[]};
+   const dates=new Set<string>();
+   for(const entry of files){
+    if(!entry.ok||!this.data.allowed(entry.items.path))continue;
+    dates.add(entry.items.date);
+    for(const record of entry.items.items)if(this.data.allowed(record.path))result.items.push(record);
+   }
+   result.items.sort(compareRecords);
+   result.dates=[...dates].sort();
+   if(!result.failures&&this.index.isWarm){
+    try{cacheKey=cacheKey??this.snapshotCacheKey();}catch{cacheKey=undefined;}
+    if(cacheKey)this.cachedSnap={indexVersion:this.index.version,policyVersion:this.data.policyVersion,configKey:cacheKey,snapshot:{items:[...result.items],failures:result.failures,dates:[...result.dates]}};
+   }else this.cachedSnap=undefined;
+   return result;
+  });
  }
  async citation(original:RecordEntry):Promise<{link:string;exact:boolean}>{
   if(!this.inDaily(original.path))throw new SourceError('forbidden');

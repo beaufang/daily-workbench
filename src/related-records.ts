@@ -64,7 +64,8 @@ export class RelatedRecordIndex {
 
  constructor(records:readonly RecordEntry[],private readonly data:HomeDataService,tasks?:readonly WorkbenchRecord[],today=''){
   const taskHeadings=new Set([GOAL_TASK_SECTION.heading,data.settings.sections.workbench,'工作台']);
-  const taskByAlias=new Map<string,WorkbenchRecord[]>();
+  const tasksByPath=new Map<string,WorkbenchRecord[]>();
+  const aliasByPath=new Map<string,Map<string,WorkbenchRecord[]>>();
   const flatTasks:WorkbenchRecord[]=[];
   if(tasks?.length){
    const seenIds=new Set<string>();
@@ -73,14 +74,26 @@ export class RelatedRecordIndex {
      if(!data.allowed(node.path)||seenIds.has(node.id))continue;
      seenIds.add(node.id);
      flatTasks.push(node);
-     const alias=progressAlias(data.sanitize(node.title,node.path).text);
-     const key=node.path+'\0'+alias;
-     const list=taskByAlias.get(key);
+     const list=tasksByPath.get(node.path);
      if(list)list.push(node);
-     else taskByAlias.set(key,[node]);
+     else tasksByPath.set(node.path,[node]);
     }
    }
   }
+  const tasksForAlias=(path:string,alias:string)=>{
+   let byAlias=aliasByPath.get(path);
+   if(!byAlias){
+    byAlias=new Map();
+    for(const node of tasksByPath.get(path)??[]){
+     const key=progressAlias(data.sanitize(node.title,node.path).text);
+     const list=byAlias.get(key);
+     if(list)list.push(node);
+     else byAlias.set(key,[node]);
+    }
+    aliasByPath.set(path,byAlias);
+   }
+   return byAlias.get(alias);
+  };
   const byRecord=new Map<string,Map<string,RecordTaskLink>>();
   const attach=(record:RecordEntry,task:WorkbenchRecord,relation:RecordTaskRelation)=>{
    const slot=recordSlotKey(record);
@@ -92,18 +105,23 @@ export class RelatedRecordIndex {
   for(const record of records){
    if(!data.allowed(record.path))continue;
    this.add(this.sources,record.path,record.heading,record);
+   if(!record.text.includes('[[')||!record.text.includes('#')||!record.text.includes('|'))continue;
    for(const link of wikiLinks(record.text)){
     if(!link.label||!link.heading||!taskHeadings.has(link.heading))continue;
     const target=data.resolveLink(link.target,record.path);
     if(!target)continue;
     const alias=progressAlias(link.label);
     this.add(this.progress,target.path,alias,record);
-    const matched=taskByAlias.get(target.path+'\0'+alias);
+    const matched=tasksForAlias(target.path,alias);
     if(matched)for(const task of matched)attach(record,task,'mentioned');
    }
   }
   for(const task of flatTasks){
-   for(const link of wikiLinks(task.note+'\n'+task.reference)){
+   const noteHas=task.note.includes('[[')&&task.note.includes('#');
+   const refHas=task.reference.includes('[[')&&task.reference.includes('#');
+   if(!noteHas&&!refHas)continue;
+   const text=noteHas&&refHas?task.note+'\n'+task.reference:(noteHas?task.note:task.reference);
+   for(const link of wikiLinks(text)){
     if(!link.heading||!parseRecordHeading(link.heading))continue;
     const file=link.target.split('#',1)[0].trim();
     if(file&&!data.allowed(file))continue;
@@ -150,16 +168,21 @@ export class RelatedRecordIndex {
  forTask(task:WorkbenchRecord):RelatedRecords {
   const result:RelatedRecords={sources:[],progress:[],missing:false,ambiguous:false};
   if(!this.data.allowed(task.path))return result;
-  for(const link of wikiLinks(task.note+'\n'+task.reference)){
-   if(!link.heading||!parseRecordHeading(link.heading))continue;
-   const file=link.target.split('#',1)[0].trim();
-   if(file&&!this.data.allowed(file))continue;
-   const target=this.data.resolveLink(link.target,task.path);
-   const matches=target&&this.sources.get(target.path+'\0'+link.heading);
-   if(!matches?.length){result.missing=true;continue;}
-   if(matches.length!==1||matches[0].ambiguous){result.ambiguous=true;continue;}
-   const entry=matches[0];
-   if(this.data.allowed(entry.path)&&!result.sources.includes(entry))result.sources.push(entry);
+  const noteHas=task.note.includes('[[')&&task.note.includes('#');
+  const refHas=task.reference.includes('[[')&&task.reference.includes('#');
+  if(noteHas||refHas){
+   const text=noteHas&&refHas?task.note+'\n'+task.reference:(noteHas?task.note:task.reference);
+   for(const link of wikiLinks(text)){
+    if(!link.heading||!parseRecordHeading(link.heading))continue;
+    const file=link.target.split('#',1)[0].trim();
+    if(file&&!this.data.allowed(file))continue;
+    const target=this.data.resolveLink(link.target,task.path);
+    const matches=target&&this.sources.get(target.path+'\0'+link.heading);
+    if(!matches?.length){result.missing=true;continue;}
+    if(matches.length!==1||matches[0].ambiguous){result.ambiguous=true;continue;}
+    const entry=matches[0];
+    if(this.data.allowed(entry.path)&&!result.sources.includes(entry))result.sources.push(entry);
+   }
   }
   const alias=progressAlias(this.data.sanitize(task.title,task.path).text);
   result.progress=(this.progress.get(task.path+'\0'+alias)??[]).filter(record=>this.data.allowed(record.path));

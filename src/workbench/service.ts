@@ -12,6 +12,31 @@ import { assertSubtree, insertSubtree, maxRelativeDepth, moveSubtree, removeSubt
 import { appendEntry, assertSpanCovers, replaceLine, subtreeSpan } from './text';
 import { descendants, walk } from './tree';
 
+const NON_ASCII_PATH=/[^\x20-\x7e]/;
+function comparePaths(a:string,b:string):number {
+ if(a===b)return 0;
+ if(!NON_ASCII_PATH.test(a)&&!NON_ASCII_PATH.test(b))return a<b?-1:1;
+ return a.localeCompare(b);
+}
+function cloneWorkbenchTree(row:WorkbenchRecord,byId:Map<string,WorkbenchRecord>):WorkbenchRecord {
+ const copy:WorkbenchRecord={
+  ...row,
+  sections:row.sections.slice(),
+  ancestors:row.ancestors.slice(),
+  noteLines:row.noteLines.slice(),
+  recurrenceRule:row.recurrenceRule?{...row.recurrenceRule}:undefined,
+  children:[],
+ };
+ if(!byId.has(copy.id))byId.set(copy.id,copy);
+ if(row.children.length)copy.children=row.children.map(child=>cloneWorkbenchTree(child,byId));
+ return copy;
+}
+function cloneWorkbenchSnapshot(source:WorkbenchSnapshot):WorkbenchSnapshot {
+ const byId=new Map<string,WorkbenchRecord>();
+ const items=source.items.map(root=>cloneWorkbenchTree(root,byId));
+ return {items,failures:source.failures,ids:source.ids.slice(),lists:source.lists.slice(),byId};
+}
+
 export class WorkbenchError extends SourceError {constructor(message:string,code:'conflict'|'stale'='conflict'){super(code);this.message=message;}}
 function cleanInput(input:string):string {
  const text=input.trim();if(!text||text.length>1000||hasControlChars(text)||/<!--|-->/u.test(text))throw new WorkbenchError('请输入 1–1000 字的单行内容');return text;
@@ -52,6 +77,7 @@ interface WorkbenchFile {items:WorkbenchRecord[];allIds:string[];sections:string
 export interface GoalTaskFile {path:string; owns():boolean; status(text:string):string|undefined}
  export class WorkbenchService {
  private readonly index:IndexedSource<WorkbenchFile>;
+ private cachedSnap?:{indexVersion:number;policyVersion:number;configKey:string;snapshot:WorkbenchSnapshot};
  constructor(readonly data:HomeDataService,readonly capture:CaptureService,readonly environment:WorkbenchEnvironment,readonly goal?:GoalTaskFile){
   this.index=new IndexedSource<WorkbenchFile>(data,()=>dailyConfig(data,capture),{
    isDaily:(relative,format)=>environment.isDaily(relative,format),
@@ -74,10 +100,12 @@ export interface GoalTaskFile {path:string; owns():boolean; status(text:string):
  }
  markDirty(path:string){this.index.markDirty(path);}
  dropPath(path:string){this.index.dropPath(path);}
- resetIndex(){this.index.resetIndex();}
- async snapshot(force=false):Promise<WorkbenchSnapshot>{
-  const snapshot=await (this.goal?this.run(read=>read()):this.snapshotFrom(this.index,force));
-  if(snapshot.failures)return snapshot;
+ resetIndex(){this.cachedSnap=undefined;this.index.resetIndex();}
+ private snapshotCacheKey():string{
+  const config=dailyConfig(this.data,this.capture);
+  return JSON.stringify([config.root,config.format,this.sectionHeading(),this.goal?.path??'']);
+ }
+ private applyRecurrenceCompletions(snapshot:WorkbenchSnapshot){
   const completed=new Map<string,number>();
   for(const row of snapshot.byId.values()){
    const series=row.recurrenceSeriesId;
@@ -86,7 +114,31 @@ export interface GoalTaskFile {path:string; owns():boolean; status(text:string):
   for(const row of snapshot.byId.values()){
    if(row.recurrenceSeriesId)row.recurrenceCompletions=completed.get(row.recurrenceSeriesId)??0;
   }
-  return snapshot;
+ }
+ async snapshot(force=false):Promise<WorkbenchSnapshot>{
+  if(this.goal){
+   const snapshot=await this.run(read=>read());
+   if(snapshot.failures)return snapshot;
+   this.applyRecurrenceCompletions(snapshot);
+   return snapshot;
+  }
+  return this.index.run(async reader=>{
+   let cacheKey:string|undefined;
+   if(!force&&this.index.isWarm){
+    try{cacheKey=this.snapshotCacheKey();}catch{cacheKey=undefined;}
+    if(cacheKey&&this.cachedSnap&&this.cachedSnap.configKey===cacheKey&&this.cachedSnap.indexVersion===this.index.version&&this.cachedSnap.policyVersion===this.data.policyVersion){
+     return cloneWorkbenchSnapshot(this.cachedSnap.snapshot);
+    }
+   }
+   const snapshot=await this.snapshotFrom(reader,force);
+   if(snapshot.failures)return snapshot;
+   this.applyRecurrenceCompletions(snapshot);
+   if(this.index.isWarm){
+    try{cacheKey=cacheKey??this.snapshotCacheKey();}catch{cacheKey=undefined;}
+    if(cacheKey)this.cachedSnap={indexVersion:this.index.version,policyVersion:this.data.policyVersion,configKey:cacheKey,snapshot:cloneWorkbenchSnapshot(snapshot)};
+   }else this.cachedSnap=undefined;
+   return snapshot;
+  });
  }
  private async goalSnapshot():Promise<WorkbenchSnapshot>{
   const goal=this.goal!;
@@ -123,13 +175,19 @@ export interface GoalTaskFile {path:string; owns():boolean; status(text:string):
   const result:WorkbenchSnapshot={items:[],failures,ids:[],lists:[],byId:new Map()};const counts=new Map<string,number>();const sections=new Set<string>();
   for(const entry of files){
    if(!entry.ok)continue;
-   result.items.push(...structuredClone(entry.items.items));for(const id of entry.items.allIds)counts.set(id,(counts.get(id)||0)+1);for(const name of entry.items.sections)sections.add(name);
+   for(const id of entry.items.allIds)counts.set(id,(counts.get(id)||0)+1);for(const name of entry.items.sections)sections.add(name);
   }
-  result.items=result.items.filter(r=>this.data.allowed(r.path));
-  for(const row of result.items)for(const record of walk(row))if(counts.get(record.id)!==1)record.problem='任务 ID 重复，请在原日记中处理';
-  for(const row of result.items)for(const record of walk(row))if(!result.byId.has(record.id))result.byId.set(record.id,record);
+  for(const entry of files){
+   if(!entry.ok)continue;
+   for(const root of entry.items.items){
+    if(!this.data.allowed(root.path))continue;
+    const row=cloneWorkbenchTree(root,result.byId);
+    result.items.push(row);
+    for(const record of walk(row))if(counts.get(record.id)!==1)record.problem='任务 ID 重复，请在原日记中处理';
+   }
+  }
   result.ids=[...counts.keys()];result.lists=[...sections];
-  result.items.sort((a,b)=>b.path.localeCompare(a.path)||a.line-b.line);
+  result.items.sort((a,b)=>comparePaths(b.path,a.path)||a.line-b.line);
   return result;
  }
  private async fresh(original:WorkbenchRecord,snapshot:()=>Promise<WorkbenchSnapshot>){

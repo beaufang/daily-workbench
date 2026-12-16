@@ -62,6 +62,8 @@ export function weeklyGoals(goals:readonly LongTermGoal[],today:string){
 export class LongTermGoals {
  private pinQueue=Promise.resolve();
  private converting=new Set<string>();
+ private fileCache=new Map<string,{version:number;goal:LongTermGoal|null}>();
+ private listCache?:{folder:string;treeVer:number;contentVer:number;policyVer:number;dailyKey:string;goals:LongTermGoal[]};
  constructor(private readonly data:HomeDataService,private readonly yaml:YamlCodec,private readonly isDaily:(path:string)=>boolean,private readonly checkinHeading=()=>'打卡'){}
  get folder(){return this.data.settings.longTermGoalsFolder||DEFAULT_GOAL_FOLDER;}
  owns(path:string){
@@ -96,38 +98,66 @@ export class LongTermGoals {
   await this.pinQueue;
   return this.readGoals(pinnedOnly,false);
  }
+ private parseGoalFile(path:string,text:string):LongTermGoal|null{
+  const header=this.header(text);
+  if(!header)return null;
+  const nodes=scanWorkbench(text,path,GOAL_TASK_SECTION).items.flatMap(row=>[...walk(row)]).filter(row=>row.depth<=3);
+  const pending=nodes.filter(row=>row.state==='pending'||row.state==='doing'||row.state==='paused').length;
+  const doing=nodes.filter(row=>row.state==='doing').length;
+  const done=nodes.filter(row=>row.state==='done').length;
+  const {metric:name,unit,pinned}=header.properties;
+  const metric=typeof name==='string'&&typeof unit==='string'?{name,unit}:undefined;
+  const completedDates=nodes.filter(row=>row.state==='done'&&row.completed).map(row=>row.completed);
+  const taskDates=nodes.flatMap(row=>[row.cancelled,row.paused,row.recordedAt?calendarDate(localCalendar(new Date(row.recordedAt))):goalDate(row.text.match(/➕\uFE0F?\s*(\d{4}-\d{2}-\d{2})/u)?.[1])]).filter((date):date is string=>!!date);
+  return {
+   pinned:pinned===true&&header.properties.status==='active',metric:metric&&validMetric(metric)?metric:undefined,completedDates,taskDates,
+   path,title:path.split('/').at(-1)!.replace(/\.md$/i,''),
+   status:goalStatus(header.properties.status),
+   created:goalDate(header.properties.created),
+   closedOn:goalDate(header.properties.closed_on),
+   focusedTasks:nodes.filter(row=>row.focused&&!row.problem&&(row.state==='pending'||row.state==='doing')).map(({id,title})=>({id,title})),
+   pending,doing,done,total:pending+done,version:text,
+   plan:readGoalPlan(header.properties),reviews:parseGoalReviews(text,path),
+   checkinEnabled:header.properties.checkin===true,checkins:parseGoalCheckins(text,path)
+  };
+ }
  private async readGoals(pinnedOnly:boolean,strict:boolean):Promise<LongTermGoal[]>{
   const folder=this.folder;
   if(!this.data.allowed(folder))return [];
+  const treeVer=this.data.treeVersion;
+  const contentVer=this.data.contentVersion;
+  const policyVer=this.data.policyVersion;
+  const dailyKey=this.data.settings.dailySource.folder+'\0'+this.data.settings.dailySource.format+'\0'+folder;
+  if(!strict&&this.listCache&&this.listCache.folder===folder&&this.listCache.treeVer===treeVer&&this.listCache.contentVer===contentVer&&this.listCache.policyVer===policyVer&&this.listCache.dailyKey===dailyKey){
+   return pinnedOnly?this.listCache.goals.filter(goal=>goal.pinned):[...this.listCache.goals];
+  }
   const files=await this.data.list(folder);
-  const goals:LongTermGoal[]=[];
+  const allGoals:LongTermGoal[]=[];
+  const seen=new Set<string>();
   for(const file of files){
    if(!this.owns(file.path))continue;
+   seen.add(file.path);
+   const preVer=this.data.fileVersion(file.path);
+   if(!strict){
+    const cached=this.fileCache.get(file.path);
+    if(cached&&cached.version===preVer){
+     if(cached.goal)allGoals.push(cached.goal);
+     continue;
+    }
+   }
    const text=await this.data.read(file.path).catch(error=>{if(strict)throw error;return undefined;});
-   if(text===undefined||!this.owns(file.path))continue;
-   const header=this.header(text);
-   if(!header||pinnedOnly&&(header.properties.pinned!==true||header.properties.status!=='active'))continue;
-   const nodes=scanWorkbench(text,file.path,GOAL_TASK_SECTION).items.flatMap(row=>[...walk(row)]).filter(row=>row.depth<=3);
-   const pending=nodes.filter(row=>row.state==='pending'||row.state==='doing'||row.state==='paused').length;
-   const doing=nodes.filter(row=>row.state==='doing').length;
-   const done=nodes.filter(row=>row.state==='done').length;
-   const {metric:name,unit,pinned}=header.properties;
-   const metric=typeof name==='string'&&typeof unit==='string'?{name,unit}:undefined;
-   const completedDates=nodes.filter(row=>row.state==='done'&&row.completed).map(row=>row.completed);
-   const taskDates=nodes.flatMap(row=>[row.cancelled,row.paused,row.recordedAt?calendarDate(localCalendar(new Date(row.recordedAt))):goalDate(row.text.match(/➕\uFE0F?\s*(\d{4}-\d{2}-\d{2})/u)?.[1])]).filter((date):date is string=>!!date);
-   goals.push({
-    pinned:pinned===true&&header.properties.status==='active',metric:metric&&validMetric(metric)?metric:undefined,completedDates,taskDates,
-    path:file.path,title:file.path.split('/').at(-1)!.replace(/\.md$/i,''),
-    status:goalStatus(header.properties.status),
-    created:goalDate(header.properties.created),
-    closedOn:goalDate(header.properties.closed_on),
-    focusedTasks:nodes.filter(row=>row.focused&&!row.problem&&(row.state==='pending'||row.state==='doing')).map(({id,title})=>({id,title})),
-    pending,doing,done,total:pending+done,version:text,
-    plan:readGoalPlan(header.properties),reviews:parseGoalReviews(text,file.path),
-    checkinEnabled:header.properties.checkin===true,checkins:parseGoalCheckins(text,file.path)
-   });
+   if(text===undefined||!this.owns(file.path)){if(text===undefined)this.fileCache.delete(file.path);continue;}
+   const parsed=this.parseGoalFile(file.path,text);
+   if(preVer===this.data.fileVersion(file.path))this.fileCache.set(file.path,{version:preVer,goal:parsed});
+   if(parsed)allGoals.push(parsed);
   }
-  return folder===this.folder?goals:[];
+  if(folder!==this.folder)return [];
+  for(const key of [...this.fileCache.keys()])if(!seen.has(key))this.fileCache.delete(key);
+  const nextDailyKey=this.data.settings.dailySource.folder+'\0'+this.data.settings.dailySource.format+'\0'+this.folder;
+  if(!strict&&treeVer===this.data.treeVersion&&contentVer===this.data.contentVersion&&policyVer===this.data.policyVersion&&dailyKey===nextDailyKey){
+   this.listCache={folder,treeVer,contentVer,policyVer,dailyKey,goals:[...allGoals]};
+  }
+  return pinnedOnly?allGoals.filter(goal=>goal.pinned):allGoals;
  }
  async create(input:string){
   const title=goalTitle(input);

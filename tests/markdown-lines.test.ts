@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { markdownLines } from '../src/markdown';
+import { markdownLines, stripProseNoise } from '../src/markdown';
+import { markdownProse, markdownTags, recordProseTokens, wikiLinks } from '../src/markdown-tokens';
 import { scanWorkbench } from '../src/workbench/parse';
 
 const body=(tag:string)=>'---\ntags: [daily]\n---\n## 记录\n- 09:00 记录 '+tag+'\n\n```md\n# 不算标题 '+tag+'\n```\n\n## 工作台\n\n### 工作\n- [ ] 任务 '+tag+' <!-- wb:id=wb-'+tag+' -->\n  > 备注 '+tag+'\n  - [ ] 子任务 '+tag+' <!-- wb:id=wb-step-'+tag+' -->\n';
@@ -24,5 +25,25 @@ describe('正文行解析复用契约',()=>{
   const one=scanWorkbench(body('f'),'Daily/2026-10-17.md');scanWorkbench(body('g'),'Daily/2026-10-17.md');const again=scanWorkbench(body('f'),'Daily/2026-10-17.md');
   expect(again.items.map(row=>[row.id,row.text])).toEqual(one.items.map(row=>[row.id,row.text]));
   expect(again.items[0].children.map(step=>step.id)).toEqual(['wb-step-f']);
+ });
+ it('markdownProse 快路径与完整行扫描语义一致，recordProseTokens 单次提取标签与双链',()=>{
+  const slow=(text:string)=>stripProseNoise(markdownLines(text).map(line=>line.active?line.text:'').join('\n'));
+  const samples=[
+   'plain note [[Page|Alias]] #topic',
+   'trailing newline #tag\n',
+   'two lines\nsecond line [[B]]\n\n',
+   '   three spaces #ok',
+   '    indented #skip',
+   '\u3000\u3000\u3000\u3000fullwidth indent #skip',
+   '---\ntitle: fm\n---\nbody #yes',
+   'inline `code #no [[Nope]]` #yes [[Yes]]',
+   '<!-- hidden #no [[Nope]] --> visible #ok',
+   '%% obsidian #no %% visible [[A]]',
+   'crlf line #a\r\nsecond [[B]]\r\n'
+  ];
+  for(const s of samples)expect(markdownProse(s)).toBe(slow(s));
+  for(const s of samples){
+   expect(recordProseTokens(s)).toEqual({tags:markdownTags(s),links:wikiLinks(s)});
+  }
  });
 });
