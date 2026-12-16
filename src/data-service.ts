@@ -77,6 +77,22 @@ export class HomeDataService {
   this.listed.set(key,{treeRev,policyRev,promise});
   try{return [...await promise];}catch(error){const cur=this.listed.get(key);if(cur?.promise===promise)this.listed.delete(key);throw error;}
  }
+ async listDirect(folder=''):Promise<StoreEntry[]> {
+  const scope=folder?normalizePath(folder):'';
+  if(scope===null||(scope&&!this.allowed(scope)))return [];
+  try{
+   const children=await this.store.children(scope);
+   const entries:StoreEntry[]=[];
+   for(const child of children){
+    if(child.folder)continue;
+    const p=normalizePath(child.path);
+    if(!p||!/\.(md|base)$/i.test(p)||!this.allowed(p))continue;
+    if(scope?!within(p,scope)||p===scope||p.indexOf('/',scope.length+1)>=0:p.includes('/'))continue;
+    entries.push({...child,path:p});
+   }
+   return entries.sort((a,b)=>a.path.localeCompare(b.path));
+  }catch{throw new SourceError();}
+ }
  async folders():Promise<string[]>{return (await this.walk([''],true)).map(entry=>entry.path);}
  private async walk(roots:string[],foldersOnly=false):Promise<StoreEntry[]> {
   const found=new Map<string,StoreEntry>(); const visited=new Set<string>();

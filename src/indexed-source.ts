@@ -23,7 +23,7 @@ export class IndexedSource<T> {
  private scanning=false;
  private configKey?:string;
  private cold=true;
- constructor(private readonly data:Pick<HomeDataService,'allowed'|'read'|'stat'|'list'|'invalidate'>,private readonly config:()=>{root:string;format:string},private readonly adapter:IndexedAdapter<T>){}
+ constructor(private readonly data:Pick<HomeDataService,'allowed'|'read'|'stat'|'list'|'invalidate'>&Partial<Pick<HomeDataService,'listDirect'>>,private readonly config:()=>{root:string;format:string},private readonly adapter:IndexedAdapter<T>){}
  get version():number{return this.mutationVersion;}
  get isWarm():boolean{return !this.cold&&this.dirty.size===0&&this.lastFailures===0;}
  run<U>(action:(reader:IndexedReader<T>)=>Promise<U>):Promise<U>{
@@ -37,8 +37,13 @@ export class IndexedSource<T> {
   });
   this.tail=next.catch(()=>{});return next;
  }
+ private relativePath(path:string,config:{root:string;format:string}):string|null{
+  if(config.root)return path.startsWith(config.root+'/')?path.slice(config.root.length+1):null;
+  if(!config.format.includes('/')&&path.includes('/'))return null;
+  return path;
+ }
  isDaily(path:string){try{return this.inDaily(path);}catch{return false;}}
- inDaily(path:string){const config=this.config();return path.startsWith(config.root+'/')&&this.adapter.isDaily(path.slice(config.root.length+1),config.format);}
+ inDaily(path:string){return this.inConfig(path,this.config());}
  markDirty(path:string){
   if(!this.data.allowed(path)||!this.isDaily(path)){this.dropPath(path);return;}
   this.changed.set(path,++this.revision);this.dropped.delete(path);this.dirty.add(path);this.mutationVersion++;
@@ -57,16 +62,17 @@ export class IndexedSource<T> {
   catch{return {ok:false};}
  }
  collect(force=false):Promise<IndexedSnapshot<T>>{return this.run(reader=>reader.collect(force));}
- private inConfig(path:string,config:{root:string;format:string}){return path.startsWith(config.root+'/')&&this.adapter.isDaily(path.slice(config.root.length+1),config.format);}
+ private inConfig(path:string,config:{root:string;format:string}){const rel=this.relativePath(path,config);return rel!==null&&this.adapter.isDaily(rel,config.format);}
  private async resolveEntry(path:string,config:{root:string;format:string},epoch:number,checkExists:boolean):Promise<{skip?:boolean;revision?:number;entry:IndexedFile<T>|null}>{
-  if(!this.data.allowed(path)||!this.inConfig(path,config)||this.dropped.has(path))return {entry:null};
+  const rel=this.relativePath(path,config);
+  if(!this.data.allowed(path)||rel===null||!this.adapter.isDaily(rel,config.format)||this.dropped.has(path))return {entry:null};
   const revision=this.changed.get(path);let entry:IndexedFile<T>|null;
   try{
    if(checkExists){const stat=await this.data.stat(path);if(!stat||stat.folder){
     if(epoch===this.epoch&&revision===this.changed.get(path))return {revision,entry:null};
     return {skip:true,entry:null};
    }}
-   entry=await this.scanOne(path,path.slice(config.root.length+1),config.format);
+   entry=await this.scanOne(path,rel,config.format);
   }catch{entry={ok:false};}
   if(epoch!==this.epoch||revision!==this.changed.get(path)||this.dropped.has(path))return {skip:true,entry:null};
   if(!this.data.allowed(path))entry=null;
@@ -100,7 +106,7 @@ export class IndexedSource<T> {
     if(force||this.cold){
      force=false;this.cold=true;this.dirty.clear();this.changed.clear();this.dropped.clear();
      const next=new Map<string,IndexedFile<T>>();
-     const files=await this.data.list(config.root);
+     const files=!config.root&&!config.format.includes('/')&&this.data.listDirect?await this.data.listDirect(''):await this.data.list(config.root);
      if(epoch!==this.epoch)continue;
      const scanned=await this.scanBatch(files.map(file=>file.path),config,epoch,false);
      if(epoch!==this.epoch)continue;

@@ -2695,7 +2695,7 @@ export class TasksPane {
    const body=node('div',details,'wb-vault-tasks-body');
    node('p',body,'wb-hint','正在扫描日记之外的允许目录…');
    const dailyRoot=coreDailyConfig(this.plugin.app,this.plugin.settings.dailySource)?.folder.path;
-   void scanVaultTasks(this.plugin.data,dailyRoot,this.plugin.settings.vaultTasks.folders,undefined,(path,text)=>this.plugin.goals.isGoalNote(path,text)).then(result=>{
+   void scanVaultTasks(this.plugin.data,dailyRoot,this.plugin.settings.vaultTasks.folders,undefined,(path,text)=>this.plugin.goals.isGoalNote(path,text),path=>this.plugin.workbench.isDaily(path)).then(result=>{
     if(!current()||this.taskRender!==component||!body.isConnected)return;
     summary.textContent='库内笔记任务 · '+result.items.length+(result.truncated?'+':'');
     body.replaceChildren();

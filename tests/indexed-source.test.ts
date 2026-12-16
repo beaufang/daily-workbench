@@ -156,4 +156,22 @@ describe('日记派生索引的一致性与恢复',()=>{
   expect(f.source.version).toBe(v1);
   expect(f.source.isWarm).toBe(true);
  });
+ it('库根目录作为日记目录且格式无斜杠时使用 listDirect 仅扫顶层，不递归全库并忽略子目录同名日记',async()=>{
+  const files:Record<string,string>={'2026-10-14.md':'顶层日记','Notes/2026-10-14.md':'子目录同名文件'};
+  const visits:string[]=[];
+  const data={
+   allowed:()=>true,
+   invalidate:(path?:string)=>{visits.push('invalidate:'+path);},
+   async list(root:string){visits.push('list:'+root);return Object.keys(files).map(path=>({path,folder:false}));},
+   async listDirect(folder=''){visits.push('listDirect:'+folder);return Object.keys(files).filter(p=>!p.includes('/')).map(path=>({path,folder:false}));},
+   async stat(path:string){visits.push('stat:'+path);return path in files?{path,folder:false}:null;},
+   async read(path:string){visits.push('read:'+path);return files[path];}
+  };
+  const source=new IndexedSource(data,()=>({root:'',format:'YYYY-MM-DD'}),{isDaily:(rel)=>/^\d{4}-\d{2}-\d{2}\.md$/.test(rel),parse:(text,path):Item=>({path,text})});
+  const snap=await source.collect();
+  expect(items(snap)).toEqual([{path:'2026-10-14.md',text:'顶层日记'}]);
+  expect(visits).toEqual(['listDirect:','read:2026-10-14.md']);
+  expect(source.inDaily('2026-10-14.md')).toBe(true);
+  expect(source.inDaily('Notes/2026-10-14.md')).toBe(false);
+ });
 });

@@ -721,8 +721,9 @@ export class HomeView extends ItemView {
  private renderOnboarding(page:HTMLElement,records:RecordSnapshot|undefined,snapshot:WorkbenchSnapshot|undefined,error:string){
   if(this.plugin.settings.onboardingDismissed)return;
   const daily=coreDailyConfig(this.plugin.app,this.plugin.settings.dailySource);
+  const dailyUsable=!!daily&&(!daily.folder.path||this.plugin.data.allowed(daily.folder.path))&&(!daily.template||this.plugin.data.allowed(daily.template.path));
   const emptyVault=(records?.items.length??0)===0&&(snapshot?.items.length??0)===0;
-  if(daily&&!error&&!emptyVault)return;
+  if(dailyUsable&&!error&&!emptyVault)return;
   const card=node('section',page,'wb-onboarding');
   card.setAttribute('aria-label',this.plugin.t('onboardingTitle'));
   const head=node('div',card,'wb-onboarding-head');
@@ -737,10 +738,12 @@ export class HomeView extends ItemView {
   dismiss.dataset.wbFocus='onboarding-dismiss';
 
   const steps=node('div',card,'wb-onboarding-steps');
-  const s1=node('div',steps,'wb-onboarding-step'+(daily?' is-done':''));
-  icon(s1,daily?'check-circle-2':'circle');
-  node('span',s1,'',daily?this.plugin.t('onboardingStepDaily')+'（'+daily.folder.path+'）':this.plugin.t('onboardingStepDaily'));
+  const s1=node('div',steps,'wb-onboarding-step'+(dailyUsable?' is-done':''));
+  icon(s1,dailyUsable?'check-circle-2':'circle');
+  const folderLabel=daily?daily.folder.path||'库根目录':'';
+  node('span',s1,'',daily?(dailyUsable?this.plugin.t('onboardingStepDaily')+'（'+folderLabel+'）':'日记来源或模板被排除（'+folderLabel+'）'):this.plugin.t('onboardingStepDaily'));
   if(!daily)button(s1,this.plugin.t('onboardingOpenDaily'),()=>openObsidianSettings(this.plugin.app,'daily-notes'),'wb-text-button');
+  else if(!dailyUsable)button(s1,'检查工作台排除设置',()=>this.plugin.openSettings(),'wb-text-button');
 
   const s2=node('div',steps,'wb-onboarding-step is-done');
   icon(s2,'check-circle-2');
@@ -764,7 +767,7 @@ export class HomeView extends ItemView {
     sampleBtn.disabled=false;
    }
   },'wb-primary');
-  sampleBtn.disabled=!daily||!!error;
+  sampleBtn.disabled=!dailyUsable||!!error;
   sampleBtn.dataset.wbFocus='onboarding-sample';
  }
  openDailyReview(mode:'daily'|'weekly'='daily'){

@@ -89,4 +89,28 @@ describe('去单库耦合配置与库内任务聚合',()=>{
   await done.undo();
   expect(f.files['Work/项目A.md']).toBe(before);
  });
+
+ it('传入 isDaily 谓词时可精确跳过库根目录日记，不误扫也不遗漏子目录笔记',async()=>{
+  const reads:string[]=[];
+  const files:Record<string,string>={
+   '2026-12-01.md':'## 工作台\n- [ ] 根目录日记任务\n',
+   'Work/项目A.md':'# 项目A\n- [ ] 业务笔记待办\n',
+  };
+  const data=new HomeDataService({
+   async children(path){
+    if(!path)return [{path:'Work',folder:true},{path:'2026-12-01.md',folder:false,mtime:10}];
+    if(path==='Work')return [{path:'Work/项目A.md',folder:false,mtime:10}];
+    return [];
+   },
+   async stat(path){return path==='Work'?{path,folder:true}:path in files?{path,folder:false,mtime:10}:null;},
+   async metadata(){return {};},
+   async read(path){reads.push(path);return files[path];},
+   async process(path,fn){return files[path]=fn(files[path]);},
+   async create(path,text){files[path]=text;},
+   async mkdir(){},
+  },defaultSettings());
+  const snap=await scanVaultTasks(data,'',[],undefined,undefined,p=>/^\d{4}-\d{2}-\d{2}\.md$/.test(p));
+  expect(snap.items.map(i=>i.path)).toEqual(['Work/项目A.md']);
+  expect(reads).toEqual(['Work/项目A.md']);
+ });
 });

@@ -146,4 +146,26 @@ describe('附件嵌入文本助手',()=>{
   await f.service.submit('daily','正常写入');
   expect(await f.data.read('Daily/2026-10-13.md')).toBe('## 记录\n### 00:00:00\n已有\n\n### 00:01:00\n正常写入\n## 工作台\n### 记录\n- [ ] 同名清单\n');
  });
+ it('支持库根目录作为日记来源（flat 与 YYYY/YYYY-MM-DD 子目录），且缺失或被排除模板报错清晰',async()=>{
+  const f=fixture();
+  f.service.environment.daily=()=>({folder:{kind:'folder',path:''},format:'YYYY-MM-DD'});
+  const target=await f.service.preview('daily');
+  expect(target).toEqual({kind:'heading',path:'2026-10-13.md',heading:'记录'});
+  await f.service.submit('daily','根目录第一条',target);
+  expect(await f.data.read('2026-10-13.md')).toBe('## 记录\n### 00:01:00\n根目录第一条\n');
+  const opened=await f.service.openDailyAt('2026-10-14');
+  expect(opened).toEqual({kind:'note',path:'2026-10-14.md'});
+
+  f.service.environment.daily=()=>({folder:{kind:'folder',path:''},format:'YYYY/YYYY-MM-DD'});
+  f.service.environment.format=(parts,fmt)=>fmt==='YYYY/YYYY-MM-DD'?`${parts.year}/${parts.year}-${parts.month}-${parts.day}`:`${parts.year}-${parts.month}-${parts.day}`;
+  const nested=await f.service.preview('daily');
+  expect(nested.path).toBe('2026/2026-10-13.md');
+  await f.service.submit('daily','根目录分层写入',nested);
+  expect(await f.data.read('2026/2026-10-13.md')).toBe('## 记录\n### 00:01:00\n根目录分层写入\n');
+
+  f.service.environment.daily=()=>({folder:{kind:'folder',path:''},format:'YYYY-MM-DD',template:{kind:'note',path:'Templates/Missing.md'}});
+  await expect(f.service.openDailyAt('2026-10-15')).rejects.toMatchObject({message:'无法读取日记模板，无法自动创建日记：Templates/Missing.md'});
+  f.settings.policy.excludePaths=['Templates/Missing.md'];f.data.updateSettings(f.settings);
+  await expect(f.service.openDailyAt('2026-10-15')).rejects.toMatchObject({message:'日记模板位于排除目录中，无法自动创建日记：Templates/Missing.md'});
+ });
 });

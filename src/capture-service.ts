@@ -89,9 +89,16 @@ export function attachmentDestination(setting:unknown,sourcePath:string):string{
  const parent=sourcePath.slice(0,Math.max(0,sourcePath.lastIndexOf('/')));
  return [parent,folder.slice(2)].filter(Boolean).join('/');
 }
+export function normalizeDailyRoot(raw:string):string|null {
+ const trimmed=raw.trim().replace(/\\/g,'/').replace(/^\/+|\/+$/g,'');
+ if(!trimmed)return '';
+ return normalizePath(trimmed);
+}
 export function dailyConfig(data:{allowed(path:string):boolean},capture:CaptureService):DailyConfig&{root:string}{
- const config=capture.environment.daily();const root=config&&normalizePath(config.folder.path);
- if(!config||!root||!data.allowed(root))throw new SourceError('missing');return {...config,root};
+ const config=capture.environment.daily();
+ const root=config&&config.folder.kind==='folder'?normalizeDailyRoot(config.folder.path):null;
+ if(!config||root===null||(root&&!data.allowed(root)))throw new SourceError('missing');
+ return {...config,root};
 }
 interface CaptureEnvironment {
  now():Date;
@@ -122,8 +129,8 @@ export class CaptureService {
  sections(){return this.data.settings.sections;}
  async preview(mode:CaptureMode):Promise<Target>{
   const parts=localCalendar(this.environment.now());
-  const config=this.environment.daily();if(!config||config.folder.kind!=='folder'||!config.format||!this.data.allowed(config.folder.path))throw new SourceError('missing');
-  const name=this.environment.format(parts,config.format);const path=normalizePath(config.folder.path+'/'+name+'.md');if(!path||!this.data.allowed(path))throw new SourceError('forbidden');
+  const config=dailyConfig(this.data,this);if(!config.format)throw new SourceError('missing');
+  const name=this.environment.format(parts,config.format);const path=normalizePath(config.root?config.root+'/'+name+'.md':name+'.md');if(!path||!this.data.allowed(path))throw new SourceError('forbidden');
   const headings=this.sections();
   return {kind:'heading',path,heading:mode==='task'?headings.quickTask:headings.records};
  }
@@ -167,9 +174,9 @@ export class CaptureService {
  }
  private attachmentError(name:string|undefined,message:string):SourceError{const error=new SourceError('failed');error.message=name?message+'：'+name:message;return error;}
  async openDailyAt(date:string):Promise<Target>{
-  const parts=calendarPartsFor(date,this.environment.now());const config=this.environment.daily();if(!parts)throw new SourceError('missing');
-  if(!config||config.folder.kind!=='folder'||!config.format||!this.data.allowed(config.folder.path))throw new SourceError('missing');
-  const name=this.environment.format(parts,config.format);const path=normalizePath(config.folder.path+'/'+name+'.md');if(!path||!this.data.allowed(path))throw new SourceError('forbidden');
+  const parts=calendarPartsFor(date,this.environment.now());if(!parts)throw new SourceError('missing');
+  const config=dailyConfig(this.data,this);if(!config.format)throw new SourceError('missing');
+  const name=this.environment.format(parts,config.format);const path=normalizePath(config.root?config.root+'/'+name+'.md':name+'.md');if(!path||!this.data.allowed(path))throw new SourceError('forbidden');
   await this.ensureDaily(path,undefined,parts);return {kind:'note',path};
  }
  async writeDaily(transform:(text:string)=>string,expected?:Target,expectedContents?:string|null):Promise<Target&{undo:()=>Promise<void>}>{
@@ -196,9 +203,16 @@ export class CaptureService {
  private async ensureDaily(path:string,transform?:(text:string)=>string,parts=localCalendar(this.environment.now())):Promise<boolean>{
   const entry=await this.data.stat(path);if(entry){if(entry.folder)throw new SourceError('conflict');return false;}
   const config=this.environment.daily();if(!config)throw new SourceError('missing');let text='';
-  if(config.template){const raw=await this.data.read(config.template.path);const title=path.split('/').pop()!.replace(/\.md$/,'');text=raw.replace(/{{\s*(date|time)(?::([^}]+))?\s*}}/g,(_m,kind:string,format:string)=>this.environment.format(parts,format?.trim()||(kind==='date'?config.format:'HH:mm'))).replace(/{{\s*title\s*}}/g,title);}
+  if(config.template){
+   if(!this.data.allowed(config.template.path))throw new RecordTimeError('日记模板位于排除目录中，无法自动创建日记：'+config.template.path);
+   let raw:string;
+   try{raw=await this.data.read(config.template.path);}catch{throw new RecordTimeError('无法读取日记模板，无法自动创建日记：'+config.template.path);}
+   const title=path.split('/').pop()!.replace(/\.md$/,'');text=raw.replace(/{{\s*(date|time)(?::([^}]+))?\s*}}/g,(_m,kind:string,format:string)=>this.environment.format(parts,format?.trim()||(kind==='date'?config.format:'HH:mm'))).replace(/{{\s*title\s*}}/g,title);
+  }
   if(transform)text=transform(text);
-  const root=normalizePath(config.folder.path);if(!root||!this.data.allowed(root)||!path.startsWith(root+'/'))throw new SourceError('forbidden');const parent=path.slice(0,path.lastIndexOf('/'));const segments=parent.split('/');for(let i=root.split('/').length;i<=segments.length;i++){const folder=segments.slice(0,i).join('/');if(!(await this.data.stat(folder)))await this.data.mkdir(folder);}
+  const root=normalizeDailyRoot(config.folder.path);if(root===null||(root&&(!this.data.allowed(root)||!path.startsWith(root+'/'))))throw new SourceError('forbidden');
+  const lastSlash=path.lastIndexOf('/');
+  if(lastSlash>0){const parent=path.slice(0,lastSlash);const segments=parent.split('/');for(let i=root?root.split('/').length:1;i<=segments.length;i++){const folder=segments.slice(0,i).join('/');if(!(await this.data.stat(folder)))await this.data.mkdir(folder);}}
   try{await this.data.create(path,text);return true;}catch(error){const existing=await this.data.stat(path);if(!existing||existing.folder)throw error;return false;}
  }
 }

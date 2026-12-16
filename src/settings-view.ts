@@ -20,9 +20,10 @@ function dailyDescription(p:HomePlugin,editor:SettingsEditor){
  const daily=coreDailyConfig(p.app,p.settings.dailySource);
  if(!daily){addLine('尚未启用核心日记或 Periodic Notes，也未手动指定日记目录，工作台暂时无法读写日记。',true);return fragment;}
  const sourceLabel=daily.source==='manual'?'手动配置':daily.source==='periodic'?'Periodic Notes':'核心日记';
- const chips=fragment.createDiv();chips.className='wb-daily-chips';chips.append(chip('来源 '+sourceLabel),chip('目录 '+daily.folder.path),chip('格式 '+daily.format));if(daily.template)chips.append(chip('模板 '+daily.template.path));
- const missing=[daily.folder.path,...(daily.template?[daily.template.path]:[])].filter(path=>!p.data.allowed(path));
+ const chips=fragment.createDiv();chips.className='wb-daily-chips';chips.append(chip('来源 '+sourceLabel),chip('目录 '+(daily.folder.path||'库根目录')),chip('格式 '+daily.format));if(daily.template)chips.append(chip('模板 '+daily.template.path));
+ const missing=[...(daily.folder.path?[daily.folder.path]:[]),...(daily.template?[daily.template.path]:[])].filter(path=>!p.data.allowed(path));
  if(missing.length){const excluded=missing.filter(path=>p.settings.policy.excludePaths.some(root=>path===root||path.startsWith(root+'/')));const warning=addLine('日记来源不可访问：'+missing.join('、'),true);addLine('被排除的目录不出现在工作台；私密目录与凭据始终排除。',true);if(excluded.length){const fix=warning.createEl('button');fix.type='button';fix.className='wb-daily-fix';fix.textContent='从排除目录中移除';settingsKey(fix,'daily-allow');fix.addEventListener('click',()=>{void editor.commit(()=>{const before=[...p.settings.policy.excludePaths];p.settings.policy.excludePaths=before.filter(root=>!excluded.some(path=>path===root||path.startsWith(root+'/')));return()=>{p.settings.policy.excludePaths=before;};});});}}
+ else if(daily.template&&!p.app.vault.getFileByPath(daily.template.path)){addLine('日记模板文件不存在：'+daily.template.path,true);}
  else addLine('日记来源可用');
  return fragment;
 }

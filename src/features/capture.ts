@@ -8,23 +8,27 @@ import { RecordComposeModal } from '../view/modals/record-compose';
 import { saveRecordFiles } from '../view/record-files';
 import { bindRecordPrivacy, type RecordPrivacyHost } from '../view/record-compose-parts';
 import { button, errorText, icon, isNodeTarget, modKey, node, syncExpandButton } from '../view/dom';
+function normalizeDailyFolder(raw:unknown):string{
+ return typeof raw==='string'?raw.trim().replace(/\\/g,'/').replace(/^\/+|\/+$/g,''):'';
+}
+function normalizeTemplate(raw:unknown){
+ const template=typeof raw==='string'?raw.trim():'';
+ return template?{kind:'note' as const,path:/\.md$/i.test(template)?template:template+'.md'}:undefined;
+}
 export function coreDailyConfig(app:App,override?:{folder?:string;format?:string;template?:string}):DailyConfig|null{
  const manualFolder=override?.folder?.trim();
  if(manualFolder){
-  const manualTemplate=override?.template?.trim();
-  return {folder:{kind:'folder',path:manualFolder},format:override?.format?.trim()||'YYYY-MM-DD',template:manualTemplate?{kind:'note',path:/\.md$/i.test(manualTemplate)?manualTemplate:manualTemplate+'.md'}:undefined,source:'manual'};
+  return {folder:{kind:'folder',path:normalizeDailyFolder(manualFolder)},format:override?.format?.trim()||'YYYY-MM-DD',template:normalizeTemplate(override?.template),source:'manual'};
  }
  const internal=(app as App&{internalPlugins?:{getPluginById(id:string):{enabled:boolean;instance?:{options?:{folder?:string;format?:string;template?:string}}}|undefined}}).internalPlugins;
  const plugin=internal?.getPluginById('daily-notes');const options=plugin?.instance?.options;
- if(plugin?.enabled&&options&&typeof options.folder==='string'&&options.folder.trim()){
-  const template=options.template?.trim();
-  return {folder:{kind:'folder',path:options.folder.trim()},format:options.format?.trim()||'YYYY-MM-DD',template:template?{kind:'note',path:/\.md$/i.test(template)?template:template+'.md'}:undefined,source:'core'};
+ if(plugin?.enabled){
+  return {folder:{kind:'folder',path:normalizeDailyFolder(options?.folder)},format:options?.format?.trim()||'YYYY-MM-DD',template:normalizeTemplate(options?.template),source:'core'};
  }
  const community=(app as App&{plugins?:{getPlugin?(id:string):{settings?:{daily?:{enabled?:boolean;folder?:string;format?:string;template?:string}}}|undefined}}).plugins;
  const periodic=community?.getPlugin?.('periodic-notes')?.settings?.daily;
- if(periodic?.enabled&&typeof periodic.folder==='string'&&periodic.folder.trim()){
-  const template=periodic.template?.trim();
-  return {folder:{kind:'folder',path:periodic.folder.trim()},format:periodic.format?.trim()||'YYYY-MM-DD',template:template?{kind:'note',path:/\.md$/i.test(template)?template:template+'.md'}:undefined,source:'periodic'};
+ if(periodic?.enabled){
+  return {folder:{kind:'folder',path:normalizeDailyFolder(periodic.folder)},format:periodic.format?.trim()||'YYYY-MM-DD',template:normalizeTemplate(periodic.template),source:'periodic'};
  }
  return null;
 }
