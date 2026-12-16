@@ -5,11 +5,13 @@ export interface Preview { text:string; links:Target[]; heading?:string }
 function within(path:string,root:string){return path===root||path.startsWith(root+'/');}
 function sameItems(current:string[],next:string[]){if(current.length!==next.length)return false;for(let i=0;i<current.length;i++)if(current[i]!==next[i])return false;return true;}
 function prohibited(path:string){return path.split('/').some(s=>s.startsWith('.')||/^(private|node_modules)$/i.test(s))||/\.(mdenc|pem|key|p12|pfx|keystore)$/i.test(path)||/(^|\/)(\.env(?:\..*)?|credentials?(?:\..*)?|secrets?(?:\..*)?|tokens?(?:\..*)?|id_(rsa|ed25519)(?:\..*)?)$/i.test(path);}
- const KNOWN_NON_MD_EXT=/\.(?:md|base|canvas|pdf|png|jpe?g|gif|webp|avif|bmp|svg|ico|mp3|wav|m4a|ogg|flac|mp4|webm|mov|mkv|zip|tar|gz|7z|rar|txt|csv|tsv|json|yaml|yml|xml|html?|css|pem|key|p12|pfx|keystore|mdenc)$/i;
+const KNOWN_NON_MD_EXT=/\.(?:md|base|canvas|pdf|png|jpe?g|gif|webp|avif|bmp|svg|ico|mp3|wav|m4a|ogg|flac|mp4|webm|mov|mkv|zip|tar|gz|7z|rar|txt|csv|tsv|json|yaml|yml|xml|html?|css|pem|key|p12|pfx|keystore|mdenc)$/i;
+const MAYBE_SANITIZE=/[\[<.\/\\]|id_(?:rsa|ed25519)/i;
 export class HomeDataService {
  private cache=new Map<string,string>();
  private cacheBytes=0;
  private inflightReads=new Map<string,Promise<string>>();
+ private allowedCache=new Map<string,boolean>();
  private linkCandidates?:Set<string>;
  private basenames?:Map<string,string[]>;
  private revision=0;
@@ -33,6 +35,7 @@ export class HomeDataService {
    this.policyRev++;
    this.revision++;
    this.policyFingerprint=nextFingerprint;
+   this.allowedCache.clear();
    this.linkCandidates=undefined;
    this.basenames=undefined;
    this.listed.clear();
@@ -43,7 +46,16 @@ export class HomeDataService {
  get contentVersion():number{return this.contentRev;}
  get policyVersion():number{this.accessPolicy();return this.policyRev;}
  fileVersion(input:string):number{const path=normalizePath(input);return path?(this.fileRevisions.get(path)??0):0;}
- allowed(input:string):boolean {const path=normalizePath(input);return !!path&&!this.excluded(path);}
+ allowed(input:string):boolean {
+  const policy=this.accessPolicy();
+  const cached=this.allowedCache.get(input);
+  if(cached!==undefined)return cached;
+  const path=normalizePath(input);
+  const ok=!!path&&!prohibited(path)&&!policy.exclude.some(root=>within(path,root));
+  if(this.allowedCache.size>=8192)this.allowedCache.clear();
+  this.allowedCache.set(input,ok);
+  return ok;
+ }
  private excluded(path:string){if(prohibited(path))return true;
   for(const root of this.accessPolicy().exclude)if(within(path,root))return true;return false;}
  async list(scope?:string):Promise<StoreEntry[]> {
@@ -226,7 +238,7 @@ export class HomeDataService {
    this.inflightReads.clear();
   }
  }
- updateSettings(settings:HomeSettings):boolean{this.settings=settings;this.normalizeSettings();const fingerprint=JSON.stringify(settings.policy);const changed=fingerprint!==this.policyFingerprint;if(changed){this.policyRev++;this.policyFingerprint=fingerprint;this.compiled=undefined;this.invalidate();}this.prune();return changed;}
+ updateSettings(settings:HomeSettings):boolean{this.settings=settings;this.normalizeSettings();const fingerprint=JSON.stringify(settings.policy);const changed=fingerprint!==this.policyFingerprint;if(changed){this.policyRev++;this.policyFingerprint=fingerprint;this.compiled=undefined;this.allowedCache.clear();this.invalidate();}this.prune();return changed;}
  private normalizeSettings(){this.settings.policy.excludePaths=this.settings.policy.excludePaths.map(path=>normalizePath(path)).filter((path):path is string=>!!path);for(const card of this.settings.cards)card.path=normalizePath(card.path)||'';for(const item of this.settings.history)item.path=normalizePath(item.path)||'';this.settings.featureSettings=this.featureTargets(this.settings.featureSettings) as Record<string,unknown>;}
  private featureTargets(value:unknown,rename?:(path:string)=>string):unknown {
   if(Array.isArray(value))return value.map(x=>this.featureTargets(x,rename)).filter(x=>x!==undefined);
@@ -259,7 +271,7 @@ export class HomeDataService {
   this.settings.featureSettings=this.featureTargets(this.settings.featureSettings,replace) as Record<string,unknown>;
   this.prune();
   const policyJson=JSON.stringify(this.settings.policy);
-  if(policyJson!==this.policyFingerprint){this.policyRev++;this.policyFingerprint=policyJson;this.compiled=undefined;}
+  if(policyJson!==this.policyFingerprint){this.policyRev++;this.policyFingerprint=policyJson;this.compiled=undefined;this.allowedCache.clear();}
   return this.settingsFingerprint()!==before;
  }
  onDelete(path:string):boolean{
@@ -280,7 +292,7 @@ export class HomeDataService {
    if(this.linkCandidates&&(path.includes('/')?this.linkCandidates.has(asMd):this.basenames?.has(asMd)))path=asMd;
    else if(!this.linkCandidates?.has(path)&&!KNOWN_NON_MD_EXT.test(path))path=asMd;
   }
-  if(this.excluded(path))return null;
+  if(!this.allowed(path))return null;
   const base=path.split('/').pop()!;
   const unique=(name:string)=>{const matches=this.basenames?.get(name);return matches&&matches.length===1?matches[0]:null;};
   if(!path.includes('/')){
@@ -315,11 +327,17 @@ export class HomeDataService {
   return matches&&matches.length===1?matches[0]:null;
  }
  sanitize(text:string,source:string):Preview {
+  if(!text)return {text:'',links:[]};
+  const excluded=this.accessPolicy().exclude;
+  if(!MAYBE_SANITIZE.test(text)&&(!excluded.length||!excluded.some(p=>text.includes(p))))return {text,links:[]};
   const links:Target[]=[];
-  let clean=text.replace(/!?\[\[([^\]]+)\]\]/g,(_match,inside:string)=>{const [raw,label]=inside.split('|');const target=this.resolveLink(raw,source);if(!target)return '';links.push(target);return label||raw;}).replace(/!?\[([^\]]*)\]\(([^)]+)\)/g,(_match,label:string,raw:string)=>{if(/^https?:\/\//i.test(raw))return label;const target=this.resolveLink(raw.replace(/%20/g,' '),source);if(!target)return '';links.push(target);return label;}).replace(/<[^>]*>/g,'');
+  let clean=text;
+  if(clean.includes('[['))clean=clean.replace(/!?\[\[([^\]]+)\]\]/g,(_match,inside:string)=>{const [raw,label]=inside.split('|');const target=this.resolveLink(raw,source);if(!target)return '';links.push(target);return label||raw;});
+  if(clean.includes(']('))clean=clean.replace(/!?\[([^\]]*)\]\(([^)]+)\)/g,(_match,label:string,raw:string)=>{if(/^https?:\/\//i.test(raw))return label;const target=this.resolveLink(raw.replace(/%20/g,' '),source);if(!target)return '';links.push(target);return label;});
+  if(clean.includes('<'))clean=clean.replace(/<[^>]*>/g,'');
   clean=clean.replace(/(^|[^\w/\\.])(?:\.env(?:\.[\w.-]+)?|id_(?:rsa|ed25519)(?:\.[\w.-]+)?)(?![\w/\\.])/gi,'$1');
-  clean=clean.replace(/https?:\/\/[^\s]+|(?:[\w\u3400-\u9fff.-]+[/\\])+[\w\u3400-\u9fff./\\-]+|[\w\u3400-\u9fff-]+\.[a-z0-9]+/gi,raw=>{if(/^https?:\/\//i.test(raw))return raw;const path=normalizePath(raw);if(!path||this.excluded(path))return '';const parent=source.includes('/')?source.slice(0,source.lastIndexOf('/'))+'/':'';return this.allowed(path)||this.allowed(parent+path)?raw:'';});
-  for(const excluded of this.settings.policy.excludePaths){const path=normalizePath(excluded);if(path)clean=clean.split(path).join('');}
+  clean=clean.replace(/https?:\/\/[^\s]+|(?:[\w\u3400-\u9fff.-]+[/\\])+[\w\u3400-\u9fff./\\-]+|[\w\u3400-\u9fff-]+\.[a-z0-9]+/gi,raw=>{if(/^https?:\/\//i.test(raw))return raw;const path=normalizePath(raw);if(!path||!this.allowed(path))return '';const parent=source.includes('/')?source.slice(0,source.lastIndexOf('/'))+'/':'';return this.allowed(path)||this.allowed(parent+path)?raw:'';});
+  for(const path of excluded)if(clean.includes(path))clean=clean.split(path).join('');
   return {text:clean,links};
  }
  async preview(path:string,heading?:string):Promise<Preview>{let text=await this.read(path);if(heading){const lines=markdownLines(text);const matches=lines.filter(row=>row.heading?.text===heading.trim());if(!matches.length)throw new SourceError('missing');if(matches.length>1)throw new SourceError('conflict');const matched=matches[0];const next=lines.find(row=>row.start>matched.start&&row.heading&&row.heading.level<=matched.heading!.level);text=text.slice(matched.end,next?.start??text.length);}if(/!?\[\[[^\]]*\]\]/.test(text)||/!?\[[^\]]*\]\([^)]+\)/.test(text))await this.ensureLinkCandidates();this.check(path);return {...this.sanitize(text,path),heading};}

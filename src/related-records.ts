@@ -1,10 +1,20 @@
 import type { HomeDataService } from './data-service';
 import { msg, type ResolvedLocale } from './i18n';
 import type { ProgressKind } from './workbench/goal-checkins';
-import { wikiLinks } from './markdown-tokens';
+import { wikiLinks, type WikiLink } from './markdown-tokens';
 import { parseRecordHeading, type RecordEntry } from './record-service';
+import type { Target } from './settings';
 import { GOAL_TASK_SECTION, type WorkbenchRecord } from './workbench/parse';
-import { walk } from './workbench/tree';
+
+const NON_ASCII=/[^\x20-\x7e]/;
+const ZH_COLLATOR=new Intl.Collator('zh-CN');
+const recordProgressLinkCache=new WeakMap<RecordEntry,{text:string;links:WikiLink[]}>();
+
+function compareTextZh(a:string,b:string):number {
+ if(a===b)return 0;
+ if(!NON_ASCII.test(a)&&!NON_ASCII.test(b))return a<b?-1:1;
+ return ZH_COLLATOR.compare(a,b);
+}
 
 export interface RelatedRecords {
  sources:RecordEntry[];
@@ -49,18 +59,17 @@ function compareLinkedTasks(a:RecordTaskLink,b:RecordTaskLink,today:string):numb
  if(a.task.due!==b.task.due){
   if(!a.task.due)return 1;
   if(!b.task.due)return -1;
-  const dueDiff=a.task.due.localeCompare(b.task.due);
-  if(dueDiff)return dueDiff;
+  return a.task.due<b.task.due?-1:1;
  }
  if(a.relation!==b.relation)return a.relation==='derived'?-1:1;
- return a.task.title.localeCompare(b.task.title,'zh-CN');
+ return compareTextZh(a.task.title,b.task.title);
 }
 
 export class RelatedRecordIndex {
  private readonly sources=new Map<string,RecordEntry[]>();
  private readonly progress=new Map<string,RecordEntry[]>();
  private readonly recordTasks=new Map<string,RecordLinkedTasks>();
- private readonly signature:string;
+ private signature?:string;
 
  constructor(records:readonly RecordEntry[],private readonly data:HomeDataService,tasks?:readonly WorkbenchRecord[],today=''){
   const taskHeadings=new Set([GOAL_TASK_SECTION.heading,data.settings.sections.workbench,'工作台']);
@@ -69,17 +78,28 @@ export class RelatedRecordIndex {
   const flatTasks:WorkbenchRecord[]=[];
   if(tasks?.length){
    const seenIds=new Set<string>();
-   for(const root of tasks){
-    for(const node of walk(root)){
-     if(!data.allowed(node.path)||seenIds.has(node.id))continue;
-     seenIds.add(node.id);
-     flatTasks.push(node);
-     const list=tasksByPath.get(node.path);
-     if(list)list.push(node);
-     else tasksByPath.set(node.path,[node]);
-    }
-   }
+   const visit=(node:WorkbenchRecord)=>{
+    if(!data.allowed(node.path)||seenIds.has(node.id))return;
+    seenIds.add(node.id);
+    flatTasks.push(node);
+    const list=tasksByPath.get(node.path);
+    if(list)list.push(node);
+    else tasksByPath.set(node.path,[node]);
+    for(const child of node.children)visit(child);
+   };
+   for(const root of tasks)visit(root);
   }
+  const hasCand=data.hasLinkCandidates();
+  const resolveCache=new Map<string,Target|null>();
+  const resolve=(target:string,source:string)=>{
+   const key=hasCand&&!target.includes('/')&&!target.trimStart().startsWith('#')?target:source+'\0'+target;
+   let hit=resolveCache.get(key);
+   if(hit===undefined){
+    hit=data.resolveLink(target,source);
+    resolveCache.set(key,hit);
+   }
+   return hit;
+  };
   const tasksForAlias=(path:string,alias:string)=>{
    let byAlias=aliasByPath.get(path);
    if(!byAlias){
@@ -106,9 +126,14 @@ export class RelatedRecordIndex {
    if(!data.allowed(record.path))continue;
    this.add(this.sources,record.path,record.heading,record);
    if(!record.text.includes('[[')||!record.text.includes('#')||!record.text.includes('|'))continue;
-   for(const link of wikiLinks(record.text)){
+   let cachedLinks=recordProgressLinkCache.get(record);
+   if(!cachedLinks||cachedLinks.text!==record.text){
+    cachedLinks={text:record.text,links:wikiLinks(record.text)};
+    recordProgressLinkCache.set(record,cachedLinks);
+   }
+   for(const link of cachedLinks.links){
     if(!link.label||!link.heading||!taskHeadings.has(link.heading))continue;
-    const target=data.resolveLink(link.target,record.path);
+    const target=resolve(link.target,record.path);
     if(!target)continue;
     const alias=progressAlias(link.label);
     this.add(this.progress,target.path,alias,record);
@@ -125,13 +150,12 @@ export class RelatedRecordIndex {
     if(!link.heading||!parseRecordHeading(link.heading))continue;
     const file=link.target.split('#',1)[0].trim();
     if(file&&!data.allowed(file))continue;
-    const target=data.resolveLink(link.target,task.path);
+    const target=resolve(link.target,task.path);
     const matches=target&&this.sources.get(target.path+'\0'+link.heading);
     if(!matches||matches.length!==1||matches[0].ambiguous)continue;
     attach(matches[0],task,'derived');
    }
   }
-  const sigParts:string[]=[];
   for(const [slot,map] of byRecord){
    const items=[...map.values()].sort((a,b)=>compareLinkedTasks(a,b,today));
    let done=0,doing=0,overdue=0;
@@ -141,9 +165,7 @@ export class RelatedRecordIndex {
     if((task.state==='pending'||task.state==='doing')&&task.due&&today&&task.due<today)overdue++;
    }
    this.recordTasks.set(slot,{items,total:items.length,done,doing,overdue});
-   sigParts.push(slot+':'+items.map(({task,relation})=>task.id+'@'+task.state+'@'+task.due+'@'+task.priority+'@'+task.title+'@'+relation).join(','));
   }
-  this.signature=sigParts.sort().join('|');
  }
 
  private add(index:Map<string,RecordEntry[]>,path:string,key:string,record:RecordEntry){
@@ -162,6 +184,13 @@ export class RelatedRecordIndex {
  }
 
  recordLinksSignature():string {
+  if(this.signature===undefined){
+   const sigParts:string[]=[];
+   for(const [slot,{items}] of this.recordTasks){
+    sigParts.push(slot+':'+items.map(({task,relation})=>task.id+'@'+task.state+'@'+task.due+'@'+task.priority+'@'+task.title+'@'+relation).join(','));
+   }
+   this.signature=sigParts.sort().join('|');
+  }
   return this.signature;
  }
 

@@ -188,4 +188,19 @@ describe('安全来源公共契约',()=>{
   expect(data.onRename('Notes/A.md','Notes/A2.md')).toBe(true);
   expect(data.onDelete('Notes/A2.md')).toBe(true);
  });
+ it('allowedCache 随原地修改排除规则即时刷新，sanitize 快路径与完整清洗等价',()=>{
+  const {store}=fixture();
+  const settings=defaultSettings();
+  const data=new HomeDataService(store,settings);
+  expect(data.allowed('Notes/A.md')).toBe(true);
+  expect(data.allowed('Notes/A.md')).toBe(true);
+  settings.policy.excludePaths.push('Notes/A.md');
+  expect(data.allowed('Notes/A.md')).toBe(false);
+  settings.policy.excludePaths.length=0;
+  expect(data.allowed('Notes/A.md')).toBe(true);
+  expect(data.sanitize('普通任务标题 推进工作 #focus','Daily/2026-12-01.md')).toEqual({text:'普通任务标题 推进工作 #focus',links:[]});
+  expect(data.sanitize('看看 <script>alert(1)</script> .env.local id_rsa [[Notes/B|别名]]','Daily/2026-12-01.md')).toEqual({text:'看看 alert(1)   别名',links:[{kind:'note',path:'Notes/B.md',heading:undefined}]});
+  settings.policy.excludePaths.push('Notes/Blocked');
+  expect(data.sanitize('引用 Notes/Blocked 文本','Daily/2026-12-01.md')).toEqual({text:'引用  文本',links:[]});
+ });
 });

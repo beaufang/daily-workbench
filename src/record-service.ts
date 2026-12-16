@@ -187,10 +187,12 @@ export class RecordService {
    const {files,failures}=await reader.collect(force);
    const result:RecordSnapshot={items:[],failures,dates:[]};
    const dates=new Set<string>();
-   for(const entry of files){
+   for(let i=files.length-1;i>=0;i--){
+    const entry=files[i];
     if(!entry.ok||!this.data.allowed(entry.items.path))continue;
     dates.add(entry.items.date);
-    for(const record of entry.items.items)if(this.data.allowed(record.path))result.items.push(record);
+    const filePath=entry.items.path;
+    for(const record of entry.items.items)if(record.path===filePath||this.data.allowed(record.path))result.items.push(record);
    }
    result.items.sort(compareRecords);
    result.dates=[...dates].sort();

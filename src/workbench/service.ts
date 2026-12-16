@@ -18,17 +18,18 @@ function comparePaths(a:string,b:string):number {
  if(!NON_ASCII_PATH.test(a)&&!NON_ASCII_PATH.test(b))return a<b?-1:1;
  return a.localeCompare(b);
 }
-function cloneWorkbenchTree(row:WorkbenchRecord,byId:Map<string,WorkbenchRecord>):WorkbenchRecord {
+function cloneWorkbenchTree(row:WorkbenchRecord,byId:Map<string,WorkbenchRecord>,counts?:Map<string,number>):WorkbenchRecord {
  const copy:WorkbenchRecord={
   ...row,
-  sections:row.sections.slice(),
-  ancestors:row.ancestors.slice(),
-  noteLines:row.noteLines.slice(),
+  sections:row.sections.length?row.sections.slice():[],
+  ancestors:row.ancestors.length?row.ancestors.slice():[],
+  noteLines:row.noteLines.length?row.noteLines.slice():[],
   recurrenceRule:row.recurrenceRule?{...row.recurrenceRule}:undefined,
   children:[],
  };
+ if(counts&&counts.get(copy.id)!==1)copy.problem='任务 ID 重复，请在原日记中处理';
  if(!byId.has(copy.id))byId.set(copy.id,copy);
- if(row.children.length)copy.children=row.children.map(child=>cloneWorkbenchTree(child,byId));
+ if(row.children.length)copy.children=row.children.map(child=>cloneWorkbenchTree(child,byId,counts));
  return copy;
 }
 function cloneWorkbenchSnapshot(source:WorkbenchSnapshot):WorkbenchSnapshot {
@@ -177,13 +178,14 @@ export interface GoalTaskFile {path:string; owns():boolean; status(text:string):
    if(!entry.ok)continue;
    for(const id of entry.items.allIds)counts.set(id,(counts.get(id)||0)+1);for(const name of entry.items.sections)sections.add(name);
   }
-  for(const entry of files){
-   if(!entry.ok)continue;
+  for(let i=files.length-1;i>=0;i--){
+   const entry=files[i];
+   if(!entry.ok||!entry.items.items.length)continue;
+   const firstPath=entry.items.items[0].path;
+   const firstAllowed=this.data.allowed(firstPath);
    for(const root of entry.items.items){
-    if(!this.data.allowed(root.path))continue;
-    const row=cloneWorkbenchTree(root,result.byId);
-    result.items.push(row);
-    for(const record of walk(row))if(counts.get(record.id)!==1)record.problem='任务 ID 重复，请在原日记中处理';
+    if(root.path===firstPath?!firstAllowed:!this.data.allowed(root.path))continue;
+    result.items.push(cloneWorkbenchTree(root,result.byId,counts));
    }
   }
   result.ids=[...counts.keys()];result.lists=[...sections];

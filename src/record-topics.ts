@@ -5,9 +5,17 @@ import type { RecordEntry } from './record-service';
 import { evaluateNoteFrontmatter, type VaultDigestState, type VaultReviewSort, type VaultReviewStatusFilter } from './review-frontmatter';
 import { defaultReviewFrontmatter, type ReviewFrontmatterSettings } from './settings';
 
+const NON_ASCII=/[^\x20-\x7e]/;
+const ZH_COLLATOR=new Intl.Collator('zh-CN');
+function compareTextZh(a:string,b:string):number {
+ if(a===b)return 0;
+ if(!NON_ASCII.test(a)&&!NON_ASCII.test(b))return a<b?-1:1;
+ return ZH_COLLATOR.compare(a,b);
+}
+
 const recordTokenCache=new WeakMap<RecordEntry,{text:string;tokens:{tags:string[];links:WikiLink[]}}>();
 const mentionCache=new WeakMap<HomeDataService,WeakMap<RecordEntry,{text:string;path:string;treeVer:number;policyVer:number;hasCand:boolean;notes:string[]}>>();
-const topicsCache=new WeakMap<HomeDataService,{records:readonly RecordEntry[];paths:string[];texts:string[];treeVer:number;policyVer:number;hasCand:boolean;tags:[string,number][];notes:[string,number][]}>();
+const topicsCache=new WeakMap<HomeDataService,{ref:readonly RecordEntry[];records:readonly RecordEntry[];treeVer:number;policyVer:number;hasCand:boolean;tags:[string,number][];notes:[string,number][]}>();
 
 function cachedRecordTokens(record:RecordEntry){
  const hit=recordTokenCache.get(record);
@@ -48,10 +56,13 @@ export function recordTopics(records:readonly RecordEntry[],data:HomeDataService
  const policyVer=data.policyVersion;
  const hasCand=data.hasLinkCandidates();
  const prev=topicsCache.get(data);
- if(prev&&prev.treeVer===treeVer&&prev.policyVer===policyVer&&prev.hasCand===hasCand&&prev.records.length===records.length){
-  let same=true;
-  for(let i=0;i<records.length;i++){
-   if(prev.records[i]!==records[i]||prev.texts[i]!==records[i].text||prev.paths[i]!==records[i].path){same=false;break;}
+ if(prev&&prev.treeVer===treeVer&&prev.policyVer===policyVer&&prev.hasCand===hasCand){
+  let same=prev.ref===records;
+  if(!same&&prev.records.length===records.length){
+   same=true;
+   for(let i=0;i<records.length;i++){
+    if(prev.records[i]!==records[i]){same=false;break;}
+   }
   }
   if(same)return {tags:prev.tags.map(([k,v])=>[k,v] as [string,number]),notes:prev.notes.map(([k,v])=>[k,v] as [string,number])};
  }
@@ -63,12 +74,11 @@ export function recordTopics(records:readonly RecordEntry[],data:HomeDataService
   for(const tag of cachedRecordTokens(record).tags)add(tags,tag);
   for(const note of recordMentionPathsCached(record,data))add(notes,note);
  }
- const sorted=(counts:Map<string,number>)=>[...counts].sort(([left,a],[right,b])=>b-a||left.localeCompare(right,'zh-CN'));
+ const sorted=(counts:Map<string,number>)=>[...counts].sort(([left,a],[right,b])=>b-a||compareTextZh(left,right));
  const result={tags:sorted(tags),notes:sorted(notes)};
  topicsCache.set(data,{
+  ref:records,
   records:[...records],
-  paths:records.map(r=>r.path),
-  texts:records.map(r=>r.text),
   treeVer,
   policyVer,
   hasCand,
@@ -158,7 +168,7 @@ function noteSortKey(created:string|undefined,mtime:number):string {
 
 interface CachedReviewPool {
  availableFolders:string[];
- entries:{item:{path:string;mtime:number};info:ReturnType<typeof evaluateNoteFrontmatter>}[];
+ entries:{item:{path:string;mtime:number};info:ReturnType<typeof evaluateNoteFrontmatter>;sortKey:string}[];
 }
 const reviewPoolCache=new WeakMap<HomeDataService,Map<string,Promise<CachedReviewPool>>>();
 const REVIEW_POOL_LRU_LIMIT=8;
@@ -190,10 +200,10 @@ async function getEvaluatedReviewPool(
    const allEvaluated=await Promise.all(entries.map(async item=>{
     const fm=await data.metadata(item.path).catch(()=>({} as Record<string,unknown>));
     const info=evaluateNoteFrontmatter(fm,rule,today);
-    return {item,info};
+    return {item,info,sortKey:noteSortKey(info.created,item.mtime)};
    }));
    const tracked=allEvaluated.filter(entry=>entry.info.state!=='untracked');
-   const availableFolders=[...new Set(tracked.map(entry=>folderOf(entry.item.path)).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'zh-CN'));
+   const availableFolders=[...new Set(tracked.map(entry=>folderOf(entry.item.path)).filter(Boolean))].sort(compareTextZh);
    return {availableFolders,entries:tracked};
   }
   const {entries:all}=await listReviewNotes(data,folders);
@@ -201,7 +211,7 @@ async function getEvaluatedReviewPool(
   const entries=await Promise.all(all.map(async item=>{
    const fm=await data.metadata(item.path).catch(()=>({} as Record<string,unknown>));
    const info=evaluateNoteFrontmatter(fm,rule,today);
-   return {item,info};
+   return {item,info,sortKey:noteSortKey(info.created,item.mtime)};
   }));
   return {availableFolders,entries};
  })();
@@ -257,10 +267,8 @@ export async function queryVaultReviewNotes(
   }
  }else{
   const ordered=[...pool].sort((a,b)=>{
-   const ka=noteSortKey(a.info.created,a.item.mtime);
-   const kb=noteSortKey(b.info.created,b.item.mtime);
-   const cmp=sort==='oldest'?ka.localeCompare(kb):kb.localeCompare(ka);
-   return cmp||a.item.path.localeCompare(b.item.path,'zh-CN');
+   if(a.sortKey!==b.sortKey)return sort==='oldest'?(a.sortKey<b.sortKey?-1:1):(b.sortKey<a.sortKey?-1:1);
+   return compareTextZh(a.item.path,b.item.path);
   });
   const pages=Math.max(1,Math.ceil(ordered.length/count));
   const page=((options.page??0)%pages+pages)%pages;
