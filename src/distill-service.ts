@@ -125,17 +125,29 @@ export class DistillService {
    }
   }
   let undone=false;
+  const sameFile=rows.some(row=>row.path===targetPath);
+  const revertTarget=async()=>{
+   await this.data.process(targetPath,text=>{
+    if(text!==after)throw new RecordError('目标笔记已被继续编辑，无法自动撤销');
+    return before;
+   });
+   this.data.invalidate(targetPath);
+  };
+  const revertRecords=async()=>{
+   for(const revert of [...recordUndos].reverse()){
+    try{await revert();}catch{void 0;}
+   }
+  };
   return {
    path:targetPath,
    undo:async()=>{
     if(undone)throw new RecordError('该沉淀操作已撤销');
-    await this.data.process(targetPath,text=>{
-     if(text!==after)throw new RecordError('目标笔记已被继续编辑，无法自动撤销');
-     return before;
-    });
-    this.data.invalidate(targetPath);
-    for(const revert of [...recordUndos].reverse()){
-     try{await revert();}catch{void 0;}
+    if(sameFile){
+     await revertRecords();
+     await revertTarget();
+    }else{
+     await revertTarget();
+     await revertRecords();
     }
     undone=true;
    }

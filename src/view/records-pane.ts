@@ -254,7 +254,8 @@ export class RecordsPane {
      if(saved){this.createdRecord={target,text:saved.text};this.receiptFlash.set('created');}
     }
    this.clearCaptureTimer();this.captureText='';this.captureAttachments=[];if(this.captureInput)this.captureInput.value='';this.clearSaveLayout();this.plugin.app.workspace.requestSaveLayout();this.captureError='';this.captureMessage='已记录';
-   this.rememberRecordUndo(draft.undo,'已写入今日日记');
+   const undoWrite=draft.undo;const writtenPath=target?.path;
+   this.rememberRecordUndo(undoWrite?async()=>{await undoWrite();if(writtenPath)this.plugin.records.markDirty(writtenPath);}:undefined,'已写入今日日记');
   }else{this.clearCaptureTimer();this.captureMessage='';this.captureError=draft.error instanceof RecordTimeError?draft.error.message+'，输入已保留。':draft.error?.code==='conflict'?'正本或目标已变化，输入已保留。':'写入或配置不可用，输入已保留。';}
   this.session.announce(this.captureError||this.captureMessage);
   await this.shell.render();this.captureRoot().querySelector<HTMLElement>('[data-wb-focus="capture-input"]')?.focus();

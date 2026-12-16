@@ -113,3 +113,7 @@ it('自动补全网页标题开关默认为开启并归属共享设置',()=>{
  expect(sharedSettingsSnapshot(settings).autoFetchLinkTitle).toBe(false);
  expect(viewStateSnapshot(settings)).not.toHaveProperty('autoFetchLinkTitle');
 });
+it('损坏的非数组 policy.excludePaths 在 restoreSettings 时安全降级为空数组',()=>{
+ const restored=restoreSettings({policy:{excludePaths:'bad' as never}});
+ expect(restored.policy.excludePaths).toEqual([]);
+});

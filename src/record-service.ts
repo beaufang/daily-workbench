@@ -166,7 +166,7 @@ export class RecordService {
  sectionHeading(){return this.capture.sections().records;}
  private run<T>(action:()=>Promise<T>):Promise<T>{return this.index.run(action);}
  private inDaily(path:string){return this.index.inDaily(path);}
- isDaily(path:string):boolean{return this.index.inDaily(path);}
+ isDaily(path:string):boolean{return this.index.isDaily(path);}
  markDirty(path:string){this.index.markDirty(path);}
  dropPath(path:string){this.index.dropPath(path);}
  resetIndex(){this.cachedSnap=undefined;this.index.resetIndex();}
@@ -242,12 +242,12 @@ export class RecordService {
     const composed=composeRecord(value,time);
     assertRoundTrip(composed,{time,heading:time,text:value},{path:target.path,date},'记录内容无法写成完整的记录块，请检查未闭合的标记后再保存',heading);
     return appendSection(write,heading,composed,2);
-   });
+   },target);
    this.index.invalidate(target.path);
    const afterText=await this.data.read(target.path);
    const matches=scanRecords(afterText,target.path,date,heading).filter(item=>item.heading===createdHeading&&item.text===expectedText);
    const row=matches.at(-1);
-   if(!row)throw new SourceError('conflict');
+   if(!row){await written.undo().catch(()=>undefined);this.index.invalidate(target.path);throw new SourceError('conflict');}
    const undo=()=>this.run(async()=>{await written.undo();this.index.invalidate(target.path);});
    return {row,target,undo};
   });
@@ -272,7 +272,7 @@ export class RecordService {
     const composed=composeRecord(content,time);
     assertRoundTrip(composed,{time,heading:time,text:content},{path:target.path,date:calendarDate(parts)},'批注内容无法写成完整的记录块，请检查未闭合的标记后再保存',heading);
     return appendSection(write,heading,composed,2);
-   });
+   },target);
    this.index.invalidate(target.path);
    const undo=()=>this.run(async()=>{await written.undo();this.index.invalidate(target.path);});
    return {target,text:content,undo};
@@ -300,12 +300,12 @@ export class RecordService {
     const composed=composeRecord(full,time);
     assertRoundTrip(composed,{time,heading:time,text:full},{path:target.path,date},'批注内容无法写成完整的记录块，请检查未闭合的标记后再保存',heading);
     return appendSection(write,heading,composed,2);
-   });
+   },target);
    this.index.invalidate(target.path);
    const afterText=await this.data.read(target.path);
    const matches=scanRecords(afterText,target.path,date,heading).filter(item=>item.heading===createdHeading&&item.text===expectedBody);
    const row=matches.at(-1);
-   if(!row)throw new SourceError('conflict');
+   if(!row){await written.undo().catch(()=>undefined);this.index.invalidate(target.path);throw new SourceError('conflict');}
    const undo=()=>this.run(async()=>{await written.undo();this.index.invalidate(target.path);});
    return {row,target,text:body,undo};
   });

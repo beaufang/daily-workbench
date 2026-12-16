@@ -60,23 +60,30 @@ function pendingDrafts(id:SettingsTabId,editor:SettingsEditor,p:HomePlugin):bool
 function rows(parent:HTMLElement){const el=parent.createDiv();el.className='wb-settings-rows';return el;}
 
 function listSettings(parent:HTMLElement,p:HomePlugin,editor:SettingsEditor){
- const persist=(lists:ListSetting[],focus?:string,done?:()=>void)=>{void editor.commit(()=>{const before=p.settings.featureSettings.lists;writeLists(p.settings,lists);return()=>{if(before===undefined)delete p.settings.featureSettings.lists;else p.settings.featureSettings.lists=before;};},done,focus);};
+ const persist=(mutate:(current:ListSetting[])=>ListSetting[]|null,focus?:string,done?:()=>void)=>{
+  void editor.commit(()=>{
+   const before=p.settings.featureSettings.lists;
+   const next=mutate(readLists(p.settings));
+   if(next)writeLists(p.settings,next);
+   return()=>{if(before===undefined)delete p.settings.featureSettings.lists;else p.settings.featureSettings.lists=before;};
+  },done,focus);
+ };
  const lists=readLists(p.settings);
  for(const [index,list] of lists.entries()){
-  const up=updown(index>0,()=>{const next=readLists(p.settings);[next[index-1],next[index]]=[next[index],next[index-1]];persist(next,'list-toggle-'+list.name);},p.t('settingsListUp'),'list-up-'+list.name);
-  const down=updown(index<lists.length-1,()=>{const next=readLists(p.settings);[next[index+1],next[index]]=[next[index],next[index+1]];persist(next,'list-toggle-'+list.name);},p.t('settingsListDown'),'list-down-'+list.name);
-  const del=updown(lists.length>1,()=>{const next=readLists(p.settings).filter(item=>item.name!==list.name);persist(next,'list-name');},p.t('settingsListDelete'),'list-del-'+list.name);
+  const up=updown(index>0,()=>persist(next=>{const pos=next.findIndex(item=>item.name===list.name);if(pos<=0)return null;[next[pos-1],next[pos]]=[next[pos],next[pos-1]];return next;},'list-toggle-'+list.name),p.t('settingsListUp'),'list-up-'+list.name);
+  const down=updown(index<lists.length-1,()=>persist(next=>{const pos=next.findIndex(item=>item.name===list.name);if(pos<0||pos>=next.length-1)return null;[next[pos+1],next[pos]]=[next[pos],next[pos+1]];return next;},'list-toggle-'+list.name),p.t('settingsListDown'),'list-down-'+list.name);
+  const del=updown(lists.length>1,()=>persist(next=>{if(next.length<=1)return null;return next.filter(item=>item.name!==list.name);},'list-name'),p.t('settingsListDelete'),'list-del-'+list.name);
   new Setting(parent).setName(list.name)
    .setDesc(list.hidden?p.t('settingsListHiddenDesc'):'')
    .addExtraButton(up).addExtraButton(down).addExtraButton(del)
-   .addToggle(toggle=>{settingsKey(toggle.toggleEl,'list-toggle-'+list.name,(list.hidden?p.t('settingsListShow'):p.t('settingsListHide'))+list.name);toggle.setValue(!list.hidden).setTooltip(list.hidden?p.t('settingsListShow'):p.t('settingsListHide')).onChange(value=>{const next=readLists(p.settings);const target=next.find(item=>item.name===list.name);if(target)target.hidden=!value;persist(next,'list-toggle-'+list.name);});});
+   .addToggle(toggle=>{settingsKey(toggle.toggleEl,'list-toggle-'+list.name,(list.hidden?p.t('settingsListShow'):p.t('settingsListHide'))+list.name);toggle.setValue(!list.hidden).setTooltip(list.hidden?p.t('settingsListShow'):p.t('settingsListHide')).onChange(value=>persist(next=>{const target=next.find(item=>item.name===list.name);if(target)target.hidden=!value;return next;},'list-toggle-'+list.name));});
  }
  let nameInput:HTMLInputElement|undefined;
  const add=()=>{
    const name=cleanListName(nameInput?.value||'');
    if(!name){error.textContent=p.t('settingsListErrName');nameInput?.setAttribute('aria-invalid','true');return;}
-   const next=readLists(p.settings);if(next.some(item=>item.name===name)){error.textContent=p.t('settingsListErrDup');nameInput?.setAttribute('aria-invalid','true');return;}
-   next.push({name,hidden:false});persist(next,'list-name',()=>editor.drafts.delete('list-name'));
+   const existing=readLists(p.settings);if(existing.some(item=>item.name===name)){error.textContent=p.t('settingsListErrDup');nameInput?.setAttribute('aria-invalid','true');return;}
+   persist(next=>{if(next.some(item=>item.name===name))return null;next.push({name,hidden:false});return next;},'list-name',()=>editor.drafts.delete('list-name'));
  };
  const row=new Setting(parent).setName(p.t('settingsListNew')).setDesc(p.t('settingsListNewDesc').replace('{section}',p.settings.sections.workbench)).addText(input=>{nameInput=input.inputEl;settingsKey(nameInput,'list-name',p.t('settingsListNew'));input.setPlaceholder(p.t('settingsListPlaceholder')).setValue(editor.draft('list-name','')).onChange(value=>{editor.drafts.set('list-name',value);error.textContent='';nameInput?.removeAttribute('aria-invalid');});nameInput.addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.isComposing){event.preventDefault();add();}});})
   .addButton(button=>{settingsKey(button.buttonEl,'list-add');button.setButtonText(p.t('settingsListAdd')).onClick(add);});

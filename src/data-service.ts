@@ -19,33 +19,37 @@ export class HomeDataService {
  private contentRev=0;
  private policyRev=0;
  private fileRevisions=new Map<string,number>();
+ private revisionSeq=0;
+ private globalRev=0;
  private pathLocks=new Map<string,Promise<unknown>>();
  private policyFingerprint='';
+ private compiledPolicyFingerprint='';
  private compiled?:{policy:HomeSettings['policy'];excludeSource:string[];exclude:string[]};
  private listed=new Map<string,{treeRev:number;policyRev:number;promise:Promise<StoreEntry[]>}>();
  private static readonly MAX_CACHE_ENTRIES=512;
  private static readonly MAX_CACHE_BYTES=16*1024*1024;
- constructor(private readonly store:SafeStore,public settings:HomeSettings){this.normalizeSettings();this.policyFingerprint=JSON.stringify(settings.policy);}
+ constructor(private readonly store:SafeStore,public settings:HomeSettings){this.normalizeSettings();const fp=JSON.stringify(settings.policy);this.policyFingerprint=fp;this.compiledPolicyFingerprint=fp;}
  private accessPolicy(){
   const policy=this.settings.policy;const cached=this.compiled;
   if(cached&&cached.policy===policy&&sameItems(cached.excludeSource,policy.excludePaths))return cached;
   const exclude:string[]=[];for(const value of policy.excludePaths){const root=normalizePath(value);if(root)exclude.push(root);}
   const nextFingerprint=JSON.stringify(policy);
-  if(cached&&(cached.policy!==policy?nextFingerprint!==this.policyFingerprint:!sameItems(cached.excludeSource,policy.excludePaths))){
+  if(cached&&(cached.policy!==policy?nextFingerprint!==this.compiledPolicyFingerprint:!sameItems(cached.excludeSource,policy.excludePaths))){
    this.policyRev++;
    this.revision++;
-   this.policyFingerprint=nextFingerprint;
+   this.compiledPolicyFingerprint=nextFingerprint;
    this.allowedCache.clear();
    this.linkCandidates=undefined;
    this.basenames=undefined;
    this.listed.clear();
   }
+  this.compiledPolicyFingerprint=nextFingerprint;
   return this.compiled={policy,excludeSource:[...policy.excludePaths],exclude};
  }
  get treeVersion():number{return this.treeRev;}
  get contentVersion():number{return this.contentRev;}
  get policyVersion():number{this.accessPolicy();return this.policyRev;}
- fileVersion(input:string):number{const path=normalizePath(input);return path?(this.fileRevisions.get(path)??0):0;}
+ fileVersion(input:string):number{const path=normalizePath(input);return path?(this.fileRevisions.get(path)??this.globalRev):this.globalRev;}
  allowed(input:string):boolean {
   const policy=this.accessPolicy();
   const cached=this.allowedCache.get(input);
@@ -139,7 +143,7 @@ export class HomeDataService {
  }
  async stat(path:string):Promise<StoreEntry|null>{this.check(path);try{const value=await this.store.stat(normalizePath(path)!);this.check(path);return value;}catch{throw new SourceError();}}
  async metadata(path:string):Promise<Record<string,unknown>>{this.check(path);try{const value=await this.store.metadata(normalizePath(path)!);this.check(path);return value;}catch{throw new SourceError();}}
- private bumpFileRev(path:string){this.fileRevisions.set(path,(this.fileRevisions.get(path)??0)+1);}
+ private bumpFileRev(path:string){this.fileRevisions.set(path,++this.revisionSeq);}
  private withPathLock<T>(path:string,fn:()=>Promise<T>):Promise<T>{
   const key=normalizePath(path)||path;
   const prev=this.pathLocks.get(key)??Promise.resolve();
@@ -227,6 +231,7 @@ export class HomeDataService {
     this.inflightReads.delete(normalized);
    }
   }else{
+   this.globalRev=++this.revisionSeq;
    this.fileRevisions.clear();
    this.cacheClear();
    this.inflightReads.clear();
@@ -245,10 +250,12 @@ export class HomeDataService {
    const normalized=normalizePath(path);
    if(normalized){
     this.bumpFileRev(normalized);
+    for(const key of [...this.fileRevisions.keys()])if(key!==normalized&&within(key,normalized))this.bumpFileRev(key);
     for(const key of [...this.cache.keys()])if(within(key,normalized)){this.bumpFileRev(key);this.cacheDelete(key);}
     for(const key of [...this.inflightReads.keys()])if(within(key,normalized))this.inflightReads.delete(key);
    }
   }else{
+   this.globalRev=++this.revisionSeq;
    this.fileRevisions.clear();
    this.cacheClear();
    this.inflightReads.clear();
@@ -285,7 +292,7 @@ export class HomeDataService {
   this.settings.featureSettings=this.featureTargets(this.settings.featureSettings,replace) as Record<string,unknown>;
   this.prune();
   const policyJson=JSON.stringify(this.settings.policy);
-  if(policyJson!==this.policyFingerprint){this.policyRev++;this.policyFingerprint=policyJson;this.compiled=undefined;this.allowedCache.clear();}
+  if(policyJson!==this.compiledPolicyFingerprint){this.policyRev++;this.compiledPolicyFingerprint=policyJson;this.compiled=undefined;this.allowedCache.clear();this.invalidate();}
   return this.settingsFingerprint()!==before;
  }
  onDelete(path:string):boolean{

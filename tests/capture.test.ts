@@ -1,8 +1,10 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+vi.mock('obsidian',()=>({AbstractInputSuggest:class{},Component:class{},MarkdownRenderer:{render:async()=>{}},Menu:class{},Modal:class{},Notice:class{},Platform:{isMacOS:false},getAllTags:()=>[],moment:()=>({format:()=>''}),prepareFuzzySearch:()=>()=>null,setIcon:()=>{},setTooltip:()=>{}}));
 import { HomeDataService } from '../src/data-service';
 import type { SafeStore } from '../src/source';
 import { defaultSettings } from '../src/settings';
-import { CaptureService, CaptureDraft, calendarPartsFor, resolveRecordTime, RecordTimeError, ATTACHMENT_MAX_BYTES, attachmentDestination, attachmentExt, attachmentStem, embedAttachment, isImagePath } from '../src/capture-service';
+import { CaptureService, CaptureDraft, calendarPartsFor, resolveRecordTime, RecordTimeError, ATTACHMENT_MAX_BYTES, attachmentDestination, attachmentExt, attachmentStem, embedAttachment, isImagePath, dailyConfig } from '../src/capture-service';
+import { coreDailyConfig } from '../src/features/capture';
 
 function fixture(initial:Record<string,string>={}) {
  const files={...initial};const visits:string[]=[];const folders=new Set(['Daily','Templates']);
@@ -167,5 +169,15 @@ describe('附件嵌入文本助手',()=>{
   await expect(f.service.openDailyAt('2026-10-15')).rejects.toMatchObject({message:'无法读取日记模板，无法自动创建日记：Templates/Missing.md'});
   f.settings.policy.excludePaths=['Templates/Missing.md'];f.data.updateSettings(f.settings);
   await expect(f.service.openDailyAt('2026-10-15')).rejects.toMatchObject({message:'日记模板位于排除目录中，无法自动创建日记：Templates/Missing.md'});
+ });
+ it('normalizeTemplate 与 dailyConfig 统一清理前导斜杠与反斜杠格式',()=>{
+  const app=(template:string)=>({internalPlugins:{getPluginById:(id:string)=>id==='daily-notes'?{enabled:true,instance:{options:{folder:'',format:'',template}}}:undefined}}) as never;
+  expect(coreDailyConfig(app('/Templates/Daily'))?.template).toEqual({kind:'note',path:'Templates/Daily.md'});
+  expect(coreDailyConfig(app('Templates\\Daily'))?.template).toEqual({kind:'note',path:'Templates/Daily.md'});
+  expect(coreDailyConfig(app('/'))?.template).toBeUndefined();
+
+  const f=fixture();
+  f.service.environment.daily=()=>({folder:{kind:'folder',path:''},format:'/YYYY\\YYYY-MM-DD'});
+  expect(dailyConfig(f.data,f.service).format).toBe('YYYY/YYYY-MM-DD');
  });
 });

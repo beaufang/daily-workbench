@@ -154,8 +154,8 @@ export default class HomePlugin extends Plugin implements FeatureHost {
   this.registerEvent(this.app.vault.on('modify',file=>{if(this.data.allowed(file.path)){this.data.invalidateContent(file.path);this.workbench.markDirty(file.path);this.records.markDirty(file.path);this.refresh(file.path);}}));
   this.registerEvent(this.app.vault.on('create',file=>{if(this.data.allowed(file.path)){this.data.invalidate(file.path);this.workbench.markDirty(file.path);this.records.markDirty(file.path);this.refresh(file.path);}}));
   registerWorkbenchIds(this);
-  this.registerEvent(this.app.vault.on('rename',(file,oldPath)=>{const changed=this.data.onRename(oldPath,file.path);this.workbench.dropPath(oldPath);this.workbench.markDirty(file.path);this.records.dropPath(oldPath);this.records.markDirty(file.path);for(const leaf of this.app.workspace.getLeavesOfType(HOME_VIEW))if(leaf.view instanceof HomeView)leaf.view.renameGoal(oldPath,file.path);if(changed)void this.save();else if(this.workbench.isDaily(oldPath)||this.workbench.isDaily(file.path)||this.records.isDaily(oldPath)||this.records.isDaily(file.path))this.refresh(file.path);}));
-  this.registerEvent(this.app.vault.on('delete',file=>{const changed=this.data.onDelete(file.path);this.workbench.dropPath(file.path);this.records.dropPath(file.path);if(changed)void this.save();else if(this.workbench.isDaily(file.path)||this.records.isDaily(file.path))this.refresh(file.path);}));
+  this.registerEvent(this.app.vault.on('rename',(file,oldPath)=>{const changed=this.data.onRename(oldPath,file.path);this.workbench.dropPath(oldPath);this.workbench.markDirty(file.path);this.records.dropPath(oldPath);this.records.markDirty(file.path);for(const leaf of this.app.workspace.getLeavesOfType(HOME_VIEW))if(leaf.view instanceof HomeView)leaf.view.renameGoal(oldPath,file.path);if(changed)void this.save();else if(this.workbench.isDaily(oldPath)||this.workbench.isDaily(file.path)||this.records.isDaily(oldPath)||this.records.isDaily(file.path)||this.goals.owns(oldPath)||this.goals.owns(file.path))this.refresh();}));
+  this.registerEvent(this.app.vault.on('delete',file=>{const changed=this.data.onDelete(file.path);this.workbench.dropPath(file.path);this.records.dropPath(file.path);if(changed)void this.save();else if(this.workbench.isDaily(file.path)||this.records.isDaily(file.path)||this.goals.owns(file.path))this.refresh();}));
   this.app.workspace.onLayoutReady(()=>{
    this.app.workspace.detachLeavesOfType('daily-workbench-long-term-goals');
    if(this.settings.openOnStartup)void this.openHome();
@@ -260,10 +260,10 @@ export default class HomePlugin extends Plugin implements FeatureHost {
  private viewStateFile(){return this.app.vault.configDir+'/plugins/'+this.manifest.id+'/view-state.json';}
  private async readViewState():Promise<unknown>{try{const file=this.viewStateFile();if(!await this.app.vault.adapter.exists(file))return null;return JSON.parse(await this.app.vault.adapter.read(file)) as unknown;}catch{return null;}}
  private persistSettings(cleanupOnly=false,overrides:Partial<Pick<HomeSettings,'theme'|'longTermGoalsFolder'>>={}){
-  const snapshot=sharedSettingsSnapshot(this.settings);
   const write=this.settingsWriteTail.catch(()=>{}).then(async()=>{
    const pending=this.pendingLegacyViews;
    if(cleanupOnly&&pending!=='copied')return;
+   const snapshot=sharedSettingsSnapshot(this.settings);
    const data=pending==='copied'?snapshot:{...snapshot,...pending};
    data.theme=overrides.theme??this.settings.theme;
    data.longTermGoalsFolder=overrides.longTermGoalsFolder??this.settings.longTermGoalsFolder;
@@ -276,7 +276,13 @@ export default class HomePlugin extends Plugin implements FeatureHost {
   return write;
  }
  setTheme(theme:WorkbenchTheme){return this.persistSettings(false,{theme});}
- async save(){const policyChanged=this.data.updateSettings(this.settings);const nextIndex=this.currentIndexFingerprint();const indexChanged=nextIndex!==this.indexFingerprint;if(policyChanged||indexChanged){this.indexFingerprint=nextIndex;this.workbench.resetIndex();this.records.resetIndex();}await this.persistSettings();void this.persistHistory();this.refresh();}
+ reconcileIndex(){
+  const policyChanged=this.data.updateSettings(this.settings);
+  const nextIndex=this.currentIndexFingerprint();
+  const indexChanged=nextIndex!==this.indexFingerprint;
+  if(policyChanged||indexChanged){this.indexFingerprint=nextIndex;this.workbench.resetIndex();this.records.resetIndex();}
+ }
+ async save(){this.reconcileIndex();await this.persistSettings();void this.persistHistory();this.refresh();}
  onunload(){this.recordDrag?.end();this.noteAnnotations?.dispose();}
  async savePrefs(){
   const snapshot=viewStateSnapshot(this.settings);

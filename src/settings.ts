@@ -191,7 +191,7 @@ export function restoreSettings(raw:Partial<HomeSettings>|null):HomeSettings {
  delete (value as Record<string,unknown>).work;
  delete (value as Record<string,unknown>).tabs;
  delete (value as Record<string,unknown>).cards;
- value.policy={excludePaths:(raw.policy?.excludePaths??[]).filter((path):path is string=>typeof path==='string')};
+ value.policy={excludePaths:(Array.isArray(raw.policy?.excludePaths)?raw.policy.excludePaths:[]).filter((path):path is string=>typeof path==='string')};
  const legacyWindow=(raw.featureSettings as {tasks?:{window?:number}}|undefined)?.tasks?.window;
  if(value.featureSettings.queue===undefined&&typeof legacyWindow==='number')value.featureSettings.queue={window:legacyWindow};
  value.layout=normalizeLayout(raw.layout);

@@ -203,4 +203,22 @@ describe('安全来源公共契约',()=>{
   settings.policy.excludePaths.push('Notes/Blocked');
   expect(data.sanitize('引用 Notes/Blocked 文本','Daily/2026-12-01.md')).toEqual({text:'引用  文本',links:[]});
  });
+ it('updateSettings 在存在 featureSettings 文件目标时仍识别排除变更并使缓存失效，且全局 invalidate 单调递增 fileVersion',async()=>{
+  const {store}=fixture();
+  const s1=defaultSettings();
+  s1.featureSettings.reading={queue:{kind:'note',path:'Notes/A.md'}};
+  const data=new HomeDataService(store,s1);
+  expect(await data.read('Notes/A.md')).toContain('hello');
+  const vBefore=data.fileVersion('Notes/A.md');
+  const s2={...defaultSettings(),policy:{excludePaths:['Notes/A.md']},featureSettings:{reading:{queue:{kind:'note',path:'Notes/A.md'}}}};
+  expect(data.updateSettings(s2)).toBe(true);
+  await expect(data.read('Notes/A.md')).rejects.toThrow('来源不可用');
+  expect(data.fileVersion('Notes/A.md')).toBeGreaterThan(vBefore);
+  const vMid=data.fileVersion('Notes/B.md');
+  data.invalidate();
+  expect(data.fileVersion('Notes/B.md')).toBeGreaterThan(vMid);
+  const vAfter=data.fileVersion('Notes/B.md');
+  data.invalidateContent();
+  expect(data.fileVersion('Notes/B.md')).toBeGreaterThan(vAfter);
+ });
 });

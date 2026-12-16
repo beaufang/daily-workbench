@@ -51,6 +51,7 @@ export class RecordSidebarView extends ItemView {
  private receiving=0;
  private closed=true;
  private unbindPrivacy?:()=>void;
+ private lastWrittenPath?:string;
  private readonly onKeyDown=(event:KeyboardEvent)=>{
   if(!event.isComposing&&event.altKey&&!event.ctrlKey&&!event.metaKey&&event.key.toLowerCase()==='p'){
    event.preventDefault();event.stopPropagation();
@@ -571,7 +572,8 @@ export class RecordSidebarView extends ItemView {
    if(this.closed)return;
    input.setDisabled(false);
    if(ok){
-    if(this.draft.target)this.plugin.records.markDirty(this.draft.target.path);
+    this.lastWrittenPath=this.draft.target?.path;
+    if(this.lastWrittenPath)this.plugin.records.markDirty(this.lastWrittenPath);
     input.value='';input.restoreAttachments([]);this.state={text:'',attachments:[],...keepHeight};this.clearSaveLayout();this.app.workspace.requestSaveLayout();this.plugin.refresh();void this.paintHistory();
     this.feedback.set('已记录');
    }else{
@@ -594,7 +596,7 @@ export class RecordSidebarView extends ItemView {
     this.plugin.refresh();
     return;
    }
-   if(await this.draft.undoLast()){this.feedback.set('已撤销记录');this.plugin.refresh();}
+   if(await this.draft.undoLast()){if(this.lastWrittenPath){this.plugin.records.markDirty(this.lastWrittenPath);this.lastWrittenPath=undefined;}this.feedback.set('已撤销记录');this.plugin.refresh();}
   }catch(error){this.sync(errorText(error));}
  }
  private syncPrivacy(enabled:boolean){

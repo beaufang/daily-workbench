@@ -98,7 +98,8 @@ export function dailyConfig(data:{allowed(path:string):boolean},capture:CaptureS
  const config=capture.environment.daily();
  const root=config&&config.folder.kind==='folder'?normalizeDailyRoot(config.folder.path):null;
  if(!config||root===null||(root&&!data.allowed(root)))throw new SourceError('missing');
- return {...config,root};
+ const format=config.format.trim().replace(/\\/g,'/').replace(/\/{2,}/g,'/').replace(/^\/+|\/+$/g,'');
+ return {...config,root,format};
 }
 interface CaptureEnvironment {
  now():Date;

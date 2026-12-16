@@ -798,10 +798,9 @@ export class HomeView extends ItemView {
     void this.render();
    },
    undo:async()=>{
-    const entry=modalUndos.pop();
+    const entry=modalUndos.at(-1);
     if(!entry)throw Error('没有可撤销的操作。');
-    this.session.removeUndo(entry);
-    try{await entry.run();this.session.flash('已撤销');this.session.announce('已撤销');}
+    try{await entry.run();modalUndos.pop();this.session.removeUndo(entry);this.session.flash('已撤销');this.session.announce('已撤销');}
     finally{await this.render();}
    },
    closed:()=>{

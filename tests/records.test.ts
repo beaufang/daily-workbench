@@ -390,4 +390,14 @@ describe('记录批注与原生链接',()=>{
   const noteResult=await f.records.annotate(octRow,'嵌套批注');
   expect(noteResult.text.split('\n')[0]).toBe('[[Daily/2026/10/10#09:20|批注]]');
  });
+ it('日记来源未配置时 isDaily 安全返回 false，create 全文回扫失败时回滚磁盘追加',async()=>{
+  const unconfigured=fixture({});
+  unconfigured.capture.environment.daily=()=>null;
+  expect(unconfigured.records.isDaily('Notes/A.md')).toBe(false);
+
+  const initial='## 记录\n### 00:00:00\n```ts\n未闭合历史围栏\n';
+  const broken=fixture({'Daily/2026-10-13.md':initial});
+  await expect(broken.records.create('会被吞掉的新记录')).rejects.toMatchObject({code:'conflict'});
+  expect(broken.files['Daily/2026-10-13.md']).toBe(initial);
+ });
 });

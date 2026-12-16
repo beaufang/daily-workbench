@@ -12,7 +12,7 @@ function normalizeDailyFolder(raw:unknown):string{
  return typeof raw==='string'?raw.trim().replace(/\\/g,'/').replace(/^\/+|\/+$/g,''):'';
 }
 function normalizeTemplate(raw:unknown){
- const template=typeof raw==='string'?raw.trim():'';
+ const template=typeof raw==='string'?raw.trim().replace(/\\/g,'/').replace(/\/{2,}/g,'/').replace(/^\/+|\/+$/g,''):'';
  return template?{kind:'note' as const,path:/\.md$/i.test(template)?template:template+'.md'}:undefined;
 }
 export function coreDailyConfig(app:App,override?:{folder?:string;format?:string;template?:string}):DailyConfig|null{
@@ -52,6 +52,7 @@ class CaptureModal extends Modal {
  private refreshTarget?:()=>Promise<void>;
  private recordInput?:RecordInput;
  private cachedAttachments:string[]=[];
+ private lastWrittenPath?:string;
  private boundWin?:Window;
  private compose?:RecordComposeModal;
  private submit?:HTMLButtonElement;
@@ -86,7 +87,7 @@ class CaptureModal extends Modal {
   const text=this.recordInput=new RecordInput(this.host.app,this.host.data,field,{
    label:this.host.t('captureFieldLabel'),placeholder:this.host.t('capturePlaceholder'),value:this.draft.input,
    onChange:value=>{this.draft.input=value;show();},onSubmit:()=>this.submit?.click(),
-   onUndoWrite:()=>void this.draft.undoLast().then(ok=>{if(ok){this.host.refresh();show(this.host.t('captureUndone'));}}).catch(error=>new Notice(errorText(error))),
+   onUndoWrite:()=>void this.draft.undoLast().then(ok=>{if(ok){if(this.lastWrittenPath){(this.host as FeatureHost&{records?:{markDirty(path:string):void}}).records?.markDirty(this.lastWrittenPath);this.lastWrittenPath=undefined;}this.host.refresh();show(this.host.t('captureUndone'));}}).catch(error=>new Notice(errorText(error))),
    onPasteFiles:files=>{this.receiving++;show();return saveRecordFiles(this.host,files).finally(()=>{this.receiving--;show();});},
   });
   if(this.cachedAttachments.length)text.restoreAttachments(this.cachedAttachments);
@@ -101,7 +102,7 @@ class CaptureModal extends Modal {
 
   const right=node('div',bar,'wb-capture-right');
   const message=node('span',right,'wb-capture-status',modKey()+' + Enter');message.setAttribute('role','status');
-  const submit=this.submit=this.host.button(right,this.host.t('captureSubmit'),async()=>{if(this.draft.busy||this.receiving>0||!text.value.trim())return;this.draft.input=text.value;const pending=this.draft.submit();submit.disabled=true;text.setDisabled(true);const success=await pending;text.setDisabled(false);if(success){const writtenPath=this.draft.target?.path;if(writtenPath)(this.host as FeatureHost&{records?:{markDirty(path:string):void}}).records?.markDirty(writtenPath);text.value='';this.draft.input='';this.cachedAttachments=[];this.host.refresh();await this.draft.select('daily');}show(success?this.host.t('captureSaved'):'');});
+  const submit=this.submit=this.host.button(right,this.host.t('captureSubmit'),async()=>{if(this.draft.busy||this.receiving>0||!text.value.trim())return;this.draft.input=text.value;const pending=this.draft.submit();submit.disabled=true;text.setDisabled(true);const success=await pending;text.setDisabled(false);if(success){const writtenPath=this.draft.target?.path;this.lastWrittenPath=writtenPath;if(writtenPath)(this.host as FeatureHost&{records?:{markDirty(path:string):void}}).records?.markDirty(writtenPath);text.value='';this.draft.input='';this.cachedAttachments=[];this.host.refresh();await this.draft.select('daily');}show(success?this.host.t('captureSaved'):'');});
   submit.classList.add('wb-primary');
   submit.dataset.wbFocus='capture-submit';
 

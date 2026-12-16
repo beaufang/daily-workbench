@@ -144,4 +144,14 @@ describe('沉淀到笔记服务',()=>{
   expect(res.path).toBe('Notes/思考.md');
   expect(f.files['Notes/思考.md']).toContain('补全后缀验证');
  });
+ it('沉淀回当前日记同一文件时也可完整撤销且不报冲突',async()=>{
+  const initial='## 记录\n### 09:00:00\n需要整理到同日总结的记录\n\n## 总结\n已有结论\n';
+  const f=fixture({'Daily/2026-12-01.md':initial});
+  const [row]=(await f.records.snapshot()).items;
+  const res=await f.distill.appendToNote([row],{targetPath:'Daily/2026-12-01.md',heading:'总结',includeSourceLink:true,markOriginal:true});
+  expect(f.files['Daily/2026-12-01.md']).toContain('<!-- wb:distilled=[[2026-12-01]] -->');
+  expect(f.files['Daily/2026-12-01.md']).toContain('需要整理到同日总结的记录');
+  await res.undo();
+  expect(f.files['Daily/2026-12-01.md']).toBe(initial);
+ });
 });

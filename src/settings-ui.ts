@@ -7,6 +7,7 @@ export class SettingsEditor {
  message:string;
  failed=false;
  private tail:Promise<void>=Promise.resolve();
+ private pending=0;
  constructor(readonly root:HTMLElement,readonly plugin:HomePlugin,readonly display:()=>void){this.message=plugin.t('settingsDefaultHint');}
  draft(key:string,value:string){return this.drafts.get(key)??value;}
  redraw(focus?:string){
@@ -26,15 +27,21 @@ export class SettingsEditor {
   await this.save(async()=>{
    let undo:(()=>void)|undefined;
    try{undo=change();await this.plugin.save();done?.();}
-   catch(error){undo?.();if(this.plugin.data.updateSettings(this.plugin.settings)){this.plugin.workbench.resetIndex();this.plugin.records.resetIndex();}this.plugin.refresh();throw error;}
+   catch(error){undo?.();this.plugin.reconcileIndex();this.plugin.refresh();throw error;}
   },focus);
  }
  async save(write:()=>Promise<void>,focus?:string){
+  this.pending++;
+  this.busy=true;this.failed=false;this.message=this.plugin.t('settingsSaving');this.feedback();
   const next=this.tail.catch(()=>undefined).then(async()=>{
    this.busy=true;this.failed=false;this.message=this.plugin.t('settingsSaving');this.feedback();
    try{await write();this.message=this.plugin.t('settingsSaved');}
    catch{this.failed=true;this.message=this.plugin.t('settingsSaveFailed');}
-   finally{this.busy=false;this.redraw(focus);}
+   finally{
+    this.pending=Math.max(0,this.pending-1);
+    if(!this.pending)this.busy=false;
+    this.redraw(focus);
+   }
   });
   this.tail=next;
   return next;
