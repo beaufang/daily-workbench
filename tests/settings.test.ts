@@ -105,3 +105,11 @@ it('最近打开的长期目标路径只保存在设备视图偏好中',()=>{
  applyViewState(clean,{lastGoalPath:''});
  expect(viewStateSnapshot(clean)).not.toHaveProperty('lastGoalPath');
 });
+it('自动补全网页标题开关默认为开启并归属共享设置',()=>{
+ expect(defaultSettings().autoFetchLinkTitle).toBe(true);
+ expect(restoreSettings({}).autoFetchLinkTitle).toBe(true);
+ expect(restoreSettings({autoFetchLinkTitle:false}).autoFetchLinkTitle).toBe(false);
+ const settings=restoreSettings({autoFetchLinkTitle:false});
+ expect(sharedSettingsSnapshot(settings).autoFetchLinkTitle).toBe(false);
+ expect(viewStateSnapshot(settings)).not.toHaveProperty('autoFetchLinkTitle');
+});

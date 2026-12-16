@@ -164,7 +164,7 @@ export interface HomeSettings {
  history:OpenHistory[]; recordLinks:RecordLink[]; savedRecordFilters:SavedRecordFilter[]; wipLimit:number;
  sections:SectionSettings; dailySource:DailySourceOverride;
  onboardingDismissed:boolean; distill:DistillSettings;
- reviewVaultFolders:string[]; reviewFrontmatter:ReviewFrontmatterSettings; staleDays:number; staleDismissedDate?:string; vaultTasks:VaultTasksSettings; sidebarLinkActive:boolean; noteAnnotationDecorations:boolean;
+ reviewVaultFolders:string[]; reviewFrontmatter:ReviewFrontmatterSettings; staleDays:number; staleDismissedDate?:string; vaultTasks:VaultTasksSettings; sidebarLinkActive:boolean; noteAnnotationDecorations:boolean; autoFetchLinkTitle:boolean;
  longTermGoalsFolder:string;
  lastGoalPath?:string;
  featureSettings:Record<string,unknown>; layout:WorkbenchLayout; taskViews:Record<string,TaskViewState>; recordView:RecordViewState; recordPrivacy:boolean;
@@ -185,6 +185,7 @@ export function defaultSettings():HomeSettings {return {
  longTermGoalsFolder:'',
  sidebarLinkActive:true,
  noteAnnotationDecorations:true,
+ autoFetchLinkTitle:true,
  featureSettings:{},layout:normalizeLayout(undefined),taskViews:{},recordView:{text:'',range:'all',limit:RECORD_PAGE},recordPrivacy:false
 };}
 export function restoreSettings(raw:Partial<HomeSettings>|null):HomeSettings {
@@ -223,6 +224,7 @@ export function restoreSettings(raw:Partial<HomeSettings>|null):HomeSettings {
  value.lastGoalPath=typeof raw.lastGoalPath==='string'?normalizePath(raw.lastGoalPath)??undefined:undefined;
  value.sidebarLinkActive=raw.sidebarLinkActive!==false;
  value.noteAnnotationDecorations=raw.noteAnnotationDecorations!==false;
+ value.autoFetchLinkTitle=raw.autoFetchLinkTitle!==false;
  value.history=normalizeHistory(raw.history);
  const reading=value.featureSettings.reading as Record<string,unknown>|undefined;
  if(reading&&typeof reading==='object'&&Object.hasOwn(reading,'queue')){const next={...reading};delete next.queue;value.featureSettings.reading=next;}

@@ -113,6 +113,7 @@ export function renderHomeSettings(el:HTMLElement,p:HomePlugin,redisplay:()=>voi
    });
    new Setting(common).setName('启动时打开工作台').addToggle(x=>{settingsKey(x.toggleEl,'startup','启动时打开工作台');x.setValue(p.settings.openOnStartup).onChange(value=>{void editor.commit(()=>{const before=p.settings.openOnStartup;p.settings.openOnStartup=value;return()=>{p.settings.openOnStartup=before;};},undefined,'startup');});});
    new Setting(common).setName('文章内显示批注下划线').setDesc('在阅读文章时用虚线下划线与角标回显工作台批注，不改动原笔记文件。').addToggle(x=>{settingsKey(x.toggleEl,'note-annotation-decorations','文章内显示批注下划线');x.setValue(p.settings.noteAnnotationDecorations).onChange(value=>{void editor.commit(()=>{const before=p.settings.noteAnnotationDecorations;p.settings.noteAnnotationDecorations=value;return()=>{p.settings.noteAnnotationDecorations=before;};},()=>p.refreshNoteAnnotations(),'note-annotation-decorations');});});
+   new Setting(common).setName('粘贴链接时自动获取网页标题').setDesc('粘贴公开网页链接后在后台补全 Markdown 标题，跳过本地与含敏感参数的链接，不阻塞提交。').addToggle(x=>{settingsKey(x.toggleEl,'auto-fetch-link-title','粘贴链接时自动获取网页标题');x.setValue(p.settings.autoFetchLinkTitle).onChange(value=>{void editor.commit(()=>{const before=p.settings.autoFetchLinkTitle;p.settings.autoFetchLinkTitle=value;return()=>{p.settings.autoFetchLinkTitle=before;};},undefined,'auto-fetch-link-title');});});
    const wip=new Setting(common).setName('同时进行中任务上限提示').setDesc('默认 3 项。设为 0 关闭提示。');
    wip.addText(field=>{
     const input=field.inputEl;

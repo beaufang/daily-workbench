@@ -9,7 +9,7 @@ import { embedAttachment } from '../capture-service';
 import { renderAttachmentChips } from './record-files';
 import { refreshAfterComposition } from './input-suggest';
 import { quickLinkSuggestions } from '../record-links';
-import { markdownLink, plainUrlText } from '../link-title';
+import { isAutoFetchSafeUrl, markdownLink, plainUrlText } from '../link-title';
 import { fetchLinkTitle } from '../page-title';
 
 export interface RecordSelection {anchor:number;head:number}
@@ -49,7 +49,7 @@ export class RecordInput extends AbstractInputSuggest<RecordSuggestion> {
  private inserting=false;
  private readonly compositionWaiters:(()=>void)[]=[];
  private plainPasteAt=0;
- private pendingLink?:Promise<void>;
+ private suggestCache?:{kind:'link'|'tag';treeVer:number;contentVer:number;policyVer:number;hasCand:boolean;items:RecordSuggestion[]};
  readonly attachmentBar:HTMLDivElement;
  private attachments:string[]=[];
  private renderedChips='';
@@ -77,7 +77,7 @@ export class RecordInput extends AbstractInputSuggest<RecordSuggestion> {
     else this.travel(redo);
     return;
    }
-   if(mod&&key.key==='Enter'){key.preventDefault();key.stopImmediatePropagation();this.dismiss();const pending=this.pendingLink;this.pendingLink=undefined;const submit=()=>{if(!this.inactive&&!this.disabled)this.options.onSubmit();};if(pending)void Promise.race([pending,new Promise<null>(resolve=>window.setTimeout(resolve,3000))]).then(submit);else submit();return;}
+   if(mod&&key.key==='Enter'){key.preventDefault();key.stopImmediatePropagation();this.dismiss();if(!this.inactive&&!this.disabled)this.options.onSubmit();return;}
    if(this.markdownEditing&&!mod&&!key.altKey&&!this.completion&&['Enter','Tab'].includes(key.key)){
     const action=key.key==='Tab'?(key.shiftKey?'outdent':'indent'):(key.shiftKey?'break':'enter');
     if(this.editMarkdown(action)){key.preventDefault();key.stopImmediatePropagation();return;}
@@ -149,7 +149,7 @@ export class RecordInput extends AbstractInputSuggest<RecordSuggestion> {
  }
  mount(container:HTMLElement){container.appendChild(this.inputEl);container.appendChild(this.attachmentBar);}
  restoreFocus(){if(this.savedSelection){restoreRecordSelection(this.inputEl,this.savedSelection);this.inputEl.focus({preventScroll:true});this.savedSelection=undefined;}}
- destroy(){this.inactive=true;this.finishComposition();this.dismiss();for(const cleanup of this.cleanups)cleanup();this.inputEl.remove();this.attachmentBar.remove();}
+ destroy(){this.inactive=true;this.suggestCache=undefined;this.finishComposition();this.dismiss();for(const cleanup of this.cleanups)cleanup();this.inputEl.remove();this.attachmentBar.remove();}
  private receiveFiles(files:File[]){
   const handler=this.options.onPasteFiles;if(!handler||this.inactive||this.disabled)return;
   void handler(files).then(text=>{if(!text||this.inactive||this.disabled)return;this.insert(text);for(const embed of text.split('\n')){const match=/^!\[\[(.+)\]\]$/.exec(embed.trim());if(match&&!this.attachments.includes(match[1]))this.attachments.push(match[1]);}this.syncAttachments();}).catch(error=>new Notice(errorText(error)));
@@ -195,7 +195,7 @@ export class RecordInput extends AbstractInputSuggest<RecordSuggestion> {
    return;
   }
   this.insert(url);
-  this.pendingLink=this.applyLinkTitle(start,start+url.length,url);
+  if(this.data.settings.autoFetchLinkTitle&&isAutoFetchSafeUrl(url))void this.applyLinkTitle(start,start+url.length,url);
  }
  private async applyLinkTitle(start:number,end:number,url:string){
   const title=await fetchLinkTitle(url);
@@ -215,8 +215,10 @@ export class RecordInput extends AbstractInputSuggest<RecordSuggestion> {
    return;
   }
   const text=this.value;
+  this.beforeSelection={anchor:start,head:end};
+  this.inputType='replacement';
   this.inputEl.textContent=text.slice(0,start)+link+text.slice(end);
-  this.resetHistory();this.options.onChange(this.value);this.updateEmpty();
+  this.remember();this.options.onChange(this.value);this.updateEmpty();
  }
  protected override async getSuggestions(_query:string):Promise<RecordSuggestion[]>{
   const request=++this.request;const text=this.value;const selection=recordSelection(this.inputEl);
@@ -234,21 +236,34 @@ export class RecordInput extends AbstractInputSuggest<RecordSuggestion> {
     }
     return [];
    }
-   const entries=await this.data.list();if(!valid())return [];
    await this.data.ensureLinkCandidates();if(!valid())return [];
-   const suggestions:RecordSuggestion[]=[];const tags=new Set<string>();const fuzzy=prepareFuzzySearch(token.query.trim());
-   for(const entry of entries){
-    if(!this.data.allowed(entry.path)||!/\.md$/i.test(entry.path))continue;
-    const file=this.app.vault.getFileByPath(entry.path);if(!file||!this.data.allowed(entry.path))continue;
-    const cache=this.app.metadataCache.getFileCache(file);if(!this.data.allowed(entry.path))continue;
-    if(token.kind==='link'){
-     const path=entry.path.replace(/\.md$/i,'');if(/[[\]#^|\r\n]/.test(path))continue;
-     const label=path.split('/').at(-1)!;const target=this.data.shortestLink(entry.path);suggestions.push({kind:'link',path:entry.path,label,value:'[['+target+']]'});
-     const frontmatter:Record<string,unknown>|undefined=cache?.frontmatter;const raw=frontmatter?.aliases;const aliases:unknown[]=Array.isArray(raw)?raw:typeof raw==='string'?[raw]:[];
-     for(const alias of aliases)if(typeof alias==='string'&&alias.trim()&&!/[[\]|\r\n]/.test(alias)&&this.data.sanitize(alias,entry.path).text===alias)suggestions.push({kind:'link',path:entry.path,label:alias,alias,value:'[['+target+'|'+alias+']]'});
-    }else if(cache)for(const tag of getAllTags(cache)||[]){if(!/^#[\p{L}\p{N}_/-]*[\p{L}_/-][\p{L}\p{N}_/-]*$/u.test(tag)||tags.has(tag)||this.data.sanitize(tag,entry.path).text!==tag)continue;tags.add(tag);suggestions.push({kind:'tag',path:entry.path,label:tag,value:tag});}
+   const treeVer=this.data.treeVersion;
+   const contentVer=this.data.contentVersion;
+   const policyVer=this.data.policyVersion;
+   const hasCand=this.data.hasLinkCandidates();
+   let suggestions:RecordSuggestion[];
+   if(this.suggestCache&&this.suggestCache.kind===token.kind&&this.suggestCache.treeVer===treeVer&&this.suggestCache.contentVer===contentVer&&this.suggestCache.policyVer===policyVer&&this.suggestCache.hasCand===hasCand){
+    suggestions=this.suggestCache.items;
+   }else{
+    const entries=await this.data.list();if(!valid())return [];
+    suggestions=[];const tags=new Set<string>();
+    for(const entry of entries){
+     if(!this.data.allowed(entry.path)||!/\.md$/i.test(entry.path))continue;
+     const file=this.app.vault.getFileByPath(entry.path);if(!file||!this.data.allowed(entry.path))continue;
+     const cache=this.app.metadataCache.getFileCache(file);if(!this.data.allowed(entry.path))continue;
+     if(token.kind==='link'){
+      const path=entry.path.replace(/\.md$/i,'');if(/[[\]#^|\r\n]/.test(path))continue;
+      const label=path.split('/').at(-1)!;const target=this.data.shortestLink(entry.path);suggestions.push({kind:'link',path:entry.path,label,value:'[['+target+']]'});
+      const frontmatter:Record<string,unknown>|undefined=cache?.frontmatter;const raw=frontmatter?.aliases;const aliases:unknown[]=Array.isArray(raw)?raw:typeof raw==='string'?[raw]:[];
+      for(const alias of aliases)if(typeof alias==='string'&&alias.trim()&&!/[[\]|\r\n]/.test(alias)&&this.data.sanitize(alias,entry.path).text===alias)suggestions.push({kind:'link',path:entry.path,label:alias,alias,value:'[['+target+'|'+alias+']]'});
+     }else if(cache)for(const tag of getAllTags(cache)||[]){if(!/^#[\p{L}\p{N}_/-]*[\p{L}_/-][\p{L}\p{N}_/-]*$/u.test(tag)||tags.has(tag)||this.data.sanitize(tag,entry.path).text!==tag)continue;tags.add(tag);suggestions.push({kind:'tag',path:entry.path,label:tag,value:tag});}
+    }
+    if(!valid())return [];
+    if(treeVer===this.data.treeVersion&&contentVer===this.data.contentVersion&&policyVer===this.data.policyVersion&&hasCand===this.data.hasLinkCandidates()){
+     this.suggestCache={kind:token.kind,treeVer,contentVer,policyVer,hasCand,items:suggestions};
+    }
    }
-   if(!valid())return [];
+   const fuzzy=prepareFuzzySearch(token.query.trim());
    const ranked=suggestions.filter(item=>this.data.allowed(item.path)).map(item=>({item,score:token.query.trim()?fuzzy(token.kind==='tag'?item.label.slice(1):item.alias||item.label+' '+item.path)?.score:0})).filter((row):row is {item:RecordSuggestion;score:number}=>row.score!==undefined).sort((a,b)=>b.score-a.score||a.item.label.localeCompare(b.item.label)||a.item.path.localeCompare(b.item.path));
    const result=ranked.slice(0,this.limit).map(row=>row.item);if(result.length)this.completion={token,text};return result;
   }catch{return [];}

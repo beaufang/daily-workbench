@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decodeEntities, extractPageTitle, markdownLink, normalizeTitle, plainUrlText } from '../src/link-title';
+import { decodeEntities, extractPageTitle, isAutoFetchSafeUrl, markdownLink, normalizeTitle, plainUrlText } from '../src/link-title';
 
 describe('plainUrlText', () => {
 	it('接受 http 与 https 的纯链接并去除首尾空白', () => {
@@ -81,5 +81,37 @@ describe('markdownLink', () => {
 	});
 	it('转义链接里的圆括号与空格', () => {
 		expect(markdownLink('Wiki', 'https://example.com/wiki/A_(B) x')).toBe('[Wiki](https://example.com/wiki/A_%28B%29%20x)');
+	});
+});
+
+describe('isAutoFetchSafeUrl', () => {
+	it('允许公开 http/https 网址', () => {
+		expect(isAutoFetchSafeUrl('https://example.com/article?page=2&lang=zh')).toBe(true);
+		expect(isAutoFetchSafeUrl('http://[2606:4700:4700::1111]/docs')).toBe(true);
+	});
+	it('拒绝本地、内网、特殊保留 IP 与单段域名', () => {
+		expect(isAutoFetchSafeUrl('http://localhost:3000')).toBe(false);
+		expect(isAutoFetchSafeUrl('http://app.localhost/login')).toBe(false);
+		expect(isAutoFetchSafeUrl('http://nas.local/share')).toBe(false);
+		expect(isAutoFetchSafeUrl('http://intranet/docs')).toBe(false);
+		expect(isAutoFetchSafeUrl('http://127.0.0.1:8080')).toBe(false);
+		expect(isAutoFetchSafeUrl('http://10.0.0.5/api')).toBe(false);
+		expect(isAutoFetchSafeUrl('http://172.16.0.1/status')).toBe(false);
+		expect(isAutoFetchSafeUrl('http://192.168.1.1/')).toBe(false);
+		expect(isAutoFetchSafeUrl('http://169.254.169.254/latest/meta-data/')).toBe(false);
+		expect(isAutoFetchSafeUrl('http://100.64.0.1/')).toBe(false);
+		expect(isAutoFetchSafeUrl('http://[::1]:8080/')).toBe(false);
+		expect(isAutoFetchSafeUrl('http://[fe80::1]/')).toBe(false);
+		expect(isAutoFetchSafeUrl('http://[::ffff:127.0.0.1]/')).toBe(false);
+	});
+	it('拒绝含账号密码、敏感查询参数及非 http/https 协议', () => {
+		expect(isAutoFetchSafeUrl('https://user:pass@example.com/')).toBe(false);
+		expect(isAutoFetchSafeUrl('https://example.com/?token=secret')).toBe(false);
+		expect(isAutoFetchSafeUrl('https://example.com/?api_key=123')).toBe(false);
+		expect(isAutoFetchSafeUrl('https://example.com/?access_token=xyz')).toBe(false);
+		expect(isAutoFetchSafeUrl('https://s3.example.com/?X-Amz-Signature=abc')).toBe(false);
+		expect(isAutoFetchSafeUrl('https://example.com/?password=1')).toBe(false);
+		expect(isAutoFetchSafeUrl('ftp://example.com/file')).toBe(false);
+		expect(isAutoFetchSafeUrl('not-a-url')).toBe(false);
 	});
 });
