@@ -1,9 +1,13 @@
 import { markdownLines, stripProseNoise } from './markdown';
 
-const MAYBE_PROSE_NOISE=/[`\r\t]|<!--|%%|~~~|^\uFEFF?---|(?:^|\n)[^\S\n]{4}/;
+function hasProseNoise(text:string):boolean {
+ if(text.includes('`')||text.includes('\r')||text.includes('\t')||text.includes('<!--')||text.includes('%%')||text.includes('~~~')||text.includes('    ')||text.includes('\u3000')||text.includes('\u00a0'))return true;
+ const c0=text.charCodeAt(0);
+ return (c0===45&&text.startsWith('---'))||(c0===0xfeff&&text.startsWith('\uFEFF---'));
+}
 
 export function markdownProse(text:string):string {
- if(!MAYBE_PROSE_NOISE.test(text))return text.endsWith('\n')?text.slice(0,-1):text;
+ if(!hasProseNoise(text))return text.endsWith('\n')?text.slice(0,-1):text;
  const active=markdownLines(text).map(line=>line.active?line.text:'').join('\n');
  return stripProseNoise(active);
 }

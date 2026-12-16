@@ -18,20 +18,63 @@ function comparePaths(a:string,b:string):number {
  if(!NON_ASCII_PATH.test(a)&&!NON_ASCII_PATH.test(b))return a<b?-1:1;
  return a.localeCompare(b);
 }
-function cloneWorkbenchTree(row:WorkbenchRecord,byId:Map<string,WorkbenchRecord>,counts?:Map<string,number>,recurrenceCompleted?:Map<string,number>):WorkbenchRecord {
- const copy:WorkbenchRecord={
-  ...row,
+function cloneWorkbenchTree(row:WorkbenchRecord,counts?:Map<string,number>,recurrenceCompleted?:Map<string,number>):WorkbenchRecord {
+ const problem=counts&&counts.get(row.id)!==1?'任务 ID 重复，请在原日记中处理':row.problem;
+ const recurrenceCompletions=recurrenceCompleted&&row.recurrenceSeriesId?(recurrenceCompleted.get(row.recurrenceSeriesId)??0):row.recurrenceCompletions;
+ const children=row.children.length?row.children.map(child=>cloneWorkbenchTree(child,counts,recurrenceCompleted)):[];
+ return {
+  path:row.path,
+  line:row.line,
+  raw:row.raw,
+  text:row.text,
+  mark:row.mark,
+  state:row.state,
+  heading:row.heading,
   sections:row.sections.length?row.sections.slice():[],
-  ancestors:row.ancestors.length?row.ancestors.slice():[],
+  before:row.before,
+  after:row.after,
+  title:row.title,
+  reference:row.reference,
+  priority:row.priority,
+  due:row.due,
+  note:row.note,
+  focused:row.focused,
+  pinned:row.pinned,
+  recurrence:row.recurrence,
+  recordedAt:row.recordedAt,
   noteLines:row.noteLines.length?row.noteLines.slice():[],
+  invalidDate:row.invalidDate,
+  completed:row.completed,
+  cancelled:row.cancelled,
+  paused:row.paused,
+  metadataProblem:row.metadataProblem,
   recurrenceRule:row.recurrenceRule?{...row.recurrenceRule}:undefined,
-  children:[],
+  recurrenceSeriesId:row.recurrenceSeriesId,
+  id:row.id,
+  list:row.list,
+  depth:row.depth,
+  parentId:row.parentId,
+  ancestors:row.ancestors.length?row.ancestors.slice():[],
+  children,
+  version:row.version,
+  problem,
+  blockedBy:row.blockedBy,
+  recurrenceCompletions,
  };
- if(counts&&counts.get(copy.id)!==1)copy.problem='任务 ID 重复，请在原日记中处理';
- if(recurrenceCompleted&&copy.recurrenceSeriesId)copy.recurrenceCompletions=recurrenceCompleted.get(copy.recurrenceSeriesId)??0;
- if(!byId.has(copy.id))byId.set(copy.id,copy);
- if(row.children.length)copy.children=row.children.map(child=>cloneWorkbenchTree(child,byId,counts,recurrenceCompleted));
- return copy;
+}
+function buildLazyById(items:WorkbenchRecord[]):()=>Map<string,WorkbenchRecord> {
+ let byIdMap:Map<string,WorkbenchRecord>|undefined;
+ return ()=>{
+  if(!byIdMap){
+   byIdMap=new Map();
+   const fill=(node:WorkbenchRecord)=>{
+    if(!byIdMap!.has(node.id))byIdMap!.set(node.id,node);
+    for(const child of node.children)fill(child);
+   };
+   for(const root of items)fill(root);
+  }
+  return byIdMap;
+ };
 }
 
 export class WorkbenchError extends SourceError {constructor(message:string,code:'conflict'|'stale'='conflict'){super(code);this.message=message;}}
@@ -128,9 +171,9 @@ export interface GoalTaskFile {path:string; owns():boolean; status(text:string):
   }
  }
  private materializeSnapshot(cache:CachedWorkbenchCanonical):WorkbenchSnapshot{
-  const byId=new Map<string,WorkbenchRecord>();
-  const items=cache.sortedRoots.map(root=>cloneWorkbenchTree(root,byId,cache.counts,cache.recurrenceCompleted));
-  return {items,failures:0,ids:cache.ids.slice(),lists:cache.lists.slice(),byId};
+  const items=cache.sortedRoots.map(root=>cloneWorkbenchTree(root,cache.counts,cache.recurrenceCompleted));
+  const getById=buildLazyById(items);
+  return {items,failures:0,ids:cache.ids.slice(),lists:cache.lists.slice(),get byId(){return getById();}};
  }
  async snapshot(force=false):Promise<WorkbenchSnapshot>{
   if(this.goal){
@@ -244,7 +287,7 @@ export interface GoalTaskFile {path:string; owns():boolean; status(text:string):
   return this.snapshotFromCollected(files,failures);
  }
  private snapshotFromCollected(files:IndexedFile<WorkbenchFile>[],failures:number):WorkbenchSnapshot{
-  const result:WorkbenchSnapshot={items:[],failures,ids:[],lists:[],byId:new Map()};const counts=new Map<string,number>();const sections=new Set<string>();
+  const items:WorkbenchRecord[]=[];const counts=new Map<string,number>();const sections=new Set<string>();
   for(const entry of files){
    if(!entry.ok)continue;
    for(const id of entry.items.allIds)counts.set(id,(counts.get(id)||0)+1);for(const name of entry.items.sections)sections.add(name);
@@ -256,12 +299,12 @@ export interface GoalTaskFile {path:string; owns():boolean; status(text:string):
    const firstAllowed=this.data.allowed(firstPath);
    for(const root of entry.items.items){
     if(root.path===firstPath?!firstAllowed:!this.data.allowed(root.path))continue;
-    result.items.push(cloneWorkbenchTree(root,result.byId,counts));
+    items.push(cloneWorkbenchTree(root,counts));
    }
   }
-  result.ids=[...counts.keys()];result.lists=[...sections];
-  result.items.sort((a,b)=>comparePaths(b.path,a.path)||a.line-b.line);
-  return result;
+  items.sort((a,b)=>comparePaths(b.path,a.path)||a.line-b.line);
+  const getById=buildLazyById(items);
+  return {items,failures,ids:[...counts.keys()],lists:[...sections],get byId(){return getById();}};
  }
  private async fresh(original:WorkbenchRecord,snapshot:()=>Promise<WorkbenchSnapshot>){
   if(!this.inSource(original.path)||!this.data.allowed(original.path))throw new SourceError('forbidden');
