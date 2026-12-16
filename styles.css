@@ -840,7 +840,7 @@ body .wb-topics-popup button.wb-topics-save:disabled { opacity:.5; cursor:defaul
  --interactive-accent:#a2c08d; --interactive-accent-hover:#b6d2a2; --text-on-accent:#191c18;
  --checkbox-color:#a2c08d; --checkbox-color-hover:#b6d2a2; --slider-thumb-color:#a2c08d; color-scheme:dark;
 }
-.modal.mod-settings .vertical-tab-container .vertical-tab-content.wb-settings { padding:24px 28px 20px; }
+.modal.mod-settings .vertical-tabs-container .vertical-tab-content.wb-settings { padding:24px 28px 20px; }
 .wb-settings select { appearance:none; align-items:center; }
 @supports (appearance:base-select) { .wb-settings select { appearance:base-select; } .wb-settings select::picker-icon { display:none; } }
 .wb-settings ::picker(select) { appearance:base-select; border:1px solid var(--background-modifier-border); background:var(--background-secondary); border-radius:8px; padding:4px; box-shadow:0 12px 32px rgba(0,0,0,.35); }
@@ -3685,7 +3685,7 @@ body .wb-ann-popover button.wb-ann-popover-act:focus-visible {
 .is-mobile .modal.wb-record-modal:not(.wb-longform-modal) .wb-record-input { min-height:120px; max-height:38vh; }
 .is-mobile .wb-hover-card.wb-ann-popover { width:min(340px,calc(100vw - 16px)); }
 body.is-mobile .wb-ann-popover button.wb-ann-popover-act { height:auto; min-height:34px; padding:4px 10px; }
-.is-mobile .modal.mod-settings .vertical-tab-container .vertical-tab-content.wb-settings { padding:14px 14px 24px; }
+.is-mobile .modal.mod-settings .vertical-tabs-container .vertical-tab-content.wb-settings { padding:14px 14px 24px; }
 .is-mobile .wb-settings .wb-settings-tab { padding:10px 12px; }
 
 .is-phone .home-workbench header.wb-top { height:48px; padding:0 10px; gap:6px; }

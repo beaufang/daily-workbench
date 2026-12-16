@@ -9,7 +9,7 @@
  --interactive-accent:#a2c08d; --interactive-accent-hover:#b6d2a2; --text-on-accent:#191c18;
  --checkbox-color:#a2c08d; --checkbox-color-hover:#b6d2a2; --slider-thumb-color:#a2c08d; color-scheme:dark;
 }
-.modal.mod-settings .vertical-tab-container .vertical-tab-content.wb-settings { padding:24px 28px 20px; }
+.modal.mod-settings .vertical-tabs-container .vertical-tab-content.wb-settings { padding:24px 28px 20px; }
 .wb-settings select { appearance:none; align-items:center; }
 @supports (appearance:base-select) { .wb-settings select { appearance:base-select; } .wb-settings select::picker-icon { display:none; } }
 .wb-settings ::picker(select) { appearance:base-select; border:1px solid var(--background-modifier-border); background:var(--background-secondary); border-radius:8px; padding:4px; box-shadow:0 12px 32px rgba(0,0,0,.35); }
