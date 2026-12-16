@@ -446,7 +446,7 @@ export class RecordReviewModal extends Modal {
    const filters=node('div',head,'wb-review-controls');
    const range=node('select',filters,'wb-review-select');
    range.dataset.wbFocus='review-range';range.setAttribute('aria-label','随机漫步范围');
-   for(const [key,label] of [['older','30 天前'],['all','全部历史'],['note','指定笔记'],['tag','指定标签'],['starred','仅星标']] as const)node('option',range,'',label).value=key;
+   for(const [key,label] of [['older','30 天前'],['all','全部历史'],['note','指定笔记'],['tag','指定标签'],['starred',this.plugin.t('starredOnly')]] as const)node('option',range,'',label).value=key;
    range.value=this.range;
    const topics=recordTopics(history,this.plugin.data);
    const tags=topics.tags.map(([tag])=>tag);
@@ -533,14 +533,14 @@ export class RecordReviewModal extends Modal {
    if(!rule.enabled&&!folders.length){
     const empty=node('div',list,'wb-empty wb-review-empty');
     icon(empty,'folder-search');
-    node('p',empty,'','尚未配置待消化目录。在设置中指定一个或多个目录（如收件箱、剪藏目录）即可随机抽样回顾。');
+    node('p',empty,'',t('vaultReviewEmpty'));
     button(empty,'前往设置',()=>{this.close();this.plugin.openSettings();},'wb-review-pill');
    }else{
     const bar=node('div',list,'wb-review-vault-summary');
     const barControls=node('div',bar,'wb-review-vault-filters');
     if(rule.enabled){
      const stateSel=node('select',barControls,'wb-review-select wb-review-select-compact');
-     stateSel.dataset.wbFocus='review-vault-filter';stateSel.setAttribute('aria-label','待消化状态筛选');
+     stateSel.dataset.wbFocus='review-vault-filter';stateSel.setAttribute('aria-label','待消化状态筛选');stateSel.setAttribute('aria-description',t('vaultReviewRuleLabel').replace('{prop}',rule.property));
      const stateOpts:[VaultReviewStatusFilter,string][]=[
       ['undigested',t('vaultReviewFilterUndigested')],
       ['digested',t('vaultReviewFilterDigested')],
@@ -625,6 +625,7 @@ export class RecordReviewModal extends Modal {
        if(isDigested)node('span',meta,'wb-review-stat is-accent',t('vaultReviewDigested'));
        else if(isDeferred&&note.deferredUntil)node('span',meta,'wb-review-stat',t('vaultReviewDeferred').replace('{d}',note.deferredUntil.slice(5)));
        else if(updated?.kind==='restored')node('span',meta,'wb-review-stat',t('vaultReviewFilterUndigested'));
+       else if(note.missingProp)node('span',meta,'wb-chip',t('vaultReviewMissingProp').replace('{prop}',rule.property));
        else if(note.statusText&&note.statusText!=='false')node('span',meta,'wb-chip',note.statusText);
       }
       if(note.tags.length){
@@ -758,7 +759,7 @@ export class RecordReviewModal extends Modal {
     if(this.host.distill)this.host.distill([row],onDone);
     else new RecordDistillModal(this.plugin,[row],{onDistilled:res=>onDone(res.path)}).open();
    },'wb-review-pill');
-   icon(distillBtn,'sparkles');node('span',distillBtn,'','沉淀到笔记');
+   icon(distillBtn,'sparkles');node('span',distillBtn,'',this.plugin.t('distill'));
    const locate=button(actions,'',()=>{this.close();this.host.reveal(row);},'wb-review-pill');
    icon(locate,'arrow-up-right');node('span',locate,'','定位原文');
   }

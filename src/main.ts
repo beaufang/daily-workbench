@@ -109,7 +109,7 @@ export default class HomePlugin extends Plugin implements FeatureHost {
   this.data=new HomeDataService(obsidianStore(this.app),this.settings);this.data.updateSettings(this.settings);
   if(legacy){void this.persistHistory();void this.save();}
   else if(stored&&Array.isArray(raw?.history))void this.save();
-  if(this.pendingLegacyViews)void this.savePrefs().catch(()=>new Notice('暂时无法完成视图偏好迁移。'));
+  if(this.pendingLegacyViews)void this.savePrefs().catch(()=>new Notice(this.t('errLegacyPrefMigration')));
   this.capture=captureService(this);this.workbench=new WorkbenchService(this.data,this.capture,{id:()=>`wb-${crypto.randomUUID()}`,isDaily:(relative,format)=>relative.endsWith('.md')&&parseMoment(relative.slice(0,-3),format,true).isValid()});
   this.goals=new LongTermGoals(this.data,{parse:parseYaml,stringify:stringifyYaml},path=>this.workbench.isDaily(path),()=>this.t('goalSection'));
   this.records=new RecordService(this.data,this.capture,{isDaily:(relative,format)=>relative.endsWith('.md')&&parseMoment(relative.slice(0,-3),format,true).isValid(),date:(relative,format)=>{const parsed=parseMoment(relative.replace(/\.md$/i,''),format,true);return parsed.isValid()?parsed.format('YYYY-MM-DD'):null;}});
@@ -132,25 +132,25 @@ export default class HomePlugin extends Plugin implements FeatureHost {
    const file=info.file;
    if(!file||!/\.md$/i.test(file.path)||!this.data.allowed(file.path)||this.workbench.isDaily(file.path))return;
    if(!editor.somethingSelected())return;
-   menu.addItem(item=>item.setTitle('批注到工作台').setIcon('message-square').onClick(()=>void this.annotateFromEditor(editor,file)));
+   menu.addItem(item=>item.setTitle(this.t('menuAnnotateToWorkbench')).setIcon('message-square').onClick(()=>void this.annotateFromEditor(editor,file)));
   }));
   this.addCommand({id:'annotate-selection',name:this.t('noteAnnotateCommand'),callback:()=>void this.pickActiveNoteSelection()});
-  this.addCommand({id:'long-term-goals',name:'打开长期目标',callback:()=>void this.openLongTermGoals()});
+  this.addCommand({id:'long-term-goals',name:this.t('cmdLongTermGoals'),callback:()=>void this.openLongTermGoals()});
   this.addCommand({id:'goal-quick-checkin',name:this.t('goalQuick'),callback:()=>void quickCheckin(this)});
-  this.addCommand({id:'open-record-sidebar',name:'在右侧边栏打开记录框',callback:()=>void this.openRecordSidebar()});
+  this.addCommand({id:'open-record-sidebar',name:this.t('cmdOpenRecordSidebar'),callback:()=>void this.openRecordSidebar()});
   this.addCommand({id:'open-record-studio',name:this.t('recordStudioOpen'),callback:()=>void this.openRecordStudio()});
-  this.addCommand({id:'toggle-record-privacy',name:'切换记录隐私模式',callback:()=>this.setRecordPrivacy(!this.recordPrivacy)});
-  this.addCommand({id:'open-home',name:'打开工作台',callback:()=>void this.openHome()});
-  this.addCommand({id:'add-task',name:'添加任务',callback:()=>void this.addTaskFromCommand()});
-  this.addCommand({id:'task-search',name:'搜索任务',callback:()=>void this.focusTask('search')});
-  this.addCommand({id:'tasks-due-today',name:'查看今天到期的任务',callback:()=>void this.focusTask('today')});
-  this.addCommand({id:'daily-review',name:'今日收口',callback:()=>void this.openDailyReview('daily')});
-  this.addCommand({id:'weekly-review',name:'本周复盘',callback:()=>void this.openDailyReview('weekly')});
-  this.addCommand({id:'task-triage',name:'整理静置任务',callback:()=>void this.openTaskTriage()});
-  this.addCommand({id:'record-review',name:'回顾历史记录',callback:()=>void this.openRecordReview()});
+  this.addCommand({id:'toggle-record-privacy',name:this.t('cmdToggleRecordPrivacy'),callback:()=>{this.setRecordPrivacy(!this.recordPrivacy);new Notice(this.t(this.recordPrivacy?'recordPrivacyEnabled':'recordPrivacyDisabled'));}});
+  this.addCommand({id:'open-home',name:this.t('cmdOpenHome'),callback:()=>void this.openHome()});
+  this.addCommand({id:'add-task',name:this.t('cmdAddTask'),callback:()=>void this.addTaskFromCommand()});
+  this.addCommand({id:'task-search',name:this.t('cmdTaskSearch'),callback:()=>void this.focusTask('search')});
+  this.addCommand({id:'tasks-due-today',name:this.t('cmdTasksDueToday'),callback:()=>void this.focusTask('today')});
+  this.addCommand({id:'daily-review',name:this.t('cmdDailyReview'),callback:()=>void this.openDailyReview('daily')});
+  this.addCommand({id:'weekly-review',name:this.t('cmdWeeklyReview'),callback:()=>void this.openDailyReview('weekly')});
+  this.addCommand({id:'task-triage',name:this.t('cmdTaskTriage'),callback:()=>void this.openTaskTriage()});
+  this.addCommand({id:'record-review',name:this.t('cmdRecordReview'),callback:()=>void this.openRecordReview()});
   this.addCommand({id:'highlight-review',name:this.t('reviewHighlightCommand'),callback:()=>void this.openRecordReview('highlights')});
-  this.addCommand({id:'shortcuts',name:'查看工作台快捷键',callback:()=>void this.openShortcuts()});
-  this.addRibbonIcon('house','打开工作台',()=>void this.openHome());this.addSettingTab(new HomeSettingsTab(this.app,this));
+  this.addCommand({id:'shortcuts',name:this.t('cmdShortcuts'),callback:()=>void this.openShortcuts()});
+  this.addRibbonIcon('house',this.t('cmdOpenHome'),()=>void this.openHome());this.addSettingTab(new HomeSettingsTab(this.app,this));
   this.registerEvent(this.app.vault.on('modify',file=>{if(this.data.allowed(file.path)){this.data.invalidateContent(file.path);this.workbench.markDirty(file.path);this.records.markDirty(file.path);this.refresh(file.path);}}));
   this.registerEvent(this.app.vault.on('create',file=>{if(this.data.allowed(file.path)){this.data.invalidate(file.path);this.workbench.markDirty(file.path);this.records.markDirty(file.path);this.refresh(file.path);}}));
   registerWorkbenchIds(this);
@@ -168,10 +168,10 @@ export default class HomePlugin extends Plugin implements FeatureHost {
  }
  async setGoalFolder(path:string){
   const folder=normalizePath(path);
-  if(!folder||!this.data.allowed(folder))throw Error('请选择可用的库内文件夹');
+  if(!folder||!this.data.allowed(folder))throw Error(this.t('errGoalFolderInvalid'));
   const entry=await this.data.stat(folder);
   const available=entry?entry.folder:folder===DEFAULT_GOAL_FOLDER;
-  if(!available)throw Error('这个文件夹已不可用，请重新选择');
+  if(!available)throw Error(this.t('errGoalFolderMissing'));
   await this.persistSettings(false,{longTermGoalsFolder:folder===DEFAULT_GOAL_FOLDER?'':folder});
   this.refresh();
  }
@@ -180,7 +180,7 @@ export default class HomePlugin extends Plugin implements FeatureHost {
   let leaf=this.app.workspace.getLeavesOfType(HOME_VIEW)[0];
   if(!leaf){await this.openHome();leaf=this.app.workspace.getLeavesOfType(HOME_VIEW)[0];}
   await leaf?.loadIfDeferred();
-  if(!(leaf?.view instanceof HomeView))throw Error('工作台还没有可以接收草稿的视图。');
+  if(!(leaf?.view instanceof HomeView))throw Error(this.t('errAgentViewMissing'));
   return leaf.view;
  }
  async openRecordSidebar(){
@@ -243,7 +243,7 @@ export default class HomePlugin extends Plugin implements FeatureHost {
  }
  async addTaskFromCommand(){
   const lists=visibleLists(readLists(this.settings));
-  if(!lists.length){new Notice('还没有可用清单：请先在设置里显示或新建一个清单');return;}
+  if(!lists.length){new Notice(this.t('errNoVisibleList'));return;}
   new AddModal(this,lists[0].name,undefined,info=>{
    for(const leaf of this.app.workspace.getLeavesOfType(HOME_VIEW)){const view=leaf.view;if(view instanceof HomeView)view.afterListedAdd(info);}
   }).open();
@@ -253,7 +253,7 @@ export default class HomePlugin extends Plugin implements FeatureHost {
   for(const leaf of this.app.workspace.getLeavesOfType(HOME_VIEW)){if(leaf.view instanceof HomeView)void leaf.view.focusTask(kind);}
  }
  openSettings(){openSettingsTab(this.app,this.manifest.id);}
- async openDaily(date?:string){if(this.dailyAction)await this.dailyAction(date);else new Notice('日记入口尚未配置');}
+ async openDaily(date?:string){if(this.dailyAction)await this.dailyAction(date);else new Notice(this.t('errDailyNotConfigured'));}
  private historyFile(){return this.app.vault.configDir+'/plugins/'+this.manifest.id+'/history.json';}
  private async readHistory():Promise<OpenHistory[]|null>{try{const file=this.historyFile();if(!await this.app.vault.adapter.exists(file))return null;return normalizeHistory(JSON.parse(await this.app.vault.adapter.read(file)));}catch{return null;}}
  private persistHistory(){const snapshot=structuredClone(this.settings.history);const write=this.historyWriteTail.catch(()=>{}).then(()=>this.app.vault.adapter.write(this.historyFile(),JSON.stringify(snapshot)));this.historyWriteTail=write;return write;}
@@ -284,7 +284,7 @@ export default class HomePlugin extends Plugin implements FeatureHost {
    await this.app.vault.adapter.write(this.viewStateFile(),JSON.stringify(snapshot));
    if(this.pendingLegacyViews){
     this.pendingLegacyViews='copied';
-    void this.persistSettings(true).catch(()=>new Notice('视图偏好已保存，旧字段将在下次保存时重试清理。'));
+    void this.persistSettings(true).catch(()=>new Notice(this.t('errViewStateRetry')));
    }
   });
   this.viewWriteTail=write;
@@ -373,7 +373,7 @@ export default class HomePlugin extends Plugin implements FeatureHost {
   const headingHint=this.readingSelectionHeading(sel,previewEl);
   let source='';
   try{source=await this.data.read(file.path);}
-  catch{new Notice('无法读取当前笔记内容');return null;}
+  catch{new Notice(this.t('errReadNoteFailed'));return null;}
   const extracted=extractReadingSelectionContext(source,selectedText,headingHint);
   if(!extracted){new Notice(this.t('noteAnnotateNoSelection'));return null;}
   return {
@@ -422,17 +422,17 @@ export default class HomePlugin extends Plugin implements FeatureHost {
  registerAction(id:string,label:string,action:()=>unknown){this.actions.set(id,{label,action});}
  registerCommand(id:string,name:string,callback:()=>unknown){this.addCommand({id,name,callback:()=>void callback()});}
  registerDaily(action:(date?:string)=>Promise<void>){this.dailyAction=action;}
- button(parent:HTMLElement,label:string,action:()=>unknown){const el=parent.createEl('button');el.type='button';el.textContent=label;el.addEventListener('click',()=>{try{void Promise.resolve(action()).catch(()=>new Notice('操作失败，请检查来源或依赖。'));}catch{new Notice('操作失败，请检查来源或依赖。');}});return el;}
+ button(parent:HTMLElement,label:string,action:()=>unknown){const el=parent.createEl('button');el.type='button';el.textContent=label;el.addEventListener('click',()=>{try{void Promise.resolve(action()).catch(()=>new Notice(this.t('errActionFailed')));}catch{new Notice(this.t('errActionFailed'));}});return el;}
  text(parent:HTMLElement,text:string,className?:string){const el=parent.createEl('p');el.textContent=text;if(className)el.className=className;return el;}
  async openTarget(target:Target){
   if(target.kind==='daily'){await this.openDaily();return;}
-  if(target.kind==='url'){if(/^https?:\/\//i.test(target.path))window.open(target.path,'_blank','noopener');else new Notice('仅支持 http 或 https 网址');return;}
-  if(target.kind==='command'){const commands=(this.app as App&{commands:{commands:Record<string,unknown>;executeCommandById(id:string):boolean}}).commands;if(commands.commands[target.path])commands.executeCommandById(target.path);else new Notice('依赖命令不可用');return;}
-  if(!this.data.allowed(target.path)){new Notice('来源不可用');return;}
-  if(target.kind==='folder'){const folder=this.app.vault.getAbstractFileByPath(normalizePath(target.path)!);const explorer=this.app.workspace.getLeavesOfType('file-explorer')[0];const view=explorer?.view as unknown as {revealInFolder?:(folder:TFolder)=>void};if(folder instanceof TFolder&&view?.revealInFolder){view.revealInFolder(folder);await this.app.workspace.revealLeaf(explorer);}else new Notice('文件夹入口不可用，请在文件列表中打开安全目录。');return;}
+  if(target.kind==='url'){if(/^https?:\/\//i.test(target.path))window.open(target.path,'_blank','noopener');else new Notice(this.t('errHttpOnly'));return;}
+  if(target.kind==='command'){const commands=(this.app as App&{commands:{commands:Record<string,unknown>;executeCommandById(id:string):boolean}}).commands;if(commands.commands[target.path])commands.executeCommandById(target.path);else new Notice(this.t('errCommandUnavailable'));return;}
+  if(!this.data.allowed(target.path)){new Notice(this.t('errSourceUnavailable'));return;}
+  if(target.kind==='folder'){const folder=this.app.vault.getAbstractFileByPath(normalizePath(target.path)!);const explorer=this.app.workspace.getLeavesOfType('file-explorer')[0];const view=explorer?.view as unknown as {revealInFolder?:(folder:TFolder)=>void};if(folder instanceof TFolder&&view?.revealInFolder){view.revealInFolder(folder);await this.app.workspace.revealLeaf(explorer);}else new Notice(this.t('errFolderUnavailable'));return;}
   let path=normalizePath(target.path)!;let file=this.app.vault.getAbstractFileByPath(path);
   if(!(file instanceof TFile)){try{const recovered=await this.data.reopenPath(path);if(recovered&&recovered!==path){path=recovered;file=this.app.vault.getAbstractFileByPath(path);}}catch{void 0;}}
-  if(!(file instanceof TFile)){new Notice('来源失效');return;}
+  if(!(file instanceof TFile)){new Notice(this.t('errSourceMissing'));return;}
   const leaf=this.app.workspace.getLeaf(false);if(target.line!==undefined)await leaf.openFile(file,{eState:{line:target.line}});else await this.app.workspace.openLinkText(path+(target.heading?'#'+target.heading:''),'',false);
  }
 }

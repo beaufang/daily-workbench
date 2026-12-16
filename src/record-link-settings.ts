@@ -5,7 +5,7 @@ import { icon } from './view/dom';
 import { NotePickerModal } from './view/modals/pickers';
 
 export function renderRecordLinkSettings(parent:HTMLElement,p:HomePlugin,editor:SettingsEditor){
- p.text(parent,'记录时输入 @，按名称或路径检索快捷双链。选择后插入 [[笔记]]；修改已有项失焦或按 Enter 自动保存。','wb-hint');
+ p.text(parent,p.t('settingsLinksHint'),'wb-hint');
  const list=parent.createDiv({cls:'wb-settings-rows wb-shortcut-form'});
  const links=p.settings.recordLinks;
 
@@ -40,7 +40,7 @@ export function renderRecordLinkSettings(parent:HTMLElement,p:HomePlugin,editor:
   const error=settingsError(item);
   error.id=key+'-error';
   if(unavailable){
-   const warn=item.createDiv({cls:'wb-link-warn',text:'目标不可用：请检查目标笔记与排除目录。'});
+   const warn=item.createDiv({cls:'wb-link-warn',text:p.t('settingsLinkUnavailable')});
    warn.setAttribute('role','status');
   }
 
@@ -60,7 +60,7 @@ export function renderRecordLinkSettings(parent:HTMLElement,p:HomePlugin,editor:
    const nextFocus=focusTarget??(link?'record-link-'+encodeURIComponent(normalized.name)+'-name':'record-link-new-name');
    void editor.commit(()=>{
     const before=p.settings.recordLinks;const i=link?before.indexOf(link):-1;
-    if(link&&i<0)throw Error('快捷双链已变化，请重新打开设置');
+    if(link&&i<0)throw Error(p.t('settingsLinkChanged'));
     p.settings.recordLinks=link?before.map((entry,pos)=>pos===i?normalized:entry):[...before,normalized];
     return()=>{p.settings.recordLinks=before;};
    },done,nextFocus);
@@ -103,7 +103,7 @@ export function renderRecordLinkSettings(parent:HTMLElement,p:HomePlugin,editor:
    };
    item.addEventListener('focusout',()=>{(item.ownerDocument.defaultView??window).requestAnimationFrame(maybeAutoSave);});
   }else{
-   const addBtn=row.createEl('button',{cls:'wb-link-add-btn mod-cta',text:'添加',attr:{type:'button'}});
+   const addBtn=row.createEl('button',{cls:'wb-link-add-btn mod-cta',text:p.t('settingsListAdd'),attr:{type:'button'}});
    settingsKey(addBtn,key+'-save','添加快捷双链');
    addBtn.addEventListener('click',()=>commit('record-link-new-name'));
   }

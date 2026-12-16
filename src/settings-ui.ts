@@ -4,10 +4,10 @@ export class SettingsEditor {
  readonly drafts=new Map<string,string>();
  busy=false;
  redrawing=false;
- message='开关、顺序与快捷双链自动保存；排除目录修改后请点击应用。';
+ message:string;
  failed=false;
  private tail:Promise<void>=Promise.resolve();
- constructor(readonly root:HTMLElement,readonly plugin:HomePlugin,readonly display:()=>void){}
+ constructor(readonly root:HTMLElement,readonly plugin:HomePlugin,readonly display:()=>void){this.message=plugin.t('settingsDefaultHint');}
  draft(key:string,value:string){return this.drafts.get(key)??value;}
  redraw(focus?:string){
   const active=this.root.ownerDocument.activeElement as HTMLInputElement|null;
@@ -31,9 +31,9 @@ export class SettingsEditor {
  }
  async save(write:()=>Promise<void>,focus?:string){
   const next=this.tail.catch(()=>undefined).then(async()=>{
-   this.busy=true;this.failed=false;this.message='正在保存…';this.feedback();
-   try{await write();this.message='已保存';}
-   catch{this.failed=true;this.message='保存失败，修改尚未生效。输入已保留，请重试。';}
+   this.busy=true;this.failed=false;this.message=this.plugin.t('settingsSaving');this.feedback();
+   try{await write();this.message=this.plugin.t('settingsSaved');}
+   catch{this.failed=true;this.message=this.plugin.t('settingsSaveFailed');}
    finally{this.busy=false;this.redraw(focus);}
   });
   this.tail=next;

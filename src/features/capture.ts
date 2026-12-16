@@ -61,7 +61,7 @@ class CaptureModal extends Modal {
  constructor(readonly host:FeatureHost,readonly draft:CaptureDraft){super(host.app);}
  private get privacyHost(){return this.host as FeatureHost&Partial<RecordPrivacyHost>;}
  open(){if(this.captureOpen){if(!this.privacyHost.recordPrivacy)this.recordInput?.inputEl.focus();return;}super.open();}
- onOpen(){this.captureOpen=true;this.titleEl.classList.add('wb-modal-title');this.titleEl.textContent='闪记';this.unbindPrivacy?.();this.unbindPrivacy=bindRecordPrivacy(this.privacyHost,[this.modalEl,this.contentEl]);this.boundWin?.removeEventListener('keydown',this.captureKey,true);this.boundWin=this.modalEl.ownerDocument.defaultView??window;this.boundWin.addEventListener('keydown',this.captureKey,true);void (this.refreshTarget?this.refreshTarget():this.render());}
+ onOpen(){this.captureOpen=true;this.titleEl.classList.add('wb-modal-title');this.titleEl.textContent=this.host.t('quickCapture');this.unbindPrivacy?.();this.unbindPrivacy=bindRecordPrivacy(this.privacyHost,[this.modalEl,this.contentEl]);this.boundWin?.removeEventListener('keydown',this.captureKey,true);this.boundWin=this.modalEl.ownerDocument.defaultView??window;this.boundWin.addEventListener('keydown',this.captureKey,true);void (this.refreshTarget?this.refreshTarget():this.render());}
  onClose(){this.captureOpen=false;this.unbindPrivacy?.();this.unbindPrivacy=undefined;this.boundWin?.removeEventListener('keydown',this.captureKey,true);this.boundWin=undefined;this.compose?.close();this.compose=undefined;if(this.recordInput){this.draft.input=this.recordInput.value;this.cachedAttachments=this.recordInput.attachmentPaths;this.recordInput.destroy();this.recordInput=undefined;}this.refreshTarget=undefined;}
  private captureKey=(event:KeyboardEvent)=>{if(event.key!=='Enter'||!(event.ctrlKey||event.metaKey)||event.isComposing)return;const target=event.target;if(!isNodeTarget(target)||!target.instanceOf(HTMLElement)||!(this.contentEl.contains(target)||!!this.compose?.contentEl.contains(target)))return;if(this.recordInput?.inputEl.contains(target))return;event.preventDefault();event.stopImmediatePropagation();this.submit?.click();};
  private async toggleExpand(){
@@ -84,9 +84,9 @@ class CaptureModal extends Modal {
   const body=node('div',capture,'wb-capture-body');
   const field=node('div',body,'wb-capture-field');
   const text=this.recordInput=new RecordInput(this.host.app,this.host.data,field,{
-   label:'记录内容',placeholder:'此刻，想记点什么？（支持 #标签、[[双链、@快捷）',value:this.draft.input,
+   label:this.host.t('captureFieldLabel'),placeholder:this.host.t('capturePlaceholder'),value:this.draft.input,
    onChange:value=>{this.draft.input=value;show();},onSubmit:()=>this.submit?.click(),
-   onUndoWrite:()=>void this.draft.undoLast().then(ok=>{if(ok){this.host.refresh();show('已撤销记录');}}).catch(error=>new Notice(errorText(error))),
+   onUndoWrite:()=>void this.draft.undoLast().then(ok=>{if(ok){this.host.refresh();show(this.host.t('captureUndone'));}}).catch(error=>new Notice(errorText(error))),
    onPasteFiles:files=>{this.receiving++;show();return saveRecordFiles(this.host,files).finally(()=>{this.receiving--;show();});},
   });
   if(this.cachedAttachments.length)text.restoreAttachments(this.cachedAttachments);
@@ -101,28 +101,28 @@ class CaptureModal extends Modal {
 
   const right=node('div',bar,'wb-capture-right');
   const message=node('span',right,'wb-capture-status',modKey()+' + Enter');message.setAttribute('role','status');
-  const submit=this.submit=this.host.button(right,'记录',async()=>{if(this.draft.busy||this.receiving>0||!text.value.trim())return;this.draft.input=text.value;const pending=this.draft.submit();submit.disabled=true;text.setDisabled(true);const success=await pending;text.setDisabled(false);if(success){const writtenPath=this.draft.target?.path;if(writtenPath)(this.host as FeatureHost&{records?:{markDirty(path:string):void}}).records?.markDirty(writtenPath);text.value='';this.draft.input='';this.cachedAttachments=[];this.host.refresh();await this.draft.select('daily');}show(success?'已记录':'');});
+  const submit=this.submit=this.host.button(right,this.host.t('captureSubmit'),async()=>{if(this.draft.busy||this.receiving>0||!text.value.trim())return;this.draft.input=text.value;const pending=this.draft.submit();submit.disabled=true;text.setDisabled(true);const success=await pending;text.setDisabled(false);if(success){const writtenPath=this.draft.target?.path;if(writtenPath)(this.host as FeatureHost&{records?:{markDirty(path:string):void}}).records?.markDirty(writtenPath);text.value='';this.draft.input='';this.cachedAttachments=[];this.host.refresh();await this.draft.select('daily');}show(success?this.host.t('captureSaved'):'');});
   submit.classList.add('wb-primary');
   submit.dataset.wbFocus='capture-submit';
 
   const destinationRow=node('div',capture,'wb-destination');
-  const destination=this.host.text(destinationRow,'正在计算写入位置…','wb-hint');
+  const destination=this.host.text(destinationRow,this.host.t('captureComputing'),'wb-hint');
   const recovery=node('div',el,'wb-capture-recovery');
   recovery.hidden=true;
-  const refresh=this.host.button(recovery,'刷新写入位置',async()=>{if(!this.draft.busy){await this.draft.select('daily');show();}});refresh.classList.add('wb-text-button');
-  const dailyBtn=this.host.button(recovery,'核心日记设置',()=>openSettings(this.host.app,'daily-notes'));dailyBtn.classList.add('wb-text-button');
-  const excludeBtn=this.host.button(recovery,'排除目录设置',()=>openSettings(this.host.app,this.host.manifest.id));excludeBtn.classList.add('wb-text-button');
+  const refresh=this.host.button(recovery,this.host.t('captureRefreshDest'),async()=>{if(!this.draft.busy){await this.draft.select('daily');show();}});refresh.classList.add('wb-text-button');
+  const dailyBtn=this.host.button(recovery,this.host.t('captureCoreDailySettings'),()=>openSettings(this.host.app,'daily-notes'));dailyBtn.classList.add('wb-text-button');
+  const excludeBtn=this.host.button(recovery,this.host.t('captureExcludeSettings'),()=>openSettings(this.host.app,this.host.manifest.id));excludeBtn.classList.add('wb-text-button');
 
   const show=(receipt='')=>{
    const target=this.draft.target;
    const usable=!!target&&this.host.data.allowed(target.path);
    const headingLabel=target?.heading?' · '+target.heading:'';
-   destination.textContent=usable?'写入：'+target.path+headingLabel:'目标未配置或不可用：请在设置中启用日记并允许该目录。';
+   destination.textContent=usable?this.host.t('captureDestPrefix')+target.path+headingLabel:this.host.t('captureDestUnavailable');
    destination.classList.toggle('wb-warning',!usable);
    destination.classList.toggle('wb-hint',usable);
-   setTooltip(submit,usable?'记录到 '+target.path+headingLabel:'记录');
-   const error=this.draft.error?(this.draft.error instanceof RecordTimeError?this.draft.error.message+'，输入已保留。':this.draft.error.code==='conflict'?'正本或目标已变化，请刷新写入位置后重试，输入已保留。':'写入或配置不可用，请检查日记设置，输入已保留。'):'';
-   const status=error||(this.receiving?'正在保存附件…':receipt);
+   setTooltip(submit,usable?this.host.t('captureSubmitTo').replace('{target}',target.path+headingLabel):this.host.t('captureSubmit'));
+   const error=this.draft.error?(this.draft.error instanceof RecordTimeError?this.host.t('captureTimeErrorKept').replace('{msg}',this.draft.error.message):this.draft.error.code==='conflict'?this.host.t('captureConflictDraftKept'):this.host.t('captureUnavailableDraftKept')):'';
+   const status=error||(this.receiving?this.host.t('captureSavingAttachments'):receipt);
    message.textContent=status||modKey()+' + Enter';
    message.classList.toggle('is-error',!!error);
    message.classList.toggle('is-ok',!error&&!!receipt);
@@ -138,7 +138,7 @@ export function registerCapture(host:FeatureHost){
  const draft=new CaptureDraft(host.capture);
  let modal:CaptureModal|undefined;
  const open=()=>{modal??=new CaptureModal(host,draft);modal.open();};
- host.registerAction('capture','闪记',open);
- host.registerCommand('capture','快速记录',open);
- host.registerDaily(async(date)=>{try{await host.openTarget(date?await host.capture.openDailyAt(date):await host.capture.openDaily());}catch{new Notice('日记来源或核心配置不可用，请检查日记设置与工作台排除目录。');}});
+ host.registerAction('capture',host.t('quickCapture'),open);
+ host.registerCommand('capture',host.t('cmdQuickCapture'),open);
+ host.registerDaily(async(date)=>{try{await host.openTarget(date?await host.capture.openDailyAt(date):await host.capture.openDaily());}catch{new Notice(host.t('errDailySourceUnavailable'));}});
 }

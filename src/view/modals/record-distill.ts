@@ -42,7 +42,7 @@ export class RecordDistillModal extends Modal {
  onOpen(){
   this.modalEl.classList.add('wb-shell-modal','wb-distill-modal');
   this.titleEl.classList.add('wb-modal-title');
-  this.titleEl.textContent=this.rows.length>1?'合成笔记（'+this.rows.length+' 条记录）':'沉淀到笔记';
+  this.titleEl.textContent=this.rows.length>1?this.plugin.t('distillBatch')+' ('+this.rows.length+')':this.plugin.t('distill');
   this.contentEl.classList.add('wb-modal','wb-distill');
   this.unbindPrivacy?.();
   this.unbindPrivacy=bindRecordPrivacy(this.plugin,[this.modalEl,this.contentEl]);

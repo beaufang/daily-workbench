@@ -836,7 +836,7 @@ export class TasksPane {
    const sliceBar=node('div',bands,'wb-day-slice-bar'+(sliceOn?' is-active':''));
    icon(sliceBar,'calendar-days');
    node('span',sliceBar,'wb-day-slice-text',recordDate.slice(5)+' · 当日完成 '+doneOnDay+' / 新增 '+createdOnDay);
-   const toggleSlice=button(sliceBar,sliceOn?'退出当日切片':'查看当日切片',()=>{
+   const toggleSlice=button(sliceBar,sliceOn?this.plugin.t('daySliceExit'):'查看当日切片',()=>{
     this.session.daySlice=sliceOn?undefined:recordDate;
     void this.shell.render();
    },'wb-text-button');
@@ -908,7 +908,7 @@ export class TasksPane {
     if(!sliceRows.length){
      const empty=node('div',list,'wb-empty');icon(empty,'calendar');
      node('p',empty,'',activeSlice+' 当日没有创建或完成的任务。');
-     button(empty,'退出当日切片',()=>{this.session.daySlice=undefined;void this.shell.render();},'wb-text-button');
+     button(empty,this.plugin.t('daySliceExit'),()=>{this.session.daySlice=undefined;void this.shell.render();},'wb-text-button');
     }else{
      for(const row of sliceRows){await this.renderRow(list,row,component,today,true,view.query.text);if(!current()||this.taskRender!==component)return;}
     }
@@ -1046,7 +1046,7 @@ export class TasksPane {
     b.dataset.wbFocus='batch-toggle';icon(b,'check-square');node('span',b,'','批量选择任务');
    }
    if(staleCount&&this.shell.openTriage){
-    button(foot,'静置分拣 ('+staleCount+')',()=>{this.closeFilterPopup(true);this.shell.openTriage!();},'wb-tfp-act').dataset.wbFocus='filter-triage';
+    button(foot,this.plugin.t('triage')+' ('+staleCount+')',()=>{this.closeFilterPopup(true);this.shell.openTriage!();},'wb-tfp-act').dataset.wbFocus='filter-triage';
    }
    const reload=button(foot,'',()=>{this.closeFilterPopup(false);this.retryTasks();},'wb-tfp-act');
    icon(reload,'refresh-cw');node('span',reload,'',this.goalsOpen?'重新读取目标':'重新读取日记');
@@ -2658,6 +2658,7 @@ export class TasksPane {
   node('span',left,'wb-doing-dot');
   const title=button(left,this.plugin.workbench.display(row)||'未命名任务',()=>this.details(row),'wb-now-title');
   title.dataset.wbFocus='now-title';
+  title.setAttribute('aria-description',this.plugin.t('nowWorking'));
   const elapsed=node('span',left,'wb-now-elapsed',elapsedLabel());
   const win=bar.ownerDocument.defaultView??window;
   this.nowTimerWin=win;
@@ -2666,12 +2667,12 @@ export class TasksPane {
    elapsed.textContent=elapsedLabel();
   },60000);
   const acts=node('div',bar,'wb-now-actions');
-  const doneBtn=button(acts,'完成',()=>{void this.toggleCheckbox(row,true);},'wb-review-pill is-accent');
+  const doneBtn=button(acts,this.plugin.t('nowDone'),()=>{void this.toggleCheckbox(row,true);},'wb-review-pill is-accent');
   doneBtn.dataset.wbFocus='now-done';
   const progBtn=button(acts,this.plugin.t('taskCapture')+' ▾',()=>showMenuAt(progBtn,taskCaptureMenu(this.plugin,kind=>this.shell.logProgress(row,kind))),'wb-review-pill');
   progBtn.dataset.wbFocus='now-progress';
   progBtn.setAttribute('aria-haspopup','menu');
-  const stopBtn=button(acts,'结束',()=>{
+  const stopBtn=button(acts,this.plugin.t('nowStop'),()=>{
    void (async()=>{
     const prev=this.session.nowTask;
     this.session.nowTask=undefined;
@@ -2687,7 +2688,7 @@ export class TasksPane {
  }
  private renderVaultTasks(parent:HTMLElement,current:()=>boolean,component:Component){
   const details=node('details',parent,'wb-legacy wb-vault-tasks');
-  const summary=node('summary',details,'wb-vault-tasks-summary','库内笔记任务（展开加载）');
+  const summary=node('summary',details,'wb-vault-tasks-summary',this.plugin.t('vaultTasks')+(this.plugin.resolvedLocale()==='zh'?'（展开加载）':''));
   let loaded=false;
   details.addEventListener('toggle',()=>{
    if(!details.open||loaded)return;
@@ -2697,7 +2698,7 @@ export class TasksPane {
    const dailyRoot=coreDailyConfig(this.plugin.app,this.plugin.settings.dailySource)?.folder.path;
    void scanVaultTasks(this.plugin.data,dailyRoot,this.plugin.settings.vaultTasks.folders,undefined,(path,text)=>this.plugin.goals.isGoalNote(path,text),path=>this.plugin.workbench.isDaily(path)).then(result=>{
     if(!current()||this.taskRender!==component||!body.isConnected)return;
-    summary.textContent='库内笔记任务 · '+result.items.length+(result.truncated?'+':'');
+    summary.textContent=this.plugin.t('vaultTasks')+' · '+result.items.length+(result.truncated?'+':'');
     body.replaceChildren();
     if(!result.items.length){node('p',body,'wb-hint','日记之外的允许笔记中暂无未完成复选框。');return;}
     const byFile=new Map<string,typeof result.items>();

@@ -494,7 +494,7 @@ export class RecordsPane {
   }
   if(this.recordStarred){
    const chip=button(chips,'',()=>{this.recordStarred=false;this.refreshTopics();},'wb-filter-chip');
-   icon(chip,'star');node('span',chip,'','仅星标');icon(chip,'x');chip.setAttribute('aria-label','清除仅星标筛选');
+   icon(chip,'star');node('span',chip,'',this.plugin.t('starredOnly'));icon(chip,'x');chip.setAttribute('aria-label','清除仅星标筛选');
   }
   for(const tag of this.recordTags){
    const chip=button(chips,'',()=>{
@@ -551,7 +551,7 @@ export class RecordsPane {
    node('strong',left,'wb-thread-title',noteName);
    node('span',left,'wb-hint',items.length+' 条跨天记录');
    const right=node('div',thread,'wb-thread-actions');
-   const orderBtn=button(right,this.recordSortOrder==='asc'?'按时间正序':'按时间倒序',()=>{
+   const orderBtn=button(right,this.plugin.t(this.recordSortOrder==='asc'?'threadOrderAsc':'threadOrderDesc'),()=>{
     this.recordSortOrder=this.recordSortOrder==='asc'?'desc':'asc';
     this.rememberRecordView();
     void this.shell.render();
@@ -977,11 +977,12 @@ export class RecordsPane {
 
   const actions=node('div',body,'wb-rec-actions');
   const act=(iconName:string,label:string,run:()=>unknown,extra='')=>{const b=button(actions,'',run,'wb-rec-act-btn'+(extra?' '+extra:''));icon(b,iconName);b.tabIndex=-1;b.setAttribute('aria-label',label);return b;};
-  act('star',row.starred?'取消星标':'添加星标',()=>void this.toggleRecordStar(row),row.starred?'is-starred':'');
-  act('sparkles','沉淀到笔记',()=>this.distillRecords([row]));
+  act('star',row.starred?this.plugin.t('unstar'):'添加星标',()=>void this.toggleRecordStar(row),row.starred?'is-starred':'');
+  act('sparkles',this.plugin.t('distill'),()=>this.distillRecords([row]));
   act('pencil','原位编辑（或双击正文）',()=>this.editInline(article,row));
   act('message-square','添加批注',()=>this.annotateFrom(row));
-  act('list-todo',this.plugin.t('recordQuickPromote'),()=>this.promote(row));
+  const promoteBtn=act('list-todo',this.plugin.t('recordQuickPromote'),()=>this.promote(row));
+  setTooltip(promoteBtn,this.plugin.t('recordQuickPromoteTip'));
   const menu=act('ellipsis','记录操作：'+firstLine,()=>this.recordMenu(menu,row,article,meta.annotationLinks.get(recordKey(row)),meta.noteAnnotations.get(recordKey(row))),'wb-record-menu');
   menu.dataset.wbFocus=recordPartKey(row,'menu');
 
@@ -1083,6 +1084,7 @@ export class RecordsPane {
    const openBtn=button(item,'',()=>{this.shell.openLinkedTask?.(task);},'wb-rec-task-open');
    openBtn.tabIndex=-1;
    openBtn.setAttribute('aria-label','查看任务详情：'+displayName);
+   openBtn.setAttribute('aria-description',relation==='derived'?this.plugin.t('recordTaskDerived'):this.plugin.t('recordTaskMentioned'));
    const main=node('span',openBtn,'wb-rec-task-main');
    const parentName=this.shell.linkedTaskParent?.(task);
    if(parentName)node('span',main,'wb-rec-task-parent',parentName+' ›');
@@ -1286,11 +1288,11 @@ export class RecordsPane {
   for(const pre of Array.from(content.querySelectorAll<HTMLElement>('pre'))){
    if(pre.querySelector('.wb-code-copy'))continue;
    pre.classList.add('wb-code-block');
-   const btn=button(pre,'复制',async()=>{
+   const btn=button(pre,this.plugin.t('copyCode'),async()=>{
     const code=pre.querySelector('code')?.textContent??pre.textContent??'';
     if(await copyText(code)){
-     btn.textContent='已复制';
-     window.setTimeout(()=>{if(btn.isConnected)btn.textContent='复制';},1400);
+     btn.textContent=this.plugin.t('copied');
+     window.setTimeout(()=>{if(btn.isConnected)btn.textContent=this.plugin.t('copyCode');},1400);
     }
    },'wb-code-copy');
    btn.tabIndex=-1;
@@ -1299,8 +1301,8 @@ export class RecordsPane {
  }
  private recordMenu(anchor:HTMLElement,row:RecordEntry,article:HTMLElement,link?:{file:string;anchor:string},noteAnn?:NoteAnnotation){
   const menu=new Menu();
-  menu.addItem(item=>item.setTitle(row.starred?'取消星标':'添加星标').setIcon('star').onClick(()=>void this.toggleRecordStar(row)));
-  menu.addItem(item=>item.setTitle('沉淀到笔记').setIcon('sparkles').onClick(()=>this.distillRecords([row])));
+  menu.addItem(item=>item.setTitle(row.starred?this.plugin.t('unstar'):'添加星标').setIcon('star').onClick(()=>void this.toggleRecordStar(row)));
+  menu.addItem(item=>item.setTitle(this.plugin.t('distill')).setIcon('sparkles').onClick(()=>this.distillRecords([row])));
   menu.addItem(item=>item.setTitle('编辑内容').setIcon('pencil').onClick(()=>this.editInline(article,row)));
   menu.addItem(item=>item.setTitle('弹窗长文编辑').setIcon('maximize-2').onClick(()=>new RecordEditModal(this.plugin,row,undo=>{this.rememberRecordUndo(undo,'已保存记录修改');}).open()));
   menu.addItem(item=>item.setTitle('在标签页中深入编辑').setIcon('external-link').onClick(()=>{void this.plugin.openRecordStudio({mode:'continuous',entry:row,text:row.text,attachments:[]},{newTab:true}).catch(error=>new Notice(errorText(error)));}));

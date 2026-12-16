@@ -61,12 +61,74 @@ export const SHORTCUT_GROUPS:ShortcutGroup[]=[
  ]},
 ];
 
-export function renderShortcutList(parent:HTMLElement,rows:ShortcutRow[],className='wb-shortcut-list'){
+const SHORTCUT_GROUPS_EN:ShortcutGroup[]=[
+ {id:'global',title:'Global',rows:[
+  {chords:[['Alt','P']],action:'Toggle record privacy mode (blurs logs while keeping tasks clear)'},
+  {chords:[['Ctrl / Cmd','Z']],action:'Undo the most recent Workbench writeback'},
+  {chords:[['/']],action:'Focus search input in the current pane'},
+  {chords:[['?']],action:'Open keyboard shortcuts overview'},
+  {chords:[['Esc']],action:'Close popovers, task details, exit batch mode, or cancel inline gate'},
+ ]},
+ {id:'tasks',title:'Tasks & Board',rows:[
+  {chords:[['N']],action:'Focus quick add (supports #list !priority @due >parent * [[note]])'},
+  {chords:[['Tab']],action:'Enter the current task row or board card (one tab stop per row)'},
+  {chords:[['↑'],['↓']],action:'Move focus between task rows or cards in a column'},
+  {chords:[['←'],['→']],action:'Move focus between inline controls'},
+  {chords:[['Enter']],action:'Open live-synced task details side panel'},
+  {chords:[['Space']],action:'Complete or reopen a task'},
+  {chords:[['A']],action:'Quick-add a subtask under the current task'},
+  {chords:[['S']],action:'Toggle In Progress or Pending'},
+  {chords:[['F']],action:'Add/remove Today’s Focus (or Focus in Goal view)'},
+  {chords:[['P']],action:'Set priority'},
+  {chords:[['D']],action:'Set due date'},
+  {chords:[['T']],action:'Pin or unpin task'},
+  {chords:[['Drag task row']],action:'Drop onto another task to reparent as subtask'},
+  {chords:[['Shift','Click checkbox']],action:'Enter batch selection and select the task'},
+  {chords:[['['],[']']],action:'Collapse or expand subtasks'},
+  {chords:[['Ctrl / Cmd','['],['Ctrl / Cmd',']']],action:'Outdent or indent task'},
+  {chords:[['Alt','['],['Alt',']']],action:'Cycle between long-term goals'},
+  {chords:[['Alt','↑'],['Alt','↓']],action:'Reorder task within its sibling group'},
+  {chords:[['Ctrl / Cmd','↑'],['Ctrl / Cmd','↓']],action:'Jump to parent or first subtask'},
+ ]},
+ {id:'records',title:'Log Entries',rows:[
+  {chords:[['Tab']],action:'Enter the current log entry (one tab stop per entry)'},
+  {chords:[['↑'],['↓']],action:'Move focus between log entries'},
+  {chords:[['←'],['→']],action:'Move focus between inline links, expand toggle, and actions'},
+  {chords:[['Double-click body']],action:'Edit the log entry seamlessly inline'},
+  {chords:[['Right-click','Annotate']],action:'Save an annotation from a selected passage in a note'},
+  {chords:[['Alt','Click underline']],action:'Or click the annotation badge to locate it in the sidebar'},
+  {chords:[['Shift','Click tag']],action:'Search tag in Obsidian global search'},
+  {chords:[['Esc']],action:'Blur log entry'},
+  {chords:[['/']],action:'Focus log search'},
+ ]},
+ {id:'layout',title:'Split & Proportions',rows:[
+  {chords:[['Drag seam']],action:'Resize the split ratio between Logs and Tasks'},
+  {chords:[['Arrow keys']],action:'Nudge split ratio while seam is focused'},
+  {chords:[['Shift','Arrow keys']],action:'Adjust split ratio in larger steps'},
+  {chords:[['Home']],action:'Reset to default 42:58 ratio (double-clicking seam also resets)'},
+ ]},
+ {id:'editor',title:'Editors & Modals',rows:[
+  {chords:[['Ctrl / Cmd','K']],action:'Insert Markdown link (default)'},
+  {chords:[['Ctrl / Cmd','B'],['Ctrl / Cmd','I']],action:'Toggle bold or italic formatting (default)'},
+  {chords:[['Ctrl / Cmd','E']],action:'Toggle edit and preview in expanded composer or studio tab'},
+  {chords:[['Ctrl / Cmd','Shift','O']],action:'Pop out expanded composer draft to a standalone studio tab'},
+  {chords:[['Ctrl / Cmd','S']],action:'Save or update the current record in studio tab'},
+  {chords:[['Ctrl / Cmd','Enter']],action:'Submit log entry or save edits immediately'},
+  {chords:[['Esc']],action:'Close modal or task details'},
+  {chords:[['Tab']],action:'Move between fields and actions'},
+ ]},
+];
+
+export function shortcutGroups(locale:'zh'|'en'='zh'):ShortcutGroup[]{
+ return locale==='en'?SHORTCUT_GROUPS_EN:SHORTCUT_GROUPS;
+}
+
+export function renderShortcutList(parent:HTMLElement,rows:ShortcutRow[],className='wb-shortcut-list',locale:'zh'|'en'='zh'){
  const list=node('dl',parent,className);
  for(const row of rows){
   const term=node('dt',list);
   row.chords.forEach((chord,index)=>{
-   if(index)node('span',term,'wb-shortcut-plus','或');
+   if(index)node('span',term,'wb-shortcut-plus',locale==='en'?'or':'或');
    chord.forEach((key,index)=>{if(index)node('span',term,'wb-shortcut-plus','+');node('kbd',term,'',key);});
   });
   node('dd',list,'',row.action);

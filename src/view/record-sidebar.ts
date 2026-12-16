@@ -60,7 +60,7 @@ export class RecordSidebarView extends ItemView {
  private readonly feedback=new FlashText();
  constructor(leaf:WorkspaceLeaf,readonly plugin:HomePlugin){super(leaf);this.draft=new CaptureDraft(plugin.capture);}
  getViewType(){return RECORD_SIDEBAR_VIEW;}
- getDisplayText(){return '记录框';}
+ getDisplayText(){return this.plugin.t('recordSidebarTitle');}
  getIcon(){return 'square-pen';}
  override getState(){
   return {
@@ -234,6 +234,7 @@ export class RecordSidebarView extends ItemView {
   },'wb-sidebar-context-pill'+(on?' is-active':''));
   pill.setAttribute('aria-pressed',String(on));
   pill.setAttribute('aria-label',on?'关闭自动带入当前笔记双链':'开启自动带入当前笔记双链');
+  setTooltip(pill,this.plugin.t('sidebarLinkActive'));
   icon(pill,on?'link-2':'link-2-off');
   node('span',pill,'',on?'关联 [['+name+']]':'未关联 '+name);
   const pick=button(host,'',()=>void this.plugin.pickActiveNoteSelection(),'wb-sidebar-quote-pick');
@@ -332,12 +333,14 @@ export class RecordSidebarView extends ItemView {
     if(this.closed||this.activeNotePath!==path||this.historyRenderSeq!==seq)return;
     this.inlineEditor.input.beforeRender();
     host.replaceChildren();
+   host.setAttribute('aria-label',this.plugin.t('sidebarHistoryTitle'));
     this.mountDetachedEditor(host);
     this.inlineEditor.input.restoreFocus();
     return;
    }
    this.closeInlineEditor();
    host.replaceChildren();
+   host.setAttribute('aria-label',this.plugin.t('sidebarHistoryTitle'));
    return;
   }
   try{
@@ -380,6 +383,7 @@ export class RecordSidebarView extends ItemView {
    this.inlinePrev=undefined;
    this.inlineEditor?.input.beforeRender();
    host.replaceChildren();
+   host.setAttribute('aria-label',this.plugin.t('sidebarHistoryTitle'));
    const headRow=node('div',host,'wb-sidebar-history-head-row');
    const head=button(headRow,'',()=>{this.historyExpanded=!this.historyExpanded;void this.paintHistory();},'wb-sidebar-history-head');
    icon(head,this.historyExpanded?'chevron-down':'chevron-right');
@@ -402,7 +406,7 @@ export class RecordSidebarView extends ItemView {
     return;
    }
    if(!related.length){
-    node('p',host,'wb-hint','暂无提及当前笔记的历史记录。');
+    node('p',host,'wb-hint',this.plugin.t('sidebarHistoryEmpty')+(this.plugin.resolvedLocale()==='zh'?'。':'.'));
     if(this.inlineEditor&&host.contains(this.inlineEditor.el))this.inlineEditor.input.restoreFocus();
     return;
    }

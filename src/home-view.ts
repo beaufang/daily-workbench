@@ -36,7 +36,8 @@ function sameRecords(a:readonly RecordEntry[],b:readonly RecordEntry[]){
  return a.length===b.length&&a.every((row,i)=>row===b[i]||(row.path===b[i].path&&row.version===b[i].version&&row.line===b[i].line&&row.date===b[i].date&&row.ambiguous===b[i].ambiguous));
 }
 
-function formatTopDate(now:Date){
+function formatTopDate(now:Date,locale:'zh'|'en'='zh'){
+ if(locale==='en')return new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',weekday:'short'}).format(now);
  const weekday='周'+'日一二三四五六'[now.getDay()];
  return (now.getMonth()+1)+'月'+now.getDate()+'日 '+weekday;
 }
@@ -160,7 +161,7 @@ export class HomeView extends ItemView {
  getState(){return {capture:this.records.captureState()};}
  async setState(state:unknown,result:ViewStateResult){if(state&&typeof state==='object'&&'capture' in state)await this.records.restoreCaptureState(state.capture);await super.setState(state,result);}
  getViewType(){return HOME_VIEW;}
- getDisplayText(){return '工作台';}
+ getDisplayText(){return this.plugin.t('workbench');}
  getIcon(){return 'house';}
  private ensureLayout(){return this.plugin.settings.layout??=normalizeLayout(undefined);}
  private persistLayout(){window.clearTimeout(this.layoutTimer);this.layoutTimer=undefined;void this.plugin.savePrefs();}
@@ -168,7 +169,7 @@ export class HomeView extends ItemView {
  private onCompositionStart=(event:CompositionEvent)=>{this.composing++;this.composingEl=event.target;};
  private onCompositionEnd=()=>{this.composingEl=undefined;this.composing=Math.max(0,this.composing-1);if(!this.composing&&this.searchHold){this.searchHold=false;this.scheduleSearchRender();}};
  openTagSearch(tag:string){this.records.openTagSearch(tag);}
- openShortcuts(){new ShortcutsModal(this.app).open();}
+ openShortcuts(){new ShortcutsModal(this.app,this.plugin.resolvedLocale()).open();}
  rowArrow(event:KeyboardEvent,controls:()=>HTMLElement[]){this.tasks.rowArrow(event,controls);}
  notify(text:string,tone:FlashTone='ok'){this.session.flash(text,tone,undefined,false);}
  private setMode(next:WorkspaceMode){
@@ -341,7 +342,7 @@ export class HomeView extends ItemView {
  private switchView(scope:TaskScope,focus:string){
   this.tasks.taskScope=scope;this.session.gate=undefined;this.session.echo=undefined;this.session.selecting=undefined;this.session.selectAnchor=undefined;this.session.pendingFocus=focus;void this.render(['top','tasks']);
  }
- private loading(){const root=this.contentEl;root.classList.add('daily-workbench','home-workbench');const body=node('div',root,'wb-loading');icon(body,'loader');node('p',body,'wb-hint','正在读取日记…');}
+ private loading(){const root=this.contentEl;root.classList.add('daily-workbench','home-workbench');const body=node('div',root,'wb-loading');icon(body,'loader');node('p',body,'wb-hint',this.plugin.t('loadingDaily'));}
  async show(tab:Domain){const name=tab==='learning'?'学习':tab==='reading'?'阅读':'工作';this.tasks.taskScope={scope:'list',list:name};this.ensureTasksVisible();await this.render();this.contentEl.querySelector<HTMLElement>('[data-wb-focus="list-summary"]')?.focus();}
  private ensureTasksVisible(){const layout=this.ensureLayout();if(layout.mode==='records')layout.mode='dual';this.narrowTab='tasks';this.persistLayout();}
  private ensureRecordsVisible(){
@@ -643,19 +644,21 @@ export class HomeView extends ItemView {
   this.resizeObserver.observe(this.contentEl);
  }
  private renderNarrowSwitch(page:HTMLElement){
-  const bar=node('nav',page,'wb-narrow-switch');bar.setAttribute('aria-label','切换面板');
-  for(const [id,label] of [['records','记录'],['tasks','任务']] as const){
+  const bar=node('nav',page,'wb-narrow-switch');bar.setAttribute('aria-label',this.plugin.t('narrowSwitchAria'));
+  for(const [id,label] of [['records',this.plugin.t('modeRecords')],['tasks',this.plugin.t('modeTasks')]] as const){
    const b=button(bar,label,()=>{if(this.narrowTab===id)return;this.narrowTab=id;void this.render(['shell','top']);},'wb-narrow-tab'+(this.narrowTab===id?' is-active':''));
    b.setAttribute('aria-pressed',String(this.narrowTab===id));b.dataset.wbFocus='narrow-'+id;
   }
  }
  private renderTop(top:HTMLElement,now:Date,today:string,records:RecordSnapshot|undefined,snapshot:WorkbenchSnapshot|undefined,layout:WorkbenchLayout){
+  const t=(key:Parameters<HomePlugin['t']>[0])=>this.plugin.t(key);
+  const dateText=formatTopDate(now,this.plugin.resolvedLocale());
   const left=node('div',top,'wb-top-left');
   const dateGroup=node('div',left,'wb-date-group');
   const daily=button(dateGroup,'',()=>this.plugin.openDaily(),'wb-today-btn');
-  icon(daily,'calendar-days');node('span',daily,'wb-today-label',formatTopDate(now));
-  daily.dataset.wbFocus='daily';setTooltip(daily,'打开今天的日记 · '+formatTopDate(now));
-  const dailyMore=node('button',dateGroup,'wb-icon-button wb-daily-more');dailyMore.type='button';dailyMore.dataset.wbFocus='daily-more';dailyMore.setAttribute('aria-haspopup','dialog');dailyMore.setAttribute('aria-expanded','false');dailyMore.setAttribute('aria-label','选择日期打开日记');icon(dailyMore,'chevron-down');
+  icon(daily,'calendar-days');node('span',daily,'wb-today-label',dateText);
+  daily.dataset.wbFocus='daily';setTooltip(daily,t('topDailyTooltip').replace('{date}',dateText));
+  const dailyMore=node('button',dateGroup,'wb-icon-button wb-daily-more');dailyMore.type='button';dailyMore.dataset.wbFocus='daily-more';dailyMore.setAttribute('aria-haspopup','dialog');dailyMore.setAttribute('aria-expanded','false');dailyMore.setAttribute('aria-label',t('topDailyPickerLabel'));icon(dailyMore,'chevron-down');
   const noteDates=new Set<string>(records?.dates??(records?.items??[]).map(item=>item.date));
   dailyMore.addEventListener('click',()=>{
    this.dailyPicker.toggle({host:this.shellPage!,anchor:dailyMore,today,noteDates,onPick:date=>this.plugin.openDaily(date)});
@@ -666,7 +669,7 @@ export class HomeView extends ItemView {
   const done=summary.completed.length;
   const total=done+summary.focus.length;
   const pulse=node('div',left,'wb-pulse');
-  pulse.setAttribute('role','group');pulse.setAttribute('aria-label','今日脉搏');
+  pulse.setAttribute('role','group');pulse.setAttribute('aria-label',t('topPulseAria'));
   const pulseButton=(kind:'records'|'doing'|'completed',iconName:string,prefix:string,value:string,label:string,pressed:boolean,emphasis=false)=>{
    const control=button(pulse,'',()=>this.togglePulse(kind),'wb-pulse-item'+(emphasis?' is-doing':''));
    icon(control,iconName);
@@ -679,12 +682,12 @@ export class HomeView extends ItemView {
   const todayRecords=this.records.recordRange==='today';
   const doingOnly=this.tasks.pulseActive('doing');
   const completedOnly=this.tasks.pulseActive('completed');
-  pulseButton('records','pen-line','已记 ',String(todayRecs),'今日已记 '+todayRecs+' 条，'+(todayRecords?'查看全部时间':'只看今天'),todayRecords);
-  pulseButton('doing','play','进行中 ',String(summary.doing),'进行中 '+summary.doing+' 项，'+(doingOnly?'查看未完成任务':'仅看进行中任务'),doingOnly,summary.doing>0);
-  pulseButton('completed','check-circle-2','今日完成 ',done+'/'+total,'今日已完成 '+done+' 项，聚焦总计 '+total+' 项，'+(completedOnly?'返回今日聚焦':'查看今天完成的任务'),completedOnly);
+  pulseButton('records','pen-line',t('topPulseLogged'),String(todayRecs),t('topPulseLoggedLabel').replace('{n}',String(todayRecs)).replace('{action}',t(todayRecords?'topPulseLoggedShowAll':'topPulseLoggedTodayOnly')),todayRecords);
+  pulseButton('doing','play',t('topPulseDoing'),String(summary.doing),t('topPulseDoingLabel').replace('{n}',String(summary.doing)).replace('{action}',t(doingOnly?'topPulseDoingShowPending':'topPulseDoingShowOnly')),doingOnly,summary.doing>0);
+  pulseButton('completed','check-circle-2',t('topPulseDone'),done+'/'+total,t('topPulseDoneLabel').replace('{d}',String(done)).replace('{t}',String(total)).replace('{action}',t(completedOnly?'topPulseDoneReturnFocus':'topPulseDoneViewCompleted')),completedOnly);
 
-  const center=node('div',top,'wb-mode-switch');center.setAttribute('role','group');center.setAttribute('aria-label','工作区视图');
-  const modeText:Record<WorkspaceMode,string>={dual:this.plugin.t('modeDual'),records:this.plugin.t('modeRecords'),tasks:this.plugin.t('modeTasks')};
+  const center=node('div',top,'wb-mode-switch');center.setAttribute('role','group');center.setAttribute('aria-label',t('topModeSwitchAria'));
+  const modeText:Record<WorkspaceMode,string>={dual:t('modeDual'),records:t('modeRecords'),tasks:t('modeTasks')};
   for(const mode of MODES){
    const active=layout.mode===mode;
    const item=button(center,modeText[mode]||MODE_LABELS[mode],()=>this.setMode(mode),'wb-mode-btn'+(active?' is-active':''));
@@ -693,22 +696,22 @@ export class HomeView extends ItemView {
 
   const right=node('div',top,'wb-top-right');
   const review=button(right,'',()=>this.openDailyReview('daily'),'wb-icon-button wb-top-review');
-  icon(review,'list-checks');review.setAttribute('aria-label',this.plugin.t('dailyReview'));if(!Platform.isMobile)review.setAttribute('aria-description','右键打开'+this.plugin.t('weeklyReview'));review.dataset.wbFocus='daily-review';
+  icon(review,'list-checks');review.setAttribute('aria-label',t('dailyReview'));if(!Platform.isMobile)review.setAttribute('aria-description',t('topReviewDesc').replace('{label}',t('weeklyReview')));review.dataset.wbFocus='daily-review';
   review.addEventListener('contextmenu',event=>{event.preventDefault();this.openDailyReview('weekly');});
   const captureAction=this.plugin.actions.get('capture');
   if(captureAction&&(layout.mode==='tasks'||(this.narrow&&this.narrowTab==='tasks'))){
    const recall=button(right,'',()=>captureAction.action(),'wb-quiet wb-labeled');
-   icon(recall,'pencil');node('span',recall,'wb-label-text','闪记');
-   recall.setAttribute('aria-label','闪记');recall.dataset.wbFocus='capture';
+   icon(recall,'pencil');node('span',recall,'wb-label-text',t('quickCapture'));
+   recall.setAttribute('aria-label',t('quickCapture'));recall.dataset.wbFocus='capture';
   }
   const privacyBtn=button(right,'',()=>this.plugin.setRecordPrivacy(!this.plugin.recordPrivacy),'wb-icon-button wb-top-privacy wb-privacy-toggle');
   privacyBtn.dataset.wbFocus='record-privacy';
   privacyBtn.addEventListener('mousedown',event=>event.preventDefault());
   syncPrivacyButton(privacyBtn,this.plugin.recordPrivacy,this.plugin);
   const shortcutsBtn=button(right,'',()=>this.openShortcuts(),'wb-icon-button wb-top-shortcuts');
-  icon(shortcutsBtn,'keyboard');shortcutsBtn.setAttribute('aria-label','快捷键总览（?）');shortcutsBtn.dataset.wbFocus='shortcuts';
+  icon(shortcutsBtn,'keyboard');shortcutsBtn.setAttribute('aria-label',t('topShortcutsLabel'));shortcutsBtn.dataset.wbFocus='shortcuts';
   const settings=button(right,'',()=>this.plugin.openSettings(),'wb-icon-button wb-top-settings');
-  icon(settings,'settings-2');settings.setAttribute('aria-label','工作台设置');
+  icon(settings,'settings-2');settings.setAttribute('aria-label',t('workbenchSettings'));setTooltip(settings,t('settings'));
  }
  private addTask(draft?:TaskDraft){
   const list=draft?.list||this.tasks.addDestination;
@@ -740,10 +743,10 @@ export class HomeView extends ItemView {
   const steps=node('div',card,'wb-onboarding-steps');
   const s1=node('div',steps,'wb-onboarding-step'+(dailyUsable?' is-done':''));
   icon(s1,dailyUsable?'check-circle-2':'circle');
-  const folderLabel=daily?daily.folder.path||'库根目录':'';
-  node('span',s1,'',daily?(dailyUsable?this.plugin.t('onboardingStepDaily')+'（'+folderLabel+'）':'日记来源或模板被排除（'+folderLabel+'）'):this.plugin.t('onboardingStepDaily'));
+  const folderLabel=daily?daily.folder.path||this.plugin.t('vaultRoot'):'';
+  node('span',s1,'',daily?(dailyUsable?this.plugin.t('onboardingStepDaily')+'（'+folderLabel+'）':this.plugin.t('onboardingExcluded').replace('{folder}',folderLabel)):this.plugin.t('onboardingStepDaily'));
   if(!daily)button(s1,this.plugin.t('onboardingOpenDaily'),()=>openObsidianSettings(this.plugin.app,'daily-notes'),'wb-text-button');
-  else if(!dailyUsable)button(s1,'检查工作台排除设置',()=>this.plugin.openSettings(),'wb-text-button');
+  else if(!dailyUsable)button(s1,this.plugin.t('onboardingCheckExclude'),()=>this.plugin.openSettings(),'wb-text-button');
 
   const s2=node('div',steps,'wb-onboarding-step is-done');
   icon(s2,'check-circle-2');
@@ -757,11 +760,11 @@ export class HomeView extends ItemView {
    sampleBtn.disabled=true;
    try{
     const targetList=visibleLists(readLists(this.plugin.settings))[0]?.name||'工作';
-    await this.plugin.capture.submit('daily','这是第一条工作台记录，支持 #标签 和 [[双链]]。');
-    await this.plugin.workbench.add(targetList,{title:'体验工作台：完成或编辑这条示例任务',focused:true});
+    await this.plugin.capture.submit('daily',this.plugin.t('onboardingSampleRecord'));
+    await this.plugin.workbench.add(targetList,{title:this.plugin.t('onboardingSampleTask'),focused:true});
     this.plugin.settings.onboardingDismissed=true;
     await this.plugin.save();
-    this.notify('已写入示例记录与任务');
+    this.notify(this.plugin.t('onboardingSampleDone'));
    }catch(caught){
     this.notify(errorText(caught),'error');
     sampleBtn.disabled=false;

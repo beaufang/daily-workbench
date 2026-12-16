@@ -1,10 +1,12 @@
 import type { App } from 'obsidian';
 import type { HomeDataService } from './data-service';
 import type { CaptureService } from './capture-service';
+import type { MessageKey } from './i18n';
 import type { HomeSettings, Target } from './settings';
 interface FeatureContext {
  app:App; data:HomeDataService; settings:HomeSettings;
  save():Promise<void>; refresh():void; openTarget(target:Target):Promise<void>;
+ t(key:MessageKey):string;
  button(parent:HTMLElement,label:string,action:()=>unknown):HTMLButtonElement;
  text(parent:HTMLElement,text:string,className?:string):HTMLElement;
 }
