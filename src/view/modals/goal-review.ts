@@ -393,10 +393,9 @@ export class GoalReviewModal extends Modal {
   };
   const change=()=>{drafts.set(key,draft);status.textContent='';refresh();};
   const highlightDestination=segments(options,[['append',t('reviewAppend')],['separate',t('reviewSeparate')]],value=>{
-   if(separateTaken&&value==='separate')return;
    draft.separate=value==='separate';showPath();change();
   });
-  if(separateTaken){const sepBtn=options.querySelectorAll('button')[1];if(sepBtn){sepBtn.disabled=true;setTooltip(sepBtn,t('reviewTaken'));}}
+  if(separateTaken){const sepBtn=options.querySelectorAll('button')[1];if(sepBtn)setTooltip(sepBtn,t('reviewTaken'));}
   const heading=goalReviewHeading(goal.version);
   const showPath=()=>{
    highlightDestination(draft.separate?'separate':'append');
