@@ -67,4 +67,31 @@ describe('安全来源公共契约',()=>{
  it('隐藏目录与 node_modules 不进入来源枚举',async()=>{const visits:string[]=[];const files:Record<string,string>={'Notes/A.md':'a','.zcode/tool.md':'t','Plugins/daily-workbench/node_modules/pkg/readme.md':'r'};const data=new HomeDataService(tree(files,['Notes','Plugins','Plugins/daily-workbench','Plugins/daily-workbench/node_modules','.zcode'],visits),defaultSettings());expect((await data.list()).map(x=>x.path)).toEqual(['Notes/A.md']);expect(visits.some(x=>x.includes('node_modules')||x.startsWith('stat:.zcode'))).toBe(false);});
  it('失效路径按唯一文件名恢复打开位置，歧义与排除范围返回空',async()=>{const files:Record<string,string>={'Notes/Note.md':'x','Notes/Other/Note.md':'y','Notes/Only.md':'z'};const data=new HomeDataService(tree(files,['Notes','Notes/Other']),defaultSettings());expect(await data.reopenPath('Old/Note.md')).toBeNull();expect(await data.reopenPath('Old/Only.md')).toBe('Notes/Only.md');const settings=defaultSettings();settings.policy.excludePaths=['Notes/Only.md'];const blocked=new HomeDataService(tree(files,['Notes','Notes/Other']),defaultSettings());await blocked.ensureLinkCandidates();blocked.updateSettings(settings);expect(await blocked.reopenPath('Old/Only.md')).toBeNull();});
  it('shortestLink 在候选内唯一时返回短链接，歧义返回完整路径',async()=>{const files:Record<string,string>={'Notes/Course.md':'一','Notes/Only.md':'z'};const data=new HomeDataService(tree(files,['Notes','Notes/Other']),defaultSettings());expect(data.shortestLink('Notes/Course.md')).toBe('Notes/Course');await data.ensureLinkCandidates();expect(data.shortestLink('Notes/Course.md')).toBe('Course');expect(await data.shortestLinkPath('Notes/Only.md')).toBe('Only');await data.create('Notes/Other/Course.md','二');expect(await data.shortestLinkPath('Notes/Course.md')).toBe('Notes/Course');});
+ it('并发读取在写回完成后不能用旧正文投毒缓存，同路径写回严格串行',async()=>{
+  const {store,files}=fixture();
+  let releaseRead!:(value:string)=>void;
+  let readCalls=0;
+  store.read=async path=>{readCalls++;if(readCalls===1)return new Promise(resolve=>{releaseRead=resolve;});return files[path];};
+  store.process=async(path,transform)=>{await new Promise(resolve=>setTimeout(resolve,5));return files[path]=transform(files[path]);};
+  const data=new HomeDataService(store,defaultSettings());
+  const slowRead=data.read('Notes/B.md');
+  const writeA=data.process('Notes/B.md',text=>text+'-1');
+  const writeB=data.process('Notes/B.md',text=>text+'-2');
+  await Promise.all([writeA,writeB]);
+  releaseRead('stale-world');
+  await slowRead;
+  expect(await data.read('Notes/B.md')).toBe('world-1-2');
+ });
+ it('文件名含点号时仍正确解析为 Markdown 笔记，非笔记扩展名保持原样',async()=>{
+  const files:Record<string,string>={'Notes/v2.0.md':'# v2.0','Notes/Node.js.md':'# node','Notes/2026.04.01.md':'# d','Notes/shot.png':'bin'};
+  const data=new HomeDataService(tree(files,['Notes']),defaultSettings());
+  expect(data.hasLinkCandidates()).toBe(false);
+  expect(data.resolveLink('Notes/v2.0','')).toEqual({kind:'note',path:'Notes/v2.0.md',heading:undefined});
+  await data.ensureLinkCandidates();
+  expect(data.hasLinkCandidates()).toBe(true);
+  expect(data.resolveLink('v2.0','')).toEqual({kind:'note',path:'Notes/v2.0.md',heading:undefined});
+  expect(data.resolveLink('Node.js','')).toEqual({kind:'note',path:'Notes/Node.js.md',heading:undefined});
+  expect(data.resolveLink('2026.04.01','')).toEqual({kind:'note',path:'Notes/2026.04.01.md',heading:undefined});
+  expect(data.resolveLink('Notes/shot.png','')).toEqual({kind:'note',path:'Notes/shot.png',heading:undefined});
+ });
 });

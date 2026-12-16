@@ -176,10 +176,11 @@ export class WorkbenchAgentGateway {
  private async recordDraft(value:unknown){
   let text=field(typeof value==='string'?value.replace(/\r\n?/g,'\n'):value,10000,true);
   await this.plugin.data.ensureLinkCandidates();
+  const hasCandidates=this.plugin.data.hasLinkCandidates();
   text=redact(text)
    .replace(/<!--[\s\S]*?-->|<!--[\s\S]*$/g,'')
    .replace(/(!?)\[\[([^|\]\r\n]+)(?:\|([^\]\r\n]+))?\]\]/g,(whole,_embed:string,raw:string)=>{
-    const target=this.plugin.data.resolveLink(raw,'');
+    const target=hasCandidates?this.plugin.data.resolveLink(raw,''):null;
     return target&&this.plugin.data.allowed(target.path)?whole:'';
    })
    .replace(/\b[a-z][a-z\d+.-]*:\/\/[^\s)>]+/gi,url=>{

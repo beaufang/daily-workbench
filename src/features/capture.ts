@@ -1,7 +1,7 @@
 import { Modal, Notice, moment, setTooltip, type App } from 'obsidian';
 import type { FeatureHost } from '../feature-api';
 import { openSettings } from '../feature-api';
-import { CaptureService, CaptureDraft, attachmentDestination, type DailyConfig } from '../capture-service';
+import { CaptureService, CaptureDraft, RecordTimeError, attachmentDestination, type DailyConfig } from '../capture-service';
 import { SourceError } from '../source';
 import { RecordInput } from '../view/record-input';
 import { RecordComposeModal } from '../view/modals/record-compose';
@@ -91,7 +91,7 @@ class CaptureModal extends Modal {
 
   const right=node('div',bar,'wb-capture-right');
   const message=node('span',right,'wb-capture-status',modKey()+' + Enter');message.setAttribute('role','status');
-  const submit=this.submit=this.host.button(right,'记录',async()=>{if(this.draft.busy||this.receiving>0||!text.value.trim())return;this.draft.input=text.value;const pending=this.draft.submit();submit.disabled=true;text.setDisabled(true);const success=await pending;text.setDisabled(false);if(success){text.value='';this.draft.input='';this.host.refresh();await this.draft.select('daily');}show(success?'已记录':'');});
+  const submit=this.submit=this.host.button(right,'记录',async()=>{if(this.draft.busy||this.receiving>0||!text.value.trim())return;this.draft.input=text.value;const pending=this.draft.submit();submit.disabled=true;text.setDisabled(true);const success=await pending;text.setDisabled(false);if(success){const writtenPath=this.draft.target?.path;if(writtenPath)(this.host as FeatureHost&{records?:{markDirty(path:string):void}}).records?.markDirty(writtenPath);text.value='';this.draft.input='';this.host.refresh();await this.draft.select('daily');}show(success?'已记录':'');});
   submit.classList.add('wb-primary');
   submit.dataset.wbFocus='capture-submit';
 
@@ -111,7 +111,7 @@ class CaptureModal extends Modal {
    destination.classList.toggle('wb-warning',!usable);
    destination.classList.toggle('wb-hint',usable);
    setTooltip(submit,usable?'记录到 '+target.path+headingLabel:'记录');
-   const error=this.draft.error?(this.draft.error.code==='conflict'?'正本或目标已变化，请刷新写入位置后重试，输入已保留。':'写入或配置不可用，请检查日记设置，输入已保留。'):'';
+   const error=this.draft.error?(this.draft.error instanceof RecordTimeError?this.draft.error.message+'，输入已保留。':this.draft.error.code==='conflict'?'正本或目标已变化，请刷新写入位置后重试，输入已保留。':'写入或配置不可用，请检查日记设置，输入已保留。'):'';
    const status=error||(this.receiving?'正在保存附件…':receipt);
    message.textContent=status||modKey()+' + Enter';
    message.classList.toggle('is-error',!!error);

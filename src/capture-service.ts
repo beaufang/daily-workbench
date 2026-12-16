@@ -1,7 +1,7 @@
 import type { HomeDataService } from './data-service';
-import { SourceError, normalizePath } from './source';
+import { SourceError, hasControlChars, normalizePath } from './source';
 import type { Target } from './settings';
-import { appendSection, markdownLines } from './markdown';
+import { appendSection, fenceClose, fenceOpen, markdownLines } from './markdown';
 import { calendarDay } from './calendar';
 export { calendarDay } from './calendar';
 export type CaptureMode='daily'|'task';
@@ -25,6 +25,33 @@ export function composeRecord(content:string,time:string):string {
  return '### '+time+'\n'+lines.join('\n');
 }
 export class RecordTimeError extends SourceError {constructor(message:string){super('conflict');this.message=message;}}
+export function validateRecordBody(text:string,allowEmpty=false):string {
+ const lines=text.replace(/\r\n|\r/g,'\n').split('\n').map(line=>line.replace(/[ \t]+$/,''));
+ while(lines.length&&!lines[0].trim())lines.shift();
+ while(lines.length&&!lines.at(-1)!.trim())lines.pop();
+ const value=lines.join('\n');
+ if(!allowEmpty&&!value.trim())throw new RecordTimeError('记录内容不能为空');
+ if(value.length>10000||hasControlChars(value,true))throw new RecordTimeError('记录内容最多 10000 字，且不能包含控制字符');
+ if(lines.some(line=>/^ {0,3}#{1,3}(?:\s|$)/.test(line)))throw new RecordTimeError('记录正文不能包含行首 # 到 ### 的标题行，它们会切断这条记录');
+ return value;
+}
+const RECORD_META_COMMENT=/^<!--\s*wb:(?:star|distilled=\[\[[^\]\r\n]+\]\]|quote\s+[^\r\n]*?)\s*-->(?:\s*<!--\s*wb:(?:star|distilled=\[\[[^\]\r\n]+\]\]|quote\s+[^\r\n]*?)\s*-->)*\s*$/;
+export function assertRecordBlockSafe(composed:string,sectionHeading:string,message:string){
+ let fence:{mark:string;length:number}|null=null;
+ for(const raw of composed.replace(/\r\n|\r/g,'\n').split('\n')){
+  if(fence){
+   if(fenceClose(raw,fence))fence=null;
+   continue;
+  }
+  const opened=fenceOpen(raw);
+  if(opened){fence=opened;continue;}
+  if(raw.startsWith('<!--')&&!RECORD_META_COMMENT.test(raw.trim()))throw new RecordTimeError(message);
+ }
+ const probe='## '+sectionHeading+'\n'+composed+'\n### 23:59:59\n__probe__';
+ const lines=markdownLines(probe);
+ const sentinel=lines.at(-2);
+ if(!sentinel?.heading||sentinel.heading.level!==3||sentinel.heading.text!=='23:59:59')throw new RecordTimeError(message);
+}
 export function resolveRecordTime(text:string,parts:CalendarParts):string {
  const taken=new Set<string>();
  for(const line of markdownLines(text))if(line.heading)taken.add(line.heading.text);
@@ -101,9 +128,17 @@ export class CaptureService {
   return {kind:'heading',path,heading:mode==='task'?headings.quickTask:headings.records};
  }
  async submit(mode:CaptureMode,content:string,expected?:Target):Promise<Target&{undo:()=>Promise<void>}>{
-  if(!content.trim())throw new SourceError();const target=await this.preview(mode);if(expected&&(expected.path!==target.path||expected.heading!==target.heading))throw new SourceError('conflict');
+  const value=mode==='daily'?validateRecordBody(content):content;
+  if(!value.trim())throw new SourceError();
+  const target=await this.preview(mode);if(expected&&(expected.path!==target.path||expected.heading!==target.heading))throw new SourceError('conflict');
   const parts=localCalendar(this.environment.now());
-  const undo=await this.commit(target.path,text=>appendSection(text,target.heading!,mode==='task'?'- [ ] '+content:composeRecord(content,resolveRecordTime(text,parts))));
+  const heading=target.heading!;
+  const undo=await this.commit(target.path,text=>{
+   if(mode==='task')return appendSection(text,heading,'- [ ] '+value,2);
+   const composed=composeRecord(value,resolveRecordTime(text,parts));
+   assertRecordBlockSafe(composed,heading,'记录内容无法写成完整的记录块，请检查未闭合的标记后再保存');
+   return appendSection(text,heading,composed,2);
+  });
   return {...target,undo};
  }
  async openDaily():Promise<Target>{const target=await this.preview('daily');await this.ensureDaily(target.path);return {kind:'note',path:target.path};}

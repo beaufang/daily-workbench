@@ -1,6 +1,6 @@
 import { ItemView, Platform, setTooltip, TFile, type ViewStateResult, type WorkspaceLeaf } from 'obsidian';
 import type HomePlugin from '../main';
-import { CaptureDraft } from '../capture-service';
+import { CaptureDraft, RecordTimeError } from '../capture-service';
 import {
  locateAnnotationInPrepared,
  parseNoteAnnotation,
@@ -40,6 +40,7 @@ export class RecordSidebarView extends ItemView {
  private focusClearTimer?:number;
  private lastAnnotationUndo?:()=>Promise<void>;
  private annotationBusy=false;
+ private submitting=false;
  private inlineEditor?:RecordEditor;
  private inlineSource?:RecordEntry;
  private dragCleanup?:()=>void;
@@ -418,10 +419,12 @@ export class RecordSidebarView extends ItemView {
  private changed(){if(!this.closed)this.app.workspace.requestSaveLayout();}
  private sync(message=''){
   if(this.closed)return;
-  const busy=this.draft.busy||this.annotationBusy;
+  const busy=this.submitting||this.draft.busy||this.annotationBusy;
+  const err=this.draft.error;
+  const errText=err instanceof RecordTimeError?err.message+'，草稿已保留。':err?'写入不可用，草稿已保留。':'';
   if(this.submitButton)this.submitButton.disabled=busy||this.receiving>0||!this.draft.target||(!this.pendingQuote&&!this.input?.value.trim());
-  if(this.status){this.status.textContent=message||(this.draft.error?'写入不可用，草稿已保留。':this.receiving?'正在保存附件…':busy?'正在记录…':this.feedback.text||modKey()+' + Enter');this.status.classList.toggle('is-error',!!this.draft.error);}
-  if(this.retryButton)this.retryButton.hidden=!!this.draft.target&&!this.draft.error;
+  if(this.status){this.status.textContent=message||(errText|| (this.receiving?'正在保存附件…':busy?'正在记录…':this.feedback.text||modKey()+' + Enter'));this.status.classList.toggle('is-error',!!err);}
+  if(this.retryButton)this.retryButton.hidden=!!this.draft.target&&!err;
  }
  private async selectTarget(){await this.draft.select('daily');this.sync();}
  private heightCeiling(){return Math.max(RECORD_INPUT_HEIGHT_MIN+120,Math.round(window.innerHeight*0.9));}
@@ -468,8 +471,9 @@ export class RecordSidebarView extends ItemView {
   if(this.state.height!==undefined){const {height:_dropped,...rest}=this.state;this.state=rest;this.changed();}
  }
  private async submit(){
-  const input=this.input,submit=this.submitButton;if(!input||!submit||this.closed||this.draft.busy||this.annotationBusy||this.receiving||input.isComposing||(!this.pendingQuote&&!input.value.trim()))return;
-  input.setDisabled(true);submit.disabled=true;
+  const input=this.input,submit=this.submitButton;if(!input||!submit||this.closed||this.submitting||this.draft.busy||this.annotationBusy||this.receiving||input.isComposing||(!this.pendingQuote&&!input.value.trim()))return;
+  const keepHeight=this.state.height!==undefined?{height:this.state.height}:{};
+  this.submitting=true;input.setDisabled(true);submit.disabled=true;
   if(this.pendingQuote){
    const quote=this.pendingQuote;
    this.annotationBusy=true;
@@ -485,33 +489,45 @@ export class RecordSidebarView extends ItemView {
     if(this.closed)return;
     this.lastAnnotationUndo=written.undo;
     this.pendingQuote=undefined;
-    input.value='';input.restoreAttachments([]);this.state={text:'',attachments:[]};
+    input.value='';input.restoreAttachments([]);this.state={text:'',attachments:[],...keepHeight};
     this.paintQuote();this.changed();this.plugin.refresh();void this.paintHistory();
     this.feedback.set(this.plugin.t('noteAnnotateSaved'));
    }catch(error){
     if(!this.closed)this.sync(errorText(error)+'。草稿已保留。');
    }finally{
-    this.annotationBusy=false;
+    this.submitting=false;this.annotationBusy=false;
     if(!this.closed){input.setDisabled(false);this.sync();input.inputEl.focus({preventScroll:true});}
    }
    return;
   }
-  await this.draft.select('daily');
-  if(this.closed)return;
-  let body=input.value;
-  if(this.activeNotePath&&this.plugin.settings.sidebarLinkActive){
-   const link=await this.plugin.data.shortestLinkPath(this.activeNotePath).catch(()=>'');
-   const shortName=this.activeNotePath.replace(/\.md$/i,'').split('/').pop()||'';
-   if(link&&!body.includes('[['+link) && (!shortName||!body.includes('[['+shortName))){
-    body='[['+link+']]：'+body;
+  try{
+   await this.draft.select('daily');
+   if(this.closed)return;
+   let body=input.value;
+   if(this.activeNotePath&&this.plugin.settings.sidebarLinkActive){
+    const link=await this.plugin.data.shortestLinkPath(this.activeNotePath).catch(()=>'');
+    const shortName=this.activeNotePath.replace(/\.md$/i,'').split('/').pop()||'';
+    if(link&&!body.includes('[['+link) && (!shortName||!body.includes('[['+shortName))){
+     body='[['+link+']]：'+body;
+    }
    }
+   this.lastAnnotationUndo=undefined;
+   this.draft.input=body;const pending=this.draft.submit();this.sync();const ok=await pending;
+   if(this.closed)return;
+   input.setDisabled(false);
+   if(ok){
+    if(this.draft.target)this.plugin.records.markDirty(this.draft.target.path);
+    input.value='';input.restoreAttachments([]);this.state={text:'',attachments:[],...keepHeight};this.changed();this.plugin.refresh();void this.paintHistory();
+    this.feedback.set('已记录');
+   }else{
+    const errMsg=this.draft.error instanceof RecordTimeError?this.draft.error.message+'，草稿已保留。':'写入不可用，草稿已保留。';
+    this.sync(errMsg);
+   }
+   input.inputEl.focus({preventScroll:true});
+  }finally{
+   this.submitting=false;
+   if(!this.closed){input.setDisabled(false);this.sync();}
   }
-  this.lastAnnotationUndo=undefined;
-  this.draft.input=body;const pending=this.draft.submit();this.sync();const ok=await pending;
-  if(this.closed)return;
-  input.setDisabled(false);
-  if(ok){input.value='';input.restoreAttachments([]);this.state={text:'',attachments:[]};this.changed();this.plugin.refresh();void this.paintHistory();}
-  if(ok)this.feedback.set('已记录');else this.sync('写入不可用，草稿已保留。');input.inputEl.focus({preventScroll:true});
  }
  private async undoRecord(){
   try{

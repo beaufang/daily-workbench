@@ -1,7 +1,7 @@
 import { Component, ItemView, Notice, Scope, setTooltip, type ViewStateResult, type WorkspaceLeaf } from 'obsidian';
 import { calendarDate, localCalendar } from '../capture-service';
 import type HomePlugin from '../main';
-import { recordExcerpt, type RecordEntry } from '../record-service';
+import { recordExcerpt, scanRecords, type RecordEntry } from '../record-service';
 import { normalizeRecordStudioState, normalizeStudioTopic, recordStudioTitle, topicPrefix, type RecordStudioLogItem, type RecordStudioMode, type RecordStudioState } from '../record-studio-state';
 import { SourceError } from '../source';
 import { button, errorText, icon, modKey, node } from './dom';
@@ -320,6 +320,7 @@ export class RecordStudioView extends ItemView {
   this.updateTabTitle();
  }
 
+ get isDirty():boolean {return this.dirty;}
  private get dirty():boolean {
   const value=this.input?.value??this.state.text;
   if(this.state.entry)return value!==this.state.entry.text;
@@ -352,7 +353,7 @@ export class RecordStudioView extends ItemView {
   const host=this.badgeEl;if(!host)return;
   host.replaceChildren();
   const entry=this.state.entry;
-  if(entry){
+  if(entry&&this.state.mode==='continuous'){
    const today=calendarDate(localCalendar(this.plugin.capture.environment.now()));
    const stamp=(entry.date===today?'今日 ':entry.date.slice(5)+' ')+entry.time.slice(0,5);
    const btn=button(host,'',()=>{
@@ -646,8 +647,8 @@ export class RecordStudioView extends ItemView {
   }
   try{
    const snapshot=await this.plugin.records.snapshot();
-   const matched=snapshot.items.find(row=>row.path===item.path&&row.heading===item.heading)
-    ??(item.version?snapshot.items.find(row=>row.path===item.path&&row.version===item.version):undefined);
+   const matched=(item.version?snapshot.items.find(row=>row.path===item.path&&row.version===item.version):undefined)
+    ??(()=>{const byHeading=snapshot.items.filter(row=>row.path===item.path&&row.heading===item.heading);return byHeading.length===1?byHeading[0]:undefined;})();
    if(!matched){
     this.feedback.set('原记录已不存在，请打开原日记查看','error');
     return;
@@ -693,14 +694,24 @@ export class RecordStudioView extends ItemView {
   if(!entry||this.busy)return;
   this.busy=true;this.syncSubmit();
   try{
-   const snapshot=await this.plugin.records.snapshot(true);
-   const matched=snapshot.items.find(row=>row.path===entry.path&&row.heading===entry.heading);
-   if(matched){
-    this.state.entry=matched;
+   const reloaded=await this.plugin.records.reload(entry);
+   if(reloaded.count===1&&reloaded.row){
+    this.state.entry=reloaded.row;
     this.stale=false;
     this.feedback.set('已同步最新正本句柄，草稿已保留，可以再次保存','ok');
    }else{
-    this.feedback.set('原记录已被删除或改名，可选择「另存为新记录」','error');
+    this.plugin.data.invalidate(entry.path);
+    const text=await this.plugin.data.read(entry.path);
+    const headingMatches=scanRecords(text,entry.path,entry.date,this.plugin.records.sectionHeading()).filter(row=>row.heading===entry.heading);
+    if(headingMatches.length===1){
+     this.state.entry=headingMatches[0];
+     this.stale=false;
+     this.feedback.set('已同步最新正本句柄，草稿已保留，可以再次保存','ok');
+    }else if(headingMatches.length>1){
+     this.feedback.set('原日记中存在多条相同时间标题的记录，无法确定目标，可选择「另存为新记录」','error');
+    }else{
+     this.feedback.set('原记录已被删除或改名，可选择「另存为新记录」','error');
+    }
    }
    this.renderBadge();
    this.renderBanner();

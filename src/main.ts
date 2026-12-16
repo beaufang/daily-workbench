@@ -198,13 +198,13 @@ export default class HomePlugin extends Plugin implements FeatureHost {
  async openRecordStudio(initial?:Partial<RecordStudioState>,options?:{newTab?:boolean;selection?:RecordSelection|null}){
   if(initial?.entry&&!this.data.allowed(initial.entry.path))return;
   const leaves=this.app.workspace.getLeavesOfType(RECORD_STUDIO_VIEW);
-  let leaf=initial?.entry
+  let leaf=initial?.entry&&!options?.newTab
    ?leaves.find(item=>{const st=item.view.getState() as Partial<RecordStudioState>|undefined;return st?.entry?.path===initial.entry!.path&&st?.entry?.version===initial.entry!.version;})
    :undefined;
   const hasPayload=!!(initial?.entry||initial?.text?.trim()||initial?.attachments?.length||initial?.topic);
   if(!leaf&&!options?.newTab){
    if(hasPayload){
-    leaf=leaves.find(item=>{const st=item.view.getState() as Partial<RecordStudioState>|undefined;return !st?.entry&&!(st?.text||'').trim()&&!(st?.attachments?.length);});
+    leaf=leaves.find(item=>{const st=item.view.getState() as Partial<RecordStudioState>|undefined;return !st?.entry&&!(st?.text||'').trim()&&!(st?.attachments?.length)&&!st?.topic;});
    }else{
     leaf=leaves[0];
    }
@@ -217,12 +217,13 @@ export default class HomePlugin extends Plugin implements FeatureHost {
    ...(initial?.entry?{entry:initial.entry}:{}),
    ...(initial?.preview?{preview:true}:{}),
   };
+  const created=!leaf;
   if(!leaf){
    leaf=this.app.workspace.getLeaf('tab');
    await leaf.setViewState({type:RECORD_STUDIO_VIEW,state:{...state},active:true});
   }
   await leaf.loadIfDeferred();
-  if(leaf.view instanceof RecordStudioView&&hasPayload){
+  if(leaf.view instanceof RecordStudioView&&hasPayload&&(created||!leaf.view.isDirty)){
    leaf.view.applyInitial(state,options?.selection);
   }
   await this.app.workspace.revealLeaf(leaf);

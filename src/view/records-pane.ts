@@ -1,5 +1,5 @@
 import { Component, MarkdownRenderer, Menu, Notice, Platform, setTooltip, TFile } from 'obsidian';
-import { calendarDate, calendarShiftParts, composeRecord, localCalendar, CaptureDraft } from '../capture-service';
+import { CaptureDraft, RecordTimeError, calendarDate, calendarShiftParts, composeRecord, localCalendar } from '../capture-service';
 import type HomePlugin from '../main';
 import { demoteEmbeds, extractImageEmbeds, IMAGE_TOKEN_PATTERN } from '../record-render';
 import { extractReadingSelectionContext, extractSelectionContext, parseNoteAnnotation, stripHighlightMarks, type NoteAnnotation } from '../note-annotations';
@@ -176,6 +176,7 @@ export class RecordsPane {
   await this.captureInput?.readyToRender();
   const text=this.captureText;
   const attachments=this.captureInput?.attachmentPaths??[...this.captureAttachments];
+  await this.plugin.openRecordStudio({text,attachments,mode:'continuous'},{selection});
   if(text||attachments.length){
    this.clearCaptureTimer();
    this.captureText='';
@@ -191,7 +192,6 @@ export class RecordsPane {
    this.syncCaptureSubmit();
    this.plugin.app.workspace.requestSaveLayout();
   }
-  await this.plugin.openRecordStudio({text,attachments,mode:'continuous'},{selection});
  }
  private async expandCapture(){
   if(this.composeModal){this.composeModal.close();return;}
@@ -219,10 +219,14 @@ export class RecordsPane {
    if(ok){
     this.receiptFlash.clear();
     const heading=this.plugin.records.sectionHeading();
-    if(target){const [saved]=scanRecords('## '+heading+'\n'+composeRecord(content,'00:00')+'\n',target.path,'',heading);if(saved){this.createdRecord={target,text:saved.text};this.receiptFlash.set('created');}}
+    if(target){
+     this.plugin.records.markDirty(target.path);
+     const [saved]=scanRecords('## '+heading+'\n'+composeRecord(content,'00:00')+'\n',target.path,'',heading);
+     if(saved){this.createdRecord={target,text:saved.text};this.receiptFlash.set('created');}
+    }
    this.clearCaptureTimer();this.captureText='';this.captureAttachments=[];if(this.captureInput)this.captureInput.value='';this.plugin.app.workspace.requestSaveLayout();this.captureError='';this.captureMessage='已记录';
    this.rememberRecordUndo(draft.undo,'已写入今日日记');
-  }else{this.clearCaptureTimer();this.captureMessage='';this.captureError=draft.error?.code==='conflict'?'正本或目标已变化，输入已保留。':'写入或配置不可用，输入已保留。';}
+  }else{this.clearCaptureTimer();this.captureMessage='';this.captureError=draft.error instanceof RecordTimeError?draft.error.message+'，输入已保留。':draft.error?.code==='conflict'?'正本或目标已变化，输入已保留。':'写入或配置不可用，输入已保留。';}
   this.session.announce(this.captureError||this.captureMessage);
   await this.shell.render();this.captureRoot().querySelector<HTMLElement>('[data-wb-focus="capture-input"]')?.focus();
  }

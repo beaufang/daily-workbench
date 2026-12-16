@@ -137,4 +137,13 @@ describe('附件嵌入文本助手',()=>{
   expect(isImagePath('Attachments/报告.pdf')).toBe(false);
   expect(isImagePath('Attachments/无扩展')).toBe(false);
  });
+ it('日常记录提交在写盘前拒绝切断记录的标题与未闭合标记，且仅命中二级记录章节',async()=>{
+  const f=fixture({'Daily/2026-10-13.md':'## 记录\n### 00:00:00\n已有\n\n## 工作台\n### 记录\n- [ ] 同名清单\n'});
+  await expect(f.service.submit('daily','正文\n## 二级标题\n后半段')).rejects.toMatchObject({code:'conflict'});
+  await expect(f.service.submit('daily','正文\n```ts\n未闭合围栏')).rejects.toMatchObject({code:'conflict'});
+  await expect(f.service.submit('daily','正文\n<!-- 未闭合注释')).rejects.toMatchObject({code:'conflict'});
+  expect(await f.data.read('Daily/2026-10-13.md')).not.toContain('未闭合');
+  await f.service.submit('daily','正常写入');
+  expect(await f.data.read('Daily/2026-10-13.md')).toBe('## 记录\n### 00:00:00\n已有\n\n### 00:01:00\n正常写入\n## 工作台\n### 记录\n- [ ] 同名清单\n');
+ });
 });

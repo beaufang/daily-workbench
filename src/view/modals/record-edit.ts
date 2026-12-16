@@ -39,18 +39,19 @@ export class RecordEditModal extends Modal {
   this.modalEl.classList.toggle('is-record-privacy',enabled);
   this.contentEl.classList.toggle('is-record-privacy',enabled);
  }
- private popOutToTab(){
+ private async popOutToTab(){
   if(!this.editor)return;
   const state=this.editor.state;
+  if(!this.plugin.data.allowed(state.row.path))return;
   const selection=this.editor.input.selection;
-  this.bypassClose=true;
-  this.close();
-  void this.plugin.openRecordStudio({
+  await this.plugin.openRecordStudio({
    mode:'continuous',
    entry:state.row,
    text:state.text,
    attachments:state.attachments,
   },{newTab:true,selection});
+  this.bypassClose=true;
+  this.close();
  }
  private toggleExpand(){
   if(!this.editor||!this.head||!this.expand||!this.popout)return;
@@ -62,7 +63,8 @@ export class RecordEditModal extends Modal {
   this.contentEl.classList.toggle('home-workbench',this.expanded);
   if(this.expanded){
    this.tools=renderFormatToolbar(this.head,this.editor.input);this.head.insertBefore(this.tools,this.popout);
-   const dest=this.dest=node('p',this.head,'wb-longform-dest');const destText=this.row.date+(this.row.time?' '+this.row.time:'')+' · '+this.row.path;dest.textContent=destText;dest.setAttribute('aria-label',destText);this.head.insertBefore(dest,this.popout);
+   const row=this.editor.row;
+   const dest=this.dest=node('p',this.head,'wb-longform-dest');const destText=row.date+(row.time?' '+row.time:'')+' · '+row.path;dest.textContent=destText;dest.setAttribute('aria-label',destText);this.head.insertBefore(dest,this.popout);
    this.editor.input.setMarkdownEditing(true);
   }else{
    this.tools?.remove();this.tools=undefined;this.dest?.remove();this.dest=undefined;

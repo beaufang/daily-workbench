@@ -1,8 +1,8 @@
-import { CaptureService, calendarDate, composeRecord, localCalendar, resolveRecordTime, dailyConfig } from './capture-service';
+import { CaptureService, RecordTimeError, calendarDate, composeRecord, localCalendar, resolveRecordTime, dailyConfig, validateRecordBody } from './capture-service';
 import type { HomeDataService } from './data-service';
 import { IndexedSource } from './indexed-source';
 import { fenceClose, fenceOpen, markdownLines, appendSection, splitRawLines } from './markdown';
-import { hasControlChars, SourceError } from './source';
+import { SourceError } from './source';
 import { QUOTE_META_COMMENT_PATTERN, formatNoteAnnotationBody, formatQuoteMetaComment, parseQuoteMetaComment, sanitizeQuoteForRecord, type QuoteAnchorMeta } from './note-annotations';
 import type { Target } from './settings';
 
@@ -192,16 +192,12 @@ export class RecordService {
   return {link:formatRecordCitation(current,name),exact};
  }
  private validate(text:string,allowEmpty=false){
-  const lines=text.replace(/\r\n|\r/g,'\n').split('\n').map(line=>line.replace(/[ \t]+$/,''));
-  while(lines.length&&!lines[0].trim())lines.shift();while(lines.length&&!lines.at(-1)!.trim())lines.pop();
-  const value=lines.join('\n');
-  if(!allowEmpty&&!value.trim())throw new RecordError('记录内容不能为空');
-  if(value.length>10000||hasControlChars(value,true))throw new RecordError('记录内容最多 10000 字，且不能包含控制字符');
-  if(lines.some(line=>/^ {0,3}#{1,3}(?:\s|$)/.test(line)))throw new RecordError('记录正文不能包含行首 # 到 ### 的标题行，它们会切断这条记录');
-  return value;
+  try{return validateRecordBody(text,allowEmpty);}
+  catch(error){throw error instanceof RecordTimeError?new RecordError(error.message):error;}
  }
  async create(text:string):Promise<{row:RecordEntry;target:Target;undo:()=>Promise<void>}>{
   const value=this.validate(text);
+  const expectedText=stripRecordMeta(value);
   return this.run(async()=>{
    const heading=this.sectionHeading();
    const parts=localCalendar(this.capture.environment.now());
@@ -213,12 +209,11 @@ export class RecordService {
     createdHeading=time;
     const composed=composeRecord(value,time);
     assertRoundTrip(composed,{time,heading:time,text:value},{path:target.path,date},'记录内容无法写成完整的记录块，请检查未闭合的标记后再保存',heading);
-    return appendSection(write,heading,composed);
+    return appendSection(write,heading,composed,2);
    });
    this.index.invalidate(target.path);
-   this.data.invalidate(target.path);
    const afterText=await this.data.read(target.path);
-   const matches=scanRecords(afterText,target.path,date,heading).filter(item=>item.heading===createdHeading&&item.text===value);
+   const matches=scanRecords(afterText,target.path,date,heading).filter(item=>item.heading===createdHeading&&item.text===expectedText);
    const row=matches.at(-1);
    if(!row)throw new SourceError('conflict');
    const undo=()=>this.run(async()=>{await written.undo();this.index.invalidate(target.path);});
@@ -229,20 +224,22 @@ export class RecordService {
   const value=this.validate(text,true);
   if(!this.inDaily(original.path))throw new SourceError('forbidden');
   const heading=this.sectionHeading();
-  const sourceText=await this.data.read(original.path);
-  const source=scanRecords(sourceText,original.path,original.date,heading).find(row=>row.version===original.version);
-  if(!source)throw new SourceError('stale');
-  if(markdownLines(sourceText).filter(line=>line.heading?.text===source.heading).length>1)throw new RecordError('原日记里有多条「'+source.heading+'」标题的记录，无法确定批注目标；请先把这条记录的时间补到秒级');
   return this.run(async()=>{
+   this.data.invalidate(original.path);
+   const sourceText=await this.data.read(original.path);
+   const source=scanRecords(sourceText,original.path,original.date,heading).find(row=>row.version===original.version);
+   if(!source)throw new SourceError('stale');
+   if(markdownLines(sourceText).filter(line=>line.heading?.text===source.heading).length>1)throw new RecordError('原日记里有多条「'+source.heading+'」标题的记录，无法确定批注目标；请先把这条记录的时间补到秒级');
    const parts=localCalendar(this.capture.environment.now());
    const target=await this.capture.preview('daily');
-   const name=source.path.replace(/\.md$/i,'').split('/').pop()!;
+   const name=await this.data.shortestLinkPath(source.path);
+   if(!this.inDaily(source.path))throw new SourceError('forbidden');
    const content='[['+name+'#'+source.heading+'|批注]]'+(value?'\n'+value:'');
    const written=await this.capture.writeDaily(write=>{
     const time=resolveRecordTime(write,parts);
     const composed=composeRecord(content,time);
     assertRoundTrip(composed,{time,heading:time,text:content},{path:target.path,date:calendarDate(parts)},'批注内容无法写成完整的记录块，请检查未闭合的标记后再保存',heading);
-    return appendSection(write,heading,composed);
+    return appendSection(write,heading,composed,2);
    });
    this.index.invalidate(target.path);
    const undo=()=>this.run(async()=>{await written.undo();this.index.invalidate(target.path);});
@@ -263,18 +260,18 @@ export class RecordService {
    const body=formatNoteAnnotationBody({link,heading:input.heading,quote:cleanQuote,comment});
    if(body.length>10000)throw new RecordError('批注内容过长，请精简引文或批注');
    const full=composeRecordMeta(body,false,[],input.quoteMeta);
+   const expectedBody=stripRecordMeta(body);
    let createdHeading='';
    const written=await this.capture.writeDaily(write=>{
     const time=resolveRecordTime(write,parts);
     createdHeading=time;
     const composed=composeRecord(full,time);
     assertRoundTrip(composed,{time,heading:time,text:full},{path:target.path,date},'批注内容无法写成完整的记录块，请检查未闭合的标记后再保存',heading);
-    return appendSection(write,heading,composed);
+    return appendSection(write,heading,composed,2);
    });
    this.index.invalidate(target.path);
-   this.data.invalidate(target.path);
    const afterText=await this.data.read(target.path);
-   const matches=scanRecords(afterText,target.path,date,heading).filter(item=>item.heading===createdHeading&&item.text===body);
+   const matches=scanRecords(afterText,target.path,date,heading).filter(item=>item.heading===createdHeading&&item.text===expectedBody);
    const row=matches.at(-1);
    if(!row)throw new SourceError('conflict');
    const undo=()=>this.run(async()=>{await written.undo();this.index.invalidate(target.path);});

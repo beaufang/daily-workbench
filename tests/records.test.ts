@@ -354,4 +354,40 @@ describe('记录批注与原生链接',()=>{
   expect(annotationSources(parseAnnotationLink('![[Attachments/a.png]]'),items)).toEqual([]);
   expect(annotationSources(undefined,items)).toEqual([]);
  });
+ it('create 在正文含连续空行时不写盘假冲突，嵌套同名日记批注使用唯一短路径',async()=>{
+  const f=fixture({
+   'Daily/2026/09/10.md':'## 记录\n### 09:20\n九月原文\n',
+   'Daily/2026/10/10.md':'## 记录\n### 09:20\n十月原文\n',
+  });
+  f.store.stat=async path=>{
+   const clean=path.replace(/^\/+|\/+$/g,'');
+   if(!clean||Object.keys(f.files).some(k=>k.startsWith(clean+'/')))return {path:clean,folder:true,mtime:0};
+   return clean in f.files?{path:clean,folder:false,mtime:0}:null;
+  };
+  f.store.children=async path=>{
+   const all=Object.keys(f.files);
+   const prefix=path?path+'/':'';
+   const out=new Map<string,{path:string;folder:boolean;mtime:number}>();
+   for(const file of all){
+    if(!file.startsWith(prefix))continue;
+    const rest=file.slice(prefix.length);
+    const slash=rest.indexOf('/');
+    if(slash<0)out.set(file,{path:file,folder:false,mtime:0});
+    else out.set(prefix+rest.slice(0,slash),{path:prefix+rest.slice(0,slash),folder:true,mtime:0});
+   }
+   return [...out.values()];
+  };
+  const created=await f.records.create('第一段\n\n\n第二段');
+  expect(created.row.text).toBe('第一段\n\n第二段');
+  expect(f.files['Daily/2026-10-13.md'].match(/### 00:01:00/g)).toHaveLength(1);
+  f.data.invalidate();
+  f.records=new RecordService(f.data,f.capture,{
+   isDaily:relative=>/^\d{4}\/\d{2}\/\d{2}\.md$/.test(relative),
+   date:relative=>relative.replace(/\.md$/,'').replace(/\//g,'-'),
+  });
+  const nestedRows=await snapshot(f);
+  const octRow=nestedRows.find(row=>row.path==='Daily/2026/10/10.md')!;
+  const noteResult=await f.records.annotate(octRow,'嵌套批注');
+  expect(noteResult.text.split('\n')[0]).toBe('[[Daily/2026/10/10#09:20|批注]]');
+ });
 });
