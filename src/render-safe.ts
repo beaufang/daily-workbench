@@ -4,8 +4,9 @@ import { normalizeTag, textTagSpans } from './markdown-tokens';
 
 type OpenTag=(tag:string,shift:boolean)=>void;
 export function hardenRendered(content:HTMLElement,resolve:(raw:string,sourcePath:string)=>Target|null,sourcePath:string,options:{tags?:boolean;openTag?:OpenTag;open?:(target:Target)=>void;tabbableLinks?:boolean}={}){
+ const doc=content.ownerDocument;
  for(const el of Array.from(content.querySelectorAll<HTMLElement>('img,picture,source,track,audio,video,iframe,object,embed,canvas,form,select,textarea,button,input,script,style,link,meta,.internal-embed,.markdown-embed,.file-embed'))){
-  if(el.instanceOf(HTMLInputElement)&&el.classList.contains('task-list-item-checkbox')){const clone=createEl('input');clone.type='checkbox';clone.className=el.className;clone.checked=el.checked;clone.disabled=true;clone.tabIndex=-1;el.replaceWith(clone);continue;}
+  if(el.instanceOf(HTMLInputElement)&&el.classList.contains('task-list-item-checkbox')){const clone=doc.createElement('input');clone.type='checkbox';clone.className=el.className;clone.checked=el.checked;clone.disabled=true;clone.tabIndex=-1;el.replaceWith(clone);continue;}
   el.remove();
  }
  for(const el of Array.from(content.querySelectorAll<HTMLElement>('*'))){el.removeAttribute('style');el.removeAttribute('srcdoc');el.removeAttribute('title');for(const name of Array.from(el.getAttributeNames()))if(/^on/i.test(name))el.removeAttribute(name);}
@@ -13,7 +14,7 @@ export function hardenRendered(content:HTMLElement,resolve:(raw:string,sourcePat
   if(options.tags&&anchor.classList.contains('tag')){
    const tag=normalizeTag(anchor.textContent);
    if(tag){bindTag(anchor,tag,options.openTag);continue;}
-   anchor.replaceWith(document.createTextNode(anchor.textContent||''));
+   anchor.replaceWith(doc.createTextNode(anchor.textContent||''));
    continue;
   }
   const rawHref=anchor.getAttribute('data-href')||anchor.getAttribute('href')||'';
@@ -22,7 +23,7 @@ export function hardenRendered(content:HTMLElement,resolve:(raw:string,sourcePat
    if(target.kind!=='url')anchor.textContent=internalLinkLabel(rawHref,anchor.textContent||'',target.path,target.heading);
    anchor.classList.add('wb-record-link');anchor.addEventListener('click',event=>{event.preventDefault();event.stopPropagation();options.open?.(target);});
   }
-  else anchor.replaceWith(document.createTextNode(anchor.textContent||''));
+  else anchor.replaceWith(doc.createTextNode(anchor.textContent||''));
  }
  if(options.tags)markTags(content,options.openTag);
  if(options.tabbableLinks===false)for(const anchor of Array.from(content.querySelectorAll<HTMLAnchorElement>('a')))anchor.tabIndex=-1;
@@ -34,16 +35,17 @@ function bindTag(anchor:HTMLAnchorElement,tag:string,openTag?:OpenTag){
  if(openTag)anchor.addEventListener('click',event=>{event.preventDefault();event.stopPropagation();openTag(tag,event.shiftKey);});
 }
 function markTags(content:HTMLElement,openTag?:OpenTag){
- const walker=document.createTreeWalker(content,NodeFilter.SHOW_TEXT);const nodes:Text[]=[];
+ const doc=content.ownerDocument;
+ const walker=doc.createTreeWalker(content,NodeFilter.SHOW_TEXT);const nodes:Text[]=[];
  while(walker.nextNode()){const node=walker.currentNode as Text;if(!node.data.includes('#'))continue;const parent=node.parentElement;if(!parent||parent.closest('a,code,pre'))continue;nodes.push(node);}
  for(const node of nodes){
   const text=node.data;
   const matches=textTagSpans(text);
   if(!matches.length)continue;
-  const fragment=createFragment();let offset=0;
+  const fragment=doc.createDocumentFragment();let offset=0;
   for(const match of matches){
    fragment.append(text.slice(offset,match.start));
-   const tag=createEl('a');tag.textContent=match.text;bindTag(tag,match.tag,openTag);
+   const tag=doc.createElement('a');tag.textContent=match.text;bindTag(tag,match.tag,openTag);
    fragment.append(tag);offset=match.end;
   }
   fragment.append(text.slice(offset));
@@ -58,7 +60,8 @@ export function hitPosition(data:string,needle:string,from=0):number{
 }
 export function markHits(content:HTMLElement,query:string){
  const needle=query.trim().toLocaleLowerCase();if(!needle)return;
- const walker=document.createTreeWalker(content,NodeFilter.SHOW_TEXT);const nodes:Text[]=[];
+ const doc=content.ownerDocument;
+ const walker=doc.createTreeWalker(content,NodeFilter.SHOW_TEXT);const nodes:Text[]=[];
  while(walker.nextNode()){
   const node=walker.currentNode as Text;if(!node.data.trim())continue;
   const parent=node.parentElement;if(!parent||parent.closest('a,code,pre,mark,.tag'))continue;
@@ -67,10 +70,10 @@ export function markHits(content:HTMLElement,query:string){
  }
  for(const node of nodes){
   const text=node.data;
-  let index=0;let at=hitPosition(text,needle);if(at<0)continue;const fragment=createFragment();
+  let index=0;let at=hitPosition(text,needle);if(at<0)continue;const fragment=doc.createDocumentFragment();
   while(at>=0){
    if(at>index)fragment.append(text.slice(index,at));
-   const mark=fragment.createEl('mark');mark.className='wb-hit';mark.textContent=text.slice(at,at+needle.length);
+   const mark=doc.createElement('mark');mark.className='wb-hit';mark.textContent=text.slice(at,at+needle.length);
    index=at+needle.length;at=hitPosition(text,needle,index);
   }
   if(index<text.length)fragment.append(text.slice(index));
@@ -78,7 +81,8 @@ export function markHits(content:HTMLElement,query:string){
  }
 }
 export function inlinePreview(rendered:HTMLElement):DocumentFragment{
- const fragment=createFragment();
+ const doc=rendered.ownerDocument;
+ const fragment=doc.createDocumentFragment();
  const first=rendered.querySelector('p,li')||rendered;
  const nodes:Node[]=[];
  let trimNext=false;
@@ -93,7 +97,7 @@ export function inlinePreview(rendered:HTMLElement):DocumentFragment{
    const before=tail().trim();
    if(before&&!SEPARATORS.includes(before.slice(-1))){
     const last=nodes[nodes.length-1];if(last&&last.nodeType===3)last.textContent=(last.textContent??'').replace(/\s+$/,'');
-    nodes.push(document.createTextNode(' · '));
+    nodes.push(doc.createTextNode(' · '));
    }
    trimNext=true;
    continue;

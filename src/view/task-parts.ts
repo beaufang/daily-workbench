@@ -9,7 +9,7 @@ import type { ProgressKind } from '../workbench/goal-checkins';
 import type { WorkbenchRecord } from '../workbench/parse';
 import { recordCompletion, type RecordCompletion } from '../record-completion';
 import { linkCandidates, type LinkCandidateHost, type LinkSuggestion } from '../link-candidates';
-import { button, icon, node, showMenuAt } from './dom';
+import { button, icon, isNodeTarget, node, showMenuAt } from './dom';
 import { DueDateModal, NotePickerModal } from './modals/pickers';
 import { TaskRecurrenceModal } from './modals/task-recurrence';
 import { refreshAfterComposition } from './input-suggest';
@@ -29,10 +29,10 @@ export async function openSource(plugin:HomePlugin,row:{path:string;line:number}
  return plugin.openTarget(target);
 }
 export function attachTaskFormatKeys(app:App,input:HTMLInputElement|HTMLTextAreaElement,reference?:HTMLInputElement){
- const win=input.ownerDocument.defaultView;
  let composing=false;
+ let boundWin:Window|null=null;
  const formatUndo:{before:string;start:number;end:number;dir:'forward'|'backward'|'none';after:string}[]=[];
- const stop=()=>{composing=false;win?.removeEventListener('keydown',keydown,true);};
+ const stop=()=>{composing=false;boundWin?.removeEventListener('keydown',keydown,true);boundWin=null;};
  const keydown=(event:KeyboardEvent)=>{
   if(!input.isConnected){stop();return;}
   if(event.target!==input||composing||event.isComposing||input.disabled||input.readOnly)return;
@@ -67,7 +67,7 @@ export function attachTaskFormatKeys(app:App,input:HTMLInputElement|HTMLTextArea
   input.setSelectionRange(Math.min(anchor,head),Math.max(anchor,head),anchor>head?'backward':'forward');
  };
  input.addEventListener('input',()=>{const top=formatUndo.at(-1);if(top&&top.after!==input.value)formatUndo.length=0;});
- input.addEventListener('focus',()=>win?.addEventListener('keydown',keydown,true));
+ input.addEventListener('focus',()=>{const nextWin=input.ownerDocument.defaultView;if(boundWin!==nextWin){stop();boundWin=nextWin;boundWin?.addEventListener('keydown',keydown,true);}});
  input.addEventListener('blur',stop);
  input.addEventListener('compositionstart',()=>{composing=true;});
  input.addEventListener('compositionend',()=>{composing=false;});
@@ -121,24 +121,27 @@ class LinkSuggest extends AbstractInputSuggest<LinkSuggestion> {
  private cleanups:(()=>void)[]=[];
  private completion?:{token:RecordCompletion;text:string};
  private composing=false;
+ private disposed=false;
  private request=0;
  private selectedAt=0;
  justSelected(){return Date.now()-this.selectedAt<120;}
  constructor(app:App,private input:HTMLInputElement|HTMLTextAreaElement,private host:LinkCandidateHost){
   super(app,input as HTMLInputElement|HTMLDivElement);
   input.setAttribute('aria-autocomplete','list');
+  const doc=input.ownerDocument;const win=doc.defaultView??window;
   const listen=(target:EventTarget,name:string,listener:EventListener,capture=false)=>{target.addEventListener(name,listener,capture);this.cleanups.push(()=>target.removeEventListener(name,listener,capture));};
   listen(input,'compositionstart',()=>{this.composing=true;this.dismiss();});
-  listen(input,'compositionend',()=>{this.composing=false;refreshAfterComposition(input,()=>!this.composing);});
+  listen(input,'compositionend',()=>{this.composing=false;refreshAfterComposition(input,()=>!this.disposed&&!this.composing);});
   listen(input,'mouseup',()=>this.dismiss());
   listen(input,'keydown',event=>{const key=(event as KeyboardEvent).key;if(['ArrowLeft','ArrowRight','Home','End'].includes(key))this.dismiss();});
-  listen(document,'keydown',event=>{
-   if(!this.input.isConnected){this.teardown();return;}
+  listen(doc,'keydown',event=>{
+   if(this.disposed||!this.input.isConnected){this.dispose();return;}
    const keys=event as KeyboardEvent;
    if(keys.target!==this.input||keys.isComposing)return;
    if(keys.key==='Escape'&&this.completion){keys.preventDefault();keys.stopPropagation();this.dismiss();}
   },true);
-  listen(window,'keydown',event=>{
+  listen(win,'keydown',event=>{
+   if(this.disposed||!this.input.isConnected){this.dispose();return;}
    const keys=event as KeyboardEvent;
    if(keys.target!==this.input||keys.isComposing||!this.completion)return;
    if(keys.key==='Enter'&&(keys.ctrlKey||keys.metaKey)){
@@ -149,14 +152,14 @@ class LinkSuggest extends AbstractInputSuggest<LinkSuggestion> {
   },true);
  }
  private dismiss(){this.request++;this.completion=undefined;this.close();}
- private teardown(){for(const cleanup of this.cleanups.splice(0))cleanup();this.dismiss();}
+ dispose(){this.disposed=true;for(const cleanup of this.cleanups.splice(0))cleanup();this.dismiss();}
  protected override async getSuggestions(_query:string):Promise<LinkSuggestion[]>{
   const request=++this.request;const text=this.input.value;
   const token=recordCompletion(text,this.input.selectionStart??-1,this.input.selectionEnd??-1);this.completion=undefined;
-  if(this.composing||token?.kind!=='link'||!this.input.isConnected)return [];
+  if(this.disposed||this.composing||token?.kind!=='link'||!this.input.isConnected)return [];
   try{
    const items=await linkCandidates(this.host,token.query,this.limit);
-   if(request!==this.request||this.composing||this.input.value!==text||!this.input.isConnected)return [];
+   if(this.disposed||request!==this.request||this.composing||this.input.value!==text||!this.input.isConnected)return [];
    if(items.length)this.completion={token,text};
    return items;
   }catch{return [];}
@@ -170,7 +173,7 @@ class LinkSuggest extends AbstractInputSuggest<LinkSuggestion> {
   const completion=this.completion;
   this.dismiss();
   this.selectedAt=Date.now();
-  if(event instanceof KeyboardEvent&&(event.ctrlKey||event.metaKey))return;
+  if(event.instanceOf(KeyboardEvent)&&(event.ctrlKey||event.metaKey))return;
   if(!completion||completion.text!==this.input.value||!this.host.allowed(value.path)||this.composing)return;
   this.input.focus();
   this.input.setRangeText(value.value,completion.token.start,completion.token.end,'end');
@@ -220,12 +223,13 @@ class QuickTaskSuggest extends AbstractInputSuggest<QuickTaskSuggestion> {
  constructor(app:App,private input:HTMLInputElement,private host:LinkCandidateHost,private options:QuickTaskSuggestOptions){
   super(app,input);
   input.setAttribute('aria-autocomplete','list');
+  const doc=input.ownerDocument;
   const listen=(target:EventTarget,name:string,listener:EventListener,capture=false)=>{target.addEventListener(name,listener,capture);this.cleanups.push(()=>target.removeEventListener(name,listener,capture));};
   listen(input,'compositionstart',()=>{this.composing=true;this.dismiss();});
-  listen(input,'compositionend',()=>{this.composing=false;refreshAfterComposition(input,()=>!this.composing);});
+  listen(input,'compositionend',()=>{this.composing=false;refreshAfterComposition(input,()=>!this.disposed&&!this.composing);});
   listen(input,'mouseup',()=>this.dismiss());
   listen(input,'keydown',event=>{const key=(event as KeyboardEvent).key;if(['ArrowLeft','ArrowRight','Home','End'].includes(key))this.dismiss();});
-  listen(document,'keydown',event=>{
+  listen(doc,'keydown',event=>{
    if(this.disposed||!this.input.isConnected){this.dispose();return;}
    const keys=event as KeyboardEvent;
    if(keys.target!==this.input||keys.isComposing)return;
@@ -234,12 +238,14 @@ class QuickTaskSuggest extends AbstractInputSuggest<QuickTaskSuggestion> {
  }
  dismiss(){this.request++;this.completion=undefined;this.close();}
  dispose(){this.disposed=true;for(const cleanup of this.cleanups.splice(0))cleanup();this.dismiss();}
- private matchesQuery(query:string,fields:string[]){
+ private matchFields(query:string):(fields:string[])=>boolean{
   const needle=query.trim().toLocaleLowerCase();
-  if(!needle)return true;
-  if(fields.some(field=>field.toLocaleLowerCase().includes(needle)))return true;
+  if(!needle)return ()=>true;
   const fuzzy=this.host.fuzzySearch(needle);
-  return !!fuzzy&&fields.some(field=>!!fuzzy(field));
+  return (fields:string[])=>{
+   if(fields.some(field=>field.toLocaleLowerCase().includes(needle)))return true;
+   return !!fuzzy&&fields.some(field=>!!fuzzy(field));
+  };
  }
  private redundantExact(items:QuickTaskSuggestion[],query:string):boolean{
   const needle=query.trim().toLocaleLowerCase();
@@ -260,10 +266,11 @@ class QuickTaskSuggest extends AbstractInputSuggest<QuickTaskSuggestion> {
     return items.map(link=>({kind:'link',link}));
    }catch{return [];}
   }
+  const match=this.matchFields(token.query);
   if(token.kind==='list'){
    const lists=this.options.lists?.()??[];
    const items:QuickTaskSuggestion[]=lists
-    .filter(item=>this.matchesQuery(token.query,[item.name]))
+    .filter(item=>match([item.name]))
     .slice(0,12)
     .map(item=>({kind:'list',label:item.name,value:'#'+item.name,detail:item.count!==undefined?item.count+' 项':'清单'}));
    if(this.redundantExact(items,token.query))return [];
@@ -272,7 +279,7 @@ class QuickTaskSuggest extends AbstractInputSuggest<QuickTaskSuggestion> {
   }
   if(token.kind==='priority'){
    const items:QuickTaskSuggestion[]=PRIORITY_SUGGESTIONS
-    .filter(item=>this.matchesQuery(token.query,[item.label,item.token,item.detail,...item.keywords]))
+    .filter(item=>match([item.label,item.token,item.detail,...item.keywords]))
     .map(item=>({kind:'priority',label:item.label,value:item.token,detail:item.detail,priority:item.priority,icon:PRIORITY_ICONS[item.priority]}));
    if(this.redundantExact(items,token.query))return [];
    if(items.length)this.completion={token,text};
@@ -280,7 +287,7 @@ class QuickTaskSuggest extends AbstractInputSuggest<QuickTaskSuggestion> {
   }
   if(token.kind==='at'){
    const items:QuickTaskSuggestion[]=quickAtOptions(this.options.now(),this.options.today())
-    .filter(item=>this.matchesQuery(token.query,[item.label,item.token,item.detail,...item.keywords]))
+    .filter(item=>match([item.label,item.token,item.detail,...item.keywords]))
     .slice(0,12)
     .map(item=>({
      kind:'at',label:item.label,value:item.token,detail:item.detail,
@@ -293,7 +300,7 @@ class QuickTaskSuggest extends AbstractInputSuggest<QuickTaskSuggestion> {
   }
   const parents=this.options.parents?.()??[];
   const items:QuickTaskSuggestion[]=parents
-   .filter(parent=>this.matchesQuery(token.query,[parent.title,parent.meta]))
+   .filter(parent=>match([parent.title,parent.meta]))
    .slice(0,12)
    .map(parent=>({kind:'parent',parent}));
   if(items.length)this.completion={token,text};
@@ -340,8 +347,8 @@ class QuickTaskSuggest extends AbstractInputSuggest<QuickTaskSuggestion> {
  override selectSuggestion(value:QuickTaskSuggestion,event:MouseEvent|KeyboardEvent){
   const completion=this.completion;
   this.dismiss();
-  if(event instanceof KeyboardEvent)this.selectedAt=Date.now();
-  if(event instanceof KeyboardEvent&&(event.ctrlKey||event.metaKey))return;
+  if(event.instanceOf(KeyboardEvent))this.selectedAt=Date.now();
+  if(event.instanceOf(KeyboardEvent)&&(event.ctrlKey||event.metaKey))return;
   if(!completion||completion.text!==this.input.value||this.composing)return;
   this.input.focus();
   if(value.kind==='link'){
@@ -376,9 +383,9 @@ export function attachQuickTaskSuggest(plugin:HomePlugin,input:HTMLInputElement,
  };
  return new QuickTaskSuggest(plugin.app,input,host,options);
 }
-export function linkField(parent:HTMLElement,plugin:HomePlugin,label:string,initial:string){
+export function linkField(parent:HTMLElement,plugin:HomePlugin,label:string,initial:string,register?:(suggest:{dispose():void})=>void){
  const group=node('label',parent,'wb-field',label);const row=node('div',group,'wb-field-row');const input=node('input',row);input.type='text';input.setAttribute('aria-label',label);input.value=initial;input.placeholder='https://… 或 [[笔记]]';
- attachLinkSuggest(plugin,input);
+ const suggest=attachLinkSuggest(plugin,input);register?.(suggest);
  const pick=button(row,'',()=>{void new NotePickerModal(plugin,path=>{void plugin.data.shortestLinkPath(path).then(link=>{input.value='[['+link+']]';input.dispatchEvent(new Event('input',{bubbles:true}));});}).load();},'wb-pick');icon(pick,'file-search');pick.setAttribute('aria-label','选择笔记');
  return input;
 }

@@ -6,15 +6,17 @@ import { readLists, visibleLists } from '../../workbench/lists';
 import type { WorkbenchRecord } from '../../workbench/parse';
 import type { WorkbenchService } from '../../workbench/service';
 import type { Priority } from '../../task-view-settings';
-import { button, errorText, modalGate, node, shortcutHint } from '../dom';
+import { button, errorText, isNodeTarget, modalGate, node, shortcutHint } from '../dom';
 import { attachLinkSuggest, attachTaskFormatKeys, detailFields, linkField } from '../task-parts';
 export interface TaskDraft {title:string;note:string;source:string;due?:string;priority?:Priority;list?:string;focused?:boolean;pinned?:boolean;state?:'pending'|'doing';recurrence?:string;parent?:WorkbenchRecord;hint?:string;modalTitle?:string}
 export class AddModal extends Modal {
  private target?:Target;private busy=false;private closed=false;
  private finished=false;private gate?:HTMLElement;private baseline='';private signature=()=>'';
  private submitKeys?:(event:KeyboardEvent)=>void;
+ private boundSubmitWin?:Window;
+ private readonly linkSuggests:{dispose():void}[]=[];
  constructor(readonly plugin:HomePlugin,readonly list:string,readonly draft?:TaskDraft,readonly created?:(info:{list:string;title:string;id:string;undo:()=>Promise<void>})=>void,readonly focused=false,private readonly taskSource:WorkbenchService=plugin.workbench){super(plugin.app);}
- onClose(){this.contentEl.ownerDocument.defaultView?.removeEventListener('keydown',this.submitKeys??(()=>{}),true);this.submitKeys=undefined;this.closed=true;}
+ onClose(){if(this.submitKeys)this.boundSubmitWin?.removeEventListener('keydown',this.submitKeys,true);this.boundSubmitWin=undefined;this.submitKeys=undefined;for(const suggest of this.linkSuggests.splice(0))suggest.dispose();this.closed=true;}
  close(){this.requestClose();}
  private dirty(){return this.signature()!==this.baseline;}
  private requestClose(){
@@ -30,11 +32,11 @@ export class AddModal extends Modal {
  }
  onOpen(){
   this.modalEl.classList.add('wb-modal-host');const el=this.contentEl;el.classList.add('wb-modal');this.titleEl.classList.add('wb-modal-title');this.titleEl.textContent=this.draft?(this.draft.modalTitle||'从记录创建任务'):'添加任务';
-  const field=(label:string,placeholder:string,multi=false)=>{const group=node('label',el,'wb-field',label);const input=multi?node('textarea',group):node('input',group);input.placeholder=placeholder;input.setAttribute('aria-label',label);if(input instanceof HTMLTextAreaElement)input.rows=4;else input.type='text';return input;};
+  const field=(label:string,placeholder:string,multi=false)=>{const group=node('label',el,'wb-field',label);const input=multi?node('textarea',group):node('input',group);input.placeholder=placeholder;input.setAttribute('aria-label',label);if(input.instanceOf(HTMLTextAreaElement))input.rows=4;else input.type='text';return input;};
   const title=field('名称',this.draft?'把这条记录提炼成一句行动':'要做什么？');
   if(this.draft)title.value=this.draft.title;
-  attachLinkSuggest(this.plugin,title);
-  const link=linkField(el,this.plugin,'链接或笔记（可选）','');
+  this.linkSuggests.push(attachLinkSuggest(this.plugin,title));
+  const link=linkField(el,this.plugin,'链接或笔记（可选）','',suggest=>this.linkSuggests.push(suggest));
   attachTaskFormatKeys(this.app,title,link);
   const steps=field('子任务（可选）','每行一个子任务；缩进两个空格＝下一层（最多三层）',true);
   attachTaskFormatKeys(this.app,steps);
@@ -90,10 +92,11 @@ export class AddModal extends Modal {
   this.submitKeys=(event:KeyboardEvent)=>{
    if(event.key!=='Enter'||!(event.ctrlKey||event.metaKey)||event.isComposing)return;
    const target=event.target;
-   if(!(target instanceof Node)||!el.contains(target))return;
+   if(!isNodeTarget(target)||!el.contains(target))return;
    event.preventDefault();event.stopImmediatePropagation();submit.click();
   };
-  el.ownerDocument.defaultView?.addEventListener('keydown',this.submitKeys,true);
+  this.boundSubmitWin=el.ownerDocument.defaultView??window;
+  this.boundSubmitWin.addEventListener('keydown',this.submitKeys,true);
   if(!Platform.isMobile){title.focus();if(this.draft)title.select();}
  }
 }

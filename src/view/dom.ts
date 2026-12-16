@@ -3,9 +3,12 @@ export const modKey=()=>Platform.isMacOS?'Cmd':'Ctrl';
 export const node=<K extends keyof HTMLElementTagNameMap>(tag:K,parent:HTMLElement,className='',text='')=>{const el=parent.createEl(tag);el.className=className;el.textContent=text;return el;};
 let accessibleNameId=0;
 export function accessibleName(el:HTMLElement,text:string){
- const label=createSpan();
+ const label=el.ownerDocument.createElement('span');
  label.hidden=true;label.id='wb-accessible-name-'+(++accessibleNameId);label.textContent=text;
  el.before(label);el.setAttribute('aria-labelledby',label.id);
+}
+export function isNodeTarget(target:unknown):target is Node {
+ return !!target&&typeof (target as Node).instanceOf==='function'&&(target as Node).instanceOf(Node);
 }
 export function button(parent:HTMLElement,text:string,action:()=>unknown,className=''){const el=node('button',parent,className,text);el.type='button';el.addEventListener('click',()=>{try{void Promise.resolve(action()).catch(error=>new Notice(errorText(error)));}catch(error){new Notice(errorText(error));}});return el;}
 export function icon(parent:HTMLElement,name:string){const el=node('span',parent,'wb-icon');el.setAttribute('aria-hidden','true');setIcon(el,name);return el;}

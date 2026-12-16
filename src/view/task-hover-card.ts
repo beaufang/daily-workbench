@@ -1,7 +1,7 @@
 import { Platform } from 'obsidian';
 import type HomePlugin from '../main';
 import type { WorkbenchRecord } from '../workbench/parse';
-import { button, node } from './dom';
+import { button, isNodeTarget, node } from './dom';
 import { openSource } from './task-parts';
 
 const SHOW_MS=450;
@@ -12,25 +12,35 @@ export class TaskHoverCard{
  private card?:HTMLElement;
  private showTimer?:number;
  private hideTimer?:number;
- private readonly teardown:(()=>void)[]=[];
- constructor(private readonly plugin:HomePlugin,private readonly mount:HTMLElement){
-  const onDown=(event:Event)=>{if(!this.visible())return;const target=event.target;if(target instanceof Node&&this.card?.contains(target))return;this.close();};
-  const onKey=(event:KeyboardEvent)=>{if(event.key==='Escape'&&!event.isComposing)this.close();};
-  const onScroll=()=>this.close();
-  document.addEventListener('pointerdown',onDown,true);
-  document.addEventListener('keydown',onKey,true);
-  mount.addEventListener('scroll',onScroll,{capture:true});
-  window.addEventListener('resize',onScroll);
-  this.teardown.push(()=>{document.removeEventListener('pointerdown',onDown,true);document.removeEventListener('keydown',onKey,true);mount.removeEventListener('scroll',onScroll,{capture:true});window.removeEventListener('resize',onScroll);});
- }
+ private activeTeardown?:()=>void;
+ constructor(private readonly plugin:HomePlugin,private readonly mount:HTMLElement){}
  bind(el:HTMLElement,signal:AbortSignal,row:WorkbenchRecord,name:string){
   if(Platform.isMobile)return;
   el.addEventListener('mouseenter',()=>{this.cancelHide();this.cancelShow();this.showTimer=window.setTimeout(()=>{if(el.isConnected)this.show(el,row,name);},SHOW_MS);},{signal});
   el.addEventListener('mouseleave',()=>{this.cancelShow();this.scheduleHide();},{signal});
  }
+ private bindActive(doc:Document){
+  this.activeTeardown?.();
+  const win=doc.defaultView??window;
+  const onDown=(event:Event)=>{if(!this.visible())return;const target=event.target;if(isNodeTarget(target)&&this.card?.contains(target))return;this.close();};
+  const onKey=(event:KeyboardEvent)=>{if(event.key==='Escape'&&!event.isComposing)this.close();};
+  const onScroll=()=>this.close();
+  doc.addEventListener('pointerdown',onDown,true);
+  doc.addEventListener('keydown',onKey,true);
+  this.mount.addEventListener('scroll',onScroll,{capture:true});
+  win.addEventListener('resize',onScroll);
+  this.activeTeardown=()=>{
+   doc.removeEventListener('pointerdown',onDown,true);
+   doc.removeEventListener('keydown',onKey,true);
+   this.mount.removeEventListener('scroll',onScroll,{capture:true});
+   win.removeEventListener('resize',onScroll);
+  };
+ }
  private visible(){return !!this.card&&this.card.classList.contains('is-open');}
  private show(el:HTMLElement,row:WorkbenchRecord,name:string){
-  if(!this.card)this.build();
+  const doc=el.ownerDocument;const win=doc.defaultView??window;
+  if(this.card&&this.card.ownerDocument!==doc){this.card.remove();this.card=undefined;}
+  if(!this.card)this.build(doc);
   const card=this.card!;
   card.replaceChildren();
   node('div',card,'wb-hover-card-name',name);
@@ -43,22 +53,23 @@ export class TaskHoverCard{
   const margin=8;const gap=6;
   const rect=el.getBoundingClientRect();
   const width=card.offsetWidth;const height=card.offsetHeight;
-  const left=Math.min(Math.max(margin,rect.left),Math.max(margin,window.innerWidth-width-margin));
+  const left=Math.min(Math.max(margin,rect.left),Math.max(margin,win.innerWidth-width-margin));
   let top=rect.bottom+gap;
-  if(top+height>window.innerHeight-margin)top=rect.top-height-gap;
-  if(top<margin)top=Math.max(margin,window.innerHeight-height-margin);
+  if(top+height>win.innerHeight-margin)top=rect.top-height-gap;
+  if(top<margin)top=Math.max(margin,win.innerHeight-height-margin);
   card.style.left=Math.round(left)+'px';card.style.top=Math.round(top)+'px';
   card.classList.add('is-open');
+  this.bindActive(doc);
  }
- private build(){
-  const card=createDiv();card.className='wb-hover-card';card.setAttribute('aria-hidden','true');
+ private build(doc:Document){
+  const card=doc.createElement('div');card.className='wb-hover-card';card.setAttribute('aria-hidden','true');
   card.addEventListener('mouseenter',()=>this.cancelHide());
   card.addEventListener('mouseleave',()=>this.scheduleHide());
   this.card=card;
  }
- close(){this.cancelShow();this.cancelHide();if(this.card)this.card.classList.remove('is-open');}
+ close(){this.cancelShow();this.cancelHide();this.activeTeardown?.();this.activeTeardown=undefined;if(this.card)this.card.classList.remove('is-open');}
  private scheduleHide(){this.cancelHide();this.hideTimer=window.setTimeout(()=>this.close(),GRACE_MS);}
  private cancelShow(){if(this.showTimer!==undefined){window.clearTimeout(this.showTimer);this.showTimer=undefined;}}
  private cancelHide(){if(this.hideTimer!==undefined){window.clearTimeout(this.hideTimer);this.hideTimer=undefined;}}
- dispose(){this.teardown.forEach(fn=>fn());this.teardown.length=0;this.cancelShow();this.cancelHide();this.card?.remove();this.card=undefined;}
+ dispose(){this.close();this.card?.remove();this.card=undefined;}
 }

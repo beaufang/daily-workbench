@@ -14,7 +14,7 @@ import { SourceError } from '../source';
 import { dueDisplay, shortDate } from '../workbench/metadata';
 import type { WorkbenchRecord } from '../workbench/parse';
 import type { Priority } from '../task-view-settings';
-import { button, copyText, errorText, icon, modKey, node, ringStep, showMenuAt, syncExpandButton } from './dom';
+import { button, copyText, errorText, icon, isNodeTarget, modKey, node, ringStep, showMenuAt, syncExpandButton } from './dom';
 import { DeleteModal } from './modals/confirm';
 import { RecordAnnotateModal } from './modals/record-annotate';
 import { NoteAnnotateModal } from './modals/note-annotate';
@@ -714,7 +714,7 @@ export class RecordsPane {
   this.shell.contentEl.addEventListener('keydown',keydown,true);
   const dismiss=(event:PointerEvent)=>{const target=event.target as Node|null;if(!target)return;const toggle=host.querySelector('.wb-record-calendar');if(toggle?.contains(target)||popup.contains(target))return;this.closeCalendar();};
   doc.addEventListener('pointerdown',dismiss,true);
-  const scroll=(event:Event)=>{if(event.target instanceof Node&&popup.contains(event.target))return;this.closeCalendar();};
+  const scroll=(event:Event)=>{if(isNodeTarget(event.target)&&popup.contains(event.target))return;this.closeCalendar();};
   const resize=()=>this.closeCalendar();
   const observer=new ResizeObserver(position);observer.observe(host);
   doc.addEventListener('scroll',scroll,true);viewport.addEventListener('resize',resize);

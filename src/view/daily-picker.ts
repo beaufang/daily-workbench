@@ -1,5 +1,5 @@
 import { calendarGrid, parseDateJump, shiftDate, shiftMonth } from '../record-calendar';
-import { button, icon, node, ringStep } from './dom';
+import { button, icon, isNodeTarget, node, ringStep } from './dom';
 
 interface DailyPickerOptions {
  host:HTMLElement;
@@ -236,7 +236,7 @@ export class DailyPicker {
    this.close(false);
   };
   doc.addEventListener('pointerdown',onDown,true);
-  const onScroll=(event:Event)=>{if(event.target instanceof Node&&popup.contains(event.target))return;this.close(false);};
+  const onScroll=(event:Event)=>{if(isNodeTarget(event.target)&&popup.contains(event.target))return;this.close(false);};
   const onResize=()=>this.close(false);
   const observer=new ResizeObserver(position);observer.observe(host);
   doc.addEventListener('scroll',onScroll,true);viewport.addEventListener('resize',onResize);

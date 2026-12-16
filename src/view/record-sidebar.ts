@@ -427,7 +427,7 @@ export class RecordSidebarView extends ItemView {
   if(this.retryButton)this.retryButton.hidden=!!this.draft.target&&!err;
  }
  private async selectTarget(){await this.draft.select('daily');this.sync();}
- private heightCeiling(){return Math.max(RECORD_INPUT_HEIGHT_MIN+120,Math.round(window.innerHeight*0.9));}
+ private heightCeiling(){const win=this.input?.inputEl.ownerDocument.defaultView??this.contentEl.ownerDocument.defaultView??window;return Math.max(RECORD_INPUT_HEIGHT_MIN+120,Math.round(win.innerHeight*0.9));}
  private clampHeight(value:number){return Math.min(this.heightCeiling(),Math.max(RECORD_INPUT_HEIGHT_MIN,Math.round(value)));}
  private applyHeight(height?:number){
   if(!this.input)return;
@@ -447,14 +447,15 @@ export class RecordSidebarView extends ItemView {
  private resizeDrag(event:PointerEvent){
   if(event.button!==0||this.closed||!this.input||!this.resizer)return;
   event.preventDefault();
+  const doc=this.input.inputEl.ownerDocument;const win=doc.defaultView??window;
   const base=this.input.inputEl.getBoundingClientRect().height;const start=event.clientY;let last=base;
   const move=(moveEvent:PointerEvent)=>{if(this.closed)return;last=this.clampHeight(base+(moveEvent.clientY-start));this.applyHeight(last);};
-  const up=()=>{window.removeEventListener('pointermove',move);window.removeEventListener('pointerup',up);window.removeEventListener('pointercancel',up);document.body.classList.remove('wb-resizing','wb-resizing-row');this.dragCleanup=undefined;
+  const up=()=>{win.removeEventListener('pointermove',move);win.removeEventListener('pointerup',up);win.removeEventListener('pointercancel',up);doc.body.classList.remove('wb-resizing','wb-resizing-row');this.dragCleanup=undefined;
    if(this.closed)return;
    const height=Math.round(last);this.applyHeight(height);
    if(height!==Math.round(base)){this.state={...this.state,height};this.changed();}};
-  document.body.classList.add('wb-resizing','wb-resizing-row');
-  window.addEventListener('pointermove',move);window.addEventListener('pointerup',up);window.addEventListener('pointercancel',up);
+  doc.body.classList.add('wb-resizing','wb-resizing-row');
+  win.addEventListener('pointermove',move);win.addEventListener('pointerup',up);win.addEventListener('pointercancel',up);
   this.dragCleanup=up;
  }
  private resizeKey(event:KeyboardEvent){

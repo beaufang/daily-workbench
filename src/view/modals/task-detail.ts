@@ -9,7 +9,7 @@ import { dueDisplay, priorities } from '../../workbench/metadata';
 import { formatRecurrenceLabel } from '../../workbench/recurrence';
 import { parseQuickTask } from '../../workbench/scheduling';
 import { descendants, sortSubtasks } from '../../workbench/tree';
-import { button, errorText, icon, node, showMenuAt } from '../dom';
+import { button, errorText, icon, isNodeTarget, node, showMenuAt } from '../dom';
 import type { ProgressKind } from '../../workbench/goal-checkins';
 import { taskCaptureMenu, attachLinkSuggest, attachLinkTitlePaste, attachQuickTaskSuggest, attachTaskFormatKeys, canHostChildren, openSource, showMoveMenu, showTaskDueMenu, showTaskPriorityMenu, showTaskRecurrenceMenu, structureReason } from '../task-parts';
 import type { UndoDeletion } from '../session';
@@ -45,6 +45,7 @@ export class DetailModal extends Modal {
  private draftNote:string;
  private draftChild='';
  private subSuggest?:{justSelected():boolean;dismiss():void;dispose():void};
+ private linkSuggests:{dispose():void}[]=[];
  constructor(readonly plugin:HomePlugin,public row:WorkbenchRecord,readonly lists:string[],readonly deleted:(undo:UndoDeletion)=>void,readonly options:DetailHost={}){
   super(plugin.app);
   this.draftTitle=row.title;this.draftReference=row.reference;this.draftNote=row.note;
@@ -54,13 +55,26 @@ export class DetailModal extends Modal {
  private get origin(){return this.source.goal?'原笔记':'原日记';}
  private get focusLabel(){return this.source.goal?'标记关注':'加入今日聚焦';}
  private get textDirty(){return this.draftTitle.trim()!==this.row.title||this.draftReference.trim()!==this.row.reference||this.draftNote.replace(/\r\n/g,'\n').trim()!==this.row.note;}
- mount(host:HTMLElement){this.host=host;this.contentEl.classList.remove('modal-content');host.append(this.contentEl);if(!this.built)this.onOpen();else this.paintRelated();}
- onOpen(){this.built=true;this.contentEl.addEventListener('keydown',this.keys);this.contentEl.ownerDocument.defaultView?.addEventListener('keydown',this.submitKeys,true);this.build();}
- onClose(){this.subSuggest?.dispose();this.subSuggest=undefined;this.contentEl.removeEventListener('keydown',this.keys);this.contentEl.ownerDocument.defaultView?.removeEventListener('keydown',this.submitKeys,true);this.options.closed?.();}
+ private boundSubmitWin?:Window;
+ mount(host:HTMLElement){this.host=host;this.contentEl.classList.remove('modal-content');host.append(this.contentEl);if(!this.built)this.onOpen();else{this.bindSubmitKeys();this.paintRelated();}
+ }
+ private bindSubmitKeys(){
+  const win=this.contentEl.ownerDocument.defaultView??window;
+  if(this.boundSubmitWin===win)return;
+  this.boundSubmitWin?.removeEventListener('keydown',this.submitKeys,true);
+  this.boundSubmitWin=win;
+  win.addEventListener('keydown',this.submitKeys,true);
+ }
+ onOpen(){this.built=true;this.contentEl.addEventListener('keydown',this.keys);this.bindSubmitKeys();this.build();}
+ onClose(){this.clearSuggests();this.contentEl.removeEventListener('keydown',this.keys);this.boundSubmitWin?.removeEventListener('keydown',this.submitKeys,true);this.boundSubmitWin=undefined;this.options.closed?.();}
+ private clearSuggests(){
+  this.subSuggest?.dispose();this.subSuggest=undefined;
+  for(const suggest of this.linkSuggests.splice(0))suggest.dispose();
+ }
  private submitKeys=(event:KeyboardEvent)=>{
   if(event.key!=='Enter'||!(event.ctrlKey||event.metaKey)||event.isComposing)return;
   const target=event.target;
-  if(!(target instanceof Node)||!this.contentEl.contains(target))return;
+  if(!isNodeTarget(target)||!this.contentEl.contains(target))return;
   event.preventDefault();event.stopImmediatePropagation();void this.flushText();
  };
  close(){this.requestClose();}
@@ -87,7 +101,7 @@ export class DetailModal extends Modal {
  private keys=(event:KeyboardEvent)=>{
   if(event.isComposing)return;
   const target=event.target;
-  if(!this.busy&&this.options.undo&&(event.ctrlKey||event.metaKey)&&!event.shiftKey&&!event.altKey&&event.key.toLowerCase()==='z'&&target instanceof HTMLElement&&!target.closest('input,textarea,select,[contenteditable]')){
+  if(!this.busy&&this.options.undo&&(event.ctrlKey||event.metaKey)&&!event.shiftKey&&!event.altKey&&event.key.toLowerCase()==='z'&&isNodeTarget(target)&&target.instanceOf(HTMLElement)&&!target.closest('input,textarea,select,[contenteditable]')){
    event.preventDefault();event.stopPropagation();this.options.undo();return;
   }
   if(event.key==='Escape'){event.preventDefault();event.stopPropagation();this.requestClose();}
@@ -246,12 +260,12 @@ export class DetailModal extends Modal {
   if(expanded&&details)details.open=true;
  }
  private build(){
-  this.subSuggest?.dispose();this.subSuggest=undefined;
+  this.clearSuggests();
   const el=this.contentEl;
   const prevScroll=el.querySelector<HTMLElement>('.wb-detail-body')?.scrollTop??0;
   const focused=el.ownerDocument.activeElement;
-  const active=focused instanceof HTMLElement&&el.contains(focused)?focused.dataset.wbFocus:undefined;
-  const selection=active&&(focused instanceof HTMLInputElement||focused instanceof HTMLTextAreaElement)
+  const active=focused?.instanceOf(HTMLElement)&&el.contains(focused)?focused.dataset.wbFocus:undefined;
+  const selection=active&&(focused?.instanceOf(HTMLInputElement)||focused?.instanceOf(HTMLTextAreaElement))
    ? [focused.selectionStart,focused.selectionEnd,focused.selectionDirection] as const
    : undefined;
   this.rebuilding=true;
@@ -276,7 +290,7 @@ export class DetailModal extends Modal {
   check.setAttribute('aria-label',this.row.state==='done'?'重新打开任务':'完成任务');
   if(this.row.state==='done')icon(check,'check');else if(this.row.state==='paused')icon(check,'pause');else if(this.row.state==='abandoned')icon(check,'x');
   const name=node('textarea',titleRow,'wb-insp-title wb-detail-title');name.rows=1;name.setAttribute('aria-label','名称');name.value=this.draftTitle;name.dataset.wbFocus='detail-name';name.disabled=this.locked;
-  attachLinkSuggest(this.plugin,name);
+  this.linkSuggests.push(attachLinkSuggest(this.plugin,name));
   const grow=()=>{name.classList.add('wb-auto-grow','wb-auto-measure');const h=Math.min((name.scrollHeight||0)+2,160);name.classList.remove('wb-auto-measure');name.classList.toggle('is-overflow',(name.scrollHeight||0)+2>160);name.setCssProps({'--wb-auto-h':h+'px'});};
   name.addEventListener('input',()=>{this.draftTitle=name.value;grow();});
   name.addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.ctrlKey&&!event.metaKey&&!event.isComposing){event.preventDefault();name.blur();}});
@@ -361,7 +375,7 @@ export class DetailModal extends Modal {
   node('div',linkWrap,'wb-insp-section-title','链接或笔记');
   const linkRow=node('div',linkWrap,'wb-field-row');
   const link=node('input',linkRow,'wb-insp-link');link.type='text';link.value=this.draftReference;link.placeholder='https://… 或 [[笔记]]';link.setAttribute('aria-label','链接或笔记');link.dataset.wbFocus='detail-link';link.disabled=this.locked;
-  attachLinkSuggest(this.plugin,link);attachTaskFormatKeys(this.app,link);attachTaskFormatKeys(this.app,name,link);
+  this.linkSuggests.push(attachLinkSuggest(this.plugin,link));attachTaskFormatKeys(this.app,link);attachTaskFormatKeys(this.app,name,link);
   link.addEventListener('input',()=>{this.draftReference=link.value;});
   link.addEventListener('blur',()=>{void this.flushText();});
   const pick=button(linkRow,'',()=>{void new NotePickerModal(this.plugin,path=>{void this.plugin.data.shortestLinkPath(path).then(target=>{this.draftReference='[['+target+']]';link.value=this.draftReference;void this.flushText();});}).load();},'wb-icon-button wb-pick');
@@ -465,7 +479,7 @@ export class DetailModal extends Modal {
   if(active){
    const control=Array.from(el.querySelectorAll<HTMLElement>('[data-wb-focus]')).find(control=>control.dataset.wbFocus===active);
    control?.focus({preventScroll:true});
-   if(selection&&selection[0]!==null&&selection[1]!==null&&(control instanceof HTMLInputElement||control instanceof HTMLTextAreaElement)){
+   if(selection&&selection[0]!==null&&selection[1]!==null&&(control?.instanceOf(HTMLInputElement)||control?.instanceOf(HTMLTextAreaElement))){
     control.setSelectionRange(selection[0],selection[1],selection[2]??undefined);
    }
   }

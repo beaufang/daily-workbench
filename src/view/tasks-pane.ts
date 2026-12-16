@@ -22,7 +22,7 @@ import { formatRecurrenceLabel, parseRecurrenceRule } from '../workbench/recurre
 import { staleTasks, taskAgeDays, taskOriginDate } from '../workbench/triage';
 import { completeVaultTask, scanVaultTasks } from '../workbench/vault-tasks';
 import { coreDailyConfig } from '../features/capture';
-import { accessibleName, button, errorText, icon, modKey, neighborKey, node, recoveryNotice, ringStep, showMenuAt, staleItems } from './dom';
+import { accessibleName, button, errorText, icon, isNodeTarget, modKey, neighborKey, node, recoveryNotice, ringStep, showMenuAt, staleItems } from './dom';
 import { DeleteModal, ProposalModal } from './modals/confirm';
 import { DetailModal } from './modals/task-detail';
 import { AddModal, type TaskDraft } from './modals/task-add';
@@ -754,7 +754,7 @@ export class TasksPane {
   const search=node('input',searchWrap,'wb-search');search.type='search';search.placeholder='搜索任务…';search.setAttribute('aria-label','搜索任务');search.value=view.query.text;search.dataset.wbFocus='search';
   search.addEventListener('input',()=>{view.query.text=search.value;view.limit=TASK_PAGE;this.dropSelection();this.rememberView(key,view);this.shell.scheduleSearchRender();});
   search.addEventListener('keydown',event=>{if(event.key!=='Escape'||event.isComposing)return;event.preventDefault();if(view.query.text){view.query.text='';view.limit=TASK_PAGE;this.rememberView(key,view);}else{setSearchOpen(false);searchTrigger.focus();return;}void this.shell.render();});
-  searchWrap.addEventListener('focusout',event=>{if(event.relatedTarget instanceof Node&&!searchWrap.contains(event.relatedTarget)&&!view.query.text)setSearchOpen(false);});
+  searchWrap.addEventListener('focusout',event=>{if(isNodeTarget(event.relatedTarget)&&!searchWrap.contains(event.relatedTarget)&&!view.query.text)setSearchOpen(false);});
 
   const filterAdjusted=(!isBoard&&view.state!=='active')||!!view.query.text.trim()||!!view.query.tag||view.query.priority!=='all'||view.query.date!=='all'||(!isBoard&&view.query.sort!==(view.state==='done'?'completed':'source'));
   const filterBtn=button(tools,'',()=>this.toggleFilterPopover(filterBtn,key,view,split,isBoard,activeOnly,shown,goalMode?0:stale.length),'wb-pill-trigger wb-icon-button wb-filter-trigger'+(filterAdjusted?' is-filtered':''));
@@ -856,7 +856,7 @@ export class TasksPane {
     if(!types.includes('application/x-wb-record')&&this.session.crossDrag?.kind!=='record')return;
     event.preventDefault();list.classList.add('is-drop-target');
    });
-   list.addEventListener('dragleave',event=>{if(event.relatedTarget instanceof Node&&list.contains(event.relatedTarget))return;list.classList.remove('is-drop-target');});
+   list.addEventListener('dragleave',event=>{if(isNodeTarget(event.relatedTarget)&&list.contains(event.relatedTarget))return;list.classList.remove('is-drop-target');});
    list.addEventListener('drop',event=>{
     list.classList.remove('is-drop-target');
     const recId=event.dataTransfer?.getData('application/x-wb-record')||(this.session.crossDrag?.kind==='record'?this.session.crossDrag.key:'');
@@ -1049,7 +1049,7 @@ export class TasksPane {
   place();
   const onPointer=(event:PointerEvent)=>{
    const target=event.target;
-   if(target instanceof Node&&(popup.contains(target)||anchor.contains(target)))return;
+   if(isNodeTarget(target)&&(popup.contains(target)||anchor.contains(target)))return;
    this.closeFilterPopup(false);
   };
   const onKey=(event:KeyboardEvent)=>{
@@ -1151,7 +1151,7 @@ export class TasksPane {
     if(this.goalReadOnly||(recDrag&&this.goalsOpen)||(!this.boardDragId&&!recDrag)||!canSchedule)return;
     event.preventDefault();if(event.dataTransfer)event.dataTransfer.dropEffect=recDrag?'copy':'move';colEl.classList.add('is-drag-over');
    });
-   colEl.addEventListener('dragleave',event=>{if(event.relatedTarget instanceof Node&&colEl.contains(event.relatedTarget))return;colEl.classList.remove('is-drag-over');});
+   colEl.addEventListener('dragleave',event=>{if(isNodeTarget(event.relatedTarget)&&colEl.contains(event.relatedTarget))return;colEl.classList.remove('is-drag-over');});
    colEl.addEventListener('drop',event=>{
     event.preventDefault();colEl.classList.remove('is-drag-over');
     const recId=event.dataTransfer?.getData('application/x-wb-record')||(this.session.crossDrag?.kind==='record'?this.session.crossDrag.key:'');
@@ -1645,7 +1645,7 @@ export class TasksPane {
    el.dataset.wbDropHint=row.depth===2?'加入孙任务':'加入子任务';
   });
   el.addEventListener('dragleave',event=>{
-   if(event.relatedTarget instanceof Node&&el.contains(event.relatedTarget))return;
+   if(isNodeTarget(event.relatedTarget)&&el.contains(event.relatedTarget))return;
    el.classList.remove('is-subtask-drop-target','is-subtask-drop-invalid');
    delete el.dataset.wbDropHint;
   });

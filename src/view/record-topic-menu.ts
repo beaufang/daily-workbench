@@ -3,7 +3,7 @@ import { recordLinkPresence, type RecordLinkFilter } from '../markdown-tokens';
 import type { RecordEntry } from '../record-service';
 import { recordTopics } from '../record-topics';
 import { MAX_SAVED_RECORD_FILTERS, type SavedRecordFilter } from '../settings';
-import { button, errorText, icon, node, ringStep } from './dom';
+import { button, errorText, icon, isNodeTarget, node, ringStep } from './dom';
 import { bindRecordPrivacy } from './record-compose-parts';
 
 export interface TopicsHost {
@@ -160,7 +160,7 @@ export class RecordTopicsPopover {
    this.close(false);
   };
   const scroll=(event:Event)=>{
-   if(event.target instanceof Node&&popup.contains(event.target))return;
+   if(isNodeTarget(event.target)&&popup.contains(event.target))return;
    this.close(false);
   };
   const resize=()=>this.close(false);
@@ -186,7 +186,7 @@ export class RecordTopicsPopover {
   const host=this.host;
   if(!body||!host)return;
   const active=body.ownerDocument.activeElement;
-  const activeKey=restoreKey??(active instanceof HTMLElement&&body.contains(active)?active.dataset.wbTopicKey:undefined);
+  const activeKey=restoreKey??(active?.instanceOf(HTMLElement)&&body.contains(active)?active.dataset.wbTopicKey:undefined);
   const prevScroll=body.scrollTop;
   const topics=recordTopics(this.records,this.plugin.data);
   const needle=this.query.trim().toLocaleLowerCase();

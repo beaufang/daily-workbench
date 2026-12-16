@@ -8,7 +8,7 @@ import { calendarDate, localCalendar } from './capture-service';
 import type { RecordEntry, RecordSnapshot } from './record-service';
 import type { ProgressKind } from './workbench/goal-checkins';
 import { taskCapture, RelatedRecordIndex } from './related-records';
-import { button, errorText, icon, modKey, node } from './view/dom';
+import { button, errorText, icon, isNodeTarget, modKey, node } from './view/dom';
 import { syncPrivacyButton, maskPrivacyToast } from './view/record-compose-parts';
 import { AddModal, type TaskDraft } from './view/modals/task-add';
 import { ShortcutsModal } from './view/modals/shortcuts';
@@ -389,7 +389,7 @@ export class HomeView extends ItemView {
   window.clearTimeout(this.searchTimer);
   this.searchTimer=window.setTimeout(()=>{
    this.searchTimer=undefined;
-   if(this.composing&&this.composingEl instanceof HTMLElement&&this.composingEl.isConnected){this.searchHold=true;return;}
+   if(this.composing&&isNodeTarget(this.composingEl)&&this.composingEl.instanceOf(HTMLElement)&&this.composingEl.isConnected){this.searchHold=true;return;}
    this.composing=0;this.composingEl=undefined;this.searchHold=false;
    const targets=[...this.searchTargets].filter(key=>this.searchQueryKey(key)!==this.lastSearch?.[key]);
    this.searchTargets.clear();if(targets.length)void this.render(targets);
@@ -469,7 +469,7 @@ export class HomeView extends ItemView {
   const active=root.ownerDocument.activeElement as HTMLElement|null;
   const owner=[paintTop&&this.shellTop,dirty.has('shell')&&this.shellNarrow,renderRecordsNow&&this.shellRecCol,renderTasksNow&&this.shellTaskCol].find(el=>el&&el.contains(active));
   const focus=owner?active?.dataset.wbFocus:undefined;
-  const caret=focus&&(active instanceof HTMLInputElement||active instanceof HTMLTextAreaElement)?{start:active.selectionStart,end:active.selectionEnd,direction:active.selectionDirection}:null;
+  const caret=focus&&(active?.instanceOf(HTMLInputElement)||active?.instanceOf(HTMLTextAreaElement))?{start:active.selectionStart,end:active.selectionEnd,direction:active.selectionDirection}:null;
   const recScroll=renderRecordsNow?this.shellRecCol?.scrollTop??0:0;
   const taskScroll=renderTasksNow?this.shellTaskCol?.scrollTop??0:0;
 
@@ -528,8 +528,8 @@ export class HomeView extends ItemView {
   if(focus&&owner&&(!root.ownerDocument.activeElement||root.ownerDocument.activeElement===root.ownerDocument.body||owner.contains(root.ownerDocument.activeElement))){
    const matched=Array.from(owner.querySelectorAll<HTMLElement>('[data-wb-focus]')).find(el=>el.dataset.wbFocus===focus);
    if(matched&&!matched.isContentEditable)matched.focus({preventScroll:true});
-   if(caret&&(matched instanceof HTMLInputElement||matched instanceof HTMLTextAreaElement)){try{matched.setSelectionRange(caret.start??0,caret.end??caret.start??0,caret.direction??undefined);}catch{void 0;}}
-   if(matched instanceof HTMLTextAreaElement)this.records.grow(matched);
+   if(caret&&(matched?.instanceOf(HTMLInputElement)||matched?.instanceOf(HTMLTextAreaElement))){try{matched.setSelectionRange(caret.start??0,caret.end??caret.start??0,caret.direction??undefined);}catch{void 0;}}
+   if(matched?.instanceOf(HTMLTextAreaElement))this.records.grow(matched);
   }
   const focused=root.ownerDocument.activeElement;
   if(renderRecordsNow&&(focused===root.ownerDocument.body||this.shellRecCol?.contains(focused)))this.records.restoreInputFocus();
@@ -538,7 +538,7 @@ export class HomeView extends ItemView {
    const target=Array.from(root.querySelectorAll<HTMLElement>('[data-wb-focus]')).find(el=>el.dataset.wbFocus===pending);
    if(target)target.focus({preventScroll:true});
    else if(incomplete)this.session.pendingFocus=pending;
-  }else if(renderTasksNow&&this.session.quickFocusUntil>Date.now()&&(!document.activeElement||document.activeElement===document.body)){
+  }else if(renderTasksNow&&this.session.quickFocusUntil>Date.now()&&(!root.ownerDocument.activeElement||root.ownerDocument.activeElement===root.ownerDocument.body)){
    root.querySelector<HTMLElement>('[data-wb-focus="quick-add"]')?.focus({preventScroll:true});
   }
   if(this.session.message)this.paintToast(this.session.message,this.session.messageTone);
@@ -563,6 +563,7 @@ export class HomeView extends ItemView {
  private seamDrag(event:PointerEvent,studio:HTMLElement,handle:HTMLElement){
   if(event.button!==0)return;
   const rect=studio.getBoundingClientRect();if(rect.width<=0)return;
+  const doc=handle.ownerDocument;const win=doc.defaultView??window;
   const layout=this.ensureLayout();const startX=event.clientX;const startRatio=layout.splitRatio;let last=startRatio;
   event.preventDefault();
   const move=(moveEvent:PointerEvent)=>{
@@ -572,13 +573,13 @@ export class HomeView extends ItemView {
    handle.setAttribute('aria-valuenow',String(Math.round(last)));
   };
   const up=()=>{
-   window.removeEventListener('pointermove',move);window.removeEventListener('pointerup',up);window.removeEventListener('pointercancel',up);
-   document.body.classList.remove('wb-resizing','wb-resizing-col');this.dragCleanup=undefined;
+   win.removeEventListener('pointermove',move);win.removeEventListener('pointerup',up);win.removeEventListener('pointercancel',up);
+   doc.body.classList.remove('wb-resizing','wb-resizing-col');this.dragCleanup=undefined;
    layout.splitRatio=last;studio.style.setProperty('--wb-split-ratio',last+'%');
    if(last!==startRatio)this.persistLayout();
   };
-  document.body.classList.add('wb-resizing','wb-resizing-col');
-  window.addEventListener('pointermove',move);window.addEventListener('pointerup',up);window.addEventListener('pointercancel',up);
+  doc.body.classList.add('wb-resizing','wb-resizing-col');
+  win.addEventListener('pointermove',move);win.addEventListener('pointerup',up);win.addEventListener('pointercancel',up);
   this.dragCleanup=up;
  }
  private seamKey(event:KeyboardEvent,studio:HTMLElement,handle:HTMLElement){

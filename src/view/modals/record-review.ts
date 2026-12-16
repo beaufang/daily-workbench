@@ -410,7 +410,7 @@ export class RecordReviewModal extends Modal {
   const revision=++this.renderRevision;
   const el=this.contentEl;
   const focused=el.ownerDocument.activeElement;
-  const focus=focused instanceof HTMLElement&&el.contains(focused)?focused.dataset.wbFocus:undefined;
+  const focus=focused?.instanceOf(HTMLElement)&&el.contains(focused)?focused.dataset.wbFocus:undefined;
   const restoreFocus=()=>Array.from(el.querySelectorAll<HTMLElement>('[data-wb-focus]')).find(control=>control.dataset.wbFocus===focus)?.focus({preventScroll:true});
   this.renderComponent?.unload();
   const component=new Component();component.load();

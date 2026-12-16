@@ -5,7 +5,8 @@ import { SHORTCUT_GROUPS, renderShortcutList } from '../../shortcut-help';
 export class ShortcutsModal extends Modal {
  private returnFocus?:HTMLElement;
  onOpen(){
-  this.returnFocus=document.activeElement instanceof HTMLElement?document.activeElement:undefined;
+  const active=this.contentEl.ownerDocument.activeElement;
+  this.returnFocus=active?.instanceOf(HTMLElement)?active:undefined;
   this.modalEl.classList.add('wb-modal-host');
   this.titleEl.classList.add('wb-modal-title');this.titleEl.textContent='工作台快捷键';
   const el=this.contentEl;el.classList.add('wb-modal','wb-shortcuts');

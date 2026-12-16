@@ -7,7 +7,7 @@ import { RecordInput } from '../view/record-input';
 import { RecordComposeModal } from '../view/modals/record-compose';
 import { saveRecordFiles } from '../view/record-files';
 import { bindRecordPrivacy, type RecordPrivacyHost } from '../view/record-compose-parts';
-import { button, errorText, icon, modKey, node, syncExpandButton } from '../view/dom';
+import { button, errorText, icon, isNodeTarget, modKey, node, syncExpandButton } from '../view/dom';
 export function coreDailyConfig(app:App,override?:{folder?:string;format?:string;template?:string}):DailyConfig|null{
  const manualFolder=override?.folder?.trim();
  if(manualFolder){
@@ -47,6 +47,8 @@ class CaptureModal extends Modal {
  private receiving=0;
  private refreshTarget?:()=>Promise<void>;
  private recordInput?:RecordInput;
+ private cachedAttachments:string[]=[];
+ private boundWin?:Window;
  private compose?:RecordComposeModal;
  private submit?:HTMLButtonElement;
  private expand?:HTMLButtonElement;
@@ -55,9 +57,9 @@ class CaptureModal extends Modal {
  constructor(readonly host:FeatureHost,readonly draft:CaptureDraft){super(host.app);}
  private get privacyHost(){return this.host as FeatureHost&Partial<RecordPrivacyHost>;}
  open(){if(this.captureOpen){if(!this.privacyHost.recordPrivacy)this.recordInput?.inputEl.focus();return;}super.open();}
- onOpen(){this.captureOpen=true;this.titleEl.classList.add('wb-modal-title');this.titleEl.textContent='闪记';this.unbindPrivacy?.();this.unbindPrivacy=bindRecordPrivacy(this.privacyHost,[this.modalEl,this.contentEl]);window.addEventListener('keydown',this.captureKey,true);void (this.refreshTarget?this.refreshTarget():this.render());}
- onClose(){this.captureOpen=false;this.unbindPrivacy?.();this.unbindPrivacy=undefined;window.removeEventListener('keydown',this.captureKey,true);this.compose?.close();this.compose=undefined;this.recordInput?.close();}
- private captureKey=(event:KeyboardEvent)=>{if(event.key!=='Enter'||!(event.ctrlKey||event.metaKey)||event.isComposing)return;const target=event.target;if(!(target instanceof HTMLElement)||!(this.contentEl.contains(target)||!!this.compose?.contentEl.contains(target)))return;if(this.recordInput?.inputEl.contains(target))return;event.preventDefault();event.stopImmediatePropagation();this.submit?.click();};
+ onOpen(){this.captureOpen=true;this.titleEl.classList.add('wb-modal-title');this.titleEl.textContent='闪记';this.unbindPrivacy?.();this.unbindPrivacy=bindRecordPrivacy(this.privacyHost,[this.modalEl,this.contentEl]);this.boundWin?.removeEventListener('keydown',this.captureKey,true);this.boundWin=this.modalEl.ownerDocument.defaultView??window;this.boundWin.addEventListener('keydown',this.captureKey,true);void (this.refreshTarget?this.refreshTarget():this.render());}
+ onClose(){this.captureOpen=false;this.unbindPrivacy?.();this.unbindPrivacy=undefined;this.boundWin?.removeEventListener('keydown',this.captureKey,true);this.boundWin=undefined;this.compose?.close();this.compose=undefined;if(this.recordInput){this.draft.input=this.recordInput.value;this.cachedAttachments=this.recordInput.attachmentPaths;this.recordInput.destroy();this.recordInput=undefined;}this.refreshTarget=undefined;}
+ private captureKey=(event:KeyboardEvent)=>{if(event.key!=='Enter'||!(event.ctrlKey||event.metaKey)||event.isComposing)return;const target=event.target;if(!isNodeTarget(target)||!target.instanceOf(HTMLElement)||!(this.contentEl.contains(target)||!!this.compose?.contentEl.contains(target)))return;if(this.recordInput?.inputEl.contains(target))return;event.preventDefault();event.stopImmediatePropagation();this.submit?.click();};
  private async toggleExpand(){
   if(this.compose){this.compose.close();return;}
   const input=this.recordInput;if(!input||this.expanding)return;
@@ -83,6 +85,7 @@ class CaptureModal extends Modal {
    onUndoWrite:()=>void this.draft.undoLast().then(ok=>{if(ok){this.host.refresh();show('已撤销记录');}}).catch(error=>new Notice(errorText(error))),
    onPasteFiles:files=>{this.receiving++;show();return saveRecordFiles(this.host,files).finally(()=>{this.receiving--;show();});},
   });
+  if(this.cachedAttachments.length)text.restoreAttachments(this.cachedAttachments);
   text.inputEl.classList.add('wb-capture-input');
   const bar=node('div',body,'wb-capture-bar');
   const toolGroup=node('div',bar,'wb-capture-tools');
@@ -94,7 +97,7 @@ class CaptureModal extends Modal {
 
   const right=node('div',bar,'wb-capture-right');
   const message=node('span',right,'wb-capture-status',modKey()+' + Enter');message.setAttribute('role','status');
-  const submit=this.submit=this.host.button(right,'记录',async()=>{if(this.draft.busy||this.receiving>0||!text.value.trim())return;this.draft.input=text.value;const pending=this.draft.submit();submit.disabled=true;text.setDisabled(true);const success=await pending;text.setDisabled(false);if(success){const writtenPath=this.draft.target?.path;if(writtenPath)(this.host as FeatureHost&{records?:{markDirty(path:string):void}}).records?.markDirty(writtenPath);text.value='';this.draft.input='';this.host.refresh();await this.draft.select('daily');}show(success?'已记录':'');});
+  const submit=this.submit=this.host.button(right,'记录',async()=>{if(this.draft.busy||this.receiving>0||!text.value.trim())return;this.draft.input=text.value;const pending=this.draft.submit();submit.disabled=true;text.setDisabled(true);const success=await pending;text.setDisabled(false);if(success){const writtenPath=this.draft.target?.path;if(writtenPath)(this.host as FeatureHost&{records?:{markDirty(path:string):void}}).records?.markDirty(writtenPath);text.value='';this.draft.input='';this.cachedAttachments=[];this.host.refresh();await this.draft.select('daily');}show(success?'已记录':'');});
   submit.classList.add('wb-primary');
   submit.dataset.wbFocus='capture-submit';
 
