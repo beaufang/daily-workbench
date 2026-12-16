@@ -12,16 +12,38 @@ export interface WikiLink {target:string; label:string; heading?:string}
 
 function wikiLinksInProse(prose:string):WikiLink[] {
  const links:WikiLink[]=[];
- if(!prose.includes('[['))return links;
- for(const match of prose.matchAll(/\[\[([^[\]\r\n]+)\]\]/g)){
-  const prev=match.index>0?prose[match.index-1]:'';
-  if(prev==='!'||prev==='\\')continue;
-  const [raw,label='']=match[1].split('|',2);
-  const target=raw.trim();
-  if(!target)continue;
-  const separator=target.indexOf('#');
-  const heading=separator<0?undefined:target.slice(separator+1).trim();
-  links.push({target,label:label.trim(),heading});
+ let pos=prose.indexOf('[[');
+ while(pos>=0){
+  const prev=pos>0?prose.charCodeAt(pos-1):0;
+  const start=pos+2;
+  const close=prose.indexOf(']]',start);
+  if(close<0)break;
+  let bad=-1;
+  for(let i=start;i<close;i++){
+   const ch=prose.charCodeAt(i);
+   if(ch===91||ch===93||ch===10||ch===13){bad=i;break;}
+  }
+  if(bad>=0){
+   pos=prose.indexOf('[[',bad===start?pos+1:bad);
+   continue;
+  }
+  if(close>start&&prev!==33&&prev!==92){
+   const pipe=prose.indexOf('|',start);
+   const rawEnd=pipe>=0&&pipe<close?pipe:close;
+   const target=prose.slice(start,rawEnd).trim();
+   if(target){
+    let label='';
+    if(pipe>=0&&pipe<close){
+     const nextPipe=prose.indexOf('|',pipe+1);
+     const labelEnd=nextPipe>=0&&nextPipe<close?nextPipe:close;
+     label=prose.slice(pipe+1,labelEnd).trim();
+    }
+    const separator=target.indexOf('#');
+    const heading=separator<0?undefined:target.slice(separator+1).trim();
+    links.push({target,label,heading});
+   }
+  }
+  pos=prose.indexOf('[[',close+2);
  }
  return links;
 }

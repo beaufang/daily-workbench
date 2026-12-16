@@ -3,11 +3,11 @@ import { msg, type ResolvedLocale } from './i18n';
 import type { ProgressKind } from './workbench/goal-checkins';
 import { wikiLinks, type WikiLink } from './markdown-tokens';
 import { parseRecordHeading, type RecordEntry } from './record-service';
-import type { Target } from './settings';
 import { GOAL_TASK_SECTION, type WorkbenchRecord } from './workbench/parse';
 
 const NON_ASCII=/[^\x20-\x7e]/;
 const ZH_COLLATOR=new Intl.Collator('zh-CN');
+const ALIAS_DIRTY=/[|[\]\r\n\t]| {2}|^ | $/;
 const recordProgressLinkCache=new WeakMap<RecordEntry,{text:string;links:WikiLink[]}>();
 
 function compareTextZh(a:string,b:string):number {
@@ -30,6 +30,8 @@ export interface RecordLinkedTasks {items:RecordTaskLink[];total:number;done:num
 const EMPTY_LINKED_TASKS:RecordLinkedTasks={items:[],total:0,done:0,doing:0,overdue:0};
 
 export function progressAlias(title:string):string {
+ if(!title)return '未命名任务';
+ if(!ALIAS_DIRTY.test(title))return title;
  return title.replace(/[|[\]\r\n]/g,' ').replace(/\s+/g,' ').trim()||'未命名任务';
 }
 
@@ -66,7 +68,7 @@ function compareLinkedTasks(a:RecordTaskLink,b:RecordTaskLink,today:string):numb
 }
 
 export class RelatedRecordIndex {
- private readonly sources=new Map<string,RecordEntry[]>();
+ private readonly sourcesByPath=new Map<string,RecordEntry[]>();
  private readonly progress=new Map<string,RecordEntry[]>();
  private readonly recordTasks=new Map<string,RecordLinkedTasks>();
  private signature?:string;
@@ -78,27 +80,39 @@ export class RelatedRecordIndex {
   const flatTasks:WorkbenchRecord[]=[];
   if(tasks?.length){
    const seenIds=new Set<string>();
+   let lastTaskPath='';
+   let lastTaskAllowed=false;
+   let lastTaskBucket:WorkbenchRecord[]|undefined;
    const visit=(node:WorkbenchRecord)=>{
-    if(!data.allowed(node.path)||seenIds.has(node.id))return;
+    if(node.path!==lastTaskPath){
+     lastTaskPath=node.path;
+     lastTaskAllowed=data.allowed(node.path);
+     if(lastTaskAllowed){
+      lastTaskBucket=tasksByPath.get(node.path);
+      if(!lastTaskBucket){lastTaskBucket=[];tasksByPath.set(node.path,lastTaskBucket);}
+     }else lastTaskBucket=undefined;
+    }
+    if(!lastTaskAllowed||seenIds.has(node.id))return;
     seenIds.add(node.id);
     flatTasks.push(node);
-    const list=tasksByPath.get(node.path);
-    if(list)list.push(node);
-    else tasksByPath.set(node.path,[node]);
+    lastTaskBucket!.push(node);
     for(const child of node.children)visit(child);
    };
    for(const root of tasks)visit(root);
   }
   const hasCand=data.hasLinkCandidates();
-  const resolveCache=new Map<string,Target|null>();
-  const resolve=(target:string,source:string)=>{
-   const key=hasCand&&!target.includes('/')&&!target.trimStart().startsWith('#')?target:source+'\0'+target;
-   let hit=resolveCache.get(key);
-   if(hit===undefined){
-    hit=data.resolveLink(target,source);
-    resolveCache.set(key,hit);
+  const fileResolveCache=new Map<string,string|null>();
+  const resolvePath=(target:string,source:string):string|null=>{
+   const hash=target.indexOf('#');
+   const filePart=(hash<0?target:target.slice(0,hash)).trim();
+   if(!filePart)return data.allowed(source)?source:null;
+   const key=hasCand&&!filePart.includes('/')&&!filePart.includes('\\')?filePart:source+'\0'+filePart;
+   let resolved=fileResolveCache.get(key);
+   if(resolved===undefined){
+    resolved=data.resolveLink(filePart,source)?.path??null;
+    fileResolveCache.set(key,resolved);
    }
-   return hit;
+   return resolved;
   };
   const tasksForAlias=(path:string,alias:string)=>{
    let byAlias=aliasByPath.get(path);
@@ -122,9 +136,20 @@ export class RelatedRecordIndex {
    const existing=map.get(task.id);
    if(!existing||(existing.relation==='mentioned'&&relation==='derived'))map.set(task.id,{task,relation});
   };
+  let lastRecPath='';
+  let lastRecAllowed=false;
+  let lastRecBucket:RecordEntry[]|undefined;
   for(const record of records){
-   if(!data.allowed(record.path))continue;
-   this.add(this.sources,record.path,record.heading,record);
+   if(record.path!==lastRecPath){
+    lastRecPath=record.path;
+    lastRecAllowed=data.allowed(record.path);
+    if(lastRecAllowed){
+     lastRecBucket=this.sourcesByPath.get(record.path);
+     if(!lastRecBucket){lastRecBucket=[];this.sourcesByPath.set(record.path,lastRecBucket);}
+    }else lastRecBucket=undefined;
+   }
+   if(!lastRecAllowed)continue;
+   if(lastRecBucket!.at(-1)!==record)lastRecBucket!.push(record);
    if(!record.text.includes('[[')||!record.text.includes('#')||!record.text.includes('|'))continue;
    let cachedLinks=recordProgressLinkCache.get(record);
    if(!cachedLinks||cachedLinks.text!==record.text){
@@ -133,11 +158,11 @@ export class RelatedRecordIndex {
    }
    for(const link of cachedLinks.links){
     if(!link.label||!link.heading||!taskHeadings.has(link.heading))continue;
-    const target=resolve(link.target,record.path);
-    if(!target)continue;
+    const targetPath=resolvePath(link.target,record.path);
+    if(!targetPath)continue;
     const alias=progressAlias(link.label);
-    this.add(this.progress,target.path,alias,record);
-    const matched=tasksForAlias(target.path,alias);
+    this.add(this.progress,targetPath,alias,record);
+    const matched=tasksForAlias(targetPath,alias);
     if(matched)for(const task of matched)attach(record,task,'mentioned');
    }
   }
@@ -148,16 +173,18 @@ export class RelatedRecordIndex {
    const text=noteHas&&refHas?task.note+'\n'+task.reference:(noteHas?task.note:task.reference);
    for(const link of wikiLinks(text)){
     if(!link.heading||!parseRecordHeading(link.heading))continue;
-    const file=link.target.split('#',1)[0].trim();
+    const hash=link.target.indexOf('#');
+    const file=(hash<0?link.target:link.target.slice(0,hash)).trim();
     if(file&&!data.allowed(file))continue;
-    const target=resolve(link.target,task.path);
-    const matches=target&&this.sources.get(target.path+'\0'+link.heading);
+    const targetPath=resolvePath(link.target,task.path);
+    const matches=targetPath?this.lookupSources(targetPath,link.heading):undefined;
     if(!matches||matches.length!==1||matches[0].ambiguous)continue;
     attach(matches[0],task,'derived');
    }
   }
   for(const [slot,map] of byRecord){
-   const items=[...map.values()].sort((a,b)=>compareLinkedTasks(a,b,today));
+   const items=[...map.values()];
+   if(items.length>1)items.sort((a,b)=>compareLinkedTasks(a,b,today));
    let done=0,doing=0,overdue=0;
    for(const {task} of items){
     if(task.state==='done')done++;
@@ -166,6 +193,20 @@ export class RelatedRecordIndex {
    }
    this.recordTasks.set(slot,{items,total:items.length,done,doing,overdue});
   }
+ }
+
+ private lookupSources(path:string,heading:string):RecordEntry[]|undefined{
+  const bucket=this.sourcesByPath.get(path);
+  if(!bucket)return undefined;
+  let single:RecordEntry|undefined;
+  let many:RecordEntry[]|undefined;
+  for(const record of bucket){
+   if(record.heading!==heading)continue;
+   if(many){if(many.at(-1)!==record)many.push(record);}
+   else if(!single)single=record;
+   else if(single!==record){many=[single,record];}
+  }
+  return many??(single?[single]:undefined);
  }
 
  private add(index:Map<string,RecordEntry[]>,path:string,key:string,record:RecordEntry){
@@ -206,7 +247,7 @@ export class RelatedRecordIndex {
     const file=link.target.split('#',1)[0].trim();
     if(file&&!this.data.allowed(file))continue;
     const target=this.data.resolveLink(link.target,task.path);
-    const matches=target&&this.sources.get(target.path+'\0'+link.heading);
+    const matches=target&&this.lookupSources(target.path,link.heading);
     if(!matches?.length){result.missing=true;continue;}
     if(matches.length!==1||matches[0].ambiguous){result.ambiguous=true;continue;}
     const entry=matches[0];

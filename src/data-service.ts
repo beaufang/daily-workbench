@@ -285,7 +285,21 @@ export class HomeDataService {
  }
  hasLinkCandidates():boolean{this.accessPolicy();return !!this.linkCandidates&&!!this.basenames;}
  resolveLink(raw:string,source:string):Target|null {
-  const [part,heading]=raw.split('#');const stripped=part.trim();if(!stripped)return this.allowed(source)?{kind:'heading',path:source,heading}:null;
+  const hash=raw.indexOf('#');
+  const part=hash<0?raw:raw.slice(0,hash);
+  const secondHash=hash<0?-1:raw.indexOf('#',hash+1);
+  const heading=hash<0?undefined:(secondHash<0?raw.slice(hash+1):raw.slice(hash+1,secondHash));
+  const stripped=part.trim();if(!stripped)return this.allowed(source)?{kind:'heading',path:source,heading}:null;
+  this.accessPolicy();
+  if(this.linkCandidates&&this.basenames&&!stripped.includes('/')&&!stripped.includes('\\')){
+   const asMd=/\.md$/i.test(stripped)?stripped:stripped+'.md';
+   const matches=this.basenames.get(asMd);
+   if(matches){
+    if(matches.length!==1)return null;
+    const resolved=matches[0];
+    return this.allowed(resolved)&&this.allowed(asMd)?{kind:heading?'heading':'note',path:resolved,heading}:null;
+   }
+  }
   let path=normalizePath(stripped);if(!path)return null;
   if(!/\.md$/i.test(path)){
    const asMd=path+'.md';

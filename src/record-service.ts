@@ -187,14 +187,23 @@ export class RecordService {
    const {files,failures}=await reader.collect(force);
    const result:RecordSnapshot={items:[],failures,dates:[]};
    const dates=new Set<string>();
+   let prev:RecordEntry|undefined;
+   let needsSort=false;
    for(let i=files.length-1;i>=0;i--){
     const entry=files[i];
     if(!entry.ok||!this.data.allowed(entry.items.path))continue;
     dates.add(entry.items.date);
     const filePath=entry.items.path;
-    for(const record of entry.items.items)if(record.path===filePath||this.data.allowed(record.path))result.items.push(record);
+    const rows=entry.items.items;
+    for(let j=rows.length-1;j>=0;j--){
+     const record=rows[j];
+     if(record.path!==filePath&&!this.data.allowed(record.path))continue;
+     if(prev&&compareRecords(prev,record)>0)needsSort=true;
+     prev=record;
+     result.items.push(record);
+    }
    }
-   result.items.sort(compareRecords);
+   if(needsSort)result.items.sort(compareRecords);
    result.dates=[...dates].sort();
    if(!result.failures&&this.index.isWarm){
     try{cacheKey=cacheKey??this.snapshotCacheKey();}catch{cacheKey=undefined;}

@@ -46,4 +46,10 @@ describe('正文行解析复用契约',()=>{
    expect(recordProseTokens(s)).toEqual({tags:markdownTags(s),links:wikiLinks(s)});
   }
  });
+ it('wikiLinks 零正则扫描处理嵌套括号、转义、多竖线、嵌入与换行边界',()=>{
+  expect(wikiLinks('[[[a]]')).toEqual([{target:'a',label:'',heading:undefined}]);
+  expect(wikiLinks('[[foo [[bar]]')).toEqual([{target:'bar',label:'',heading:undefined}]);
+  expect(wikiLinks('[[a|b|c]]')).toEqual([{target:'a',label:'b',heading:undefined}]);
+  expect(wikiLinks('![[img.png]] \\[[esc]] [[a\nb]] [[ok#H|L]]')).toEqual([{target:'ok#H',label:'L',heading:'H'}]);
+ });
 });

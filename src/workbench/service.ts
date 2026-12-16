@@ -1,6 +1,6 @@
 import { calendarDate, localCalendar, calendarDay, dailyConfig, type CaptureService } from '../capture-service';
 import type { HomeDataService } from '../data-service';
-import { IndexedSource, type IndexedReader } from '../indexed-source';
+import { IndexedSource, type IndexedFile, type IndexedReader } from '../indexed-source';
 import { markdownLines } from '../markdown';
 import { hasControlChars, SourceError, normalizePath } from '../source';
 import type { Target } from '../settings';
@@ -18,7 +18,7 @@ function comparePaths(a:string,b:string):number {
  if(!NON_ASCII_PATH.test(a)&&!NON_ASCII_PATH.test(b))return a<b?-1:1;
  return a.localeCompare(b);
 }
-function cloneWorkbenchTree(row:WorkbenchRecord,byId:Map<string,WorkbenchRecord>,counts?:Map<string,number>):WorkbenchRecord {
+function cloneWorkbenchTree(row:WorkbenchRecord,byId:Map<string,WorkbenchRecord>,counts?:Map<string,number>,recurrenceCompleted?:Map<string,number>):WorkbenchRecord {
  const copy:WorkbenchRecord={
   ...row,
   sections:row.sections.length?row.sections.slice():[],
@@ -28,14 +28,10 @@ function cloneWorkbenchTree(row:WorkbenchRecord,byId:Map<string,WorkbenchRecord>
   children:[],
  };
  if(counts&&counts.get(copy.id)!==1)copy.problem='任务 ID 重复，请在原日记中处理';
+ if(recurrenceCompleted&&copy.recurrenceSeriesId)copy.recurrenceCompletions=recurrenceCompleted.get(copy.recurrenceSeriesId)??0;
  if(!byId.has(copy.id))byId.set(copy.id,copy);
- if(row.children.length)copy.children=row.children.map(child=>cloneWorkbenchTree(child,byId,counts));
+ if(row.children.length)copy.children=row.children.map(child=>cloneWorkbenchTree(child,byId,counts,recurrenceCompleted));
  return copy;
-}
-function cloneWorkbenchSnapshot(source:WorkbenchSnapshot):WorkbenchSnapshot {
- const byId=new Map<string,WorkbenchRecord>();
- const items=source.items.map(root=>cloneWorkbenchTree(root,byId));
- return {items,failures:source.failures,ids:source.ids.slice(),lists:source.lists.slice(),byId};
 }
 
 export class WorkbenchError extends SourceError {constructor(message:string,code:'conflict'|'stale'='conflict'){super(code);this.message=message;}}
@@ -74,15 +70,30 @@ export interface TaskDetailDraft extends TaskDetails {list:string;children:Detai
 export interface TaskCreationInput {
  title:string;reference?:string;steps?:string[];priority?:TaskDetails['priority'];due?:string;note?:string;focused?:boolean;pinned?:boolean;state?:'pending'|'doing';recurrence?:string;
 }
-interface WorkbenchFile {items:WorkbenchRecord[];allIds:string[];sections:string[]}
+interface WorkbenchFile {items:WorkbenchRecord[];allIds:string[];sections:string[];hasRecurrence:boolean}
+interface CachedWorkbenchCanonical {
+ indexVersion:number;
+ policyVersion:number;
+ configKey:string;
+ sortedRoots:WorkbenchRecord[];
+ ids:string[];
+ lists:string[];
+ counts?:Map<string,number>;
+ recurrenceCompleted?:Map<string,number>;
+}
 export interface GoalTaskFile {path:string; owns():boolean; status(text:string):string|undefined}
  export class WorkbenchService {
  private readonly index:IndexedSource<WorkbenchFile>;
- private cachedSnap?:{indexVersion:number;policyVersion:number;configKey:string;snapshot:WorkbenchSnapshot};
+ private cachedSnap?:CachedWorkbenchCanonical;
  constructor(readonly data:HomeDataService,readonly capture:CaptureService,readonly environment:WorkbenchEnvironment,readonly goal?:GoalTaskFile){
   this.index=new IndexedSource<WorkbenchFile>(data,()=>dailyConfig(data,capture),{
    isDaily:(relative,format)=>environment.isDaily(relative,format),
-   parse:(text,path)=>{const parsed=scanWorkbench(text,path,this.sectionHeading());return {items:parsed.items,allIds:parsed.allIds,sections:parsed.sections};}
+   parse:(text,path)=>{
+    const parsed=scanWorkbench(text,path,this.sectionHeading());
+    let hasRecurrence=false;
+    for(const row of parsed.byId.values())if(row.recurrenceSeriesId){hasRecurrence=true;break;}
+    return {items:parsed.items,allIds:parsed.allIds,sections:parsed.sections,hasRecurrence};
+   }
   });
  }
  sectionHeading(){return this.goal?GOAL_TASK_SECTION.heading:this.capture.sections().workbench;}
@@ -116,6 +127,11 @@ export interface GoalTaskFile {path:string; owns():boolean; status(text:string):
    if(row.recurrenceSeriesId)row.recurrenceCompletions=completed.get(row.recurrenceSeriesId)??0;
   }
  }
+ private materializeSnapshot(cache:CachedWorkbenchCanonical):WorkbenchSnapshot{
+  const byId=new Map<string,WorkbenchRecord>();
+  const items=cache.sortedRoots.map(root=>cloneWorkbenchTree(root,byId,cache.counts,cache.recurrenceCompleted));
+  return {items,failures:0,ids:cache.ids.slice(),lists:cache.lists.slice(),byId};
+ }
  async snapshot(force=false):Promise<WorkbenchSnapshot>{
   if(this.goal){
    const snapshot=await this.run(read=>read());
@@ -128,17 +144,69 @@ export interface GoalTaskFile {path:string; owns():boolean; status(text:string):
    if(!force&&this.index.isWarm){
     try{cacheKey=this.snapshotCacheKey();}catch{cacheKey=undefined;}
     if(cacheKey&&this.cachedSnap&&this.cachedSnap.configKey===cacheKey&&this.cachedSnap.indexVersion===this.index.version&&this.cachedSnap.policyVersion===this.data.policyVersion){
-     return cloneWorkbenchSnapshot(this.cachedSnap.snapshot);
+     return this.materializeSnapshot(this.cachedSnap);
     }
    }
-   const snapshot=await this.snapshotFrom(reader,force);
-   if(snapshot.failures)return snapshot;
-   this.applyRecurrenceCompletions(snapshot);
+   const {files,failures}=await reader.collect(force);
+   if(failures){
+    this.cachedSnap=undefined;
+    return this.snapshotFromCollected(files,failures);
+   }
+   const counts=new Map<string,number>();
+   const sections=new Set<string>();
+   let hasRecurrence=false;
+   for(let i=0;i<files.length;i++){
+    const entry=files[i];
+    if(!entry.ok)continue;
+    if(entry.items.hasRecurrence)hasRecurrence=true;
+    for(const id of entry.items.allIds)counts.set(id,(counts.get(id)||0)+1);
+    for(const name of entry.items.sections)sections.add(name);
+   }
+   let hasDupes=false;
+   for(const count of counts.values())if(count!==1){hasDupes=true;break;}
+   const sortedRoots:WorkbenchRecord[]=[];
+   let needsSort=false;
+   let prev:WorkbenchRecord|undefined;
+   for(let i=files.length-1;i>=0;i--){
+    const entry=files[i];
+    if(!entry.ok||!entry.items.items.length)continue;
+    const firstPath=entry.items.items[0].path;
+    const firstAllowed=this.data.allowed(firstPath);
+    for(const root of entry.items.items){
+     if(root.path===firstPath?!firstAllowed:!this.data.allowed(root.path))continue;
+     if(prev){
+      const cmp=comparePaths(root.path,prev.path);
+      if(cmp>0||(cmp===0&&prev.line>root.line))needsSort=true;
+     }
+     prev=root;
+     sortedRoots.push(root);
+    }
+   }
+   if(needsSort)sortedRoots.sort((a,b)=>comparePaths(b.path,a.path)||a.line-b.line);
+   let recurrenceCompleted:Map<string,number>|undefined;
+   if(hasRecurrence){
+    recurrenceCompleted=new Map<string,number>();
+    const collectDone=(node:WorkbenchRecord)=>{
+     if(node.recurrenceSeriesId&&node.state==='done')recurrenceCompleted!.set(node.recurrenceSeriesId,(recurrenceCompleted!.get(node.recurrenceSeriesId)??0)+1);
+     for(const child of node.children)collectDone(child);
+    };
+    for(const root of sortedRoots)collectDone(root);
+   }
+   const canonical:CachedWorkbenchCanonical={
+    indexVersion:this.index.version,
+    policyVersion:this.data.policyVersion,
+    configKey:cacheKey??'',
+    sortedRoots,
+    ids:[...counts.keys()],
+    lists:[...sections],
+    counts:hasDupes?counts:undefined,
+    recurrenceCompleted,
+   };
    if(this.index.isWarm){
     try{cacheKey=cacheKey??this.snapshotCacheKey();}catch{cacheKey=undefined;}
-    if(cacheKey)this.cachedSnap={indexVersion:this.index.version,policyVersion:this.data.policyVersion,configKey:cacheKey,snapshot:cloneWorkbenchSnapshot(snapshot)};
+    if(cacheKey){canonical.configKey=cacheKey;this.cachedSnap=canonical;}
    }else this.cachedSnap=undefined;
-   return snapshot;
+   return this.materializeSnapshot(canonical);
   });
  }
  private async goalSnapshot():Promise<WorkbenchSnapshot>{
@@ -173,6 +241,9 @@ export interface GoalTaskFile {path:string; owns():boolean; status(text:string):
  }
  private async snapshotFrom(reader:IndexedReader<WorkbenchFile>,force=false):Promise<WorkbenchSnapshot>{
   const {files,failures}=await reader.collect(force);
+  return this.snapshotFromCollected(files,failures);
+ }
+ private snapshotFromCollected(files:IndexedFile<WorkbenchFile>[],failures:number):WorkbenchSnapshot{
   const result:WorkbenchSnapshot={items:[],failures,ids:[],lists:[],byId:new Map()};const counts=new Map<string,number>();const sections=new Set<string>();
   for(const entry of files){
    if(!entry.ok)continue;
