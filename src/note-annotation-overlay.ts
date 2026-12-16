@@ -313,6 +313,10 @@ export class NoteAnnotationManager {
 
  hasSnapshot():boolean {return this.loaded;}
 
+ hasForNote(path:string):boolean {
+  return this.forNote(path).length>0;
+ }
+
  forNote(path:string):NoteAnnotation[] {
   if(!this.plugin.data.allowed(path)||this.plugin.workbench.isDaily(path))return [];
   return this.byNote.get(path)??[];
@@ -357,13 +361,18 @@ export class NoteAnnotationManager {
 
  invalidate(path?:string){
   if(this.disposed)return;
+  if(path&&!this.plugin.workbench.isDaily(path)&&!this.plugin.records.isDaily(path)){
+   if(!this.loaded||!this.hasForNote(path))return;
+   for(const editor of this.editors)if(editor.path()===path)editor.refresh();
+   this.refreshReadingViews(path);
+   return;
+  }
   this.revision++;
   this.dirty=true;
-  const target=path&&!this.plugin.workbench.isDaily(path)?path:undefined;
   void this.ensureLoaded().then(()=>{
    if(this.disposed)return;
    for(const editor of this.editors)editor.refresh();
-   this.refreshReadingViews(target);
+   this.refreshReadingViews();
   });
  }
 
@@ -385,6 +394,7 @@ export class NoteAnnotationManager {
    private destroyed=false;
    private lastRev=-1;
    private lastEnabled=plugin.settings.noteAnnotationDecorations;
+   private hadDecorations=false;
    private readonly handle:EditorHostHandle;
    private readonly onMouseOver=(event:MouseEvent)=>this.hover(event);
    private readonly onMouseOut=(event:MouseEvent)=>this.leave(event);
@@ -410,9 +420,15 @@ export class NoteAnnotationManager {
 
    update(update:ViewUpdate){
     const enabled=plugin.settings.noteAnnotationDecorations;
-    if(update.docChanged||manager.revision!==this.lastRev||enabled!==this.lastEnabled){
+    if(manager.revision!==this.lastRev||enabled!==this.lastEnabled){
      this.lastEnabled=enabled;
-     this.schedule(update.docChanged?EDIT_DEBOUNCE_MS:0);
+     this.schedule(0);
+     return;
+    }
+    if(update.docChanged){
+     const path=this.currentPath();
+     if(!this.hadDecorations&&manager.hasSnapshot()&&(!path||!manager.hasForNote(path)))return;
+     this.schedule(EDIT_DEBOUNCE_MS);
     }
    }
 
@@ -424,9 +440,13 @@ export class NoteAnnotationManager {
    private recompute(){
     if(this.destroyed)return;
     this.lastRev=manager.revision;
+    this.lastEnabled=plugin.settings.noteAnnotationDecorations;
     const path=this.currentPath();
-    const enabled=plugin.settings.noteAnnotationDecorations;
-    const next:LocatedAnnotation[]=enabled&&path?manager.locateForNote(path,this.view.state.doc.toString()):[];
+    const enabled=this.lastEnabled;
+    const list=enabled&&path?manager.forNote(path):[];
+    if(!list.length&&!this.hadDecorations)return;
+    const next:LocatedAnnotation[]=list.length&&path?manager.locateForNote(path,this.view.state.doc.toString()):[];
+    this.hadDecorations=next.length>0;
     this.view.dispatch({effects:setAnnotationsEffect.of(next)});
    }
 

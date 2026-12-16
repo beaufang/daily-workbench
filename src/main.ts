@@ -151,12 +151,11 @@ export default class HomePlugin extends Plugin implements FeatureHost {
   this.addCommand({id:'highlight-review',name:this.t('reviewHighlightCommand'),callback:()=>void this.openRecordReview('highlights')});
   this.addCommand({id:'shortcuts',name:'查看工作台快捷键',callback:()=>void this.openShortcuts()});
   this.addRibbonIcon('house','打开工作台',()=>void this.openHome());this.addSettingTab(new HomeSettingsTab(this.app,this));
-  this.registerEvent(this.app.vault.on('modify',file=>{if(this.data.allowed(file.path)){this.data.invalidate(file.path);this.workbench.markDirty(file.path);this.records.markDirty(file.path);this.refresh(file.path);}}));
+  this.registerEvent(this.app.vault.on('modify',file=>{if(this.data.allowed(file.path)){this.data.invalidateContent(file.path);this.workbench.markDirty(file.path);this.records.markDirty(file.path);this.refresh(file.path);}}));
   this.registerEvent(this.app.vault.on('create',file=>{if(this.data.allowed(file.path)){this.data.invalidate(file.path);this.workbench.markDirty(file.path);this.records.markDirty(file.path);this.refresh(file.path);}}));
   registerWorkbenchIds(this);
-  this.registerEvent(this.app.vault.on('rename',(file,oldPath)=>{this.data.onRename(oldPath,file.path);this.workbench.dropPath(oldPath);this.workbench.markDirty(file.path);this.records.dropPath(oldPath);this.records.markDirty(file.path);for(const leaf of this.app.workspace.getLeavesOfType(HOME_VIEW))if(leaf.view instanceof HomeView)leaf.view.renameGoal(oldPath,file.path);void this.save();}));
-  this.registerEvent(this.app.vault.on('delete',file=>{this.data.onDelete(file.path);this.workbench.dropPath(file.path);this.records.dropPath(file.path);void this.save();}));
-  this.registerEvent(this.app.workspace.on('file-open',file=>{if(file&&this.data.allowed(file.path)){this.data.recordOpen(file.path);void this.persistHistory();this.refresh();}}));
+  this.registerEvent(this.app.vault.on('rename',(file,oldPath)=>{const changed=this.data.onRename(oldPath,file.path);this.workbench.dropPath(oldPath);this.workbench.markDirty(file.path);this.records.dropPath(oldPath);this.records.markDirty(file.path);for(const leaf of this.app.workspace.getLeavesOfType(HOME_VIEW))if(leaf.view instanceof HomeView)leaf.view.renameGoal(oldPath,file.path);if(changed)void this.save();else if(this.workbench.isDaily(oldPath)||this.workbench.isDaily(file.path)||this.records.isDaily(oldPath)||this.records.isDaily(file.path))this.refresh(file.path);}));
+  this.registerEvent(this.app.vault.on('delete',file=>{const changed=this.data.onDelete(file.path);this.workbench.dropPath(file.path);this.records.dropPath(file.path);if(changed)void this.save();else if(this.workbench.isDaily(file.path)||this.records.isDaily(file.path))this.refresh(file.path);}));
   this.app.workspace.onLayoutReady(()=>{
    this.app.workspace.detachLeavesOfType('daily-workbench-long-term-goals');
    if(this.settings.openOnStartup)void this.openHome();

@@ -17,7 +17,7 @@ export function registerWorkbenchIds(plugin:HomePlugin){
   const views=plugin.app.workspace.getLeavesOfType('markdown').map(leaf=>leaf.view).filter((view):view is MarkdownView=>view instanceof MarkdownView&&view.file?.path===path);
   if(views.length){const view=views[0];void supplement(view.editor,path,()=>view.file?.path).catch(()=>{});return;}
   void (async()=>{const before=await plugin.data.read(path);const changes=await plugin.workbench.missingIds(path,before);if(!changes.length||closed)return;
-   await plugin.data.process(path,current=>{if(current!==before)throw Error('Source changed');const lines=splitRawLines(current);for(const change of [...changes].reverse())lines[change.line]=lines[change.line].slice(0,change.ch)+change.text+lines[change.line].slice(change.ch);return lines.join('');});plugin.refresh();
+   await plugin.data.process(path,current=>{if(current!==before)throw Error('Source changed');const lines=splitRawLines(current);for(const change of [...changes].reverse())lines[change.line]=lines[change.line].slice(0,change.ch)+change.text+lines[change.line].slice(change.ch);return lines.join('');});plugin.refresh(path);
   })().catch(()=>{});
  },900);files.set(path,timer);};
  plugin.registerEvent(plugin.app.vault.on('modify',file=>scheduleFile(file.path)));

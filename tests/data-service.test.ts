@@ -94,4 +94,98 @@ describe('安全来源公共契约',()=>{
   expect(data.resolveLink('2026.04.01','')).toEqual({kind:'note',path:'Notes/2026.04.01.md',heading:undefined});
   expect(data.resolveLink('Notes/shot.png','')).toEqual({kind:'note',path:'Notes/shot.png',heading:undefined});
  });
+ it('正文失效保留目录树与链接候选，同时刷新内容版本与单文件缓存',async()=>{
+  const visits:string[]=[];
+  const files:Record<string,string>={'Notes/A.md':'v1','Notes/B.md':'b1'};
+  const data=new HomeDataService(tree(files,['Notes'],visits),defaultSettings());
+  await data.ensureLinkCandidates();
+  expect((await data.list('Notes')).map(x=>x.path)).toEqual(['Notes/A.md','Notes/B.md']);
+  expect(await data.read('Notes/A.md')).toBe('v1');
+  const treeVer=data.treeVersion;
+  const contentVer=data.contentVersion;
+  const fileVer=data.fileVersion('Notes/A.md');
+  visits.length=0;
+  files['Notes/A.md']='v2';
+  data.invalidateContent('Notes/A.md');
+  expect(data.treeVersion).toBe(treeVer);
+  expect(data.contentVersion).toBe(contentVer+1);
+  expect(data.fileVersion('Notes/A.md')).toBe(fileVer+1);
+  expect(data.hasLinkCandidates()).toBe(true);
+  expect((await data.list()).map(x=>x.path)).toEqual(['Notes/A.md','Notes/B.md']);
+  expect((await data.list('Notes')).map(x=>x.path)).toEqual(['Notes/A.md','Notes/B.md']);
+  expect(visits).toEqual([]);
+  expect(await data.read('Notes/A.md')).toBe('v2');
+  await data.process('Notes/B.md',text=>text+'-next');
+  expect(data.treeVersion).toBe(treeVer);
+  expect(data.hasLinkCandidates()).toBe(true);
+ });
+ it('读取缓存受 LRU 条数上限保护且命中会刷新热度',async()=>{
+  const visits:string[]=[];
+  const files:Record<string,string>={};
+  for(let i=0;i<520;i++)files[`Notes/N${i}.md`]=`body-${i}`;
+  const data=new HomeDataService(tree(files,['Notes'],visits),defaultSettings());
+  await data.read('Notes/N0.md');
+  await data.read('Notes/N1.md');
+  for(let i=2;i<513;i++){
+   if(i===250)expect(await data.read('Notes/N0.md')).toBe('body-0');
+   await data.read(`Notes/N${i}.md`);
+  }
+  visits.length=0;
+  expect(await data.read('Notes/N0.md')).toBe('body-0');
+  expect(visits).toEqual([]);
+  expect(await data.read('Notes/N1.md')).toBe('body-1');
+  expect(visits).toEqual(['read:Notes/N1.md']);
+ });
+ it('并发读取同一文件只触发一次底层读取，期间被排除时并发调用同样拒绝',async()=>{
+  const {store,files}=fixture();
+  let reads=0;
+  let release!:(value:string)=>void;
+  store.read=async path=>{reads++;if(reads===1)return new Promise(resolve=>{release=resolve;});return files[path];};
+  const data=new HomeDataService(store,defaultSettings());
+  const p1=data.read('Notes/A.md');
+  const p2=data.read('Notes/A.md');
+  release('shared-body');
+  expect(await Promise.all([p1,p2])).toEqual(['shared-body','shared-body']);
+  expect(reads).toBe(1);
+  reads=0;
+  const s1=data.read('Notes/secret.md');
+  const s2=data.read('Notes/secret.md');
+  data.settings.policy.excludePaths.push('Notes/secret.md');
+  release('leak');
+  await expect(s1).rejects.toThrow('来源不可用');
+  await expect(s2).rejects.toThrow('来源不可用');
+ });
+ it('子目录带 mtime 列表跳过文件 stat，全库列表后子范围复用且原地修改排除立即失效',async()=>{
+  const visits:string[]=[];
+  const files:Record<string,string>={'Notes/A.md':'a','Daily/2026-04-01.md':'d','Archive/X.md':'x'};
+  const dirs=['Notes','Daily','Archive'];
+  const fastStore:SafeStore={
+   async children(path){visits.push('children:'+path);return path?[...Object.keys(files).filter(f=>f.startsWith(path+'/')&&!f.slice(path.length+1).includes('/')).map(f=>({path:f,folder:false,mtime:1,size:1}))]:dirs.map(d=>({path:d,folder:true}));},
+   async stat(path){visits.push('stat:'+path);return dirs.includes(path)?{path,folder:true}:(files[path]?{path,folder:false,mtime:1}:null);},
+   async metadata(){return {};},
+   async read(path){return files[path];},
+   async process(path,fn){return files[path]=fn(files[path]);},
+   async create(path,text){files[path]=text;},
+   async mkdir(){}
+  };
+  const data=new HomeDataService(fastStore,defaultSettings());
+  expect((await data.list()).map(x=>x.path)).toEqual(['Archive/X.md','Daily/2026-04-01.md','Notes/A.md']);
+  expect(visits.filter(v=>v.startsWith('stat:'))).toEqual(['stat:Notes','stat:Daily','stat:Archive']);
+  visits.length=0;
+  expect((await data.list('Notes')).map(x=>x.path)).toEqual(['Notes/A.md']);
+  expect(visits).toEqual([]);
+  data.settings.policy.excludePaths.push('Archive');
+  expect((await data.list('Archive'))).toEqual([]);
+  expect((await data.list()).map(x=>x.path)).toEqual(['Daily/2026-04-01.md','Notes/A.md']);
+ });
+ it('无关路径的 rename 与 delete 返回 false，追踪路径变更返回 true',()=>{
+  const {store}=fixture();
+  const settings=defaultSettings();
+  settings.history=[{path:'Notes/A.md',openedAt:1}];
+  const data=new HomeDataService(store,settings);
+  expect(data.onRename('Notes/Other.md','Notes/Other2.md')).toBe(false);
+  expect(data.onDelete('Notes/Other2.md')).toBe(false);
+  expect(data.onRename('Notes/A.md','Notes/A2.md')).toBe(true);
+  expect(data.onDelete('Notes/A2.md')).toBe(true);
+ });
 });

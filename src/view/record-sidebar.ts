@@ -186,7 +186,7 @@ export class RecordSidebarView extends ItemView {
  }
  refreshHistory(path?:string){
   if(this.closed)return;
-  if(path!==undefined&&!this.plugin.workbench.isDaily(path)&&path!==this.activeNotePath)return;
+  if(path!==undefined&&!this.plugin.workbench.isDaily(path)&&!this.plugin.records.isDaily(path)&&path!==this.activeNotePath)return;
   void this.paintHistory();
  }
  private isInlineRow(row:RecordEntry){

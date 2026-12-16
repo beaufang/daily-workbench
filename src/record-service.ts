@@ -164,6 +164,7 @@ export class RecordService {
  sectionHeading(){return this.capture.sections().records;}
  private run<T>(action:()=>Promise<T>):Promise<T>{return this.index.run(action);}
  private inDaily(path:string){return this.index.inDaily(path);}
+ isDaily(path:string):boolean{return this.index.inDaily(path);}
  markDirty(path:string){this.index.markDirty(path);}
  dropPath(path:string){this.index.dropPath(path);}
  resetIndex(){this.index.resetIndex();}

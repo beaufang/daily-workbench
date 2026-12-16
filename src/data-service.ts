@@ -8,44 +8,105 @@ function prohibited(path:string){return path.split('/').some(s=>s.startsWith('.'
  const KNOWN_NON_MD_EXT=/\.(?:md|base|canvas|pdf|png|jpe?g|gif|webp|avif|bmp|svg|ico|mp3|wav|m4a|ogg|flac|mp4|webm|mov|mkv|zip|tar|gz|7z|rar|txt|csv|tsv|json|yaml|yml|xml|html?|css|pem|key|p12|pfx|keystore|mdenc)$/i;
 export class HomeDataService {
  private cache=new Map<string,string>();
+ private cacheBytes=0;
+ private inflightReads=new Map<string,Promise<string>>();
  private linkCandidates?:Set<string>;
  private basenames?:Map<string,string[]>;
  private revision=0;
+ private treeRev=0;
+ private contentRev=0;
+ private policyRev=0;
  private fileRevisions=new Map<string,number>();
  private pathLocks=new Map<string,Promise<unknown>>();
  private policyFingerprint='';
  private compiled?:{policy:HomeSettings['policy'];excludeSource:string[];exclude:string[]};
- private listed?:{key:string;revision:number;promise:Promise<StoreEntry[]>};
+ private listed=new Map<string,{treeRev:number;policyRev:number;promise:Promise<StoreEntry[]>}>();
+ private static readonly MAX_CACHE_ENTRIES=512;
+ private static readonly MAX_CACHE_BYTES=16*1024*1024;
  constructor(private readonly store:SafeStore,public settings:HomeSettings){this.normalizeSettings();this.policyFingerprint=JSON.stringify(settings.policy);}
  private accessPolicy(){
   const policy=this.settings.policy;const cached=this.compiled;
   if(cached&&cached.policy===policy&&sameItems(cached.excludeSource,policy.excludePaths))return cached;
   const exclude:string[]=[];for(const value of policy.excludePaths){const root=normalizePath(value);if(root)exclude.push(root);}
+  const nextFingerprint=JSON.stringify(policy);
+  if(cached&&(cached.policy!==policy?nextFingerprint!==this.policyFingerprint:!sameItems(cached.excludeSource,policy.excludePaths))){
+   this.policyRev++;
+   this.revision++;
+   this.policyFingerprint=nextFingerprint;
+   this.linkCandidates=undefined;
+   this.basenames=undefined;
+   this.listed.clear();
+  }
   return this.compiled={policy,excludeSource:[...policy.excludePaths],exclude};
  }
+ get treeVersion():number{return this.treeRev;}
+ get contentVersion():number{return this.contentRev;}
+ get policyVersion():number{this.accessPolicy();return this.policyRev;}
+ fileVersion(input:string):number{const path=normalizePath(input);return path?(this.fileRevisions.get(path)??0):0;}
  allowed(input:string):boolean {const path=normalizePath(input);return !!path&&!this.excluded(path);}
  private excluded(path:string){if(prohibited(path))return true;
   for(const root of this.accessPolicy().exclude)if(within(path,root))return true;return false;}
  async list(scope?:string):Promise<StoreEntry[]> {
-  const key=scope??'';const revision=this.revision;const cached=this.listed;
-  if(cached&&cached.key===key&&cached.revision===revision)return [...await cached.promise];
+  const key=scope?(normalizePath(scope)??scope):'';
+  const treeRev=this.treeVersion;
+  const policyRev=this.policyVersion;
+  const cached=this.listed.get(key);
+  if(cached&&cached.treeRev===treeRev&&cached.policyRev===policyRev)return [...await cached.promise];
+  if(key){
+   const rootCached=this.listed.get('');
+   if(rootCached&&rootCached.treeRev===treeRev&&rootCached.policyRev===policyRev){
+    const all=await rootCached.promise;
+    const normScope=normalizePath(scope!);
+    if(!normScope||!this.allowed(normScope))return [];
+    return all.filter(entry=>within(entry.path,normScope)&&this.allowed(entry.path));
+   }
+  }
   const promise=this.walk(scope?[scope]:['']);
-  this.listed={key,revision,promise};
-  try{return [...await promise];}catch(error){if(this.listed?.promise===promise)this.listed=undefined;throw error;}
+  this.listed.set(key,{treeRev,policyRev,promise});
+  try{return [...await promise];}catch(error){const cur=this.listed.get(key);if(cur?.promise===promise)this.listed.delete(key);throw error;}
  }
  async folders():Promise<string[]>{return (await this.walk([''],true)).map(entry=>entry.path);}
  private async walk(roots:string[],foldersOnly=false):Promise<StoreEntry[]> {
   const found=new Map<string,StoreEntry>(); const visited=new Set<string>();
-  const step=async(input:string)=>{const path=normalizePath(input);if(!path||!this.allowed(path)||visited.has(path))return;visited.add(path);
-   const entry=await this.store.stat(path);if(!entry||!this.allowed(path))return;
-   if(entry.folder){if(foldersOnly)found.set(path,{...entry,path});const children=await this.store.children(path);if(!this.allowed(path))return;for(const child of children){if(foldersOnly&&!child.folder)continue;const p=normalizePath(child.path);if(p&&within(p,path)&&p!==path&&this.allowed(p))await step(p);}}
-   else if(!foldersOnly&&/\.(md|base)$/i.test(path))found.set(path,{...entry,path});
+  let active=0;const waiters:Array<()=>void>=[];
+  const acquire=()=>new Promise<void>(resolve=>{if(active<16){active++;resolve();}else waiters.push(()=>{active++;resolve();});});
+  const release=()=>{active--;const next=waiters.shift();if(next)next();};
+  const limit=<T>(fn:()=>Promise<T>)=>acquire().then(()=>fn().finally(release));
+  const step=async(input:string,hint?:StoreEntry):Promise<void>=>{
+   const path=normalizePath(input);if(!path||!this.allowed(path)||visited.has(path))return;visited.add(path);
+   if(hint&&!hint.folder&&!foldersOnly&&hint.mtime!==undefined){if(/\.(md|base)$/i.test(path))found.set(path,{...hint,path});return;}
+   const entry=await limit(()=>this.store.stat(path));
+   if(!entry||!this.allowed(path))return;
+   if(entry.folder){
+    if(foldersOnly)found.set(path,{...entry,path});
+    const children=await limit(()=>this.store.children(path));
+    if(!this.allowed(path))return;
+    const sub:Promise<void>[]=[];
+    for(const child of children){
+     if(foldersOnly&&!child.folder)continue;
+     const p=normalizePath(child.path);
+     if(p&&within(p,path)&&p!==path&&this.allowed(p))sub.push(step(p,!child.folder&&child.mtime!==undefined?child:undefined));
+    }
+    await Promise.all(sub);
+   }else if(!foldersOnly&&/\.(md|base)$/i.test(path)){
+    found.set(path,{...entry,path});
+   }
   };
   try{
+   const rootTasks:Promise<void>[]=[];
    for(const root of roots){
-    if(!root){const children=await this.store.children('');for(const child of children){if(foldersOnly&&!child.folder)continue;const p=normalizePath(child.path);if(p&&this.allowed(p))await step(p);}continue;}
-    await step(root);
+    if(!root){
+     const children=await limit(()=>this.store.children(''));
+     for(const child of children){
+      if(foldersOnly&&!child.folder)continue;
+      const p=normalizePath(child.path);
+      if(p&&this.allowed(p))rootTasks.push(step(p,!child.folder&&child.mtime!==undefined?child:undefined));
+     }
+     continue;
+    }
+    rootTasks.push(step(root));
    }
+   await Promise.all(rootTasks);
   }catch{throw new SourceError();}return [...found.values()].filter(x=>this.allowed(x.path)).sort((a,b)=>a.path.localeCompare(b.path));
  }
  async stat(path:string):Promise<StoreEntry|null>{this.check(path);try{const value=await this.store.stat(normalizePath(path)!);this.check(path);return value;}catch{throw new SourceError();}}
@@ -60,17 +121,112 @@ export class HomeDataService {
   void tail.then(()=>{if(this.pathLocks.get(key)===tail)this.pathLocks.delete(key);});
   return next;
  }
- async read(input:string):Promise<string>{const path=this.check(input);const revision=this.revision;const fileRev=this.fileRevisions.get(path)??0;if(this.cache.has(path))return this.cache.get(path)!;try{const text=await this.store.read(path);if(!this.allowed(path))throw new SourceError('forbidden');if(revision===this.revision&&fileRev===(this.fileRevisions.get(path)??0))this.cache.set(path,text);return text;}catch{throw new SourceError();}}
- async process(input:string,transform:(text:string)=>string):Promise<string>{const path=this.check(input);return this.withPathLock(path,async()=>{this.check(path);try{const result=await this.store.process(path,text=>{this.check(path);return transform(text);});this.bumpFileRev(path);this.cache.delete(path);return result;}catch(e){if(e instanceof SourceError)throw e;throw new SourceError();}});}
+ private cacheGet(path:string):string|undefined{
+  if(!this.cache.has(path))return undefined;
+  const value=this.cache.get(path)!;
+  this.cache.delete(path);
+  this.cache.set(path,value);
+  return value;
+ }
+ private cacheDelete(path:string){
+  const prev=this.cache.get(path);
+  if(prev===undefined)return;
+  this.cache.delete(path);
+  this.cacheBytes-=prev.length*2;
+ }
+ private cacheClear(){
+  this.cache.clear();
+  this.cacheBytes=0;
+ }
+ private cacheSet(path:string,text:string){
+  this.cacheDelete(path);
+  const size=text.length*2;
+  if(size>HomeDataService.MAX_CACHE_BYTES)return;
+  while(this.cache.size>=HomeDataService.MAX_CACHE_ENTRIES||(this.cache.size>0&&this.cacheBytes+size>HomeDataService.MAX_CACHE_BYTES)){
+   const oldest=this.cache.keys().next().value;
+   if(oldest===undefined)break;
+   this.cacheDelete(oldest);
+  }
+  this.cache.set(path,text);
+  this.cacheBytes+=size;
+ }
+ async read(input:string):Promise<string>{
+  const path=this.check(input);
+  const cached=this.cacheGet(path);
+  if(cached!==undefined)return cached;
+  const active=this.inflightReads.get(path);
+  if(active){
+   const text=await active;
+   if(!this.allowed(path))throw new SourceError('forbidden');
+   return text;
+  }
+  const treeRev=this.treeVersion;
+  const policyRev=this.policyVersion;
+  const fileRev=this.fileVersion(path);
+  let promise!:Promise<string>;
+  promise=(async()=>{
+   try{
+    const text=await this.store.read(path);
+    if(!this.allowed(path))throw new SourceError('forbidden');
+    if(treeRev===this.treeVersion&&policyRev===this.policyVersion&&fileRev===this.fileVersion(path))this.cacheSet(path,text);
+    return text;
+   }catch(error){
+    if(error instanceof SourceError)throw error;
+    throw new SourceError();
+   }finally{
+    if(this.inflightReads.get(path)===promise)this.inflightReads.delete(path);
+   }
+  })();
+  this.inflightReads.set(path,promise);
+  return promise;
+ }
+ async process(input:string,transform:(text:string)=>string):Promise<string>{const path=this.check(input);return this.withPathLock(path,async()=>{this.check(path);try{const result=await this.store.process(path,text=>{this.check(path);return transform(text);});this.invalidateContent(path);return result;}catch(e){if(e instanceof SourceError)throw e;throw new SourceError();}});}
  hasFrontmatterWriter():boolean{return !!this.store.updateFrontmatter;}
- async updateFrontmatter(input:string,mutate:(fm:Record<string,unknown>)=>void):Promise<void>{const path=this.check(input);if(!this.store.updateFrontmatter)throw new SourceError();return this.withPathLock(path,async()=>{this.check(path);try{await this.store.updateFrontmatter!(path,fm=>{this.check(path);mutate(fm);});this.invalidate(path);}catch(e){if(e instanceof SourceError)throw e;throw new SourceError();}});}
+ async updateFrontmatter(input:string,mutate:(fm:Record<string,unknown>)=>void):Promise<void>{const path=this.check(input);if(!this.store.updateFrontmatter)throw new SourceError();return this.withPathLock(path,async()=>{this.check(path);try{await this.store.updateFrontmatter!(path,fm=>{this.check(path);mutate(fm);});this.invalidateContent(path);}catch(e){if(e instanceof SourceError)throw e;throw new SourceError();}});}
  async create(input:string,text:string):Promise<void>{const path=this.check(input);return this.withPathLock(path,async()=>{this.check(path);try{await this.store.create(path,text);this.invalidate(path);}catch{throw new SourceError();}});}
  async createBinary(input:string,data:ArrayBuffer):Promise<void>{const path=this.check(input);if(!this.store.createBinary)throw new SourceError();return this.withPathLock(path,async()=>{this.check(path);try{await this.store.createBinary!(path,data);this.invalidate(path);}catch(error){if(error instanceof SourceError)throw error;throw new SourceError();}});}
  async trash(input:string):Promise<void>{const path=this.check(input);if(!this.store.trash)throw new SourceError();return this.withPathLock(path,async()=>{this.check(path);try{await this.store.trash!(path);this.invalidate(path);}catch(error){if(error instanceof SourceError)throw error;throw new SourceError();}});}
  async mkdir(input:string):Promise<void>{const path=this.check(input);try{await this.store.mkdir(path);this.invalidate(path);}catch{throw new SourceError();}}
  private check(path:string){if(!this.allowed(path))throw new SourceError('forbidden');return normalizePath(path)!;}
- invalidate(path?:string){this.revision++;this.linkCandidates=undefined;this.basenames=undefined;if(path){const normalized=normalizePath(path);if(normalized){this.bumpFileRev(normalized);for(const key of this.cache.keys())if(within(key,normalized)){this.bumpFileRev(key);this.cache.delete(key);}}}else{this.fileRevisions.clear();this.cache.clear();}}
- updateSettings(settings:HomeSettings):boolean{this.settings=settings;this.normalizeSettings();const fingerprint=JSON.stringify(settings.policy);const changed=fingerprint!==this.policyFingerprint;if(changed){this.invalidate();this.policyFingerprint=fingerprint;}this.prune();return changed;}
+ invalidateContent(path?:string){
+  this.revision++;
+  this.contentRev++;
+  if(path){
+   const normalized=normalizePath(path);
+   if(normalized){
+    this.bumpFileRev(normalized);
+    this.cacheDelete(normalized);
+    this.inflightReads.delete(normalized);
+   }
+  }else{
+   this.fileRevisions.clear();
+   this.cacheClear();
+   this.inflightReads.clear();
+  }
+ }
+ invalidate(path?:string,structural=true){
+  this.revision++;
+  this.contentRev++;
+  if(structural){
+   this.treeRev++;
+   this.linkCandidates=undefined;
+   this.basenames=undefined;
+   this.listed.clear();
+  }
+  if(path){
+   const normalized=normalizePath(path);
+   if(normalized){
+    this.bumpFileRev(normalized);
+    for(const key of [...this.cache.keys()])if(within(key,normalized)){this.bumpFileRev(key);this.cacheDelete(key);}
+    for(const key of [...this.inflightReads.keys()])if(within(key,normalized))this.inflightReads.delete(key);
+   }
+  }else{
+   this.fileRevisions.clear();
+   this.cacheClear();
+   this.inflightReads.clear();
+  }
+ }
+ updateSettings(settings:HomeSettings):boolean{this.settings=settings;this.normalizeSettings();const fingerprint=JSON.stringify(settings.policy);const changed=fingerprint!==this.policyFingerprint;if(changed){this.policyRev++;this.policyFingerprint=fingerprint;this.compiled=undefined;this.invalidate();}this.prune();return changed;}
  private normalizeSettings(){this.settings.policy.excludePaths=this.settings.policy.excludePaths.map(path=>normalizePath(path)).filter((path):path is string=>!!path);for(const card of this.settings.cards)card.path=normalizePath(card.path)||'';for(const item of this.settings.history)item.path=normalizePath(item.path)||'';this.settings.featureSettings=this.featureTargets(this.settings.featureSettings) as Record<string,unknown>;}
  private featureTargets(value:unknown,rename?:(path:string)=>string):unknown {
   if(Array.isArray(value))return value.map(x=>this.featureTargets(x,rename)).filter(x=>x!==undefined);
@@ -80,9 +236,42 @@ export class HomeDataService {
  }
  private prune(){this.settings.history=this.settings.history.filter(x=>this.allowed(x.path));this.settings.cards=this.settings.cards.map(c=>c.path&&!this.allowed(c.path)?{...c,path:'',heading:''}:c);this.settings.featureSettings=this.featureTargets(this.settings.featureSettings) as Record<string,unknown>;}
  recordOpen(path:string,openedAt=Date.now()){if(!this.allowed(path))return;const normalized=normalizePath(path)!;this.settings.history=[{path:normalized,openedAt},...this.settings.history.filter(x=>x.path!==normalized)].sort((a,b)=>b.openedAt-a.openedAt).slice(0,50);}
- onRename(oldPath:string,newPath:string){const old=normalizePath(oldPath),next=normalizePath(newPath);if(!old||!next)return;this.normalizeSettings();const replace=(path:string)=>within(path,old)?next+path.slice(old.length):path;this.invalidate();this.settings.policy.excludePaths=this.settings.policy.excludePaths.map(replace);for(const card of this.settings.cards)card.path=replace(card.path);for(const h of this.settings.history)h.path=replace(h.path);for(const link of this.settings.recordLinks)link.path=replace(link.path);this.settings.featureSettings=this.featureTargets(this.settings.featureSettings,replace) as Record<string,unknown>;this.prune();}
- onDelete(path:string){const normalized=normalizePath(path);if(!normalized)return;this.normalizeSettings();this.invalidate(normalized);this.settings.history=this.settings.history.filter(x=>!within(x.path,normalized));}
- hasLinkCandidates():boolean{return !!this.linkCandidates&&!!this.basenames;}
+ private settingsFingerprint():string{
+  return JSON.stringify({
+   excludePaths:this.settings.policy.excludePaths,
+   cards:this.settings.cards,
+   history:this.settings.history,
+   recordLinks:this.settings.recordLinks,
+   featureSettings:this.settings.featureSettings
+  });
+ }
+ onRename(oldPath:string,newPath:string):boolean{
+  const old=normalizePath(oldPath),next=normalizePath(newPath);
+  if(!old||!next)return false;
+  this.invalidate(old);this.invalidate(next);
+  const before=this.settingsFingerprint();
+  this.normalizeSettings();
+  const replace=(path:string)=>within(path,old)?next+path.slice(old.length):path;
+  this.settings.policy.excludePaths=this.settings.policy.excludePaths.map(replace);
+  for(const card of this.settings.cards)card.path=replace(card.path);
+  for(const h of this.settings.history)h.path=replace(h.path);
+  for(const link of this.settings.recordLinks)link.path=replace(link.path);
+  this.settings.featureSettings=this.featureTargets(this.settings.featureSettings,replace) as Record<string,unknown>;
+  this.prune();
+  const policyJson=JSON.stringify(this.settings.policy);
+  if(policyJson!==this.policyFingerprint){this.policyRev++;this.policyFingerprint=policyJson;this.compiled=undefined;}
+  return this.settingsFingerprint()!==before;
+ }
+ onDelete(path:string):boolean{
+  const normalized=normalizePath(path);
+  if(!normalized)return false;
+  this.invalidate(normalized);
+  const before=this.settingsFingerprint();
+  this.normalizeSettings();
+  this.settings.history=this.settings.history.filter(x=>!within(x.path,normalized));
+  return this.settingsFingerprint()!==before;
+ }
+ hasLinkCandidates():boolean{this.accessPolicy();return !!this.linkCandidates&&!!this.basenames;}
  resolveLink(raw:string,source:string):Target|null {
   const [part,heading]=raw.split('#');const stripped=part.trim();if(!stripped)return this.allowed(source)?{kind:'heading',path:source,heading}:null;
   let path=normalizePath(stripped);if(!path)return null;
@@ -102,9 +291,10 @@ export class HomeDataService {
  }
  async ensureLinkCandidates():Promise<void>{
   for(let attempt=0;attempt<4;attempt++){
+   this.accessPolicy();
    if(this.linkCandidates&&this.basenames)return;
-   const revision=this.revision;const entries=await this.list();
-   if(revision!==this.revision)continue;
+   const treeRev=this.treeVersion,policyRev=this.policyVersion;const entries=await this.list();
+   if(treeRev!==this.treeVersion||policyRev!==this.policyVersion)continue;
    const names=new Map<string,string[]>();
    for(const entry of entries)if(/\.md$/i.test(entry.path)){const name=entry.path.split('/').pop()!;const list=names.get(name);if(list)list.push(entry.path);else names.set(name,[entry.path]);}
    this.linkCandidates=new Set(entries.map(entry=>entry.path));this.basenames=names;
