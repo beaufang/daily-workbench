@@ -47,6 +47,7 @@ export class RecordInput extends AbstractInputSuggest<RecordSuggestion> {
  private lastInputType='';
  private lastInputAt=0;
  private inserting=false;
+ private skipNextInput=false;
  private readonly compositionWaiters:(()=>void)[]=[];
  private plainPasteAt=0;
  private suggestCache?:{kind:'link'|'tag';treeVer:number;contentVer:number;policyVer:number;hasCand:boolean;items:RecordSuggestion[]};
@@ -58,9 +59,9 @@ export class RecordInput extends AbstractInputSuggest<RecordSuggestion> {
   const el=container.createDiv();el.className='wb-record-input';el.contentEditable='plaintext-only';el.setAttribute('role','textbox');el.setAttribute('aria-multiline','true');el.setAttribute('aria-autocomplete','list');el.spellcheck=true;
   super(app,el);this.inputEl=el;this.options=options;this.limit=30;el.setAttribute('aria-label',options.label);el.setAttribute('aria-description','输入 [[ 搜索笔记，输入 # 搜索标签，输入 @ 搜索快捷双链');el.dataset.placeholder=options.placeholder||'';el.textContent=options.value;this.resetHistory();
   const listen=(target:EventTarget,name:string,listener:EventListener,capture=false)=>{target.addEventListener(name,listener,capture);this.cleanups.push(()=>target.removeEventListener(name,listener,capture));};
-  listen(el,'input',()=>{if(!this.composing&&!this.inserting)this.remember();this.options.onChange(this.value);this.updateEmpty();this.syncAttachments();});
+  listen(el,'input',()=>{if(this.skipNextInput){this.skipNextInput=false;return;}if(!this.composing&&!this.inserting)this.remember();this.options.onChange(this.value);this.updateEmpty();this.syncAttachments();});
   listen(el,'compositionstart',()=>{this.composing=true;this.beforeSelection=recordSelection(el)||undefined;this.dismiss();},true);
-  listen(el,'compositionend',()=>{this.composing=false;this.inputType='composition';this.remember();this.options.onChange(this.value);this.updateEmpty();this.syncAttachments();refreshAfterComposition(el,()=>!this.inactive&&!this.disabled&&!this.composing);this.finishComposition();});
+  listen(el,'compositionend',()=>{this.composing=false;this.inputType='composition';this.remember();this.options.onChange(this.value);this.updateEmpty();this.syncAttachments();this.skipNextInput=true;refreshAfterComposition(el,()=>!this.inactive&&!this.disabled&&!this.composing);queueMicrotask(()=>{this.skipNextInput=false;});this.finishComposition();});
   listen(el,'beforeinput',event=>{const input=event as InputEvent;if(this.composing||input.isComposing)return;this.beforeSelection=recordSelection(el)||undefined;this.inputType=input.inputType;if(['historyUndo','historyRedo'].includes(input.inputType)){event.preventDefault();this.travel(input.inputType==='historyRedo');}else if(['insertParagraph','insertLineBreak'].includes(input.inputType)){event.preventDefault();this.insert('\n');}});
   listen(el,'paste',event=>{const paste=event as ClipboardEvent;if(this.composing)return;const files=Array.from(paste.clipboardData?.files??[]);if(files.length){event.preventDefault();void this.receiveFiles(files);return;}event.preventDefault();const text=paste.clipboardData?.getData('text/plain');if(!text)return;const url=this.takePlainPaste()?null:plainUrlText(text);if(url){this.insertUrlWithAutoTitle(url);return;}this.insert(text.split('\0').join('').replace(/\r\n?/g,'\n'));});
   listen(el,'dragover',event=>{const drag=event as DragEvent;if(!Array.from(drag.dataTransfer?.types??[]).includes('Files'))return;event.preventDefault();if(drag.dataTransfer)drag.dataTransfer.dropEffect='copy';el.classList.add('is-dropping');});
@@ -119,7 +120,9 @@ export class RecordInput extends AbstractInputSuggest<RecordSuggestion> {
   const position=recordSelection(this.inputEl)??{anchor:this.value.length,head:this.value.length};
   const start=Math.min(position.anchor,position.head);const end=Math.max(position.anchor,position.head);
   this.insert(snippet,start,end);
-  this.inputEl.dispatchEvent(new Event('input',{bubbles:true}));
+  this.skipNextInput=true;
+  try{this.inputEl.dispatchEvent(new Event('input',{bubbles:true}));}
+  finally{this.skipNextInput=false;}
  }
  append(text:string){
   if(this.composing||this.disabled||this.inactive)return;
@@ -189,7 +192,7 @@ export class RecordInput extends AbstractInputSuggest<RecordSuggestion> {
    if(next.endsWith('\n'))this.inputEl.createEl('br');
    restoreRecordSelection(this.inputEl,selection??{anchor:start+text.length,head:start+text.length});
   }finally{this.inserting=false;}
-  this.remember();this.options.onChange(this.value);this.updateEmpty();
+  this.remember();this.options.onChange(this.value);this.updateEmpty();this.syncAttachments();
  }
  private takePlainPaste(){
   const plain=this.plainPasteAt>0&&Date.now()-this.plainPasteAt<800;
@@ -229,7 +232,7 @@ export class RecordInput extends AbstractInputSuggest<RecordSuggestion> {
   this.beforeSelection={anchor:start,head:end};
   this.inputType='replacement';
   this.inputEl.textContent=text.slice(0,start)+link+text.slice(end);
-  this.remember();this.options.onChange(this.value);this.updateEmpty();
+  this.remember();this.options.onChange(this.value);this.updateEmpty();this.syncAttachments();
  }
  protected override async getSuggestions(_query:string):Promise<RecordSuggestion[]>{
   const request=++this.request;const text=this.value;const selection=recordSelection(this.inputEl);

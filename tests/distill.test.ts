@@ -19,6 +19,12 @@ function fixture(initial:Record<string,string>={}) {
    }
    const prefix=path+'/';
    const kids=new Map<string,boolean>();
+   for(const f of folders){
+    if(!f.startsWith(prefix))continue;
+    const rest=f.slice(prefix.length);
+    const slash=rest.indexOf('/');
+    kids.set(slash<0?f:prefix+rest.slice(0,slash),true);
+   }
    for(const p of Object.keys(files)){
     if(!p.startsWith(prefix))continue;
     const rest=p.slice(prefix.length);
@@ -117,5 +123,25 @@ describe('沉淀到笔记服务',()=>{
   expect(unstarred.row.starred).toBeUndefined();
   await unstarred.undo();
   expect((await f.records.snapshot(true)).items[0].starred).toBe(true);
+ });
+
+ it('目录列表包含允许的空目录且排除私密目录，手动路径省略 .md 后缀也能解析与追加',async()=>{
+  const f=fixture({
+   'Daily/2026-12-01.md':'## 记录\n### 09:00:00\n补全后缀验证\n',
+   'Notes/思考.md':'# 思考\n\n## 摘录\n已有内容\n',
+   'Private/绝密/secret.md':'机密\n',
+  });
+  await f.data.mkdir('Notes/空目录');
+  const folderList=await f.distill.listFolders();
+  expect(folderList).toContain('Notes/空目录');
+  expect(folderList).not.toContain('Private');
+  expect(folderList).not.toContain('Private/绝密');
+
+  const headings=await f.distill.listHeadings('Notes/思考');
+  expect(headings).toEqual(['思考','摘录']);
+  const [row]=(await f.records.snapshot()).items;
+  const res=await f.distill.appendToNote([row],{targetPath:'Notes/思考',heading:'摘录'});
+  expect(res.path).toBe('Notes/思考.md');
+  expect(f.files['Notes/思考.md']).toContain('补全后缀验证');
  });
 });

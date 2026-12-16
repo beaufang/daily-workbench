@@ -2,6 +2,13 @@ import { Menu, Notice, Platform, setIcon } from 'obsidian';
 export const modKey=()=>Platform.isMacOS?'Cmd':'Ctrl';
 export const node=<K extends keyof HTMLElementTagNameMap>(tag:K,parent:HTMLElement,className='',text='')=>{const el=parent.createEl(tag);el.className=className;el.textContent=text;return el;};
 let accessibleNameId=0;
+const documentIds=new WeakMap<Document,number>();
+let nextDocumentId=0;
+export function docId(doc:Document):number{
+ let id=documentIds.get(doc);
+ if(!id){id=++nextDocumentId;documentIds.set(doc,id);}
+ return id;
+}
 export function accessibleName(el:HTMLElement,text:string){
  const label=el.ownerDocument.createElement('span');
  label.hidden=true;label.id='wb-accessible-name-'+(++accessibleNameId);label.textContent=text;

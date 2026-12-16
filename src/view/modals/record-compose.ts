@@ -120,19 +120,19 @@ export class RecordComposeModal extends Modal {
   right.prepend(el);
   this.syncMetrics();
  }
- private togglePreview(){
+ private setPreview(enabled:boolean,focusInput=true){
   const field=this.capture.querySelector<HTMLElement>('.wb-capture-field');
   if(!field)return;
-  this.previewing=!this.previewing;
+  this.previewing=enabled;
   this.syncPreviewButton();
-  if(this.previewing){
+  if(enabled){
    this.focusSelection=this.input.selection;
    field.hidden=true;
    if(!this.previewWrap){
     this.previewWrap=createDiv();
     this.previewWrap.className='wb-longform-preview';
-    field.after(this.previewWrap);
    }
+   if(this.previewWrap.previousElementSibling!==field)field.after(this.previewWrap);
    this.previewWrap.hidden=false;
    const revision=++this.previewRevision;
    this.previewComponent?.unload();
@@ -141,16 +141,21 @@ export class RecordComposeModal extends Modal {
    void renderMarkdownPreview(this.plugin,this.previewWrap,this.input.value,'',component).then(()=>{
     if(revision!==this.previewRevision||!this.previewing)component.unload();
    });
-  }else{
-   this.previewRevision++;
-   this.previewComponent?.unload();
-   this.previewComponent=undefined;
-   if(this.previewWrap)this.previewWrap.hidden=true;
-   field.hidden=false;
+   return;
+  }
+  this.previewRevision++;
+  this.previewComponent?.unload();
+  this.previewComponent=undefined;
+  if(this.previewWrap){this.previewWrap.replaceChildren();this.previewWrap.hidden=true;}
+  field.hidden=false;
+  if(focusInput){
    const sel=this.focusSelection??{anchor:this.input.value.length,head:this.input.value.length};
    this.input.inputEl.focus({preventScroll:true});
    restoreRecordSelection(this.input.inputEl,sel);
   }
+ }
+ private togglePreview(){
+  this.setPreview(!this.previewing,true);
  }
  private popOutToTab(){
   if(!this.onPopOut||this.closing||this.input.isComposing)return;
@@ -174,9 +179,11 @@ export class RecordComposeModal extends Modal {
   const label=capture.querySelector<HTMLElement>('[data-wb-focus="capture-submit"]')?.getAttribute('aria-description')??'';
   if(this.destination){this.destination.textContent=label;this.destination.setAttribute('aria-label',label);this.destination.hidden=!label;}
   if(this.previewing){
-   const field=capture.querySelector<HTMLElement>('.wb-capture-field');
-   if(field)field.hidden=true;
-   if(this.previewWrap&&field)field.after(this.previewWrap);
+   if(!this.input.value.trim()){
+    this.setPreview(false,true);
+    return;
+   }
+   this.setPreview(true,false);
    return;
   }
   window.clearTimeout(this.focusTimer);

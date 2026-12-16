@@ -260,11 +260,14 @@ export function projectMarkdown(source:string):ProjectedMarkdown {
   if(body.trimStart().startsWith('<!--')&&/^<!--\s*wb:/.test(body.trim()))continue;
 
   let cursor=0;
-  const headingLead=body.match(/^ {0,3}#{1,6}[ \t]+/);
-  if(headingLead)cursor=headingLead[0].length;
+  const quoteLead=body.match(/^ {0,3}(?:>[ \t]?)+/);
+  if(quoteLead)cursor=quoteLead[0].length;
+  const restBody=body.slice(cursor);
+  const headingLead=restBody.match(/^ {0,3}#{1,6}[ \t]+/);
+  if(headingLead)cursor+=headingLead[0].length;
   else{
-   const quoteLead=body.match(/^ {0,3}(?:>[ \t]?)+/);
-   if(quoteLead)cursor=quoteLead[0].length;
+   const listLead=restBody.match(/^ {0,3}(?:[-*+][ \t]+(?:\[[^\]]\][ \t]+)?|\d+[.)][ \t]+)/);
+   if(listLead)cursor+=listLead[0].length;
   }
 
   while(cursor<rawLine.length){
@@ -314,7 +317,14 @@ export function projectMarkdown(source:string):ProjectedMarkdown {
    if(rawLine[cursor]==='['&&rawLine[cursor+1]!=='['){
     const mid=rawLine.indexOf('](',cursor+1);
     if(mid>=0){
-     const end=rawLine.indexOf(')',mid+2);
+     let end=-1;
+     let depth=1;
+     for(let p=mid+2;p<rawLine.length;p++){
+      const ch=rawLine[p];
+      if(ch==='\\'&&p+1<rawLine.length){p++;continue;}
+      if(ch==='(')depth++;
+      else if(ch===')'){depth--;if(depth===0){end=p;break;}}
+     }
      if(end>=0&&!/[\r\n]/.test(rawLine.slice(cursor+1,end))){
       for(let k=cursor+1;k<mid;k++)pushChar(rawLine[k],lineInfo.start+k,lineInfo.start+k+1);
       cursor=end+1;
@@ -325,7 +335,12 @@ export function projectMarkdown(source:string):ProjectedMarkdown {
    if(rawLine.startsWith('**',cursor)||rawLine.startsWith('__',cursor)||rawLine.startsWith('~~',cursor)){
     cursor+=2;continue;
    }
-   if(rawLine[cursor]==='*'){cursor++;continue;}
+   if(rawLine[cursor]==='*'){
+    const prev=cursor>0?rawLine[cursor-1]:'';
+    const next=cursor+1<rawLine.length?rawLine[cursor+1]:'';
+    if(/\s/.test(prev)&&/\s/.test(next))pushChar('*',abs,abs+1);
+    cursor++;continue;
+   }
    if(rawLine[cursor]==='_'&&(isWordBoundaryChar(rawLine[cursor-1])||isWordBoundaryChar(rawLine[cursor+1]))){
     cursor++;continue;
    }

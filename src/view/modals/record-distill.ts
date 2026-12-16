@@ -18,6 +18,8 @@ export class RecordDistillModal extends Modal {
  private targetPath='';
  private headings:string[]=[];
  private heading='';
+ private headingSeq=0;
+ private headingSelect?:HTMLSelectElement;
  private folder='';
  private title='';
  private includeSource:boolean;
@@ -79,12 +81,31 @@ export class RecordDistillModal extends Modal {
  }
 
  private async loadHeadings(path:string){
+  const seq=++this.headingSeq;
   this.headings=[];
   this.heading='';
-  if(!path)return;
+  const trimmed=path.trim();
+  if(!trimmed)return;
   try{
-   this.headings=await this.plugin.distill.listHeadings(path);
-  }catch{void 0;}
+   const list=await this.plugin.distill.listHeadings(trimmed);
+   if(this.closed||seq!==this.headingSeq)return;
+   this.headings=list;
+  }catch{
+   if(!this.closed&&seq===this.headingSeq)this.headings=[];
+  }
+ }
+
+ private syncHeadings(){
+  const select=this.headingSelect;
+  if(!select||!select.isConnected||this.closed)return;
+  select.replaceChildren();
+  const tailOpt=node('option',select,'','追加到笔记末尾');
+  tailOpt.value='';
+  for(const h of this.headings){
+   const opt=node('option',select,'','章节：'+h);
+   opt.value=h;
+  }
+  select.value=this.heading;
  }
 
  private draw(){
@@ -138,9 +159,14 @@ export class RecordDistillModal extends Modal {
    targetInput.placeholder='选择或输入笔记路径，例如 Notes/思考.md';
    targetInput.value=this.targetPath;
    targetInput.disabled=this.busy;
+   targetInput.addEventListener('input',()=>{
+    this.targetPath=targetInput.value.trim();
+    this.syncSubmit();
+   });
    targetInput.addEventListener('change',()=>{
     this.targetPath=targetInput.value.trim();
-    void this.loadHeadings(this.targetPath).then(()=>{if(!this.closed)this.draw();});
+    this.syncSubmit();
+    void this.loadHeadings(this.targetPath).then(()=>this.syncHeadings());
    });
    const pick=button(row,'',()=>{
     void new NotePickerModal(this.plugin,path=>{
@@ -154,15 +180,11 @@ export class RecordDistillModal extends Modal {
    const headingGroup=node('label',el,'wb-field','写入位置（可选章节）');
    const headingSelect=node('select',headingGroup);
    headingSelect.disabled=this.busy;
-   const tailOpt=node('option',headingSelect,'','追加到笔记末尾');
-   tailOpt.value='';
-   for(const h of this.headings){
-    const opt=node('option',headingSelect,'','章节：'+h);
-    opt.value=h;
-   }
-   headingSelect.value=this.heading;
+   this.headingSelect=headingSelect;
+   this.syncHeadings();
    headingSelect.addEventListener('change',()=>{this.heading=headingSelect.value;});
   }else{
+   this.headingSelect=undefined;
    const titleGroup=node('label',el,'wb-field','新笔记标题');
    const titleInput=node('input',titleGroup);
    titleInput.type='text';

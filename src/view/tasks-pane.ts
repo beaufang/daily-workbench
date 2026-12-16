@@ -22,7 +22,7 @@ import { formatRecurrenceLabel, parseRecurrenceRule } from '../workbench/recurre
 import { staleTasks, taskAgeDays, taskOriginDate } from '../workbench/triage';
 import { completeVaultTask, scanVaultTasks } from '../workbench/vault-tasks';
 import { coreDailyConfig } from '../features/capture';
-import { accessibleName, button, errorText, icon, isNodeTarget, modKey, neighborKey, node, recoveryNotice, ringStep, showMenuAt, staleItems } from './dom';
+import { accessibleName, button, docId, errorText, icon, isNodeTarget, modKey, neighborKey, node, recoveryNotice, ringStep, showMenuAt, staleItems } from './dom';
 import { DeleteModal, ProposalModal } from './modals/confirm';
 import { DetailModal } from './modals/task-detail';
 import { AddModal, type TaskDraft } from './modals/task-add';
@@ -65,8 +65,9 @@ interface BoardColumn{key:string;title:string;tone:string;rows:WorkbenchRecord[]
 
 function insertMetaSeparators(metadata:HTMLElement){
  if(!metadata.childElementCount){metadata.remove();return;}
+ const doc=metadata.ownerDocument;
  for(const item of Array.from(metadata.children).slice(1)){
-  const sep=createSpan();sep.className='wb-meta-sep';
+  const sep=doc.createElement('span');sep.className='wb-meta-sep';
   sep.setAttribute('aria-hidden','true');sep.textContent='·';item.before(sep);
  }
 }
@@ -555,7 +556,7 @@ export class TasksPane {
   this.hoverCard.close();
   this.taskRender?.unload();this.taskRender=undefined;
  }
- retryTasks(){this.plugin.data.invalidate();this.plugin.workbench.resetIndex();this.session.message='正在重新读取…';this.session.announce('正在重新读取');void this.shell.render();}
+ retryTasks(){this.plugin.data.invalidate();this.plugin.workbench.resetIndex();this.renderCache.clear();this.session.message='正在重新读取…';this.session.announce('正在重新读取');void this.shell.render();}
  async renderTasks(page:HTMLElement,snapshot:WorkbenchSnapshot|undefined,error:string,today:string,paneId:string|undefined,current:()=>boolean){
   if(!current())return;
   if(snapshot)this.snapshotCache=snapshot;
@@ -1343,19 +1344,29 @@ export class TasksPane {
   }
  }
 
- async renderInline(key:string,text:string,path:string,component:Component,inline=false,highlight=''):Promise<HTMLElement>{
-  const cached=this.renderCache.get(key);if(cached)return cached;
-  const host=createSpan();host.className='wb-inline';
+ private cacheInline(key:string,host:HTMLElement){
+  if(!key)return;
+  this.renderCache.set(key,host);
+  if(this.renderCache.size>400){const oldest=this.renderCache.keys().next();if(!oldest.done)this.renderCache.delete(oldest.value);}
+ }
+ async renderInline(key:string,text:string,path:string,component:Component,inline=false,highlight='',doc=this.shell.contentEl.ownerDocument):Promise<HTMLElement>{
+  const cacheKey=highlight?'':`${key}#${this.plugin.data.treeVersion}:${this.plugin.data.policyVersion}@${docId(doc)}`;
+  if(cacheKey){const cached=this.renderCache.get(cacheKey);if(cached)return cached;}
+  const host=doc.createElement('span');host.className='wb-inline';
+  if(!inline&&!highlight&&!/(?:[*_`~[#<\\&$]|==|%%|https?:\/\/|www\.)/i.test(text)){
+   host.textContent=text;
+   this.cacheInline(cacheKey,host);
+   return host;
+  }
   try{
-   const tmp=createDiv();await MarkdownRenderer.render(this.plugin.app,demoteEmbeds(text),tmp,path,component);
+   const tmp=doc.createElement('div');await MarkdownRenderer.render(this.plugin.app,demoteEmbeds(text),tmp,path,component);
    if(this.taskRender!==component)return host;
    hardenRendered(tmp,(raw,sourcePath)=>this.plugin.data.resolveLink(raw,sourcePath),path,{tags:true,openTag:(tag,shift)=>this.filterByTag(tag,shift),open:target=>{void this.plugin.openTarget(target).catch(error=>new Notice(errorText(error)));}});
    if(inline)host.append(inlinePreview(tmp));else host.append(...Array.from(tmp.childNodes));
    if(highlight)markHits(host,highlight);
   }catch{host.textContent=text;}
   if(this.taskRender!==component)return host;
-  this.renderCache.set(key,host);
-  if(this.renderCache.size>400){const oldest=this.renderCache.keys().next();if(!oldest.done)this.renderCache.delete(oldest.value);}
+  this.cacheInline(cacheKey,host);
   return host;
  }
  private filterByTag(value:string,shift:boolean){
@@ -1386,7 +1397,7 @@ export class TasksPane {
   const reference=row.reference?.trim();if(!reference)return content;
   const target=await this.plugin.workbench.referenceTarget(row);
   if(!target)return content;
-  const anchor=createEl('a');
+  const anchor=content.ownerDocument.createElement('a');
   if(target.kind==='url')anchor.href=target.path;else anchor.dataset.href=target.path;
   anchor.classList.add(target.kind==='url'?'external-link':'internal-link','wb-record-link');
   anchor.addEventListener('click',event=>{event.preventDefault();event.stopPropagation();void this.plugin.openTarget(target).catch(error=>new Notice(errorText(error)));});
@@ -1441,7 +1452,7 @@ export class TasksPane {
     setTooltip(ageEl,'已静置 '+age+' 天，未设截止日期');
    }
   }
-  if(row.note){const note=node('span',metadata,'wb-note-preview');setTooltip(note,this.plugin.data.sanitize(row.note,row.path).text);if(needle&&row.note.toLocaleLowerCase().includes(needle))note.classList.add('is-hit');const renderedNote=await this.renderInline('n:'+row.path+':'+row.id+'@'+row.version+(needle?'|q:'+needle:''),row.note,row.path,component,true,needle);if(this.taskRender!==component)return;note.append(renderedNote);}
+  if(row.note){const note=node('span',metadata,'wb-note-preview');setTooltip(note,this.plugin.data.sanitize(row.note,row.path).text);if(needle&&row.note.toLocaleLowerCase().includes(needle))note.classList.add('is-hit');const renderedNote=await this.renderInline('n:'+row.path+':'+row.id+'@'+row.version,row.note,row.path,component,true,needle,note.ownerDocument);if(this.taskRender!==component)return;note.append(renderedNote);}
   insertMetaSeparators(metadata);
  }
  private renderListBadge(parent:HTMLElement,row:WorkbenchRecord){
@@ -1498,7 +1509,7 @@ export class TasksPane {
   title.addEventListener('click',event=>{const target=event.target as HTMLElement;if(target.closest('a'))return;this.details(row);});
   accessibleName(title,'任务详情：'+name);
   this.bindHover(title,row,name);
-  const renderedTitle=await this.renderInline('t:'+row.path+':'+row.id+'@'+row.version+(needle?'|q:'+needle:''),row.title,row.path,component,false,needle);if(this.taskRender!==component)return;
+  const renderedTitle=await this.renderInline('t:'+row.path+':'+row.id+'@'+row.version,row.title,row.path,component,false,needle,title.ownerDocument);if(this.taskRender!==component)return;
   title.append(await this.linkifyTitle(renderedTitle,row));if(this.taskRender!==component)return;
   title.addEventListener('keydown',event=>this.rowKey(event,title,row));
   title.dataset.wbFocus='title-'+row.id;
@@ -1587,7 +1598,7 @@ export class TasksPane {
   accessibleName(title,'任务详情：'+name);
   title.addEventListener('click',event=>{const target=event.target as HTMLElement;if(target.closest('a'))return;this.details(row);});
   this.bindHover(title,row,name);
-  const renderedTitle=await this.renderInline('t:'+row.path+':'+row.id+'@'+row.version+(needle?'|q:'+needle:''),row.title,row.path,component,false,needle);if(this.taskRender!==component)return;
+  const renderedTitle=await this.renderInline('t:'+row.path+':'+row.id+'@'+row.version,row.title,row.path,component,false,needle,title.ownerDocument);if(this.taskRender!==component)return;
   title.append(await this.linkifyTitle(renderedTitle,row));if(this.taskRender!==component)return;
   title.addEventListener('keydown',event=>this.rowKey(event,title,row));
   title.dataset.wbFocus='title-'+row.id;

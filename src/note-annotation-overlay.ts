@@ -314,6 +314,7 @@ export class NoteAnnotationManager {
  private revision=0;
  private readonly editors=new Set<EditorHostHandle>();
  private readonly readingContexts=new Set<{el:HTMLElement;path:string}>();
+ private readonly readingSigs=new WeakMap<HTMLElement,{sig:string;len:number;hadMarks:boolean}>();
  private readonly popover:NoteAnnotationPopover;
  private disposed=false;
 
@@ -592,38 +593,64 @@ export class NoteAnnotationManager {
  }
 
  private applyReadingDecorations(el:HTMLElement,path:string){
+  const enabled=this.plugin.settings.noteAnnotationDecorations;
+  const annotations=enabled?this.forNote(path):[];
+  const sig=annotations.map(ann=>noteRecordId(ann.row)+':'+ann.quote+'|'+(ann.quoteMeta?.end??'')).join('\u0000');
+  const len=el.textContent?.length??0;
+  const prev=this.readingSigs.get(el);
+  if(prev&&prev.sig===sig&&prev.len===len&&(!prev.hadMarks||!!el.querySelector('.wb-note-ann-mark'))){
+   return;
+  }
   this.unwrapReadingMarks(el);
-  if(!this.plugin.settings.noteAnnotationDecorations)return;
-  const annotations=this.forNote(path);
-  if(!annotations.length)return;
-
+  if(!annotations.length){
+   this.readingSigs.set(el,{sig:'',len:el.textContent?.length??0,hadMarks:false});
+   return;
+  }
+  const initial=this.collectNormalizedSegments(el);
+  if(!initial.text){
+   this.readingSigs.set(el,{sig,len:el.textContent?.length??0,hadMarks:false});
+   return;
+  }
+  const matches:{id:string;start:number;end:number}[]=[];
   for(const ann of annotations){
-   const segments=this.collectNormalizedSegments(el);
-   if(!segments.text)return;
    const queries=this.candidateReadingQueries(ann.quote,ann.quoteMeta?.end);
-   let match:{start:number;end:number}|undefined;
+   let hit:{start:number;end:number}|undefined;
    for(const query of queries){
-    const idx=segments.text.indexOf(query);
-    if(idx>=0){match={start:idx,end:idx+query.length};break;}
+    const idx=initial.text.indexOf(query);
+    if(idx>=0){hit={start:idx,end:idx+query.length};break;}
    }
-   if(!match)continue;
-   const id=noteRecordId(ann.row);
-   const lastSpan=this.wrapSegmentRange(segments.spans,match.start,match.end,id,path);
-   if(lastSpan){
-    const nextEl=lastSpan.nextElementSibling as HTMLElement|null;
-    if(nextEl?.classList.contains('wb-note-ann-badge')){
-     const ids=(nextEl.dataset.wbAnnIds||'').split('\n').filter(Boolean);
-     if(!ids.includes(id))ids.push(id);
-     nextEl.dataset.wbAnnIds=ids.join('\n');
-     const countEl=nextEl.querySelector('.wb-note-ann-badge-count')??node('span',nextEl,'wb-note-ann-badge-count');
-     countEl.textContent=String(ids.length);
-     nextEl.setAttribute('aria-label','查看 '+ids.length+' 条工作台批注');
-    }else{
-     const badge=this.createReadingBadge(el.ownerDocument,path,id);
-     lastSpan.after(badge);
+   if(hit)matches.push({id:noteRecordId(ann.row),start:hit.start,end:hit.end});
+  }
+  let hadMarks=false;
+  if(matches.length){
+   matches.sort((a,b)=>b.start-a.start||b.end-a.end);
+   let segments=initial;
+   let minWrappedStart=Number.POSITIVE_INFINITY;
+   for(const hit of matches){
+    if(hit.end>minWrappedStart){
+     segments=this.collectNormalizedSegments(el);
+     if(!segments.text)break;
+    }
+    const lastSpan=this.wrapSegmentRange(segments.spans,hit.start,hit.end,hit.id,path);
+    if(hit.start<minWrappedStart)minWrappedStart=hit.start;
+    if(lastSpan){
+     hadMarks=true;
+     const nextEl=lastSpan.nextElementSibling as HTMLElement|null;
+     if(nextEl?.classList.contains('wb-note-ann-badge')){
+      const ids=(nextEl.dataset.wbAnnIds||'').split('\n').filter(Boolean);
+      if(!ids.includes(hit.id))ids.push(hit.id);
+      nextEl.dataset.wbAnnIds=ids.join('\n');
+      const countEl=nextEl.querySelector('.wb-note-ann-badge-count')??node('span',nextEl,'wb-note-ann-badge-count');
+      countEl.textContent=String(ids.length);
+      nextEl.setAttribute('aria-label','查看 '+ids.length+' 条工作台批注');
+     }else{
+      const badge=this.createReadingBadge(el.ownerDocument,path,hit.id);
+      lastSpan.after(badge);
+     }
     }
    }
   }
+  this.readingSigs.set(el,{sig,len:el.textContent?.length??0,hadMarks});
  }
 
  private candidateReadingQueries(quote:string,endTail?:string):string[] {
@@ -717,15 +744,25 @@ export class NoteAnnotationManager {
  ):HTMLElement|null {
   const overlapping=spans.filter(s=>s.normEnd>start&&s.normStart<end);
   if(!overlapping.length)return null;
-  let lastWrapper:HTMLElement|null=null;
-  for(const seg of [...overlapping].reverse()){
+  const chunks:{node:Text;rawFrom:number;rawTo:number}[]=[];
+  for(const seg of overlapping){
+   if(!seg.node.parentNode||seg.node.parentElement?.closest('.wb-note-ann-mark'))continue;
    const clipStart=Math.max(0,start-seg.normStart);
    const clipEnd=Math.min(seg.normEnd-seg.normStart,end-seg.normStart);
    const rawFrom=seg.rawStart+clipStart;
    const rawTo=Math.min(seg.rawEnd,seg.rawStart+clipEnd);
-   if(rawFrom>=rawTo||!seg.node.parentNode)continue;
-   const target=rawFrom>0?seg.node.splitText(rawFrom):seg.node;
-   const len=rawTo-rawFrom;
+   if(rawFrom>=rawTo)continue;
+   const prev=chunks.at(-1);
+   if(prev&&prev.node===seg.node&&prev.rawTo===rawFrom){
+    prev.rawTo=rawTo;
+   }else{
+    chunks.push({node:seg.node,rawFrom,rawTo});
+   }
+  }
+  let lastWrapper:HTMLElement|null=null;
+  for(const chunk of [...chunks].reverse()){
+   const target=chunk.rawFrom>0?chunk.node.splitText(chunk.rawFrom):chunk.node;
+   const len=chunk.rawTo-chunk.rawFrom;
    if(len<target.data.length)target.splitText(len);
    const wrap=target.ownerDocument.createElement('span');
    wrap.className='wb-note-ann-mark';

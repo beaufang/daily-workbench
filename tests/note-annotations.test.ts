@@ -100,6 +100,17 @@ describe('文章批注：去标记投影与三层锚定引擎',()=>{
   expect(source.slice(rawFrom,rawTo)).toBe('关键**概念');
  });
 
+ it('projectMarkdown 剥离引用内标题/列表/任务前缀并保留中缀乘号与含括号链接文本',()=>{
+  const source=[
+   '> ## 引用标题',
+   '> - [x] 已完成任务',
+   '1. 计算 2 * 3 等于 6',
+   '参阅 [Rust 语言](https://en.wikipedia.org/wiki/Rust_(programming_language)) 说明',
+  ].join('\n');
+  const proj=projectMarkdown(source);
+  expect(proj.text).toBe('引用标题 已完成任务 计算 2 * 3 等于 6 参阅 Rust 语言 说明');
+ });
+
  it('L1 精确锚定：章节限定 + 上下文 pre/suf 消歧多处重复句',async()=>{
   const article=[
    '# 文章',

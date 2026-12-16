@@ -10,6 +10,11 @@ export interface DistillAppendOptions { targetPath:string; heading?:string; incl
 export interface DistillCreateOptions { folder?:string; title:string; includeSourceLink?:boolean; markOriginal?:boolean }
 export interface DistillResult { path:string; undo:()=>Promise<void> }
 
+function normalizeNotePath(raw:string):string|null {
+ const normalized=normalizePath(raw);
+ return normalized&&!/\.md$/i.test(normalized)?normalized+'.md':normalized;
+}
+
 function cleanTitle(input:string):string {
  const value=input.trim().replace(/[\\/:*?"<>|#^\r\n[\]]+/g,' ').replace(/\s+/g,' ').trim();
  return value.slice(0,120);
@@ -36,8 +41,11 @@ export class DistillService {
  }
 
  async listFolders():Promise<string[]> {
-  const entries=await this.data.list();
+  const [entries,vaultFolders]=await Promise.all([this.data.list(),this.data.folders()]);
   const folders=new Set<string>(['']);
+  for(const folder of vaultFolders){
+   if(folder&&this.data.allowed(folder))folders.add(folder);
+  }
   for(const entry of entries){
    if(!this.data.allowed(entry.path))continue;
    const parts=entry.path.split('/');
@@ -52,7 +60,7 @@ export class DistillService {
  }
 
  async listHeadings(path:string):Promise<string[]> {
-  const normalized=normalizePath(path);
+  const normalized=normalizeNotePath(path);
   if(!normalized||!this.data.allowed(normalized))throw new SourceError('forbidden');
   const text=await this.data.read(normalized);
   const seen=new Set<string>();
@@ -86,7 +94,7 @@ export class DistillService {
 
  async appendToNote(rows:readonly RecordEntry[],options:DistillAppendOptions):Promise<DistillResult> {
   if(!rows.length)throw new RecordError('请至少选择一条记录');
-  const targetPath=normalizePath(options.targetPath);
+  const targetPath=normalizeNotePath(options.targetPath);
   if(!targetPath||!this.data.allowed(targetPath))throw new SourceError('forbidden');
   const stat=await this.data.stat(targetPath);
   if(!stat||stat.folder)throw new RecordError('目标笔记不存在');

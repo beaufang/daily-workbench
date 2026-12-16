@@ -34,15 +34,18 @@ export class RecordSidebarView extends ItemView {
  private activeNotePath?:string;
  private pendingQuote?:PendingNoteQuote;
  private historyExpanded=true;
+ private historyLimit=24;
  private historySort:'recent'|'document'='recent';
  private historyRenderSeq=0;
  private focusedRecordId?:string;
  private focusClearTimer?:number;
+ private saveLayoutTimer?:number;
  private lastAnnotationUndo?:()=>Promise<void>;
  private annotationBusy=false;
  private submitting=false;
  private inlineEditor?:RecordEditor;
  private inlineSource?:RecordEntry;
+ private inlinePrev?:{card:HTMLElement;children:ChildNode[]};
  private dragCleanup?:()=>void;
  private readonly draft:CaptureDraft;
  private receiving=0;
@@ -137,7 +140,13 @@ export class RecordSidebarView extends ItemView {
   await this.input?.readyToRender();
   if(!this.closed&&!this.plugin.recordPrivacy)this.input?.inputEl.focus();
  }
- async focusAnnotationCard(recordId:string){
+ async focusAnnotationCard(recordId:string,notePath?:string){
+  if(notePath&&/\.md$/i.test(notePath)&&this.plugin.data.allowed(notePath)&&!this.plugin.workbench.isDaily(notePath)&&notePath!==this.activeNotePath){
+   if(this.inlineEditor&&!this.inlineEditor.dirty)this.closeInlineEditor();
+   this.activeNotePath=notePath;
+   this.historyLimit=24;
+   this.paintContext();
+  }
   this.historyExpanded=true;
   this.focusedRecordId=recordId;
   window.clearTimeout(this.focusClearTimer);
@@ -202,7 +211,11 @@ export class RecordSidebarView extends ItemView {
   if(this.closed)return;
   const path=file&&/\.md$/i.test(file.path)&&this.plugin.data.allowed(file.path)&&!this.plugin.workbench.isDaily(file.path)?file.path:undefined;
   if(path===this.activeNotePath&&this.contextWrap?.childElementCount)return;
-  if(path!==this.activeNotePath&&this.inlineEditor&&!this.inlineEditor.dirty)this.closeInlineEditor();
+  if(path!==this.activeNotePath){
+   if(this.inlineEditor&&!this.inlineEditor.dirty)this.closeInlineEditor();
+   this.historyLimit=24;
+   this.inlinePrev=undefined;
+  }
   this.activeNotePath=path;
   this.paintContext();
   void this.paintHistory();
@@ -250,18 +263,30 @@ export class RecordSidebarView extends ItemView {
   }
   act('book-open','打开所在日记',()=>this.plugin.openTarget({kind:'note',path:row.path,line:row.line}));
  }
+ private restoreInlinePrev(){
+  const prev=this.inlinePrev;this.inlinePrev=undefined;
+  if(!prev||!prev.card.isConnected)return;
+  prev.card.replaceChildren(...prev.children);
+  prev.card.classList.remove('is-editing');
+ }
  private editHistoryItem(card:HTMLElement,row:RecordEntry){
   if(this.inlineEditor&&this.isInlineRow(row)){this.inlineEditor.focus();return;}
   const open=()=>{
-   const switching=!!this.inlineEditor;
+   const prevChildren=Array.from(card.childNodes);
    this.closeInlineEditor();
+   this.restoreInlinePrev();
+   this.inlinePrev={card,children:prevChildren};
    this.inlineSource={...row};
    card.replaceChildren();
    card.classList.add('is-editing');
    this.paintHistoryCardMeta(card,row,true);
    const finish=(saved=false)=>{
+    const wasCurrent=this.inlineSource?.path===row.path&&this.inlineSource?.line===row.line&&this.inlineSource?.version===row.version;
+    if(!wasCurrent)return;
     this.closeInlineEditor();
-    if(saved)this.feedback.set('已保存记录修改');
+    if(saved){this.inlinePrev=undefined;this.feedback.set('已保存记录修改');void this.paintHistory();return;}
+    if(this.inlinePrev?.card===card&&card.isConnected){this.restoreInlinePrev();return;}
+    this.inlinePrev=undefined;
     void this.paintHistory();
    };
    this.inlineEditor=new RecordEditor(this.plugin,row,card,{
@@ -270,7 +295,6 @@ export class RecordSidebarView extends ItemView {
     seamless:true,
    });
    this.inlineEditor.focus();
-   if(switching)void this.paintHistory();
   };
   if(this.inlineEditor)this.inlineEditor.requestClose(open);
   else open();
@@ -348,7 +372,12 @@ export class RecordSidebarView extends ItemView {
      }
     }catch{void 0;}
    }
-   const shown=orderedRows.slice(0,24);
+   if(this.focusedRecordId){
+    const focusIdx=orderedRows.findIndex(r=>r.path+'#'+r.line===this.focusedRecordId);
+    if(focusIdx>=this.historyLimit)this.historyLimit=Math.ceil((focusIdx+1)/24)*24;
+   }
+   const shown=orderedRows.slice(0,this.historyLimit);
+   this.inlinePrev=undefined;
    this.inlineEditor?.input.beforeRender();
    host.replaceChildren();
    const headRow=node('div',host,'wb-sidebar-history-head-row');
@@ -413,10 +442,31 @@ export class RecordSidebarView extends ItemView {
      this.editHistoryItem(card,row);
     });
    }
+   if(orderedRows.length>shown.length){
+    const more=button(host,'显示更多（还有 '+(orderedRows.length-shown.length)+' 条）',()=>{
+     this.historyLimit+=24;
+     void this.paintHistory();
+    },'wb-load-more wb-text-button');
+    more.dataset.wbFocus='sidebar-history-more';
+   }
    if(this.inlineEditor&&host.contains(this.inlineEditor.el))this.inlineEditor.input.restoreFocus();
-  }catch{void 0;}
+  }catch{
+   if(!this.closed&&this.activeNotePath===path&&this.historyRenderSeq===seq&&!host.childElementCount){
+    node('p',host,'wb-hint','历史记录暂时读取失败。');
+   }
+  }
  }
- private changed(){if(!this.closed)this.app.workspace.requestSaveLayout();}
+ private clearSaveLayout(){window.clearTimeout(this.saveLayoutTimer);this.saveLayoutTimer=undefined;}
+ private flushChanged(){
+  if(this.saveLayoutTimer===undefined)return;
+  this.clearSaveLayout();
+  this.app.workspace.requestSaveLayout();
+ }
+ private changed(){
+  if(this.closed)return;
+  this.clearSaveLayout();
+  this.saveLayoutTimer=window.setTimeout(()=>{this.saveLayoutTimer=undefined;if(!this.closed)this.app.workspace.requestSaveLayout();},250);
+ }
  private sync(message=''){
   if(this.closed)return;
   const busy=this.submitting||this.draft.busy||this.annotationBusy;
@@ -491,7 +541,7 @@ export class RecordSidebarView extends ItemView {
     this.lastAnnotationUndo=written.undo;
     this.pendingQuote=undefined;
     input.value='';input.restoreAttachments([]);this.state={text:'',attachments:[],...keepHeight};
-    this.paintQuote();this.changed();this.plugin.refresh();void this.paintHistory();
+    this.paintQuote();this.clearSaveLayout();this.app.workspace.requestSaveLayout();this.plugin.refresh();void this.paintHistory();
     this.feedback.set(this.plugin.t('noteAnnotateSaved'));
    }catch(error){
     if(!this.closed)this.sync(errorText(error)+'。草稿已保留。');
@@ -518,7 +568,7 @@ export class RecordSidebarView extends ItemView {
    input.setDisabled(false);
    if(ok){
     if(this.draft.target)this.plugin.records.markDirty(this.draft.target.path);
-    input.value='';input.restoreAttachments([]);this.state={text:'',attachments:[],...keepHeight};this.changed();this.plugin.refresh();void this.paintHistory();
+    input.value='';input.restoreAttachments([]);this.state={text:'',attachments:[],...keepHeight};this.clearSaveLayout();this.app.workspace.requestSaveLayout();this.plugin.refresh();void this.paintHistory();
     this.feedback.set('已记录');
    }else{
     const errMsg=this.draft.error instanceof RecordTimeError?this.draft.error.message+'，草稿已保留。':'写入不可用，草稿已保留。';
@@ -548,5 +598,5 @@ export class RecordSidebarView extends ItemView {
   const active=this.contentEl.ownerDocument.activeElement;
   if(enabled&&(active===this.input?.inputEl||active===this.inlineEditor?.input.inputEl))(active as HTMLElement).blur();
  }
- async onClose(){window.clearTimeout(this.focusClearTimer);this.contentEl.removeEventListener('keydown',this.onKeyDown,true);this.unbindPrivacy?.();this.unbindPrivacy=undefined;this.feedback.clear();this.feedback.dispose();this.dragCleanup?.();this.dragCleanup=undefined;this.closeInlineEditor();this.state=this.getState();this.closed=true;this.input?.destroy();this.input=undefined;this.contentEl.replaceChildren();}
+ async onClose(){this.flushChanged();window.clearTimeout(this.focusClearTimer);this.contentEl.removeEventListener('keydown',this.onKeyDown,true);this.unbindPrivacy?.();this.unbindPrivacy=undefined;this.feedback.clear();this.feedback.dispose();this.dragCleanup?.();this.dragCleanup=undefined;this.inlinePrev=undefined;this.closeInlineEditor();this.state=this.getState();this.closed=true;this.input?.destroy();this.input=undefined;this.contentEl.replaceChildren();}
 }

@@ -303,13 +303,13 @@ export default class HomePlugin extends Plugin implements FeatureHost {
  async jumpToNoteAnnotation(annotation:NoteAnnotation){
   await this.noteAnnotations.jumpToAnnotation(annotation);
  }
- async revealAnnotationInSidebar(_notePath:string,recordId:string){
+ async revealAnnotationInSidebar(notePath:string,recordId:string){
   await this.openRecordSidebar();
   const leaf=this.app.workspace.getLeavesOfType(RECORD_SIDEBAR_VIEW)[0];
   if(!leaf)return;
   await leaf.loadIfDeferred();
   if(leaf.view instanceof RecordSidebarView){
-   await leaf.view.focusAnnotationCard(recordId);
+   await leaf.view.focusAnnotationCard(recordId,notePath);
   }
  }
  async pickActiveNoteSelection(){
