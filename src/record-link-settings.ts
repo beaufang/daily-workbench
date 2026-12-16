@@ -95,13 +95,13 @@ export function renderRecordLinkSettings(parent:HTMLElement,p:HomePlugin,editor:
     },done,nextFocus);
    });
    const maybeAutoSave=()=>{
-    if(editor.busy)return;
+    if(!item.isConnected||editor.busy)return;
     const active=item.ownerDocument.activeElement;
     if(active&&item.contains(active))return;
     if(name.trim()===link.name&&path.trim()===link.path){done();return;}
     commit();
    };
-   item.addEventListener('focusout',()=>{window.requestAnimationFrame(maybeAutoSave);});
+   item.addEventListener('focusout',()=>{(item.ownerDocument.defaultView??window).requestAnimationFrame(maybeAutoSave);});
   }else{
    const addBtn=row.createEl('button',{cls:'wb-link-add-btn mod-cta',text:'添加',attr:{type:'button'}});
    settingsKey(addBtn,key+'-save','添加快捷双链');

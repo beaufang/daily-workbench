@@ -693,7 +693,7 @@ export class HomeView extends ItemView {
 
   const right=node('div',top,'wb-top-right');
   const review=button(right,'',()=>this.openDailyReview('daily'),'wb-icon-button wb-top-review');
-  icon(review,'list-checks');review.setAttribute('aria-label',this.plugin.t('dailyReview'));review.setAttribute('aria-description','右键打开'+this.plugin.t('weeklyReview'));review.dataset.wbFocus='daily-review';
+  icon(review,'list-checks');review.setAttribute('aria-label',this.plugin.t('dailyReview'));if(!Platform.isMobile)review.setAttribute('aria-description','右键打开'+this.plugin.t('weeklyReview'));review.dataset.wbFocus='daily-review';
   review.addEventListener('contextmenu',event=>{event.preventDefault();this.openDailyReview('weekly');});
   const captureAction=this.plugin.actions.get('capture');
   if(captureAction&&(layout.mode==='tasks'||(this.narrow&&this.narrowTab==='tasks'))){

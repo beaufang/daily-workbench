@@ -34,9 +34,20 @@ let activeTab:SettingsTabId='general';
 
 function pendingDrafts(id:SettingsTabId,editor:SettingsEditor,p:HomePlugin):boolean{
  const filled=(key:string)=>!!editor.drafts.get(key)?.trim();
+ const changed=(key:string,current:string)=>{const value=editor.drafts.get(key);return value!==undefined&&value!==current;};
  if(id==='general'){
-  const wip=editor.drafts.get('wip-limit');if(wip!==undefined&&wip.trim()!==String(p.settings.wipLimit))return true;
-  const stale=editor.drafts.get('stale-days');if(stale!==undefined&&stale.trim()!==String(p.settings.staleDays))return true;
+  if(changed('wip-limit',String(p.settings.wipLimit)))return true;
+  if(changed('stale-days',String(p.settings.staleDays)))return true;
+  if(changed('section-records',p.settings.sections.records))return true;
+  if(changed('section-workbench',p.settings.sections.workbench))return true;
+  if(changed('daily-folder',p.settings.dailySource.folder))return true;
+  if(changed('daily-format',p.settings.dailySource.format))return true;
+  if(changed('distill-folder',p.settings.distill.defaultFolder))return true;
+  if(changed('review-vault-folders',p.settings.reviewVaultFolders.join('\n')))return true;
+  if(changed('review-fm-property',p.settings.reviewFrontmatter.property))return true;
+  if(changed('review-fm-pending-values',p.settings.reviewFrontmatter.pendingValues.join(', ')))return true;
+  if(changed('review-fm-defer-property',p.settings.reviewFrontmatter.deferProperty))return true;
+  if(changed('vault-tasks-folders',p.settings.vaultTasks.folders.join('\n')))return true;
   return false;
  }
  if(id==='lists')return filled('list-name');
@@ -173,51 +184,64 @@ export function renderHomeSettings(el:HTMLElement,p:HomePlugin,redisplay:()=>voi
    new Setting(dailyGroup).setName('日记来源与模板').setDesc(dailyDescription(p,editor)).addButton(x=>{settingsKey(x.buttonEl,'daily-settings');x.setButtonText('打开日记设置').onClick(()=>openSettings(p.app,'daily-notes'));});
    new Setting(dailyGroup).setName('记录章节名').setDesc('二级标题名称，默认「记录」，可改为 Log / Journal 等。').addText(field=>{
     settingsKey(field.inputEl,'section-records','记录章节名');
-    field.setPlaceholder('记录').setValue(p.settings.sections.records);
+    field.setPlaceholder('记录').setValue(editor.draft('section-records',p.settings.sections.records));
+    field.onChange(value=>editor.drafts.set('section-records',value));
     field.inputEl.addEventListener('change',()=>{
      const next=normalizeSectionHeading(field.getValue(),'记录');
-     if(next===p.settings.sections.records)return;
-     void editor.commit(()=>{const before=p.settings.sections.records;p.settings.sections.records=next;return()=>{p.settings.sections.records=before;};},undefined,'section-records');
+     if(next===p.settings.sections.records){editor.drafts.delete('section-records');return;}
+     void editor.commit(()=>{const before=p.settings.sections.records;p.settings.sections.records=next;return()=>{p.settings.sections.records=before;};},()=>editor.drafts.delete('section-records'),'section-records');
     });
    });
    new Setting(dailyGroup).setName('任务章节名').setDesc('二级标题名称，默认「工作台」，可改为 Tasks / Workbench 等。').addText(field=>{
     settingsKey(field.inputEl,'section-workbench','任务章节名');
-    field.setPlaceholder('工作台').setValue(p.settings.sections.workbench);
+    field.setPlaceholder('工作台').setValue(editor.draft('section-workbench',p.settings.sections.workbench));
+    field.onChange(value=>editor.drafts.set('section-workbench',value));
     field.inputEl.addEventListener('change',()=>{
      const next=normalizeSectionHeading(field.getValue(),'工作台');
-     if(next===p.settings.sections.workbench)return;
-     void editor.commit(()=>{const before=p.settings.sections.workbench;p.settings.sections.workbench=next;return()=>{p.settings.sections.workbench=before;};},undefined,'section-workbench');
+     if(next===p.settings.sections.workbench){editor.drafts.delete('section-workbench');return;}
+     void editor.commit(()=>{const before=p.settings.sections.workbench;p.settings.sections.workbench=next;return()=>{p.settings.sections.workbench=before;};},()=>editor.drafts.delete('section-workbench'),'section-workbench');
     });
    });
-   new Setting(dailyGroup).setName('手动指定日记目录（可选）').setDesc('留空时自动探测核心日记或 Periodic Notes。填入后优先使用该目录与格式。').addText(field=>{
+   const dailyDir=new Setting(dailyGroup).setName('手动指定日记目录（可选）').setDesc('留空时自动探测核心日记或 Periodic Notes。填入后优先使用该目录与格式。');
+   const dailyError=settingsError(dailyDir.infoEl);dailyError.id='wb-daily-folder-error';
+   dailyDir.addText(field=>{
     settingsKey(field.inputEl,'daily-folder','手动日记目录');
-    field.setPlaceholder('例如 Daily').setValue(p.settings.dailySource.folder);
+    field.inputEl.setAttribute('aria-describedby',dailyError.id);
+    field.setPlaceholder('例如 Daily').setValue(editor.draft('daily-folder',p.settings.dailySource.folder));
+    field.onChange(value=>{editor.drafts.set('daily-folder',value);dailyError.textContent='';field.inputEl.removeAttribute('aria-invalid');});
     field.inputEl.addEventListener('change',()=>{
      const raw=field.getValue().trim();
-     const next=raw?normalizePath(raw)||'':'';
-     if(next===p.settings.dailySource.folder)return;
-     void editor.commit(()=>{const before=p.settings.dailySource.folder;p.settings.dailySource.folder=next;return()=>{p.settings.dailySource.folder=before;};},undefined,'daily-folder');
+     const next=raw?normalizePath(raw):'';
+     if(next===null){dailyError.textContent='请填写库内相对路径，不使用盘符或 ..。';field.inputEl.setAttribute('aria-invalid','true');return;}
+     if(next===p.settings.dailySource.folder){editor.drafts.delete('daily-folder');return;}
+     void editor.commit(()=>{const before=p.settings.dailySource.folder;p.settings.dailySource.folder=next;return()=>{p.settings.dailySource.folder=before;};},()=>editor.drafts.delete('daily-folder'),'daily-folder');
     });
    }).addText(field=>{
     settingsKey(field.inputEl,'daily-format','手动日记格式');
-    field.setPlaceholder('YYYY-MM-DD').setValue(p.settings.dailySource.format);
+    field.setPlaceholder('YYYY-MM-DD').setValue(editor.draft('daily-format',p.settings.dailySource.format));
+    field.onChange(value=>editor.drafts.set('daily-format',value));
     field.inputEl.addEventListener('change',()=>{
      const next=field.getValue().trim();
-     if(next===p.settings.dailySource.format)return;
-     void editor.commit(()=>{const before=p.settings.dailySource.format;p.settings.dailySource.format=next;return()=>{p.settings.dailySource.format=before;};},undefined,'daily-format');
+     if(next===p.settings.dailySource.format){editor.drafts.delete('daily-format');return;}
+     void editor.commit(()=>{const before=p.settings.dailySource.format;p.settings.dailySource.format=next;return()=>{p.settings.dailySource.format=before;};},()=>editor.drafts.delete('daily-format'),'daily-format');
     });
    });
 
    section(parent,'知识沉淀、回顾与跨库任务');
    const kmGroup=rows(parent);
-   new Setting(kmGroup).setName('沉淀默认新笔记目录（可选）').setDesc('「沉淀到笔记」新建笔记时的默认目录，留空则默认根目录或每次手选。').addText(field=>{
+   const distillDir=new Setting(kmGroup).setName('沉淀默认新笔记目录（可选）').setDesc('「沉淀到笔记」新建笔记时的默认目录，留空则默认根目录或每次手选。');
+   const distillError=settingsError(distillDir.infoEl);distillError.id='wb-distill-folder-error';
+   distillDir.addText(field=>{
     settingsKey(field.inputEl,'distill-folder','沉淀默认目录');
-    field.setPlaceholder('例如 Notes').setValue(p.settings.distill.defaultFolder);
+    field.inputEl.setAttribute('aria-describedby',distillError.id);
+    field.setPlaceholder('例如 Notes').setValue(editor.draft('distill-folder',p.settings.distill.defaultFolder));
+    field.onChange(value=>{editor.drafts.set('distill-folder',value);distillError.textContent='';field.inputEl.removeAttribute('aria-invalid');});
     field.inputEl.addEventListener('change',()=>{
      const raw=field.getValue().trim();
-     const next=raw?normalizePath(raw)||'':'';
-     if(next===p.settings.distill.defaultFolder)return;
-     void editor.commit(()=>{const before=p.settings.distill.defaultFolder;p.settings.distill.defaultFolder=next;return()=>{p.settings.distill.defaultFolder=before;};},undefined,'distill-folder');
+     const next=raw?normalizePath(raw):'';
+     if(next===null){distillError.textContent='请填写库内相对路径，不使用盘符或 ..。';field.inputEl.setAttribute('aria-invalid','true');return;}
+     if(next===p.settings.distill.defaultFolder){editor.drafts.delete('distill-folder');return;}
+     void editor.commit(()=>{const before=p.settings.distill.defaultFolder;p.settings.distill.defaultFolder=next;return()=>{p.settings.distill.defaultFolder=before;};},()=>editor.drafts.delete('distill-folder'),'distill-folder');
     });
    });
    new Setting(kmGroup).setName('沉淀时附加来源链接').setDesc('写入目标笔记时在末尾附带原日记记录双链。').addToggle(toggle=>{
@@ -229,11 +253,12 @@ export function renderHomeSettings(el:HTMLElement,p:HomePlugin,redisplay:()=>voi
    new Setting(kmGroup).setName('回顾笔记目录').setDesc('用于「高亮摘录」抽样；关闭下方属性管理时也用于「待消化笔记」。每行一个目录，含子目录。').addTextArea(area=>{
     settingsKey(area.inputEl,'review-vault-folders','回顾笔记目录');
     area.inputEl.rows=2;
-    area.setPlaceholder('Inbox\nClippings').setValue(p.settings.reviewVaultFolders.join('\n'));
+    area.setPlaceholder('Inbox\nClippings').setValue(editor.draft('review-vault-folders',p.settings.reviewVaultFolders.join('\n')));
+    area.onChange(value=>editor.drafts.set('review-vault-folders',value));
     area.inputEl.addEventListener('change',()=>{
      const next=normalizeFolderList(area.getValue().split(/\r?\n/));
-     if(JSON.stringify(next)===JSON.stringify(p.settings.reviewVaultFolders))return;
-     void editor.commit(()=>{const before=[...p.settings.reviewVaultFolders];p.settings.reviewVaultFolders=next;return()=>{p.settings.reviewVaultFolders=before;};},undefined,'review-vault-folders');
+     if(JSON.stringify(next)===JSON.stringify(p.settings.reviewVaultFolders)){editor.drafts.delete('review-vault-folders');return;}
+     void editor.commit(()=>{const before=[...p.settings.reviewVaultFolders];p.settings.reviewVaultFolders=next;return()=>{p.settings.reviewVaultFolders=before;};},()=>editor.drafts.delete('review-vault-folders'),'review-vault-folders');
     });
    });
    const fmRule=p.settings.reviewFrontmatter;
@@ -250,15 +275,16 @@ export function renderHomeSettings(el:HTMLElement,p:HomePlugin,redisplay:()=>voi
    if(fmRule.enabled){
     new Setting(kmGroup).setName('状态属性名').addText(field=>{
      settingsKey(field.inputEl,'review-fm-property','状态属性名');
-     field.setPlaceholder('wb-status').setValue(fmRule.property);
+     field.setPlaceholder('wb-status').setValue(editor.draft('review-fm-property',fmRule.property));
+     field.onChange(value=>editor.drafts.set('review-fm-property',value));
      field.inputEl.addEventListener('change',()=>{
       const next=normalizeFrontmatterKey(field.getValue(),'wb-status');
-      if(next===p.settings.reviewFrontmatter.property)return;
+      if(next===p.settings.reviewFrontmatter.property){editor.drafts.delete('review-fm-property');return;}
       void editor.commit(()=>{
        const before=structuredClone(p.settings.reviewFrontmatter);
        p.settings.reviewFrontmatter={...before,property:next};
        return()=>{p.settings.reviewFrontmatter=before;};
-      },undefined,'review-fm-property');
+      },()=>editor.drafts.delete('review-fm-property'),'review-fm-property');
      });
     });
     const fold=kmGroup.createEl('details',{cls:'wb-fold wb-settings-subfold'});
@@ -271,29 +297,31 @@ export function renderHomeSettings(el:HTMLElement,p:HomePlugin,redisplay:()=>voi
     new Setting(foldBody).setName('待消化值').setDesc('逗号分隔，不区分大小写；命中则纳入待消化，存在该属性但为其他值时视为已消化。').addText(field=>{
      settingsKey(field.inputEl,'review-fm-pending-values','待消化值');
      field.inputEl.classList.add('wb-wide-input');
-     field.setPlaceholder('todo, unread, reading, false').setValue(fmRule.pendingValues.join(', '));
+     field.setPlaceholder('todo, unread, reading, false').setValue(editor.draft('review-fm-pending-values',fmRule.pendingValues.join(', ')));
+     field.onChange(value=>editor.drafts.set('review-fm-pending-values',value));
      field.inputEl.addEventListener('change',()=>{
       const next=normalizePendingValues(field.getValue());
-      if(JSON.stringify(next)===JSON.stringify(p.settings.reviewFrontmatter.pendingValues))return;
+      if(JSON.stringify(next)===JSON.stringify(p.settings.reviewFrontmatter.pendingValues)){editor.drafts.delete('review-fm-pending-values');return;}
       void editor.commit(()=>{
        const before=structuredClone(p.settings.reviewFrontmatter);
        p.settings.reviewFrontmatter={...before,pendingValues:next};
        return()=>{p.settings.reviewFrontmatter=before;};
-      },undefined,'review-fm-pending-values');
+      },()=>editor.drafts.delete('review-fm-pending-values'),'review-fm-pending-values');
      });
     });
     new Setting(foldBody).setName('暂缓日期属性').setDesc('暂缓消化时写入 YYYY-MM-DD；留空则关闭暂缓功能。').addText(field=>{
      settingsKey(field.inputEl,'review-fm-defer-property','暂缓日期属性');
-     field.setPlaceholder('review_after').setValue(fmRule.deferProperty);
+     field.setPlaceholder('review_after').setValue(editor.draft('review-fm-defer-property',fmRule.deferProperty));
+     field.onChange(value=>editor.drafts.set('review-fm-defer-property',value));
      field.inputEl.addEventListener('change',()=>{
       const raw=field.getValue().trim();
       const next=raw?normalizeFrontmatterKey(raw,''):'';
-      if(next===p.settings.reviewFrontmatter.deferProperty)return;
+      if(next===p.settings.reviewFrontmatter.deferProperty){editor.drafts.delete('review-fm-defer-property');return;}
       void editor.commit(()=>{
        const before=structuredClone(p.settings.reviewFrontmatter);
        p.settings.reviewFrontmatter={...before,deferProperty:next};
        return()=>{p.settings.reviewFrontmatter=before;};
-      },undefined,'review-fm-defer-property');
+      },()=>editor.drafts.delete('review-fm-defer-property'),'review-fm-defer-property');
      });
     });
    }
@@ -307,11 +335,12 @@ export function renderHomeSettings(el:HTMLElement,p:HomePlugin,redisplay:()=>voi
     new Setting(kmGroup).setName('库内任务限定目录（可选）').setDesc('每行一个目录；留空则扫描日记之外全部允许目录。').addTextArea(area=>{
      settingsKey(area.inputEl,'vault-tasks-folders','库内任务限定目录');
      area.inputEl.rows=2;
-     area.setPlaceholder('Work\nProjects').setValue(p.settings.vaultTasks.folders.join('\n'));
+     area.setPlaceholder('Work\nProjects').setValue(editor.draft('vault-tasks-folders',p.settings.vaultTasks.folders.join('\n')));
+     area.onChange(value=>editor.drafts.set('vault-tasks-folders',value));
      area.inputEl.addEventListener('change',()=>{
       const next=normalizeFolderList(area.getValue().split(/\r?\n/));
-      if(JSON.stringify(next)===JSON.stringify(p.settings.vaultTasks.folders))return;
-      void editor.commit(()=>{const before=[...p.settings.vaultTasks.folders];p.settings.vaultTasks.folders=next;return()=>{p.settings.vaultTasks.folders=before;};},undefined,'vault-tasks-folders');
+      if(JSON.stringify(next)===JSON.stringify(p.settings.vaultTasks.folders)){editor.drafts.delete('vault-tasks-folders');return;}
+      void editor.commit(()=>{const before=[...p.settings.vaultTasks.folders];p.settings.vaultTasks.folders=next;return()=>{p.settings.vaultTasks.folders=before;};},()=>editor.drafts.delete('vault-tasks-folders'),'vault-tasks-folders');
      });
     });
    }
