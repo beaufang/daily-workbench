@@ -1,6 +1,14 @@
 .wb-settings {
  container:wb-settings / inline-size; min-width:0; --wb-settings-muted:color-mix(in srgb,var(--text-normal) 76%,var(--background-primary));
 }
+.wb-settings:not(.wb-follow-obsidian) {
+ --interactive-accent:#4a653c; --interactive-accent-hover:#3b522f; --text-on-accent:#ffffff;
+ --checkbox-color:#4a653c; --checkbox-color-hover:#3b522f; --slider-thumb-color:#4a653c; color-scheme:light;
+}
+.theme-dark .wb-settings:not(.wb-follow-obsidian) {
+ --interactive-accent:#a2c08d; --interactive-accent-hover:#b6d2a2; --text-on-accent:#191c18;
+ --checkbox-color:#a2c08d; --checkbox-color-hover:#b6d2a2; --slider-thumb-color:#a2c08d; color-scheme:dark;
+}
 .modal.mod-settings .vertical-tab-container .vertical-tab-content.wb-settings { padding:24px 28px 20px; }
 .wb-settings select { appearance:none; align-items:center; }
 @supports (appearance:base-select) { .wb-settings select { appearance:base-select; } .wb-settings select::picker-icon { display:none; } }
