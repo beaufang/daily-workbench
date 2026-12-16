@@ -11,6 +11,7 @@ export class RecordRefCard{
  private showTimer?:number;
  private hideTimer?:number;
  private resizing=false;
+ private fromTasks=false;
  private readonly teardown:(()=>void)[]=[];
  constructor(private readonly plugin:HomePlugin,private readonly mount:HTMLElement){
   const onDown=(event:Event)=>{if(!this.visible())return;const target=event.target;if(target instanceof Node&&this.card?.contains(target))return;this.close();};
@@ -21,6 +22,7 @@ export class RecordRefCard{
   mount.addEventListener('scroll',onScroll,{capture:true});
   window.addEventListener('resize',onScroll);
   this.teardown.push(()=>{document.removeEventListener('pointerdown',onDown,true);document.removeEventListener('keydown',onKey,true);mount.removeEventListener('scroll',onScroll,{capture:true});window.removeEventListener('resize',onScroll);});
+  this.teardown.push(this.plugin.onRecordPrivacy(enabled=>this.card?.classList.toggle('is-record-privacy',enabled&&!this.fromTasks)));
  }
  bind(el:HTMLElement,source:RecordEntry,stamp:string,body?:string){
   if(Platform.isMobile)return;
@@ -32,7 +34,8 @@ export class RecordRefCard{
   if(!this.plugin.data.allowed(source.path))return;
   if(!this.card)this.build();
   const card=this.card!;
-  card.classList.toggle('is-record-privacy',this.plugin.recordPrivacy&&!el.closest('.wb-col-tasks'));
+  this.fromTasks=!!el.closest('.wb-col-tasks');
+  card.classList.toggle('is-record-privacy',this.plugin.recordPrivacy&&!this.fromTasks);
   card.replaceChildren();
   const display=body??source.text;
   node('div',card,'wb-hover-card-name',stamp+' · '+recordExcerpt(display));

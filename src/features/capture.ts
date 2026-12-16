@@ -6,6 +6,7 @@ import { SourceError } from '../source';
 import { RecordInput } from '../view/record-input';
 import { RecordComposeModal } from '../view/modals/record-compose';
 import { saveRecordFiles } from '../view/record-files';
+import { bindRecordPrivacy, type RecordPrivacyHost } from '../view/record-compose-parts';
 import { button, errorText, icon, modKey, node, syncExpandButton } from '../view/dom';
 export function coreDailyConfig(app:App,override?:{folder?:string;format?:string;template?:string}):DailyConfig|null{
  const manualFolder=override?.folder?.trim();
@@ -50,10 +51,12 @@ class CaptureModal extends Modal {
  private submit?:HTMLButtonElement;
  private expand?:HTMLButtonElement;
  private expanding=false;
+ private unbindPrivacy?:()=>void;
  constructor(readonly host:FeatureHost,readonly draft:CaptureDraft){super(host.app);}
- open(){if(this.captureOpen){this.recordInput?.inputEl.focus();return;}super.open();}
- onOpen(){this.captureOpen=true;this.titleEl.classList.add('wb-modal-title');this.titleEl.textContent='闪记';window.addEventListener('keydown',this.captureKey,true);void (this.refreshTarget?this.refreshTarget():this.render());}
- onClose(){this.captureOpen=false;window.removeEventListener('keydown',this.captureKey,true);this.compose?.close();this.compose=undefined;this.recordInput?.close();}
+ private get privacyHost(){return this.host as FeatureHost&Partial<RecordPrivacyHost>;}
+ open(){if(this.captureOpen){if(!this.privacyHost.recordPrivacy)this.recordInput?.inputEl.focus();return;}super.open();}
+ onOpen(){this.captureOpen=true;this.titleEl.classList.add('wb-modal-title');this.titleEl.textContent='闪记';this.unbindPrivacy?.();this.unbindPrivacy=bindRecordPrivacy(this.privacyHost,[this.modalEl,this.contentEl]);window.addEventListener('keydown',this.captureKey,true);void (this.refreshTarget?this.refreshTarget():this.render());}
+ onClose(){this.captureOpen=false;this.unbindPrivacy?.();this.unbindPrivacy=undefined;window.removeEventListener('keydown',this.captureKey,true);this.compose?.close();this.compose=undefined;this.recordInput?.close();}
  private captureKey=(event:KeyboardEvent)=>{if(event.key!=='Enter'||!(event.ctrlKey||event.metaKey)||event.isComposing)return;const target=event.target;if(!(target instanceof HTMLElement)||!(this.contentEl.contains(target)||!!this.compose?.contentEl.contains(target)))return;if(this.recordInput?.inputEl.contains(target))return;event.preventDefault();event.stopImmediatePropagation();this.submit?.click();};
  private async toggleExpand(){
   if(this.compose){this.compose.close();return;}
@@ -120,7 +123,7 @@ class CaptureModal extends Modal {
    recovery.hidden=usable&&!error;
    submit.disabled=this.draft.busy||this.receiving>0||!usable||!text.value.trim();
   };
-  this.refreshTarget=async()=>{await this.draft.select('daily');show();text.inputEl.focus();};
+  this.refreshTarget=async()=>{await this.draft.select('daily');show();if(!this.privacyHost.recordPrivacy)text.inputEl.focus();};
   await this.refreshTarget();
  }
 }

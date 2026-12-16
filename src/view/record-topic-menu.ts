@@ -4,6 +4,7 @@ import type { RecordEntry } from '../record-service';
 import { recordTopics } from '../record-topics';
 import { MAX_SAVED_RECORD_FILTERS, type SavedRecordFilter } from '../settings';
 import { button, errorText, icon, node, ringStep } from './dom';
+import { bindRecordPrivacy } from './record-compose-parts';
 
 export interface TopicsHost {
  getTags():readonly string[];
@@ -169,12 +170,14 @@ export class RecordTopicsPopover {
   doc.addEventListener('pointerdown',dismiss,true);
   doc.addEventListener('scroll',scroll,true);
   viewport.addEventListener('resize',resize);
+  const unbindPrivacy=bindRecordPrivacy(this.plugin,[popup],{keyTarget:popup});
   this.cleanup=()=>{
    observer.disconnect();
    doc.removeEventListener('keydown',keydown,true);
    doc.removeEventListener('pointerdown',dismiss,true);
    doc.removeEventListener('scroll',scroll,true);
    viewport.removeEventListener('resize',resize);
+   unbindPrivacy();
   };
  }
 

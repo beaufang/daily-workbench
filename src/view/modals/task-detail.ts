@@ -37,7 +37,7 @@ export class DetailModal extends Modal {
  private rebuilding=false;
  private finished=false;
  private syncState:'saved'|'saving'|'error'='saved';
- private flushAfterWrite=false;
+ private opTail:Promise<unknown>=Promise.resolve();
  private error='';
  private conflict=false;
  private draftTitle:string;
@@ -65,14 +65,24 @@ export class DetailModal extends Modal {
  };
  close(){this.requestClose();}
  requestClose(after?:()=>void):boolean{
-  if(this.busy)return false;
-  if(this.textDirty){
-   void this.flushText().then(ok=>{if(ok&&!this.busy&&!this.textDirty&&!this.finished){this.finish();after?.();}});
+  if(this.busy||this.textDirty){
+   void this.enqueue(async()=>{
+    const ok=await this.saveDirtyText();
+    if(ok&&!this.busy&&!this.textDirty&&!this.finished){this.finish();after?.();}
+   });
    return false;
   }
   this.finish();after?.();return true;
  }
  dispose(){this.options.closed=undefined;this.finish();}
+ async flushBeforeDispose():Promise<void>{
+  await this.enqueue(async()=>{
+   if(!this.finished&&this.textDirty&&!this.row.problem&&!this.options.readonly){
+    await this.saveDirtyText();
+   }
+  }).catch(()=>undefined);
+  this.dispose();
+ }
  private finish(){if(this.finished)return;this.finished=true;if(this.host){this.contentEl.remove();this.onClose();}else super.close();}
  private keys=(event:KeyboardEvent)=>{
   if(event.isComposing)return;
@@ -109,14 +119,23 @@ export class DetailModal extends Modal {
   if(this.draftReference===before.reference)this.draftReference=latest.reference;
   if(this.draftNote===before.note)this.draftNote=latest.note;
  }
- private async runInstant(message:string,action:()=>Promise<UndoDeletion|void>,savingText=false){
-  if(this.locked)return false;
+ private enqueue<T>(fn:()=>Promise<T>):Promise<T>{
+  const run=this.opTail.catch(()=>undefined).then(fn);
+  this.opTail=run.catch(()=>undefined);
+  return run;
+ }
+ private async performWrite(message:string,action:()=>Promise<UndoDeletion|void>,savingText=false):Promise<boolean>{
+  if(this.finished||this.locked)return false;
   const before=savingText?{title:this.draftTitle,reference:this.draftReference,note:this.draftNote}:this.row;
   this.busy=true;this.syncState='saving';this.error='';this.conflict=false;this.paintSync();
+  let followUp=false;
+  let wrote=false;
   try{
    const undo=await action();
    await this.refreshSelf(before);
-   this.syncState='saved';
+   wrote=true;
+   followUp=this.textDirty;
+   if(!followUp)this.syncState='saved';
    this.options.mutated?.(message,undo||undefined);
    return true;
   }catch(caught){
@@ -126,28 +145,46 @@ export class DetailModal extends Modal {
    return false;
   }finally{
    this.busy=false;
-   const pending=this.flushAfterWrite;this.flushAfterWrite=false;
-   if(!this.finished){this.build();if(pending&&this.syncState==='saved')void this.flushText();}
+   if(!this.finished)this.build();
+   if(!this.finished&&wrote&&followUp)void this.flushText();
   }
  }
- private async flushText():Promise<boolean>{
-  if(this.rebuilding)return false;
-  if(this.busy){this.flushAfterWrite=true;return false;}
-  if(!this.textDirty||this.row.problem)return true;
+ private async saveDirtyText():Promise<boolean>{
+  if(this.finished||this.rebuilding)return false;
+  if(!this.textDirty||this.row.problem||this.options.readonly)return true;
   const title=this.draftTitle.replace(/\s*[\r\n]+\s*/g,' ').trim();
   const reference=this.draftReference.trim();
-  if(!title&&!reference){this.error='任务名称不能为空';this.syncState='error';this.build();return false;}
+  if(!title&&!reference){this.error='任务名称不能为空';this.syncState='error';if(!this.finished)this.build();return false;}
   const note=this.draftNote.replace(/\r\n/g,'\n').trim();
-  return this.runInstant('已保存任务内容',()=>this.source.edit(this.row,{...this.source.details(this.row),title,reference,note}),true);
+  const ok=await this.performWrite('已保存任务内容',()=>this.source.edit(this.row,{...this.source.details(this.row),title,reference,note}),true);
+  return ok&&!this.textDirty;
  }
- private async reload(){
-  if(this.busy)return;this.busy=true;this.paintSync();
-  try{
-   const current=await this.source.reload(this.row);
-   this.row=current;this.draftTitle=current.title;this.draftReference=current.reference;this.draftNote=current.note;
-   this.error='';this.conflict=false;this.syncState='saved';
-  }catch(caught){this.error=errorText(caught);this.syncState='error';}
-  finally{this.busy=false;this.flushAfterWrite=false;if(!this.finished)this.build();}
+ private runInstant(message:string,action:()=>Promise<UndoDeletion|void>):Promise<boolean>{
+  if(this.options.readonly||this.row.problem)return Promise.resolve(false);
+  return this.enqueue(async()=>{
+   if(this.finished||this.options.readonly||this.row.problem)return false;
+   if(this.textDirty){
+    const saved=await this.saveDirtyText();
+    if(!saved)return false;
+   }
+   return this.performWrite(message,action,false);
+  });
+ }
+ private flushText():Promise<boolean>{
+  if(this.rebuilding||this.finished)return Promise.resolve(false);
+  return this.enqueue(()=>this.saveDirtyText());
+ }
+ private reload():Promise<void>{
+  return this.enqueue(async()=>{
+   if(this.finished||this.busy)return;
+   this.busy=true;this.paintSync();
+   try{
+    const current=await this.source.reload(this.row);
+    this.row=current;this.draftTitle=current.title;this.draftReference=current.reference;this.draftNote=current.note;
+    this.error='';this.conflict=false;this.syncState='saved';
+   }catch(caught){this.error=errorText(caught);this.syncState='error';}
+   finally{this.busy=false;if(!this.finished)this.build();}
+  });
  }
  private isOverlay(){
   if(!this.host)return true;
@@ -156,12 +193,12 @@ export class DetailModal extends Modal {
  }
  private runAfterFlush(after:()=>void,closeIfOverlay=true){
   if(closeIfOverlay&&this.isOverlay()){this.requestClose(after);return;}
-  if(this.busy)return;
-  if(this.textDirty){void this.flushText().then(ok=>{if(ok&&!this.finished)after();});return;}
+  if(this.textDirty||this.busy){void this.flushText().then(ok=>{if(ok&&!this.finished)after();});return;}
   after();
  }
  private completeRowWithGate(target:WorkbenchRecord,label:string){
   const next:TaskState=target.state==='done'?'pending':'done';
+  const latest=()=>target.id===this.row.id?this.row:(this.row.children.find(child=>child.id===target.id)??target);
   if(next==='done'){
    const openSubs=unresolvedDescendants(target);
    if(openSubs.length){
@@ -170,12 +207,12 @@ export class DetailModal extends Modal {
      body:'「'+(this.source.display(target)||label)+'」下还有 '+openSubs.length+' 项未完成子任务，确认仍然直接完成吗？',
      hint:'仅标记当前'+label+'为已完成，下属子任务状态保持不变。',
      confirm:'仍然完成',
-     onConfirm:async()=>{await this.runInstant('已完成'+label,()=>this.source.setStage(target,'done'));}
+     onConfirm:async()=>{await this.runInstant('已完成'+label,()=>this.source.setStage(latest(),'done'));}
     }).open();
     return;
    }
   }
-  void this.runInstant(next==='done'?'已完成'+label:'已重新打开'+label,()=>this.source.setStage(target,next));
+  void this.runInstant(next==='done'?'已完成'+label:'已重新打开'+label,()=>this.source.setStage(latest(),next));
  }
  private stageMenu(anchor:HTMLElement){
   const menu=new Menu();

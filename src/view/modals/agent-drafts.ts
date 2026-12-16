@@ -6,6 +6,7 @@ import type { Priority } from '../../task-view-settings';
 import { readLists, visibleLists } from '../../workbench/lists';
 import { priorities } from '../../workbench/metadata';
 import { button, errorText, node } from '../dom';
+import { bindRecordPrivacy } from '../record-compose-parts';
 
 interface TaskFields {
  keep:HTMLInputElement;
@@ -153,18 +154,21 @@ export class AgentTaskReviewModal extends Modal {
 }
 
 export class AgentRecordReviewModal extends Modal {
+ private unbindPrivacy?:()=>void;
  constructor(
   readonly plugin:HomePlugin,
   private readonly draft:string,
   private readonly apply:(draft:string,mode:'replace'|'append')=>Promise<void>,
   private readonly closedReview:()=>void,
  ){super(plugin.app);}
- onClose(){this.closedReview();}
+ onClose(){this.unbindPrivacy?.();this.unbindPrivacy=undefined;this.closedReview();}
  onOpen(){
   this.modalEl.classList.add('wb-shell-modal','wb-review-modal');
   this.titleEl.textContent='已有未提交的记录草稿';
   this.titleEl.classList.add('wb-modal-title');
   const el=this.contentEl;el.classList.add('wb-modal','wb-agent-record');
+  this.unbindPrivacy?.();
+  this.unbindPrivacy=bindRecordPrivacy(this.plugin,[this.modalEl,el]);
   node('p',el,'wb-hint','选择怎样把 Agent 草稿接到记录框。');
   const textarea=node('textarea',el,'wb-agent-preview');textarea.value=this.draft;textarea.rows=14;
   textarea.setAttribute('aria-label','Agent 长文草稿预览');textarea.hidden=true;

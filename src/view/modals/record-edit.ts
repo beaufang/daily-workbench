@@ -3,7 +3,7 @@ import type { RecordEntry } from '../../record-service';
 import type HomePlugin from '../../main';
 import { RecordEditor } from '../record-editor';
 import { button, icon, node, syncExpandButton } from '../dom';
-import { renderFormatToolbar } from '../record-compose-parts';
+import { bindRecordPrivacy, renderFormatToolbar } from '../record-compose-parts';
 
 export class RecordEditModal extends Modal {
  private editor?:RecordEditor;
@@ -31,13 +31,8 @@ export class RecordEditModal extends Modal {
   const expand=this.expand=button(head,'',()=>this.toggleExpand(),'wb-icon-button wb-record-expand');syncExpandButton(expand,false);
   expand.addEventListener('mousedown',event=>event.preventDefault());
   this.editor=new RecordEditor(this.plugin,this.row,this.contentEl,{escape:false,close:()=>super.close(),saved:(_row,undo)=>{this.saved(undo);super.close();}});
-  this.unbindPrivacy=this.plugin.onRecordPrivacy(enabled=>this.syncPrivacy(enabled));
-  this.syncPrivacy(this.plugin.recordPrivacy);
+  this.unbindPrivacy=bindRecordPrivacy(this.plugin,[this.modalEl,this.contentEl]);
   this.focusTimer=window.setTimeout(()=>{if(!this.plugin.recordPrivacy)this.editor?.focus();},0);
- }
- private syncPrivacy(enabled:boolean){
-  this.modalEl.classList.toggle('is-record-privacy',enabled);
-  this.contentEl.classList.toggle('is-record-privacy',enabled);
  }
  private async popOutToTab(){
   if(!this.editor)return;

@@ -118,6 +118,8 @@ function insertPreviewImages(plugin:PreviewHost,content:HTMLElement,images:strin
  }
 }
 
+export { bindRecordPrivacy, maskPrivacyToast, type BindPrivacyOptions, type RecordPrivacyHost } from './record-privacy';
+
 export async function renderMarkdownPreview(plugin:PreviewHost,host:HTMLElement,text:string,sourcePath:string,component:Component):Promise<void> {
  host.replaceChildren();
  const clean=text.trim();

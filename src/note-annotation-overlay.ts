@@ -151,6 +151,7 @@ class NoteAnnotationPopover {
    document.removeEventListener('scroll',onScroll,true);
    window.removeEventListener('resize',onScroll);
   });
+  this.teardown.push(this.plugin.onRecordPrivacy(enabled=>this.card?.classList.toggle('is-record-privacy',enabled)));
  }
  visible(){return !!this.card&&this.card.classList.contains('is-open');}
  toggle(anchor:HTMLElement,notePath:string,ids:string[]){

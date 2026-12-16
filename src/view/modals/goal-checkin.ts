@@ -42,8 +42,10 @@ export function goalValueInput(host:HTMLElement,metric:GoalMetric,value=''){
 }
 
 export class GoalFormModal extends Modal {
+ private busy=false;
  constructor(private readonly plugin:HomePlugin){super(plugin.app);}
- private form(title:string,confirm:string,fields:(form:HTMLFormElement)=>()=>Promise<void>){
+ close(){if(!this.busy)super.close();}
+ private form(title:string,confirm:string,fields:(form:HTMLFormElement)=>()=>Promise<boolean|void>){
   this.modalEl.classList.add('wb-modal-host');
   this.titleEl.textContent=title;
   this.contentEl.classList.add('wb-modal');
@@ -51,19 +53,28 @@ export class GoalFormModal extends Modal {
   const save=fields(form);
   const status=node('p',form,'wb-form-status');status.setAttribute('role','status');
   const actions=node('div',form,'wb-modal-actions');
-  button(actions,this.plugin.t('goalCancel'),()=>this.close());
+  const cancel=button(actions,this.plugin.t('goalCancel'),()=>this.close());
   const submit=node('button',actions,'wb-primary',confirm);submit.type='submit';
   form.addEventListener('submit',event=>{
    event.preventDefault();
-   if(submit.disabled)return;
-   submit.disabled=true;
-   void save().then(()=>this.close()).catch(error=>{
-    status.textContent=errorText(error);submit.disabled=false;
+   if(this.busy||submit.disabled)return;
+   this.busy=true;submit.disabled=true;cancel.disabled=true;status.textContent='';
+   void save().then(ok=>{
+    this.busy=false;
+    if(ok===false){
+     status.textContent='目标正在保存中，请稍候重试';
+     submit.disabled=false;cancel.disabled=false;
+     return;
+    }
+    super.close();
+   }).catch(error=>{
+    this.busy=false;
+    status.textContent=errorText(error);submit.disabled=false;cancel.disabled=false;
    });
   });
   this.open();
  }
- replace(goal:LongTermGoal,pinned:LongTermGoal[],save:(previous:LongTermGoal)=>Promise<void>){
+ replace(goal:LongTermGoal,pinned:LongTermGoal[],save:(previous:LongTermGoal)=>Promise<boolean|void>){
   const t=this.plugin.t.bind(this.plugin);
   this.form(t('goalReplace'),t('goalReplaceConfirm'),form=>{
    const select=node('select',node('label',form,'wb-field',t('goalReplaceHint').replace('{goal}',goal.title)));
@@ -73,7 +84,7 @@ export class GoalFormModal extends Modal {
    return async()=>save(pinned.find(item=>item.path===select.value)!);
   });
  }
- metric(goal:LongTermGoal,save:(metric:GoalMetric|null)=>Promise<void>){
+ metric(goal:LongTermGoal,save:(metric:GoalMetric|null)=>Promise<boolean|void>){
   const t=this.plugin.t.bind(this.plugin);
   this.form(t('goalMetricSetup'),t('goalSave'),form=>{
    const name=node('input',node('label',form,'wb-field',t('goalMetricName')));
@@ -88,11 +99,11 @@ export class GoalFormModal extends Modal {
    return async()=>{
     const metric={name:name.value.trim(),unit:unit.value.trim()};
     if(!clear&&!validMetric(metric))throw Error(t('goalInvalidMetric'));
-    await save(clear?null:metric);
+    return save(clear?null:metric);
    };
   });
  }
- checkin(today:string,save:(entry:GoalCheckinInput)=>Promise<void>,options?:{metric?:GoalMetric;requireMetric?:boolean;initialDate?:string;title?:string}){
+ checkin(today:string,save:(entry:GoalCheckinInput)=>Promise<boolean|void>,options?:{metric?:GoalMetric;requireMetric?:boolean;initialDate?:string;title?:string}){
   const t=this.plugin.t.bind(this.plugin);
   const metric=options?.metric;
   const requireMetric=!!(options?.requireMetric&&metric);
@@ -113,7 +124,7 @@ export class GoalFormModal extends Modal {
     if(requireMetric&&!value)throw Error(t('goalInvalidValue'));
     if(!requireMetric&&rawAmount&&!value)throw Error(t('goalInvalidValue'));
     const input=date.value===today?currentCheckin(this.plugin.capture.environment.now()):{date:date.value};
-    await save({...input,note:note.value,metric:metric&&value?{...metric,value}:undefined});
+    return save({...input,note:note.value,metric:metric&&value?{...metric,value}:undefined});
    };
   });
  }

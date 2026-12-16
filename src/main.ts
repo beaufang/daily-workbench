@@ -59,8 +59,13 @@ export default class HomePlugin extends Plugin implements FeatureHost {
  setRecordPrivacy(next:boolean){
   const enabled=!!next;
   if(enabled){
+   const selector='.wb-record-input,.wb-capture-input,.wb-studio-input,.wb-agent-preview';
+   for(const body of this.themeBodies){
+    const active=body.ownerDocument.activeElement as HTMLElement|null;
+    if(active?.closest(selector))active.blur();
+   }
    const active=document.activeElement as HTMLElement|null;
-   if(active?.closest('.wb-record-input,.wb-capture-input,.wb-studio-input'))active.blur();
+   if(active?.closest(selector))active.blur();
   }
   const changed=this.settings.recordPrivacy!==enabled;
   this.settings.recordPrivacy=enabled;

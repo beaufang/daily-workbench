@@ -9,7 +9,7 @@ import type { RecordEntry, RecordSnapshot } from './record-service';
 import type { ProgressKind } from './workbench/goal-checkins';
 import { taskCapture, RelatedRecordIndex } from './related-records';
 import { button, errorText, icon, modKey, node } from './view/dom';
-import { syncPrivacyButton } from './view/record-compose-parts';
+import { syncPrivacyButton, maskPrivacyToast } from './view/record-compose-parts';
 import { AddModal, type TaskDraft } from './view/modals/task-add';
 import { ShortcutsModal } from './view/modals/shortcuts';
 import { DailyReviewModal } from './view/modals/daily-review';
@@ -258,13 +258,7 @@ export class HomeView extends ItemView {
   }
   const close=button(pill,'',()=>{this.session.message='';},'wb-toast-close');icon(close,'x');close.setAttribute('aria-label','关闭提示');
  }
- private maskToastText(text:string):string{
-  if(text.startsWith('已沉淀到 '))return '已沉淀到笔记';
-  if(text.startsWith('已合成到 '))return '已合成笔记';
-  if(text.startsWith('已保存筛选器'))return '已保存筛选器';
-  if(text.startsWith('已删除筛选器'))return '已删除筛选器';
-  return text;
- }
+ private maskToastText(text:string):string{return maskPrivacyToast(text);}
  syncPrivacyClass(){
   const enabled=this.plugin.recordPrivacy;
   const active=this.contentEl.ownerDocument.activeElement as HTMLElement|null;

@@ -3,6 +3,7 @@ import type HomePlugin from '../../main';
 import { recordExcerpt, type RecordEntry } from '../../record-service';
 import type { DistillSuggestion } from '../../distill-service';
 import { button, errorText, icon, node } from '../dom';
+import { bindRecordPrivacy, maskPrivacyToast } from '../record-compose-parts';
 import { NotePickerModal } from './pickers';
 
 export interface RecordDistillHost {
@@ -25,6 +26,7 @@ export class RecordDistillModal extends Modal {
  private closed=false;
  private statusText='';
  private statusTone:'ok'|'error'='ok';
+ private unbindPrivacy?:()=>void;
 
  constructor(readonly plugin:HomePlugin,readonly rows:readonly RecordEntry[],readonly host:RecordDistillHost={}){
   super(plugin.app);
@@ -40,6 +42,8 @@ export class RecordDistillModal extends Modal {
   this.titleEl.classList.add('wb-modal-title');
   this.titleEl.textContent=this.rows.length>1?'合成笔记（'+this.rows.length+' 条记录）':'沉淀到笔记';
   this.contentEl.classList.add('wb-modal','wb-distill');
+  this.unbindPrivacy?.();
+  this.unbindPrivacy=bindRecordPrivacy(this.plugin,[this.modalEl,this.contentEl]);
   const loading=node('div',this.contentEl,'wb-loading');
   icon(loading,'loader');
   node('p',loading,'wb-hint','正在准备目标笔记与目录…');
@@ -47,7 +51,7 @@ export class RecordDistillModal extends Modal {
  }
 
  close(){if(!this.busy)super.close();}
- onClose(){this.closed=true;this.host.closed?.();}
+ onClose(){this.closed=true;this.unbindPrivacy?.();this.unbindPrivacy=undefined;this.host.closed?.();}
 
  private async load(){
   try{
@@ -225,7 +229,8 @@ export class RecordDistillModal extends Modal {
    if(this.closed)return;
    this.busy=false;
    this.host.onDistilled?.(result);
-   new Notice('已沉淀到 '+result.path.replace(/\.md$/i,''));
+   const rawNotice='已沉淀到 '+result.path.replace(/\.md$/i,'');
+   new Notice(this.plugin.recordPrivacy?maskPrivacyToast(rawNotice):rawNotice);
    this.plugin.refresh();
    super.close();
   }catch(error){

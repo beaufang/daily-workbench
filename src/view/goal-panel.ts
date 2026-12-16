@@ -58,8 +58,8 @@ export class GoalPanel {
    this.tab=tab;this.day=day;this.filter=filter;this.relatedPath=undefined;
   });
  }
- private async write(goal:LongTermGoal,apply:()=>Promise<void>,controls?:HTMLElement){
-  if(this.busy.has(goal.path))return;
+ private async write(goal:LongTermGoal,apply:()=>Promise<void>,controls?:HTMLElement):Promise<boolean>{
+  if(this.busy.has(goal.path))return false;
   this.busy.add(goal.path);
   const buttons=Array.from(controls?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')??[]);
   for(const btn of buttons)btn.disabled=true;
@@ -69,8 +69,9 @@ export class GoalPanel {
    for(const btn of buttons)btn.disabled=false;
   }
   await this.host.render();
+  return true;
  }
- private add(goal:LongTermGoal,controls?:HTMLElement,input?:GoalCheckinInput,quick=false){
+ private add(goal:LongTermGoal,controls?:HTMLElement,input?:GoalCheckinInput,quick=false):Promise<boolean>{
   return this.write(goal,async()=>{
    const entry=await this.plugin.goals.addCheckin(goal,input??currentCheckin(this.plugin.capture.environment.now()));
    if(quick){
@@ -112,7 +113,7 @@ export class GoalPanel {
     body:goal.title+' · '+detail,
     confirm:this.t('goalUndo'),
     danger:true,
-    onConfirm:run
+    onConfirm:async()=>{await run();}
    }).open();
   }else void run().catch(error=>this.host.notify(errorText(error),'error'));
  }
@@ -632,7 +633,7 @@ export class GoalPanel {
     if(goal.status!=='active')continue;
     this.editor(row,goal,entry,false);
     const label=this.t('goalDelete');
-    const remove=button(row,'',()=>new ProposalModal(this.plugin,{title:label,body:goal.title+' · '+stamp,confirm:label,danger:true,onConfirm:()=>this.remove(goal,entry,row)}).open(),'wb-icon-button');
+    const remove=button(row,'',()=>new ProposalModal(this.plugin,{title:label,body:goal.title+' · '+stamp,confirm:label,danger:true,onConfirm:async()=>{await this.remove(goal,entry,row);}}).open(),'wb-icon-button');
     icon(remove,'trash-2');hint(remove,label);
    }
   }
