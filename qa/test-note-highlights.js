@@ -59,7 +59,7 @@
   if(win.isMaximized())win.unmaximize();
   await wait(()=>win.isVisible()&&!win.isMinimized()&&!win.isMaximized(),label+'窗口可调整');
   await wait(()=>{
-   if(Math.abs(win.getBounds().width-width)<2)return ready();
+   if(Math.abs(win.getBounds().width-width)<=4)return ready();
    win.setSize(width,height);
    return false;
   },label+'窗口尺寸就绪');

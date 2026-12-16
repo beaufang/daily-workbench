@@ -38,6 +38,8 @@ export class DetailModal extends Modal {
  private finished=false;
  private syncState:'saved'|'saving'|'error'='saved';
  private opTail:Promise<unknown>=Promise.resolve();
+ private flushQueued=false;
+ private flushPromise?:Promise<boolean>;
  private error='';
  private conflict=false;
  private draftTitle:string;
@@ -142,14 +144,10 @@ export class DetailModal extends Modal {
   if(this.finished||this.locked)return false;
   const before=savingText?{title:this.draftTitle,reference:this.draftReference,note:this.draftNote}:this.row;
   this.busy=true;this.syncState='saving';this.error='';this.conflict=false;this.paintSync();
-  let followUp=false;
-  let wrote=false;
   try{
    const undo=await action();
    await this.refreshSelf(before);
-   wrote=true;
-   followUp=this.textDirty;
-   if(!followUp)this.syncState='saved';
+   this.syncState='saved';
    this.options.mutated?.(message,undo||undefined);
    return true;
   }catch(caught){
@@ -160,7 +158,6 @@ export class DetailModal extends Modal {
   }finally{
    this.busy=false;
    if(!this.finished)this.build();
-   if(!this.finished&&wrote&&followUp)void this.flushText();
   }
  }
  private async saveDirtyText():Promise<boolean>{
@@ -186,7 +183,16 @@ export class DetailModal extends Modal {
  }
  private flushText():Promise<boolean>{
   if(this.rebuilding||this.finished)return Promise.resolve(false);
-  return this.enqueue(()=>this.saveDirtyText());
+  if(!this.busy&&!this.textDirty&&!this.flushQueued)return Promise.resolve(true);
+  if(this.flushQueued&&this.flushPromise)return this.flushPromise;
+  this.flushQueued=true;
+  const run=this.enqueue(async()=>{
+   this.flushQueued=false;
+   this.flushPromise=undefined;
+   return this.saveDirtyText();
+  });
+  this.flushPromise=run;
+  return run;
  }
  private reload():Promise<void>{
   return this.enqueue(async()=>{

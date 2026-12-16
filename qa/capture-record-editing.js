@@ -22,7 +22,7 @@
   const modal=document.querySelector('.wb-record-modal'),field=modal.querySelector('.wb-record-input');
   field.textContent+='\n\n[参考材料](https://example.com/articles/productivity?source=desktop&context='+('long-reference-'.repeat(12))+')\n\n- 先整理观察，再补充判断。\n- 中文长正文和长链接均应自然换行。';field.dispatchEvent(new Event('input',{bubbles:true}));
   for(const width of [1180,500])for(const value of [false,true]){
-   win.setSize(width,850);await wait(()=>{if(Math.abs(win.getBounds().width-width)<2)return true;win.setSize(width,850);return false;},'窗口宽度 '+width);theme(value);await settle(modal);
+   win.setSize(width,850);await wait(()=>{if(Math.abs(win.getBounds().width-width)<=4)return true;win.setSize(width,850);return false;},'窗口宽度 '+width);theme(value);await settle(modal);
    const expand=modal.querySelector('.wb-record-expand:not(.wb-record-popout)'),close=modal.querySelector('.modal-close-button, .modal-header-button'),title=modal.querySelector('.modal-title');
    const center=el=>{const r=el.getBoundingClientRect();return r.top+r.height/2;};
    check(width+' '+value+' 标题栏垂直居中',Math.abs(center(expand)-center(close))<1&&Math.abs(center(expand)-center(title))<2);

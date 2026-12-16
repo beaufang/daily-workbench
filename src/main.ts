@@ -156,6 +156,7 @@ export default class HomePlugin extends Plugin implements FeatureHost {
   registerWorkbenchIds(this);
   this.registerEvent(this.app.vault.on('rename',(file,oldPath)=>{const changed=this.data.onRename(oldPath,file.path);this.workbench.dropPath(oldPath);this.workbench.markDirty(file.path);this.records.dropPath(oldPath);this.records.markDirty(file.path);for(const leaf of this.app.workspace.getLeavesOfType(HOME_VIEW))if(leaf.view instanceof HomeView)leaf.view.renameGoal(oldPath,file.path);if(changed)void this.save();else if(this.workbench.isDaily(oldPath)||this.workbench.isDaily(file.path)||this.records.isDaily(oldPath)||this.records.isDaily(file.path)||this.goals.owns(oldPath)||this.goals.owns(file.path))this.refresh();}));
   this.registerEvent(this.app.vault.on('delete',file=>{const changed=this.data.onDelete(file.path);this.workbench.dropPath(file.path);this.records.dropPath(file.path);if(changed)void this.save();else if(this.workbench.isDaily(file.path)||this.records.isDaily(file.path)||this.goals.owns(file.path))this.refresh();}));
+  this.registerEvent(this.app.workspace.on('file-open',file=>{if(file&&this.data.allowed(file.path)){this.data.recordOpen(file.path);void this.persistHistory();}}));
   this.app.workspace.onLayoutReady(()=>{
    this.app.workspace.detachLeavesOfType('daily-workbench-long-term-goals');
    if(this.settings.openOnStartup)void this.openHome();

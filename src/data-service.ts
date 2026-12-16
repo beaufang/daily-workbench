@@ -212,7 +212,7 @@ export class HomeDataService {
   this.inflightReads.set(path,promise);
   return promise;
  }
- async process(input:string,transform:(text:string)=>string):Promise<string>{const path=this.check(input);return this.withPathLock(path,async()=>{this.check(path);try{const result=await this.store.process(path,text=>{this.check(path);return transform(text);});this.invalidateContent(path);return result;}catch(e){if(e instanceof SourceError)throw e;throw new SourceError();}});}
+ async process(input:string,transform:(text:string)=>string):Promise<string>{const path=this.check(input);return this.withPathLock(path,async()=>{this.check(path);try{const result=await this.store.process(path,text=>{this.check(path);return transform(text);});this.invalidateContent(path);if(this.allowed(path))this.cacheSet(path,result);return result;}catch(e){if(e instanceof SourceError)throw e;throw new SourceError();}});}
  hasFrontmatterWriter():boolean{return !!this.store.updateFrontmatter;}
  async updateFrontmatter(input:string,mutate:(fm:Record<string,unknown>)=>void):Promise<void>{const path=this.check(input);if(!this.store.updateFrontmatter)throw new SourceError();return this.withPathLock(path,async()=>{this.check(path);try{await this.store.updateFrontmatter!(path,fm=>{this.check(path);mutate(fm);});this.invalidateContent(path);}catch(e){if(e instanceof SourceError)throw e;throw new SourceError();}});}
  async create(input:string,text:string):Promise<void>{const path=this.check(input);return this.withPathLock(path,async()=>{this.check(path);try{await this.store.create(path,text);this.invalidate(path);}catch{throw new SourceError();}});}

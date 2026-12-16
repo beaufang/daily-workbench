@@ -221,4 +221,21 @@ describe('安全来源公共契约',()=>{
   data.invalidateContent();
   expect(data.fileVersion('Notes/B.md')).toBeGreaterThan(vAfter);
  });
+ it('process 写入后立即更新缓存使后续读取命中新正文，create 仅失效并保留底层读取路径',async()=>{
+  const files:Record<string,string>={'Notes/A.md':'init'};
+  const staleStore:SafeStore={
+   async children(){return [{path:'Notes',folder:true}];},
+   async stat(path){return Object.hasOwn(files,path)?{path,folder:false,mtime:1}:null;},
+   async metadata(){return {};},
+   async read(path){return path==='Notes/A.md'?'stale-disk-cache':files[path];},
+   async process(path,transform){files[path]=transform(files[path]);return files[path];},
+   async create(path,text){files[path]=text;},
+   async mkdir(){}
+  };
+  const data=new HomeDataService(staleStore,defaultSettings());
+  expect(await data.process('Notes/A.md',text=>text+'-v2')).toBe('init-v2');
+  expect(await data.read('Notes/A.md')).toBe('init-v2');
+  await data.create('Notes/Created.md','fresh-created');
+  expect(await data.read('Notes/Created.md')).toBe('fresh-created');
+ });
 });

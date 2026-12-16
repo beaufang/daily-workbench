@@ -1469,7 +1469,7 @@ export class TasksPane {
   const reason=row.problem||structureReason(row);
   if(reason){setTooltip(node('span',parent,'wb-meta-list',row.list),reason);return;}
   const badge=button(parent,row.list,()=>this.showListMoveMenu(badge,row),'wb-meta-list');
-  badge.tabIndex=-1;badge.disabled=this.session.busy.has(row.id);
+  badge.tabIndex=0;badge.disabled=this.session.busy.has(row.id);
   badge.dataset.wbFocus='task-list-'+row.id;
   badge.setAttribute('aria-haspopup','menu');
   badge.setAttribute('aria-label','更改清单，当前为 '+row.list);

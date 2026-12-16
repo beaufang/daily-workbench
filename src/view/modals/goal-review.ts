@@ -262,11 +262,8 @@ export class GoalReviewModal extends Modal {
    count.textContent=t('reviewSelected').replace('{n}',String(n));
   };
   const setAll=(checked:boolean)=>{
-   for(const row of rows){
-    if(sections.get(row.group)?.hidden)continue;
-    if(checked)draft.selected.add(row.id);
-    else draft.selected.delete(row.id);
-   }
+   if(!checked)draft.selected.clear();
+   else for(const row of rows)if(!sections.get(row.group)?.hidden)draft.selected.add(row.id);
    sync();change();
   };
   button(tools,t('reviewSelectAll'),()=>setAll(true),'wb-text-button');
