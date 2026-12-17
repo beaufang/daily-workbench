@@ -73,7 +73,7 @@ export function markHits(content:HTMLElement,query:string){
   let index=0;let at=hitPosition(text,needle);if(at<0)continue;const fragment=doc.createDocumentFragment();
   while(at>=0){
    if(at>index)fragment.append(text.slice(index,at));
-   const mark=doc.createElement('mark');mark.className='wb-hit';mark.textContent=text.slice(at,at+needle.length);
+   const mark=doc.createElement('mark');mark.className='wb-hit';mark.textContent=text.slice(at,at+needle.length);fragment.append(mark);
    index=at+needle.length;at=hitPosition(text,needle,index);
   }
   if(index<text.length)fragment.append(text.slice(index));
