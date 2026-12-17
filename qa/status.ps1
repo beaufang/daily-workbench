@@ -1,6 +1,5 @@
-param(
+﻿param(
   [string]$QaVaultPath,
-  [string]$MainVaultPath,
   [switch]$Json
 )
 $ErrorActionPreference = 'Continue'
@@ -17,7 +16,6 @@ if (-not $QaVaultPath) {
     $QaVaultPath = if ($env:WB_QA_VAULT_ROOT) { "$($env:WB_QA_VAULT_ROOT.Replace('\','/').TrimEnd('/'))/codex-home-qa" } else { "$workspaceRoot/codex-home-qa" }
   }
 }
-$mainVaultPlugin = if ($MainVaultPath) { Join-Path $MainVaultPath '.obsidian/plugins/daily-workbench' }
 $qaVaultPlugin = Join-Path $QaVaultPath '.obsidian/plugins/daily-workbench'
 
 $warns = New-Object System.Collections.Generic.List[string]
@@ -79,19 +77,8 @@ function Get-DeployState {
   }
   return $state
 }
-$mainVault = if ($mainVaultPlugin) { Get-DeployState $mainVaultPlugin }
 $qaVault = Get-DeployState $qaVaultPlugin
 
-if ($mainVault.present) {
-  if ($mainVault.version -ne $manifestVersion) {
-    $warns.Add("主库已部署 $($mainVault.version)，仓库是 $manifestVersion —— 仓库领先，等用户说「更新」再部署")
-  }
-  if ($mainVault.mainJsMatches -eq $false -or $mainVault.stylesMatches -eq $false) {
-    $warns.Add('主库三件套与仓库构建不一致（可能是有意保留旧版，也可能是漏了部署）')
-  }
-} elseif ($mainVaultPlugin) {
-  $warns.Add("主库没装这个插件：$mainVaultPlugin")
-}
 if (-not $qaVault.present) {
   $warns.Add("合成测试库未部署插件：$qaVaultPlugin（先跑 Deploy-Plugin.ps1）")
 } elseif ($qaVault.version -ne $manifestVersion -or $qaVault.mainJsMatches -eq $false -or $qaVault.stylesMatches -eq $false) {
@@ -113,7 +100,7 @@ Pop-Location
 $result = [ordered]@{
   repoRoot = $repoRoot
   version = [ordered]@{ package = $pkgVersion; manifest = $manifestVersion; readmeFirstSection = $readmeVersion; buildStale = $buildStale }
-  deployed = [ordered]@{ mainVault = $mainVault; qaVault = $qaVault }
+  deployed = [ordered]@{ qaVault = $qaVault }
   git = $git
   warnings = @($warns)
   failures = @($issues)
@@ -125,8 +112,7 @@ if ($Json) {
   Write-Output "== 工作台状态 =="
   Write-Output "版本        package=$pkgVersion manifest=$manifestVersion README=$readmeVersion"
   Write-Output "构建        $(if ($buildStale) { '过期，需要 npm run build' } else { '与 src/ 同步' })"
-  Write-Output "主库部署    $(if ($mainVault.present) { "$($mainVault.version)（main.js 一致=$($mainVault.mainJsMatches), styles.css 一致=$($mainVault.stylesMatches)）" } else { if ($MainVaultPath) { '未安装' } else { '未指定 -MainVaultPath' } })"
-  Write-Output "测试库部署  $(if ($qaVault.present) { "$($qaVault.version)（main.js 一致=$($qaVault.mainJsMatches), styles.css 一致=$($qaVault.stylesMatches)）" } else { if ($MainVaultPath) { '未安装' } else { '未指定 -MainVaultPath' } })"
+  Write-Output "测试库部署  $(if ($qaVault.present) { "$($qaVault.version)（main.js 一致=$($qaVault.mainJsMatches), styles.css 一致=$($qaVault.stylesMatches)）" } else { '未安装' })"
   Write-Output "git         $($git.branch) @ $($git.head) — $($git.subject)"
   Write-Output "工作区      已跟踪改动 $($git.dirtyTracked) 项，未跟踪 $($git.dirtyUntracked) 项"
   foreach ($line in $warns) { Write-Output "[WARN] $line" }

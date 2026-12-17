@@ -110,7 +110,7 @@ To migrate older entries, start a file agent at the vault root and ask it to fol
 ## Network, Clipboard, and Privacy
 
 - **Local-first by default:** Daily notes, tasks, annotations, and reviews run entirely locally with no accounts, no telemetry, and no third-party backend servers.
-- **Optional URL title lookup:** When you paste a standalone `http://` or `https://` URL into the note composer or a link-title input, Daily Workbench fetches that URL via Obsidian's `requestUrl` API solely to extract the page `<title>`. Use `Ctrl/Cmd + Shift + V` to paste plain text and skip title fetching for private URLs.
+- **Optional URL title lookup:** When you paste a standalone `http://` or `https://` URL into the note composer or a link-title input, Daily Workbench fetches public URLs in the background via Obsidian's `requestUrl` API without blocking submission solely to extract the page `<title>`, automatically skipping local, private, or sensitive-parameter URLs. You can disable this completely in **Settings → General → Auto-fetch page title when pasting URLs**, or use `Ctrl/Cmd + Shift + V` to paste plain text.
 - **Clipboard access:** Used only on explicit user actions—pasting images/URLs into records and copying code blocks or Markdown weekly review summaries to the clipboard.
 - **Local plugin state:** Shared preferences live in `data.json`, while device-specific layout state (`view-state.json`) and open history (`history.json`) are stored locally in the plugin folder under your vault's config directory.
 
