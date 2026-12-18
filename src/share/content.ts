@@ -1,6 +1,6 @@
 import { marked, type Token, type Tokens } from 'marked';
 
-export type Span={text:string;bold?:boolean;mark?:boolean;mono?:boolean;strike?:boolean};
+export type Span={text:string;bold?:boolean;italic?:boolean;mark?:boolean;mono?:boolean;strike?:boolean};
 export type Block={kind:'text'|'heading'|'quote'|'code'|'rule'|'image';runs:Span[];image?:string;bullet?:string};
 
 export function shareContent(markdown:string,fallback=''){
@@ -40,7 +40,7 @@ export function shareContent(markdown:string,fallback=''){
      if(part.type==='br'){runs.push({text:'\n'});continue;}
      if(part.type==='codespan'){runs.push({text:part.text,mono:true});continue;}
      if('tokens' in part&&part.tokens){
-      inline(part.tokens,{...style,bold:style.bold||part.type==='strong',mark:style.mark||part.type==='em',strike:style.strike||part.type==='del'});
+      inline(part.tokens,{...style,bold:style.bold||part.type==='strong',italic:style.italic||part.type==='em',strike:style.strike||part.type==='del'});
       continue;
      }
      if(part.type!=='text'&&part.type!=='escape')continue;

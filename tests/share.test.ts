@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { shareContent } from '../src/share/content';
-import { paginate,formats } from '../src/share/layout';
+import { paginate, formats } from '../src/share/layout';
 import { themes } from '../src/share/art';
+import { drawPage, WATERMARK_TEXT } from '../src/share/render';
 
 const fontMeasure=(font:string)=>Number(font.match(/(\d+)px/)![1]);
 
@@ -25,7 +26,7 @@ describe('分享图片',()=>{
    expect(pages.flatMap(p=>p.rows).flatMap(r=>r.runs.map(g=>g.text)).join('')).toBe('标题'+text+'末章最后一行');
    for(const {rows:page} of pages){
     expect(page.at(-1)?.kind).not.toBe('heading');
-    expect(page.every(r=>r.y+r.height<=height-121)).toBe(true);
+    expect(page.every(r=>r.y+r.height<=height-theme.bottomPad)).toBe(true);
     expect(page.every(r=>r.runs.reduce((sum,g)=>sum+g.width,0)<=r.width-r.indent-r.inset*2)).toBe(true);
     expect(page.every(r=>!/^([，。]|‍)/.test(r.runs[0]?.text))).toBe(true);
    }
@@ -41,20 +42,22 @@ describe('分享图片',()=>{
    expect(page.aphorism).toBe(true);
    expect(page.rows[0].size).toBeGreaterThan(100);
    const last=page.rows.at(-1)!;
-   expect(Math.abs((page.rows[0].y+last.y+last.height)/2-height/2)).toBeLessThan(height*.06);
+   const center=(theme.top+height-theme.bottomPad)/2;
+   expect(Math.abs((page.rows[0].y+last.y+last.height)/2-center)).toBeLessThan(height*.08);
    expect(page.rows.every(r=>r.kind==='text')).toBe(true);
    expect(page.rows.map(r=>r.runs.map(g=>g.text).join(''))).toEqual(['今早沿湖','慢跑。']);
    expect(page.rows.flatMap(r=>r.runs.map(g=>g.text)).join('')).toBe('今早沿湖慢跑。');
   }
  });
- it('标题保留强调，支持主动分行，长文从左栏顺序流向右栏',()=>{
+ it('标题保留强调，支持主动分行，刊页长文从左栏顺序流向右栏',()=>{
+  const editorial=themes.find(t=>t.columns===2)!;
   const {blocks,title}=shareContent('# 如何用==一页纸的方法==读懂一篇论文\n\n'+'正文内容测试，'.repeat(97));
   expect(title).toContain('==一页纸的方法==');
-  const [first]=paginate('如何用\n==一页纸的方法==\n读懂一篇论文',blocks,themes[0],2000,fontMeasure,new Map());
+  const [first]=paginate('如何用\n==一页纸的方法==\n读懂一篇论文',blocks,editorial,2000,fontMeasure,new Map());
   expect(first.rows.filter(r=>r.kind==='title')).toHaveLength(3);
   expect(first.rows[1].runs.every(g=>g.mark)).toBe(true);
   expect(first.columns).toBeDefined();
-  expect(first.rows.find(r=>r.kind==='text')?.drop).toBeGreaterThan(100);
+  expect(first.rows.find(r=>r.kind==='text')?.drop).toBeGreaterThan(90);
   expect(first.rows.at(-1)!.x).toBeGreaterThan(800);
  });
  it('短段尽量在语义停顿处分行，标题中的强调可单独成行',()=>{
@@ -76,5 +79,29 @@ describe('分享图片',()=>{
  });
  it('不把正文中的分隔线当作文件属性',()=>{
   expect(shareContent('开场\n\n---\n\n保留\n\n---\n\n结尾').blocks.map(b=>b.kind)).toEqual(['text','rule','text','rule','text']);
+ });
+ it('默认绘制底部细水印，并支持通过选项关闭以预留去水印能力',()=>{
+  const {blocks}=shareContent('今早沿湖慢跑。');
+  const noop=()=>{};
+  const grad=()=>({addColorStop:noop});
+  const run=(theme:typeof themes[number],watermark?:boolean)=>{
+   const texts:string[]=[];
+   const ctx={
+    fillStyle:'',strokeStyle:'',lineWidth:1,lineCap:'butt',lineJoin:'miter',
+    shadowColor:'',shadowBlur:0,shadowOffsetY:0,font:'',textAlign:'left',textBaseline:'middle',
+    createLinearGradient:grad,createRadialGradient:grad,
+    fillRect:noop,strokeRect:noop,beginPath:noop,closePath:noop,moveTo:noop,lineTo:noop,
+    arc:noop,roundRect:noop,fill:noop,stroke:noop,save:noop,restore:noop,translate:noop,rotate:noop,clip:noop,drawImage:noop,
+    fillText:(value:string)=>{texts.push(value);}
+   };
+   const canvas={width:0,height:0,getContext:()=>ctx} as unknown as HTMLCanvasElement;
+   const pages=paginate('',blocks,theme,2000,fontMeasure,new Map());
+   drawPage(canvas,theme,2000,pages,0,'',watermark===undefined?{}:{watermark});
+   return texts;
+  };
+  for(const theme of themes){
+   expect(run(theme)).toContain(WATERMARK_TEXT);
+   expect(run(theme,false)).not.toContain(WATERMARK_TEXT);
+  }
  });
 });

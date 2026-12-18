@@ -1,14 +1,14 @@
 import type { Block, Span } from './content';
-import type { Theme } from './art';
+import { mono, type Theme } from './art';
 
 export const WIDTH=1600;
-export const formats=[{height:2000,label:'4:5  竖版'},{height:2133,label:'3:4  竖版'},{height:1600,label:'1:1  方形'}];
+export const formats=[{height:2000,label:'4:5 竖版'},{height:2133,label:'3:4 竖版'},{height:1600,label:'1:1 方形'}];
 const words=typeof Intl.Segmenter==='function'?new Intl.Segmenter('zh',{granularity:'word'}):null;
 const segmenter=typeof Intl.Segmenter==='function'?new Intl.Segmenter('zh',{granularity:'grapheme'}):null;
 type Glyph=Span&{font:string;width:number};
 export type Row={
  kind:Block['kind']|'title';height:number;gap:number;runs:Glyph[];bullet?:string;indent:number;image?:HTMLCanvasElement;
- x:number;y:number;width:number;size:number;section?:number;drop?:number;inset:number;last:boolean;first:boolean;
+ x:number;y:number;width:number;size:number;section?:number;drop?:number;dropSize?:number;inset:number;last:boolean;first:boolean;
 };
 export type Page={rows:Row[];divider?:number;columns?:{top:number;bottom:number};short:boolean;aphorism:boolean};
 type Measure=(font:string,text:string)=>number;
@@ -112,63 +112,79 @@ export function paginate(title:string,blocks:Block[],theme:Theme,height:number,m
  };
  const visible=blocks.filter(b=>b.kind!=='image'||images.has(b.image!));
  const length=visible.reduce((sum,b)=>sum+b.runs.reduce((n,r)=>n+Array.from(r.text).length,0),0);
- const short=length<=110&&visible.length<=5&&!visible.some(b=>b.kind==='image'||b.kind==='code');
+ const short=length<=115&&visible.length<=5&&!visible.some(b=>b.kind==='image'||b.kind==='code');
  const aphorism=short&&!title.trim()&&visible.length===1&&visible[0].kind==='text'&&!visible[0].bullet&&!visible[0].runs.some(r=>r.text.includes('\n'));
- const two=theme.columns===2&&!short&&length+visible.length*12>=340;
- const margin=theme.id==='book'?146:theme.id==='letter'?132:102;
+ const two=theme.columns===2&&!short&&length+visible.length*12>=320;
+ const margin=theme.margin;
  const full=WIDTH-margin*2;
- const column=two?(full-74)/2:full;
+ const gutter=76;
+ const column=two?(full-gutter)/2:full;
  const poster=aphorism&&length<=36;
- const body=poster?(length<=5?246:length<=10?218:length<=16?172:length<=24?144:118):
-  two?35:short?(length<=16?144:length<=36?110:length<=65?92:78):length<230?56:46;
- const top=theme.id==='journal'?116:144,bottom=height-121;
+ const body=poster?(length<=5?216:length<=10?196:length<=16?152:length<=24?124:96):
+  two?34:short?(aphorism?70:length<=32?64:length<=72?56:50):length<240?44:40;
+ const top=theme.top,bottom=height-theme.bottomPad;
  const measureRows=(scale:number)=>{
   const headings:Row[]=[],rows:Row[]=[];
   let section=0;
+  let prevKind:Block['kind']|undefined;
   const base=Math.round(body*scale);
-  const titleSize=Math.round((short?Math.max(108,body):theme.id==='type'?116:106)*scale);
+  const titleSize=Math.round((two?98:short?Math.max(92,Math.round(body*1.56)):theme.id==='atelier'?88:84)*scale);
   const parts=headline(title);
-  const titleFont=(span:Span)=>(theme.id==='type'?'800 ':'400 ')+titleSize+'px '+(span.mark?theme.emphasis:theme.display);
+  const titleFont=(span:Span)=>(span.mark&&theme.id==='editorial'?'400 ':theme.titleWeight+' ')+titleSize+'px '+(span.mark?theme.emphasis:theme.display);
   let titleLines=wrap(parts,full,cached,titleFont);
-  if(!title.includes('\n')&&titleLines.length>1){
-   const accented=parts.length===3&&parts[1].mark&&parts.every(p=>!closing.test(p.text)&&p.text.trim().length>=2);
+  if(!title.includes('\n')){
+   const accented=parts.length===3&&parts[1].mark&&parts.every(p=>!closing.test(p.text)&&p.text.trim().length>=2)&&(titleLines.length>1||title.length>=12);
    if(accented)titleLines=parts.flatMap(part=>wrap([part],full,cached,titleFont));
-   else if(title.length<100)titleLines=balancePhrase(titleLines,full);
+   else if(titleLines.length>1&&title.length<100)titleLines=balancePhrase(titleLines,full);
   }
   titleLines.forEach((runs,index)=>headings.push({
-   kind:'title',height:Math.round(titleSize*1.32),runs,gap:0,indent:0,x:margin,y:0,width:full,size:titleSize,
+   kind:'title',height:Math.round(titleSize*1.28),runs,gap:0,indent:0,x:margin,y:0,width:full,size:titleSize,
    inset:0,first:index===0,last:index===titleLines.length-1
   }));
   for(const block of visible){
    const {kind,bullet}=block;
    const image=block.image?images.get(block.image):undefined;
    const heading=kind==='heading',quote=kind==='quote',code=kind==='code';
-   const size=heading?Math.round(base*1.32):code?Math.round(base*.86):base;
-   const inset=quote?Math.round(base*.87):code?18:0;
-   const indent=bullet?Math.ceil(cached('bold '+size+'px '+theme.face,bullet)+size*.35):0;
+   const size=heading?Math.round(base*1.24):code?Math.round(base*.84):base;
+   const inset=quote?Math.round(base*(theme.id==='editorial'?.60:.74)):code?Math.round(base*.64):0;
+   const indent=bullet?(bullet==='☐'||bullet==='☑'?Math.round(size*1.35):bullet==='•'?Math.round(size*.82):Math.ceil(cached('600 '+size+'px '+theme.face,bullet)+size*.38)):0;
    const common={kind,indent,x:margin,y:0,width:column,size,inset};
    if(kind==='rule'||image){
-    rows.push({...common,image,gap:34,runs:[],height:image?Math.max(1,Math.min(height*.47,Math.round(column*image.height/image.width))):26,first:true,last:true});
+    rows.push({...common,image,gap:Math.round(base*.85),runs:[],height:image?Math.max(1,Math.min(height*.44,Math.round(column*image.height/image.width))):28,first:true,last:true});
+    prevKind=kind;
     continue;
    }
-   const room=column-indent-2*inset;
-   const font=(span:Span)=>(heading||span.bold||aphorism&&theme.id==='type'?'700 ':'400 ')+size+'px '+(span.mono?'Menlo,Consolas,monospace':quote?theme.emphasis:theme.face);
+   const quoteLead=quote&&(theme.id==='lumen'||theme.id==='nocturne'||theme.id==='atelier'||theme.id==='stationery')?Math.round(base*.28):0;
+   const room=column-indent-2*inset-quoteLead;
+   const font=(span:Span)=>{
+    const weight=heading?'700':span.bold?'700':aphorism&&theme.id==='atelier'?'800':aphorism&&theme.id==='nocturne'?'600':span.mark&&theme.id==='lumen'?'500':'400';
+    const sz=span.mono?Math.round(size*.88):size;
+    const family=span.mono?mono:aphorism&&theme.id==='nocturne'?theme.display:(quote||span.italic)?theme.emphasis:theme.face;
+    return weight+' '+sz+'px '+family;
+   };
    const lead=two&&!rows.length&&kind==='text'&&!bullet&&/^[\u3400-\u9fff]/.test(block.runs[0]?.text)&&block.runs[0].text.length>=45;
-   const drop=lead?Math.round(base*4.35):0;
+   const dropSize=lead?Math.round(base*3.15):0;
+   const drop=lead?Math.round(dropSize+base*.42):0;
    const runs=lead?[{...block.runs[0],text:block.runs[0].text.slice(1)},...block.runs.slice(1)]:block.runs;
    let lines=wrap(runs,room,cached,font,drop);
    if(short&&lines.length>1&&!runs.some(r=>r.text.includes('\n')))lines=balancePhrase(lines,room);
    if(lead)lines[0].unshift({text:block.runs[0].text[0],font:font({text:''}),width:0});
    if(heading)section++;
+   const blockGap=heading?Math.round(base*1.32):
+    prevKind==='heading'?Math.round(base*.42):
+    quote||prevKind==='quote'?Math.round(base*.88):
+    bullet?Math.round(base*.34):Math.round(base*.74);
    lines.forEach((runs,i)=>{
     const first=i===0,last=i===lines.length-1;
     const tag=first&&heading&&!short?section:undefined;
     const pad=(first?inset:0)+(last?inset:0);
+    const lineHeight=Math.round(size*(heading?1.34:code?1.48:short?1.60:1.54));
     rows.push({...common,first,last,runs,section:tag,bullet:first?bullet:undefined,
-     gap:!first?0:heading?Math.round(base*1.8):bullet?12:Math.round(base*.85),
-     height:Math.round(size*(heading?1.36:short?1.48:1.51))+pad+(tag?34:0),
-     indent:indent+(i<3?drop:0),drop:first?drop:0});
+     gap:!first?0:blockGap,
+     height:lineHeight+pad+(tag?34:0),
+     indent:indent+quoteLead+(i<3?drop:0),drop:first?drop:0,dropSize:first?dropSize:0});
    });
+   prevKind=kind;
   }
   return {headings,rows};
  };
@@ -177,12 +193,20 @@ export function paginate(title:string,blocks:Block[],theme:Theme,height:number,m
  const sum=(lines:Row[])=>lines.reduce((n,r,i)=>n+r.height+(i?r.gap:0),0);
  if(short){
   for(const scale of [.88,.76,.65,.54,.43]){
-   if(sum(headings)+sum(rows)+95<=space)break;
+   if(sum(headings)+sum(rows)+84<=space)break;
    ({headings,rows}=measureRows(scale));
+  }
+ }else if(!two&&length<=240){
+  const need=sum(headings)+sum(rows)+78;
+  if(need>space&&need<=space*1.28){
+   for(const scale of [.92,.86,.80]){
+    ({headings,rows}=measureRows(scale));
+    if(sum(headings)+sum(rows)+78<=space)break;
+   }
   }
  }
  if(!rows.length&&!headings.length)return [];
- if(sum(headings)+(rows[0]?.drop?rows[0].height*3:rows[0]?.height??0)+95>space){
+ if(sum(headings)+(rows[0]?.drop?rows[0].height*3:rows[0]?.height??0)+84>space){
   rows=[...headings,...rows];headings=[];
  }
  const pages:Page[]=[];
@@ -196,17 +220,20 @@ export function paginate(title:string,blocks:Block[],theme:Theme,height:number,m
   const page:Page={rows:[],short,aphorism};
   const first=!pages.length;
   const titles=first?headings:[];
-  const gap=titles.length&&rows.length?94:0;
+  const gap=titles.length&&rows.length?(short?78:84):0;
   let y=top;
-  if(short&&first)y+=Math.max(0,space-sum(titles)-sum(rows)-gap)*.46;
+  if(short&&first){
+   const totalHeight=sum(titles)+sum(rows)+gap;
+   y+=Math.max(0,space-totalHeight)*(aphorism?.46:.40);
+  }
   for(const row of titles){row.y=y;page.rows.push(row);y+=row.height;}
-  if(gap){page.divider=y+Math.round(gap*.4);y+=gap;}
+  if(gap){page.divider=y+Math.round(gap*.44);y+=gap;}
   const split=two&&rows[cursor]?.kind!=='title'&&rows.length>cursor;
   let limit=bottom-y;
   const available=limit;
   const nextPage=fit(cursor,limit);
   if(nextPage>cursor&&nextPage<rows.length&&fit(nextPage,space*.65)===rows.length&&rows[cursor]?.kind!=='title'){
-   let lo=0,hi=Math.floor(limit*.45);
+   let lo=0,hi=Math.floor(limit*.28);
    while(lo<hi){
     const cut=Math.ceil((lo+hi)/2);
     const start=fit(cursor,limit-cut);
@@ -237,20 +264,20 @@ export function paginate(title:string,blocks:Block[],theme:Theme,height:number,m
    const selected=rows.slice(start,end);
    const spare=available-sum(selected);
    const gaps=selected.slice(1).reduce((n,r)=>n+r.gap,0);
-   const stretch=short||!gaps?1:Math.min(2.1,1+Math.max(0,spare-24)/gaps);
+   const stretch=short||!gaps?1:Math.min(1.65,1+Math.max(0,spare-36)/gaps);
    let pos=y;
    if(col)page.columns={top:y,bottom:deepest};
    while(cursor<Math.max(end,start+1)){
     const row=rows[cursor];
     if(cursor>start)pos+=row.gap*stretch;
-    row.x=margin+col*(column+74);row.y=pos;
+    row.x=margin+col*(column+gutter);row.y=pos;
     page.rows.push(row);pos+=row.height;cursor++;
    }
    deepest=Math.max(deepest,pos);
   }
   if(page.columns)page.columns.bottom=deepest;
   if(!short&&!titles.length&&deepest<bottom-120){
-   const shift=Math.floor((bottom-deepest)*.38);
+   const shift=Math.floor((bottom-deepest)*.36);
    for(const row of page.rows)row.y+=shift;
    if(page.columns){page.columns.top+=shift;page.columns.bottom+=shift;}
   }

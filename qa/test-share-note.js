@@ -24,6 +24,16 @@
   '## 留下一个反例',
   '最后，在纸的右下角留一点位置，写下一个可能推翻结论的场景。下次遇到相近的研究，就从这里开始读。'
  ].join('\n\n');
+ const richNote=['# 本周产品思考：==做减法==比做加法难十倍',
+  '很多工具越做越重，不是因为团队不懂极简，而是因为**每一个新增按钮背后都有一个真实用户**。',
+  '> 好的设计不是没有东西可加，而是没有东西可减。',
+  '## 三个自检清单',
+  '- [x] 默认路径是否 3 秒内就能看懂？',
+  '- [x] 高频操作是否放在指尖最近的位置？',
+  '- [ ] 是否用 `视觉层次` 替代了多余的边框和文字说明？',
+  '## 一条经验',
+  '把页面截一张图缩小到 25%，如果第一眼抓不住重点，就该先砍掉一半装饰元素。'
+ ].join('\n\n');
  const article=sample+'\n\n'+('## 再走一段\n\n后来才发现，那条小路一直通向旧书店。\n\n'.repeat(12));
  const file=await app.vault.create('QA-share-'+Date.now()+'.md',article);
  const leaf=app.workspace.getLeaf('tab'),saved=[];
@@ -63,7 +73,7 @@
   editor.setCursor({line:0,ch:0});
   await command();
   const change=img().src;
-  await click(()=>btn(root(),'1:1  方形'),'选择方形');await ready(change);
+  await click(()=>btn(root(),'1:1 方形'),'选择方形');await ready(change);
   const total=Number(root().querySelector('.wb-share-pager').textContent.split('/').pop());
   assert(total>1&&img().naturalHeight===1600,'整篇多页方形');
   const first=img().src;
@@ -84,17 +94,23 @@
   await editor.setValue(essay);
   await wait(()=>editor.getValue()===essay,'长文编辑');
   editor.setCursor({line:0,ch:0});await command();
+  const essayChoices=Array.from(root().querySelectorAll('.wb-share-theme'));
+  const beforeEditorial=img().src;essayChoices[1].click();await ready(beforeEditorial);
   const previous=img().src;
   type(root().querySelector('textarea'),'如何用\n==一页纸的方法==\n读懂一篇论文');
   await ready(previous);
   assert(img().naturalHeight===2000&&img().naturalWidth===1600,'参考图尺寸');
   fs.writeFileSync(folder+'/journal.png',Buffer.from(await (await fetch(img().src)).arrayBuffer()));
-  await closeModal(root(),'关闭学刊');await wait(()=>!root(),'学刊关闭');
-  const fragment='把注意力放回手里正在做的事。哪怕只读完一页，写下一句真正想说的话，也算没有辜负这个下午。';
-  editor.setValue(fragment);
-  editor.setSelection(editor.offsetToPos(0),editor.offsetToPos(fragment.length));await command();
-  fs.writeFileSync(folder+'/fragment.png',Buffer.from(await (await fetch(img().src)).arrayBuffer()));
-  await closeModal(root(),'关闭短文');await wait(()=>!root(),'短文关闭');
+  await closeModal(root(),'关闭刊页');await wait(()=>!root(),'刊页关闭');
+  await editor.setValue(richNote);
+  await wait(()=>editor.getValue()===richNote,'结构化笔记');
+  editor.setCursor({line:0,ch:0});await command();
+  const richOld=img().src;type(root().querySelector('input'),'产品手记');await ready(richOld);
+  for(const b of root().querySelectorAll('.wb-share-theme')){
+   const before=img().src;b.click();await ready(before);
+   fs.writeFileSync(folder+'/rich-'+b.textContent+'.png',Buffer.from(await (await fetch(img().src)).arrayBuffer()));
+  }
+  await closeModal(root(),'关闭结构化笔记');await wait(()=>!root(),'结构化笔记关闭');
   const daily=await qa.plugin.capture.preview('daily');
   const diary='## 记录\n### 08:00:00\n今早沿湖慢跑。\n### 08:10:00\n另一条不应出现的记录。\n';
   await qa.write(daily.path,diary);
