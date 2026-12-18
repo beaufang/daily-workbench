@@ -252,6 +252,9 @@
     "wb-review-vault-card"
   ],
   "styleOnlySelectors": [
+    "wb-md-highlight",
+    "wb-md-link",
+    "wb-md-syntax",
     "wb-accent",
     "wb-ink",
     "wb-paper",

@@ -680,6 +680,20 @@ body .wb-topics-popup button.wb-topics-save:disabled { opacity:.5; cursor:defaul
 .wb-attachment-remove::after { content:""; position:absolute; inset:-4px; }
 .wb-attachment-remove:hover { color:var(--wb-alert,var(--text-error)); }
 .wb-attachment-remove .wb-icon svg { width:10px; height:10px; }
+.wb-record-input .wb-md-heading { font-size:17px; font-weight:700; letter-spacing:.01em; }
+.wb-record-input .wb-md-strong { font-weight:700; }
+.wb-record-input .wb-md-em { font-style:italic; }
+.wb-record-input :is(.wb-md-del,.wb-md-checked) { text-decoration:line-through; color:var(--text-muted); }
+.wb-record-input .wb-md-highlight { background:var(--text-highlight-bg); border-radius:4px; }
+.wb-record-input :is(.wb-md-code,.wb-md-fence) { background:var(--background-secondary); color:var(--code-normal); font-family:var(--font-monospace); border-radius:4px; }
+.wb-record-input .wb-md-link { color:var(--link-color); text-decoration:underline; text-underline-offset:4px; }
+.wb-record-input .wb-md-tag { color:var(--tag-color); background:var(--tag-background); border-radius:4px; }
+.wb-record-input .wb-md-quote { color:var(--text-muted); border-inline-start:2px solid var(--wb-accent,var(--interactive-accent)); padding-inline-start:.55em; }
+.wb-record-input .wb-md-list { color:var(--wb-accent,var(--interactive-accent)); font-weight:600; }
+.wb-record-input .wb-md-reveal { color:var(--text-muted); }
+.wb-record-input :is(.wb-md-syntax,.wb-md-todo,.wb-md-done):not(.wb-md-reveal) { font-size:0px; }
+.wb-record-input :is(.wb-md-todo,.wb-md-done):not(.wb-md-reveal)::before { content:"☐"; font-size:var(--font-ui-medium); color:var(--text-muted); }
+.wb-record-input .wb-md-done:not(.wb-md-reveal)::before { content:"☑"; color:var(--wb-accent,var(--interactive-accent)); }
 .modal-title.wb-modal-title { font-family:"Inter","Segoe UI Variable",-apple-system,"PingFang SC","HarmonyOS Sans SC","Microsoft YaHei UI",var(--font-interface,system-ui),sans-serif; font-size:16px; font-weight:650; letter-spacing:.01em; }
 .wb-modal {
  --wb-accent:#4a653c; --wb-accent-hover:#3b522f; --wb-accent-ink:#ffffff; --wb-radius:6px; --wb-control-height:36px;

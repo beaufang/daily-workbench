@@ -90,7 +90,6 @@ export class RecordComposeModal extends Modal {
   this.input.inputEl.addEventListener('input',this.onInput);
   this.unbindPrivacy=this.plugin.onRecordPrivacy?.(enabled=>this.syncPrivacy(enabled));
   this.syncPrivacy(!!this.plugin.recordPrivacy);
-  this.input.setMarkdownEditing(true);
   this.mount(this.capture);
  }
  private syncPrivacy(enabled:boolean){
@@ -212,7 +211,6 @@ export class RecordComposeModal extends Modal {
   if(field)field.hidden=false;
   const selection=this.focusSelection??this.input.selection;
   this.focusSelection=undefined;
-  this.input.setMarkdownEditing(false);
   if(this.anchor?.isConnected)this.anchor.replaceWith(this.capture);else this.capture.remove();
   this.anchor=undefined;
   const popped=this.poppingOut;

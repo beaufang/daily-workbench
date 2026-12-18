@@ -1,3 +1,4 @@
+import { RecordLivePreview } from './record-live-preview';
 import { AbstractInputSuggest, getAllTags, Notice, Platform, prepareFuzzySearch, type App } from 'obsidian';
 import { formatText, type TextFormat } from '../format-text';
 import { editRecordMarkdown, type MarkdownAction } from '../record-markdown';
@@ -34,7 +35,7 @@ export class RecordInput extends AbstractInputSuggest<RecordSuggestion> {
  private options:RecordInputOptions;
  private readonly cleanups:(()=>void)[]=[];
  private composing=false;
- private markdownEditing=false;
+ private preview?:RecordLivePreview;
  private inactive=false;
  private disabled=false;
  private request=0;
@@ -57,18 +58,19 @@ export class RecordInput extends AbstractInputSuggest<RecordSuggestion> {
  private renderedChips='';
  constructor(app:App,readonly data:HomeDataService,container:HTMLElement,options:RecordInputOptions){
   const el=container.createDiv();el.className='wb-record-input';el.contentEditable='plaintext-only';el.setAttribute('role','textbox');el.setAttribute('aria-multiline','true');el.setAttribute('aria-autocomplete','list');el.spellcheck=true;
-  super(app,el);this.inputEl=el;this.options=options;this.limit=30;el.setAttribute('aria-label',options.label);el.setAttribute('aria-description','输入 [[ 搜索笔记，输入 # 搜索标签，输入 @ 搜索快捷双链');el.dataset.placeholder=options.placeholder||'';el.textContent=options.value;this.resetHistory();
+  super(app,el);this.inputEl=el;this.options=options;this.limit=30;el.setAttribute('aria-label',options.label);el.setAttribute('aria-description','输入 [[ 搜索笔记，输入 # 搜索标签，输入 @ 搜索快捷双链。列表中按 Tab 缩进，Shift+Tab 减少缩进');el.dataset.placeholder=options.placeholder||'';el.textContent=options.value;this.resetHistory();
   const listen=(target:EventTarget,name:string,listener:EventListener,capture=false)=>{target.addEventListener(name,listener,capture);this.cleanups.push(()=>target.removeEventListener(name,listener,capture));};
   listen(el,'input',()=>{if(this.skipNextInput){this.skipNextInput=false;return;}if(!this.composing&&!this.inserting)this.remember();this.options.onChange(this.value);this.updateEmpty();this.syncAttachments();});
   listen(el,'compositionstart',()=>{this.composing=true;this.beforeSelection=recordSelection(el)||undefined;this.dismiss();},true);
   listen(el,'compositionend',()=>{this.composing=false;this.inputType='composition';this.remember();this.options.onChange(this.value);this.updateEmpty();this.syncAttachments();this.skipNextInput=true;refreshAfterComposition(el,()=>!this.inactive&&!this.disabled&&!this.composing);queueMicrotask(()=>{this.skipNextInput=false;});this.finishComposition();});
-  listen(el,'beforeinput',event=>{const input=event as InputEvent;if(this.composing||input.isComposing)return;this.beforeSelection=recordSelection(el)||undefined;this.inputType=input.inputType;if(['historyUndo','historyRedo'].includes(input.inputType)){event.preventDefault();this.travel(input.inputType==='historyRedo');}else if(['insertParagraph','insertLineBreak'].includes(input.inputType)){event.preventDefault();this.insert('\n');}});
+  listen(el,'beforeinput',event=>{const input=event as InputEvent;if(this.composing||input.isComposing)return;this.beforeSelection=recordSelection(el)||undefined;this.inputType=input.inputType;if(['historyUndo','historyRedo'].includes(input.inputType)){event.preventDefault();this.travel(input.inputType==='historyRedo');}else if(['insertParagraph','insertLineBreak'].includes(input.inputType)){event.preventDefault();if(!this.editMarkdown(input.inputType==='insertLineBreak'?'break':'enter'))this.insert('\n');}});
   listen(el,'paste',event=>{const paste=event as ClipboardEvent;if(this.composing)return;const files=Array.from(paste.clipboardData?.files??[]);if(files.length){event.preventDefault();void this.receiveFiles(files);return;}event.preventDefault();const text=paste.clipboardData?.getData('text/plain');if(!text)return;const url=this.takePlainPaste()?null:plainUrlText(text);if(url){this.insertUrlWithAutoTitle(url);return;}this.insert(text.split('\0').join('').replace(/\r\n?/g,'\n'));});
   listen(el,'dragover',event=>{const drag=event as DragEvent;if(!Array.from(drag.dataTransfer?.types??[]).includes('Files'))return;event.preventDefault();if(drag.dataTransfer)drag.dataTransfer.dropEffect='copy';el.classList.add('is-dropping');});
   listen(el,'dragleave',()=>el.classList.remove('is-dropping'));
   listen(el,'drop',event=>{const drop=event as DragEvent;el.classList.remove('is-dropping');if(this.composing)return;const files=Array.from(drop.dataTransfer?.files??[]);if(!files.length)return;event.preventDefault();void this.receiveFiles(files);});
   listen(el,'keydown',event=>{const press=event as KeyboardEvent;const key=press.key;if(['ArrowLeft','ArrowRight','Home','End'].includes(key)){this.lastInputType='';this.dismiss();}if((press.ctrlKey||press.metaKey)&&!press.altKey&&key.toLowerCase()==='v')this.plainPasteAt=press.shiftKey?Date.now():0;});
   listen(el,'mouseup',()=>{this.lastInputType='';this.dismiss();});
+  if(!Platform.isMobile)this.preview=new RecordLivePreview(el,()=>recordSelection(el),selection=>restoreRecordSelection(el,selection),()=>this.composing);
   this.bindWindowKeys();
   this.attachmentBar=container.createDiv();this.attachmentBar.className='wb-attachment-bar';this.attachmentBar.setAttribute('role','list');this.attachmentBar.setAttribute('aria-label','待提交附件');
   this.updateEmpty();this.syncAttachments();
@@ -85,7 +87,7 @@ export class RecordInput extends AbstractInputSuggest<RecordSuggestion> {
    return;
   }
   if(mod&&event.key==='Enter'){event.preventDefault();event.stopImmediatePropagation();this.dismiss();if(!this.inactive&&!this.disabled)this.options.onSubmit();return;}
-  if(this.markdownEditing&&!mod&&!event.altKey&&!this.completion&&['Enter','Tab'].includes(event.key)){
+  if(!mod&&!event.altKey&&!this.completion&&['Enter','Tab'].includes(event.key)){
    const action=event.key==='Tab'?(event.shiftKey?'outdent':'indent'):(event.shiftKey?'break':'enter');
    if(this.editMarkdown(action)){event.preventDefault();event.stopImmediatePropagation();return;}
   }
@@ -109,7 +111,6 @@ export class RecordInput extends AbstractInputSuggest<RecordSuggestion> {
  override getValue(){return this.value;}
  override setValue(value:string){this.value=value;}
  get selection(){return this.savedSelection??recordSelection(this.inputEl);}
- setMarkdownEditing(value:boolean){this.markdownEditing=value;}
  format(format:TextFormat){
   const selection=recordSelection(this.inputEl);if(!selection||this.composing||this.disabled)return;
   this.dismiss();const result=formatText(this.value,selection,format);this.insert(result.text,0,this.value.length,result.selection);
@@ -144,7 +145,7 @@ export class RecordInput extends AbstractInputSuggest<RecordSuggestion> {
  readyToRender(){return this.composing?new Promise<void>(resolve=>this.compositionWaiters.push(resolve)):Promise.resolve();}
  private finishComposition(){for(const finish of this.compositionWaiters.splice(0))finish();}
  setDisabled(disabled:boolean){if(this.disabled===disabled&&this.inputEl.getAttribute('aria-disabled')===String(disabled))return;this.disabled=disabled;this.inputEl.contentEditable=disabled?'false':'plaintext-only';this.inputEl.setAttribute('aria-disabled',String(disabled));if(disabled)this.dismiss();}
- private updateEmpty(){this.inputEl.classList.toggle('is-empty',!this.value);if(this.value.endsWith('\n')&&this.inputEl.lastChild?.nodeName!=='BR')this.inputEl.createEl('br');}
+ private updateEmpty(){this.preview?.changed();this.inputEl.classList.toggle('is-empty',!this.value);if(this.value.endsWith('\n')&&this.inputEl.lastChild?.nodeName!=='BR')this.inputEl.createEl('br');}
  private resetHistory(){this.history=[{text:this.value,selection:{anchor:this.value.length,head:this.value.length}}];this.historyIndex=0;this.lastInputType='';}
  private remember(){
   const previous=this.history[this.historyIndex];const selection=recordSelection(this.inputEl)||{anchor:this.value.length,head:this.value.length};if(previous.text===this.value)return;
@@ -161,9 +162,9 @@ export class RecordInput extends AbstractInputSuggest<RecordSuggestion> {
  beforeRender(){
   this.savedSelection=this.inputEl.ownerDocument.activeElement===this.inputEl?recordSelection(this.inputEl)||undefined:undefined;this.dismiss();
  }
- mount(container:HTMLElement){container.appendChild(this.inputEl);container.appendChild(this.attachmentBar);this.bindWindowKeys();}
+ mount(container:HTMLElement){container.appendChild(this.inputEl);container.appendChild(this.attachmentBar);this.bindWindowKeys();this.preview?.bind();}
  restoreFocus(){if(this.savedSelection){restoreRecordSelection(this.inputEl,this.savedSelection);this.inputEl.focus({preventScroll:true});this.savedSelection=undefined;}}
- destroy(){this.inactive=true;this.suggestCache=undefined;this.finishComposition();this.dismiss();this.boundWin?.removeEventListener('keydown',this.onWinKey,true);this.boundWin=undefined;for(const cleanup of this.cleanups)cleanup();this.inputEl.remove();this.attachmentBar.remove();}
+ destroy(){this.inactive=true;this.preview?.destroy();this.suggestCache=undefined;this.finishComposition();this.dismiss();this.boundWin?.removeEventListener('keydown',this.onWinKey,true);this.boundWin=undefined;for(const cleanup of this.cleanups)cleanup();this.inputEl.remove();this.attachmentBar.remove();}
  private receiveFiles(files:File[]){
   const handler=this.options.onPasteFiles;if(!handler||this.inactive||this.disabled)return;
   void handler(files).then(text=>{if(!text||this.inactive||this.disabled)return;this.insert(text);for(const embed of text.split('\n')){const match=/^!\[\[(.+)\]\]$/.exec(embed.trim());if(match&&!this.attachments.includes(match[1]))this.attachments.push(match[1]);}this.syncAttachments();}).catch(error=>new Notice(errorText(error)));

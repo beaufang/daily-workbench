@@ -10,13 +10,14 @@ const FONT_EXCEPTIONS: Array<{ selector: string; value: string }> = [
   { selector: '.wb-kbd-hint', value: '10.5px' },
   { selector: '.wb-capture-status', value: '10.5px' },
   { selector: '.wb-step-kbd', value: '10.5px' },
+  { selector: '.wb-record-input :is(.wb-md-syntax,.wb-md-todo,.wb-md-done):not(.wb-md-reveal)', value: '0px' },
   { selector: '.wb-echo', value: '11.5px' },
 ];
 
 describe('样式阶梯', () => {
   const files = readdirSync(STYLES_DIR).filter((item: string) => item.endsWith('.css'));
 
-  it('字级只落在 DESIGN.md 阶梯（或登记的键帽/回声豁免）', () => {
+  it('字级只落在 DESIGN.md 阶梯（或登记的键帽/回声/隐藏语法豁免）', () => {
     for (const name of files) {
       const lines = readFileSync(join(STYLES_DIR, name), 'utf8').split('\n');
       lines.forEach((line: string, index: number) => {

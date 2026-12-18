@@ -265,7 +265,6 @@ export class RecordStudioView extends ItemView {
     finally{this.receiving--;this.syncSubmit();}
    },
   });
-  this.input.setMarkdownEditing(true);
   this.input.inputEl.classList.add('wb-studio-input');
   this.input.inputEl.dataset.wbFocus='studio-input';
   this.input.restoreAttachments(this.state.attachments);

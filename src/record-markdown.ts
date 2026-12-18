@@ -6,6 +6,28 @@ const listPattern=/^(\s*)([-+*]|\d+[.)]) (\[[ xX]\] )?/;
 const heading4Pattern=/^(\s*)#### /;
 const anyHeadingPattern=/^(\s*)#{1,6}\s+/;
 const quotePattern=/^(\s*)> ?/;
+function nextMarker(marker:string){
+ return /^\d/.test(marker)?String(Number.parseInt(marker,10)+1)+marker.slice(-1):marker;
+}
+function listContext(text:string,lineStart:number,indent:string){
+ const preceding=text.slice(0,lineStart).split('\n');
+ let sibling:RegExpExecArray|undefined;
+ for(let i=preceding.length-2;i>=0;i--){
+  const line=preceding[i];
+  if(!line.trim())break;
+  const row=listPattern.exec(line);
+  if(!row){
+   if(!/^\s/.test(line))break;
+   continue;
+  }
+  if(row[1].length<indent.length)return {sibling,parent:row};
+  if(row[1]===indent&&!sibling)sibling=row;
+ }
+ return {sibling,parent:undefined};
+}
+function resume(parent:RegExpExecArray){
+ return parent[1]+nextMarker(parent[2])+' '+(parent[3]?'[ ] ':'');
+}
 export function editRecordMarkdown(text:string,selection:TextSelection,action:MarkdownAction):MarkdownEdit|undefined {
  const start=Math.min(selection.anchor,selection.head),end=Math.max(selection.anchor,selection.head);
  const lineStart=start===0?0:text.lastIndexOf('\n',start-1)+1;
@@ -35,9 +57,11 @@ export function editRecordMarkdown(text:string,selection:TextSelection,action:Ma
  if(action==='enter'){
   if(fences)return replace(start,end,'\n'+(/^\s*/.exec(before)?.[0]||''));
   if(prefix){
-   if(before.slice(prefix[0].length).trim()===''&&text.slice(start,text.indexOf('\n',start)<0?text.length:text.indexOf('\n',start)).trim()==='')return replace(lineStart,end,'');
-   const marker=/^\d/.test(prefix[2])?String(Number.parseInt(prefix[2],10)+1)+prefix[2].slice(-1):prefix[2];
-   return replace(start,end,'\n'+prefix[1]+marker+' '+(prefix[3]?'[ ] ':''));
+   if(before.slice(prefix[0].length).trim()===''&&text.slice(start,text.indexOf('\n',start)<0?text.length:text.indexOf('\n',start)).trim()===''){
+    const parent=prefix[1]&&listContext(text,lineStart,prefix[1]).parent;
+    return replace(lineStart,end,parent?resume(parent):'');
+   }
+   return replace(start,end,'\n'+resume(prefix));
   }
   return replace(start,end,'\n');
  }
@@ -45,13 +69,25 @@ export function editRecordMarkdown(text:string,selection:TextSelection,action:Ma
  const last=end>start&&text[end-1]==='\n'?end-1:end;
  const lineEnd=text.indexOf('\n',last)<0?text.length:text.indexOf('\n',last);
  const lines=text.slice(lineStart,lineEnd).split('\n');let offset=lineStart;
+ const firstList=listPattern.exec(lines[0]);
+ let step=2;
+ if((action==='indent'||action==='outdent')&&firstList&&!fences){
+  const indent=firstList[1];
+  const {parent,sibling}=listContext(text,lineStart,indent);
+  if(action==='indent'&&sibling)step=sibling[2].length+1;
+  if(action==='outdent'&&parent)step=indent.length-parent[1].length;
+  if(lines.length===1&&start===end&&start===lineEnd&&lines[0]===firstList[0]){
+   if(action==='outdent'&&parent)return replace(lineStart,lineEnd,resume(parent));
+   if(action==='indent'&&sibling&&/^\d/.test(firstList[2]))return replace(lineStart,lineEnd,' '.repeat(step)+indent+'1'+firstList[2].slice(-1)+' '+(firstList[3]??''));
+  }
+ }
  const allH4=action==='heading4'&&lines.every(line=>heading4Pattern.test(line));
  const nonEmpty=lines.filter(line=>line.trim().length>0);
  const allQuote=action==='quote'&&(nonEmpty.length?nonEmpty:lines).every(line=>quotePattern.test(line));
  const changes=lines.map((line,index)=>{
   let remove=0,add='';
-  if(action==='indent')add='  ';
-  else if(action==='outdent')remove=/^(?: {1,2}|\t)/.exec(line)?.[0].length||0;
+  if(action==='indent')add=' '.repeat(step);
+  else if(action==='outdent')remove=line.startsWith('\t')?1:Math.min(step,/^ */.exec(line)![0].length);
   else if(action==='heading4'){
    const h4=heading4Pattern.exec(line);
    if(allH4&&h4){remove=h4[0].length;add=h4[1];}
