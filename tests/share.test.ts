@@ -43,6 +43,7 @@ describe('分享图片',()=>{
    const last=page.rows.at(-1)!;
    expect(Math.abs((page.rows[0].y+last.y+last.height)/2-height/2)).toBeLessThan(height*.06);
    expect(page.rows.every(r=>r.kind==='text')).toBe(true);
+   expect(page.rows.map(r=>r.runs.map(g=>g.text).join(''))).toEqual(['今早沿湖','慢跑。']);
    expect(page.rows.flatMap(r=>r.runs.map(g=>g.text)).join('')).toBe('今早沿湖慢跑。');
   }
  });
@@ -63,6 +64,15 @@ describe('分享图片',()=>{
   expect(page.rows.map(r=>r.runs.map(g=>g.text).join(''))).toEqual(phrases);
   const [article]=paginate('如何用==一页纸的方法==读懂一篇论文',blocks,themes[0],2000,fontMeasure,new Map());
   expect(article.rows.filter(r=>r.kind==='title')).toHaveLength(3);
+ });
+ it('短笔记中的引用不会将单个尾字和句号留在一行',()=>{
+  const {title,blocks}=shareContent('# 允许自己慢一点\n\n今天绕远路回家，沿河走了四十分钟。风从桥洞里穿过，水面上全是碎金。\n\n> 有些风景，只在步行的速度里出现。\n\n回家后，我在日历上圈出一个下午，写下四个字：留给自己。');
+  for(const theme of themes){
+   const [page]=paginate(title,blocks,theme,2000,fontMeasure,new Map());
+   const quotes=page.rows.filter(r=>r.kind==='quote');
+   expect(quotes.every(r=>r.runs.length>=3)).toBe(true);
+   expect(quotes.flatMap(r=>r.runs).map(g=>g.text).join('')).toBe('有些风景，只在步行的速度里出现。');
+  }
  });
  it('不把正文中的分隔线当作文件属性',()=>{
   expect(shareContent('开场\n\n---\n\n保留\n\n---\n\n结尾').blocks.map(b=>b.kind)).toEqual(['text','rule','text','rule','text']);

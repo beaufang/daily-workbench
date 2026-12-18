@@ -3,6 +3,7 @@ import type { Theme } from './art';
 
 export const WIDTH=1600;
 export const formats=[{height:2000,label:'4:5  竖版'},{height:2133,label:'3:4  竖版'},{height:1600,label:'1:1  方形'}];
+const words=typeof Intl.Segmenter==='function'?new Intl.Segmenter('zh',{granularity:'word'}):null;
 const segmenter=typeof Intl.Segmenter==='function'?new Intl.Segmenter('zh',{granularity:'grapheme'}):null;
 type Glyph=Span&{font:string;width:number};
 export type Row={
@@ -51,6 +52,12 @@ function wrap(runs:Span[],width:number,measure:Measure,fontFor:(span:Span)=>stri
 
 function balancePhrase(lines:Glyph[][],room:number){
  const glyphs=lines.flat(),count=glyphs.length;
+ const phrase=glyphs.map(g=>g.text).join('');
+ const boundaries=new Set<number>();
+ if(words)for(const unit of words.segment(phrase))boundaries.add(unit.index);
+ const offsets:number[]=[];
+ let offset=0;
+ for(const g of glyphs){offset+=g.text.length;offsets.push(offset);}
  const total=glyphs.reduce((n,g)=>n+g.width,0);
  const target=total/lines.length;
  const scores=Array<number>(count+1).fill(Infinity);
@@ -64,8 +71,11 @@ function balancePhrase(lines:Glyph[][],room:number){
    if(used>room)break;
    if(next&&(opening.test(end)||closing.test(next)||word.test(end)&&word.test(next)))continue;
    const penalty=!next||/[。！？；]/.test(end)?0:/[，、：\s]/.test(end)?0.03:0.65;
-   const cost=scores[j+1]+(used/target-1)**2+penalty+(j===i?1:0);
-   if(cost<scores[i]){scores[i]=cost;breaks[i]=j+1;}
+   const splitWord=next&&words&&!boundaries.has(offsets[j]);
+   const hanging=next&&/^[在沿和及与而或从向把被就的]$/.test(end);
+   const orphan=j===i||j===i+1&&closing.test(end);
+   const cost=scores[j+1]+(used/target-1)**2+penalty+(orphan?1:0)+(splitWord||hanging?0.45:0);
+   if(cost<=scores[i]){scores[i]=cost;breaks[i]=j+1;}
   }
  }
  if(!breaks[0])return lines;
@@ -147,7 +157,7 @@ export function paginate(title:string,blocks:Block[],theme:Theme,height:number,m
    const drop=lead?Math.round(base*4.35):0;
    const runs=lead?[{...block.runs[0],text:block.runs[0].text.slice(1)},...block.runs.slice(1)]:block.runs;
    let lines=wrap(runs,room,cached,font,drop);
-   if(aphorism&&lines.length>1)lines=balancePhrase(lines,room);
+   if(short&&lines.length>1&&!runs.some(r=>r.text.includes('\n')))lines=balancePhrase(lines,room);
    if(lead)lines[0].unshift({text:block.runs[0].text[0],font:font({text:''}),width:0});
    if(heading)section++;
    lines.forEach((runs,i)=>{
