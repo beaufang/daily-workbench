@@ -3,6 +3,8 @@
   "selectors": [
     "wb-share",
     "wb-share-preview",
+    "wb-share-zoom",
+    "wb-share-detail",
     "wb-share-theme",
     "wb-share-pager",
     "wb-agent-record",

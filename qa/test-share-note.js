@@ -64,6 +64,17 @@
   }
   const firstTemplate=img().src;choices[0].click();await ready(firstTemplate);
   await capture('desktop');
+  const imgBeforeSize=img().src;
+  await click(()=>btn(root(),'大字'),'放大字号');
+  await ready(imgBeforeSize);
+  const enlarged=img().src;
+  root().querySelector('input[type=checkbox]').click();
+  await ready(enlarged);
+  assert(!root().querySelector('input[type=checkbox]').checked,'关闭水印');
+  root().querySelector('.wb-share-zoom').click();
+  const detail=await wait(()=>document.querySelector('.wb-share-detail img'),'放大预览');
+  assert(detail.src===img().src,'放大查看同一张图片');
+  detail.click();await wait(()=>!document.querySelector('.wb-share-detail'),'关闭放大预览');
   if(maximized){win.unmaximize();await wait(()=>!win.isMaximized(),'退出最大化');}
   win.setSize(500,850);
   await wait(()=>innerWidth<=520,'窄窗');
@@ -126,6 +137,18 @@
    fs.writeFileSync(folder+'/rich-'+b.textContent+'.png',Buffer.from(await (await fetch(img().src)).arrayBuffer()));
   }
   await closeModal(root(),'关闭结构化笔记');await wait(()=>!root(),'结构化笔记关闭');
+  const excerpt='真正让人长大的，不是宏大的计划，而是日复一日==微小的诚实==。';
+  editor.setValue(excerpt);
+  await wait(()=>editor.getValue()===excerpt,'摘录就绪');
+  editor.setSelection({line:0,ch:0},editor.offsetToPos(excerpt.length));
+  await command();
+  const excerptOld=img().src;type(root().querySelector('input'),'林深 · 随笔手记');await ready(excerptOld);
+  for(const b of root().querySelectorAll('.wb-share-theme')){
+   const before=img().src;b.click();await ready(before);
+   assert(root().querySelector('.wb-share-pager').textContent.includes('1 / 1'),b.textContent+' 摘录单页');
+   fs.writeFileSync(folder+'/excerpt-'+b.textContent+'.png',Buffer.from(await (await fetch(img().src)).arrayBuffer()));
+  }
+  await closeModal(root(),'关闭摘录');await wait(()=>!root(),'摘录关闭');
   const daily=await qa.plugin.capture.preview('daily');
   const diary='## 记录\n### 08:00:00\n今早沿湖慢跑。\n### 08:10:00\n另一条不应出现的记录。\n';
   await qa.write(daily.path,diary);

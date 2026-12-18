@@ -11,7 +11,7 @@ export type Row={
  kind:Block['kind']|'title';height:number;gap:number;runs:Glyph[];bullet?:string;indent:number;image?:HTMLCanvasElement;
  x:number;y:number;width:number;size:number;section?:number;drop?:number;dropSize?:number;inset:number;last:boolean;first:boolean;
 };
-export type Page={rows:Row[];divider?:number;columns?:{top:number;bottom:number};short:boolean;aphorism:boolean};
+export type Page={rows:Row[];divider?:number;columns?:{top:number;bottom:number};short:boolean;aphorism:boolean;vertical:boolean};
 type Measure=(font:string,text:string)=>number;
 const closing=/^[，。？！、；：）》】”’…,.!?;:%)]/;
 const opening=/[（《【“‘(]$/;
@@ -20,7 +20,7 @@ const word=/^[a-zA-Z0-9_]$/;
 function wrap(runs:Span[],width:number,measure:Measure,fontFor:(span:Span)=>string,drop=0){
  const lines:Glyph[][]=[];
  let line:Glyph[]=[],used=0;
- const available=()=>width-(lines.length<3?drop:0);
+ const available=()=>width-(lines.length<2?drop:0);
  function emit(at=line.length){
   lines.push(line.splice(0,at));
   used=line.reduce((sum,r)=>sum+r.width,0);
@@ -150,14 +150,15 @@ function columnEnd(rows:Row[],start:number,limit:number){
   const step=(i===start?0:row.gap)+row.height;
   let reserve=0;
   if(next&&(row.kind==='heading'||next.table?.repeat===row||(!row.last&&(row.first||next.last))))reserve=next.gap+next.height;
-  if(row.drop)reserve=2*row.height;
+  if(row.kind==='heading'&&next?.drop)reserve+=next.height;
+  if(row.drop)reserve=row.height;
   if(used+step+(row.drop||next?.table?.repeat===row||step+reserve<=limit?reserve:0)>limit)break;
   used+=step;i++;
  }
  return {end:i,used};
 }
 
-export function paginate(title:string,blocks:Block[],theme:Theme,height:number,measure:Measure,images:Map<string,HTMLCanvasElement>){
+export function paginate(title:string,blocks:Block[],theme:Theme,height:number,measure:Measure,images:Map<string,HTMLCanvasElement>,typeScale=1){
  const widths=new Map<string,number>();
  const cached:Measure=(font,text)=>{
   const key=font+'|'+text;
@@ -168,24 +169,26 @@ export function paginate(title:string,blocks:Block[],theme:Theme,height:number,m
  const length=visible.reduce((sum,b)=>sum+b.runs.reduce((n,r)=>n+Array.from(r.text).length,0),0);
  const hasTable=visible.some(b=>b.kind==='table');
  const short=!hasTable&&length<=115&&visible.length<=5&&!visible.some(b=>b.kind==='image'||b.kind==='code');
- const aphorism=short&&!title.trim()&&visible.length===1&&visible[0].kind==='text'&&!visible[0].bullet&&!visible[0].runs.some(r=>r.text.includes('\n'));
- const two=!hasTable&&theme.columns===2&&!short&&length+visible.length*12>=320;
+ const journal=theme.id==='editorial'||theme.id==='journal';
+ const aphorism=short&&!title.trim()&&visible.length===1&&!visible[0].bullet&&
+  (visible[0].kind==='text'||visible[0].kind==='quote');
+ const two=!hasTable&&theme.columns===2&&!short&&length+visible.length*12>=270;
+ const vertical=aphorism&&theme.id==='editorial'&&!visible[0].runs.some(r=>r.text.includes('\n'));
  const margin=theme.margin;
- const full=WIDTH-margin*2;
+ const full=WIDTH-margin-theme.right;
  const gutter=76;
  const column=two?(full-gutter)/2:full;
- const poster=aphorism&&length<=36;
- const body=poster?(length<=5?216:length<=10?196:length<=16?152:length<=24?124:96):
-  two?34:short?(aphorism?70:length<=32?64:length<=72?56:50):length<240?44:40;
+ const displaySize=length<=5?214:length<=10?196:length<=16?139:length<=24?105:length<=36?85:length<=60?74:64;
+ const body=aphorism?displaySize:two?(length<360?45:40):short?(length<=32?64:length<=72?56:50):hasTable?42:length<240?48:45;
  const top=theme.top,bottom=height-theme.bottomPad;
  const measureRows=(scale:number)=>{
   const headings:Row[]=[],rows:Row[]=[];
-  let section=0;
+  let section=0,prose=false;
   let prevKind:Block['kind']|undefined;
-  const base=Math.round(body*scale);
-  const titleSize=Math.round((two?98:short?Math.max(92,Math.round(body*1.56)):theme.id==='atelier'?88:84)*scale);
+  const base=Math.round(body*scale*typeScale);
+  const titleSize=Math.round((two?98:short?Math.max(92,Math.round(body*1.56)):theme.id==='atelier'?82:92)*scale);
   const parts=headline(title);
-  const titleFont=(span:Span)=>(span.mark&&theme.id==='editorial'?'400 ':theme.titleWeight+' ')+titleSize+'px '+(span.mark?theme.emphasis:theme.display);
+  const titleFont=(span:Span)=>(span.mark&&journal?'400 ':theme.titleWeight+' ')+titleSize+'px '+(span.mark?theme.emphasis:theme.display);
   let titleLines=wrap(parts,full,cached,titleFont);
   if(!title.includes('\n')){
    const accented=parts.length===3&&parts[1].mark&&parts.every(p=>!closing.test(p.text)&&p.text.trim().length>=2)&&(titleLines.length>1||title.length>=12);
@@ -197,7 +200,8 @@ export function paginate(title:string,blocks:Block[],theme:Theme,height:number,m
    inset:0,first:index===0,last:index===titleLines.length-1
   }));
   for(const block of visible){
-   const {kind,bullet}=block;
+   const {bullet}=block;
+   const kind=aphorism?'text':block.kind;
    const image=block.image?images.get(block.image):undefined;
    const heading=kind==='heading',quote=kind==='quote',code=kind==='code';
    const size=heading?Math.round(base*1.24):code||kind==='table'?Math.round(base*.84):base;
@@ -209,12 +213,14 @@ export function paginate(title:string,blocks:Block[],theme:Theme,height:number,m
     prevKind=kind;
     continue;
    }
-   const quoteLead=quote&&(theme.id==='lumen'||theme.id==='nocturne'||theme.id==='atelier'||theme.id==='stationery')?Math.round(base*.28):0;
-   const room=column-indent-2*inset-quoteLead;
+   const quoteLead=quote&&theme.id==='stationery'?Math.round(base*.28):0;
+   const numbered=heading&&!short&&theme.id!=='atelier';
+   const numberSpace=numbered?Math.round(base*1.95):0;
+   const room=column-indent-2*inset-quoteLead-numberSpace;
    const font=(span:Span)=>{
-    const weight=heading?'700':span.bold?'700':aphorism&&theme.id==='atelier'?'800':aphorism&&theme.id==='nocturne'?'600':span.mark&&theme.id==='lumen'?'500':'400';
+    const weight=heading?'700':span.bold?'700':span.mark&&theme.id==='atelier'?'700':aphorism&&theme.id==='atelier'?'500':'400';
     const sz=span.mono?Math.round(size*.88):size;
-    const family=span.mono?mono:aphorism&&theme.id==='nocturne'?theme.display:(quote||span.italic)?theme.emphasis:theme.face;
+    const family=span.mono?mono:aphorism?(theme.id==='stationery'||span.mark&&journal?theme.emphasis:theme.display):(quote||span.italic)?theme.emphasis:theme.face;
     return weight+' '+sz+'px '+family;
    };
    if(block.kind==='table'){
@@ -222,15 +228,22 @@ export function paginate(title:string,blocks:Block[],theme:Theme,height:number,m
     prevKind=kind;
     continue;
    }
-   const lead=two&&!rows.length&&kind==='text'&&!bullet&&/^[\u3400-\u9fff]/.test(block.runs[0]?.text)&&block.runs[0].text.length>=45;
-   const dropSize=lead?Math.round(base*3.15):0;
-   const drop=lead?Math.round(dropSize+base*.42):0;
+   const opening=kind==='text'&&!bullet;
+   const lead=opening&&journal&&!short&&!prose&&/^[\u3400-\u9fff]/.test(block.runs[0]?.text)&&
+    !block.runs[0].mono&&!block.runs[0].strike;
+   if(opening)prose=true;
+   const dropSize=lead?Math.round(base*(two?2.4:2.12)):0;
+   const drop=lead?Math.round(dropSize+base*(two?.42:.78)):0;
    const runs=lead?[{...block.runs[0],text:block.runs[0].text.slice(1)},...block.runs.slice(1)]:block.runs;
    let lines=wrap(runs,room,cached,font,drop);
-   if(short&&lines.length>1&&!runs.some(r=>r.text.includes('\n')))lines=balancePhrase(lines,room);
-   if(lead)lines[0].unshift({text:block.runs[0].text[0],font:font({text:''}),width:0});
+   const dropped=lead&&lines.length>=2;
+   if(lead&&!dropped)lines=wrap(block.runs,room,cached,font);
+   if(lines.length>1&&!runs.some(r=>r.text.includes('\n'))){
+    if(short||!dropped&&(heading||bullet||quote)&&lines.length<=4)lines=balancePhrase(lines,room);
+   }
+   if(dropped)lines[0].unshift({text:block.runs[0].text[0],font:font({text:''}),width:0});
    if(heading)section++;
-   const blockGap=heading?Math.round(base*1.32):
+   const blockGap=heading?Math.round(base*.86):
     prevKind==='heading'?Math.round(base*.42):
     quote||prevKind==='quote'?Math.round(base*.88):
     bullet?Math.round(base*.34):Math.round(base*.74);
@@ -238,11 +251,11 @@ export function paginate(title:string,blocks:Block[],theme:Theme,height:number,m
     const first=i===0,last=i===lines.length-1;
     const tag=first&&heading&&!short?section:undefined;
     const pad=(first?inset:0)+(last?inset:0);
-    const lineHeight=Math.round(size*(heading?1.34:code?1.48:short?1.60:1.54));
+    const lineHeight=Math.round(size*(heading?1.34:code?1.48:short?1.60:two?1.56:1.64));
     rows.push({...common,first,last,runs,section:tag,bullet:first?bullet:undefined,
      gap:!first?0:blockGap,
-     height:lineHeight+pad+(tag?34:0),
-     indent:indent+quoteLead+(i<3?drop:0),drop:first?drop:0,dropSize:first?dropSize:0});
+     height:lineHeight+pad,
+     indent:indent+quoteLead+numberSpace+(dropped&&i<2?drop:0),drop:first&&dropped?drop:0,dropSize});
    });
    prevKind=kind;
   }
@@ -258,7 +271,7 @@ export function paginate(title:string,blocks:Block[],theme:Theme,height:number,m
   }
  }else if(!two&&length<=240){
   const need=sum(headings)+sum(rows)+78;
-  if(need>space&&need<=space*1.28){
+  if(typeScale===1&&need>space&&need<=space*1.28){
    for(const scale of [.92,.86,.80]){
     ({headings,rows}=measureRows(scale));
     if(sum(headings)+sum(rows)+78<=space)break;
@@ -266,7 +279,7 @@ export function paginate(title:string,blocks:Block[],theme:Theme,height:number,m
   }
  }
  if(!rows.length&&!headings.length)return [];
- if(sum(headings)+(rows[0]?.drop?rows[0].height*3:rows[0]?.height??0)+84>space){
+ if(sum(headings)+(rows[0]?.drop?rows[0].height*2:rows[0]?.height??0)+84>space){
   rows=[...headings,...rows];headings=[];
  }
  const pages:Page[]=[];
@@ -277,7 +290,7 @@ export function paginate(title:string,blocks:Block[],theme:Theme,height:number,m
  }
  let cursor=0;
  do{
-  const page:Page={rows:[],short,aphorism};
+  const page:Page={rows:[],short,aphorism,vertical};
   const first=!pages.length;
   const titles=first?headings:[];
   const gap=titles.length&&rows.length?(short?78:84):0;
@@ -305,7 +318,7 @@ export function paginate(title:string,blocks:Block[],theme:Theme,height:number,m
   if(split){
    const left=columnEnd(rows,cursor,limit);
    if(left.end===rows.length||columnEnd(rows,left.end,limit).end===rows.length){
-    let lo=rows[cursor].drop?rows[cursor].height*3:0,hi=limit;
+    let lo=rows[cursor].drop?rows[cursor].height*2:0,hi=limit;
     for(let i=cursor;i<rows.length;i++)lo=Math.max(lo,rows[i].height);
     while(lo<hi){
      const mid=Math.floor((lo+hi)/2);
@@ -326,7 +339,7 @@ export function paginate(title:string,blocks:Block[],theme:Theme,height:number,m
    if(repeat)selected.unshift({...repeat,gap:0});
    const spare=available-sum(selected);
    const gaps=selected.slice(1).reduce((n,r)=>n+r.gap,0);
-   const stretch=short||!gaps?1:Math.min(1.65,1+Math.max(0,spare-36)/gaps);
+   const stretch=short||!gaps?1:Math.min(1.27,1+Math.max(0,spare-36)/gaps);
    let pos=y;
    if(col)page.columns={top:y,bottom:deepest};
    for(const row of selected){

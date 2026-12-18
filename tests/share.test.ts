@@ -125,6 +125,30 @@ describe('分享图片',()=>{
    expect(quotes.flatMap(r=>r.runs).map(g=>g.text).join('')).toBe('有些风景，只在步行的速度里出现。');
   }
  });
+ it('手动分行和独立引文按短句排版，保留强调和断句',()=>{
+  const {blocks}=shareContent('> 岁岁年年，\n> ==如常==。');
+  for(const theme of themes){
+   const [page]=paginate('',blocks,theme,2000,fontMeasure,new Map());
+   expect(page.aphorism).toBe(true);
+   expect(page.rows.map(row=>row.runs.map(g=>g.text).join(''))).toEqual(['岁岁年年，','如常。']);
+   expect(page.rows[1].runs[0].mark).toBe(true);
+  }
+ });
+ it('带章节的长文在三档字号下完整分页，首字下沉与正文不重叠',()=>{
+  const text='很多时候我们打开笔记，只想留一块属于自己的安静空间。'.repeat(30);
+  const {blocks}=shareContent('# 日记\n\n## 记下此刻\n\n'+text);
+  for(const theme of themes)for(const {height} of formats)for(const scale of [.88,1,1.16]){
+   const pages=paginate('',blocks,theme,height,fontMeasure,new Map(),scale);
+   const rows=pages.flatMap(p=>p.rows);
+   expect(rows.flatMap(row=>row.runs.map(g=>g.text)).join('')).toBe('记下此刻'+text);
+   expect(rows.every(r=>r.x+r.width<=1600-theme.right&&r.y+r.height<=height-theme.bottomPad)).toBe(true);
+   if(theme.id==='journal'||theme.id==='editorial'){
+    const first=pages[0].rows[1],second=pages[0].rows[2];
+    expect(first.drop).toBeGreaterThan(first.dropSize!);
+    expect(second.indent).toBe(first.indent);
+   }
+  }
+ });
  it('不把正文中的分隔线当作文件属性',()=>{
   expect(shareContent('开场\n\n---\n\n保留\n\n---\n\n结尾').blocks.map(b=>b.kind)).toEqual(['text','rule','text','rule','text']);
  });
@@ -137,6 +161,9 @@ describe('分享图片',()=>{
    const ctx={
     fillStyle:'',strokeStyle:'',lineWidth:1,lineCap:'butt',lineJoin:'miter',
     shadowColor:'',shadowBlur:0,shadowOffsetY:0,font:'',textAlign:'left',textBaseline:'middle',
+    canvas:{ownerDocument:{defaultView:{createEl:()=>({getContext:()=>({
+     createImageData:()=>({data:[]}),putImageData:noop
+    })})}}},createPattern:noop,quadraticCurveTo:noop,
     createLinearGradient:grad,createRadialGradient:grad,
     fillRect:noop,strokeRect:noop,beginPath:noop,closePath:noop,moveTo:noop,lineTo:noop,
     arc:noop,roundRect:noop,fill:noop,stroke:noop,save:noop,restore:noop,translate:noop,rotate:noop,clip:noop,drawImage:noop,
