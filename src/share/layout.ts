@@ -98,17 +98,19 @@ function tableRows(table:Table,width:number,size:number,space:number,measure:Mea
   const align=table.align.slice(start,start+maxColumns);
   const cells=table.rows.map(row=>row.slice(start,start+maxColumns));
   const minimum=Math.min(size*4,width/align.length-2*pad);
-  const weights=align.map((_,i)=>{
+  const demands=align.map((_,i)=>{
    let needed=minimum;
    for(const row of cells){
     const length=row[i].reduce((n,run)=>n+measure(font(run),run.text),0);
     needed=Math.max(needed,Math.min(length,width*.6));
    }
-   return needed;
+   return needed-minimum;
   });
-  const total=weights.reduce((n,w)=>n+w,0);
+  const total=demands.reduce((n,w)=>n+w,0);
   const extra=width-(minimum+2*pad)*align.length;
-  const widths=weights.map(w=>minimum+2*pad+extra*w/total);
+  const widths=demands.map(demand=>minimum+2*pad+(
+   total>extra?extra*demand/total:demand+(extra-total)/align.length
+  ));
   let repeat:Row|undefined;
   cells.forEach((row,index)=>{
    const columns=row.map((cell,i)=>wrap(cell,widths[i]-2*pad,measure,font));

@@ -39,6 +39,12 @@ describe('分享图片',()=>{
    expect(first.widths).toHaveLength(3);
   }
  });
+ it('总宽度足够时把空余宽度留给长列，不拆开英文词或单个尾字',()=>{
+  const {blocks}=shareContent('| 阶段 | 活动 | 目标 |\n| --- | --- | --- |\n| 选书准备 | 个人提名Nominations | 写下一个可以立即实践的想法 |');
+  const [page]=paginate('',blocks,themes[0],2000,(font,text)=>Array.from(text).reduce((sum,ch)=>sum+(/[a-z]/i.test(ch)?30:fontMeasure(font)),0),new Map());
+  const lines=page.rows[1].table!.lines;
+  expect(lines.map(line=>line.runs.map(g=>g.text).join(''))).toEqual(['选书准备','个人提名Nominations','写下一个可以立即实践的想法']);
+ });
  it('超高单元格跨页保留所有字形，超宽表格分组后不越界',()=>{
   const text='长'.repeat(1700);
   const titles=Array.from({length:14},(_,i)=>'列'+i);
