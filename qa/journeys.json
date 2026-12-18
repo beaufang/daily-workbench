@@ -30,7 +30,7 @@
       "features": ["tasks"],
       "requires": ["test-workbench-fixture.js"],
       "requiresVisible": true,
-      "minimumAssertions": 10
+      "minimumAssertions": 12
     },
     {
       "file": "test-long-term-goals.js",

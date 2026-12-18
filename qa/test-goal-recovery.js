@@ -46,7 +46,10 @@
   assert(!modal()&&plugin.goals.folder==='Notes/长期目标'&&!app.loadLocalStorage(localKey),'取消不更改目录');
   await act('goal-recover');
   await click(()=>choose(folder),'选择原目录');
+  const dialog=modal().closest('.modal');
+  dialog.style.maxWidth='360px';
   await capture('goal-recovery-preview');
+  assert(modal().scrollWidth<=modal().clientWidth+1&&confirm().getBoundingClientRect().right<=dialog.getBoundingClientRect().right,'窄弹窗目录和确认按钮未横向溢出');
   await click(confirm,'确认找回');
   const link=path=>root.querySelector('[data-wb-goal-path="'+path+'"]');
   await wait(()=>link(note),'找回的目标出现');
@@ -74,7 +77,13 @@
    await active.save();await active.savePrefs();
   }
   for(const item of created.reverse()){
-   if(app.vault.getAbstractFileByPath(item.path)===item&&!item.children?.length)await app.vault.delete(item);
+   if(app.vault.getAbstractFileByPath(item.path)!==item)continue;
+   if(!item.children){await app.vault.delete(item);continue;}
+   const fs=require('fs').promises,path=require('path');
+   const base=path.resolve(globalThis.qaExpectedVault),target=path.join(base,item.path);
+   if(await fs.realpath(target)!==target||await fs.realpath(base)!==base)throw Error('目标测试目录解析到其他路径');
+   await fs.rmdir(target);
+   await wait(()=>!app.vault.getAbstractFileByPath(item.path),'清理临时目标目录');
   }
  }
  return {passed:results.length,results};
