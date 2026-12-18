@@ -65,6 +65,30 @@ describe('分享图片',()=>{
    }
   }
  });
+ it('区分 Mermaid 与普通代码，图内注释不吞掉后面的节点或正文',()=>{
+  const {blocks}=shareContent('~~~Mermaid\nflowchart LR\n  %% 图内备注\n A --> B\n~~~\n\n图后正文 %%不分享%%\n\n~~~ts\nlet a=1\n~~~');
+  expect(blocks.map(b=>b.kind)).toEqual(['mermaid','text','code']);
+  expect(blocks[0]).toMatchObject({source:'flowchart LR\n A --> B'});
+  expect(blocks[1].runs.map(r=>r.text).join('').trim()).toBe('图后正文');
+  expect(blocks[2].runs[0].mono).toBe(true);
+  const quote=shareContent('> ~~~mermaid\n> flowchart TD\n> %% 注释\n> A --> B\n> ~~~\n\n结束');
+  expect(quote.blocks.map(b=>b.kind)).toEqual(['mermaid','text']);
+  expect(quote.blocks[0]).toMatchObject({source:'flowchart TD\nA --> B'});
+ });
+ it('完整排版大图，解析失败时保留源码，前后正文与重复图不丢失',()=>{
+  const diagram='~~~mermaid\nflowchart TD\n A --> B\n~~~';
+  const {blocks}=shareContent(['起点'.repeat(170),diagram,'~~~mermaid\n错误语法\n~~~',diagram,'结尾'].join('\n\n'));
+  const image={width:500,height:2400} as HTMLCanvasElement;
+  const diagrams=new Map([['flowchart TD\n A --> B',image]]);
+  for(const theme of themes)for(const {height} of formats){
+   const pages=paginate('图表',blocks,theme,height,fontMeasure,new Map(),1,diagrams);
+   const rows=pages.flatMap(p=>p.rows);
+   expect(pages.every(page=>!page.columns)).toBe(true);
+   expect(rows.filter(row=>row.image===image)).toHaveLength(2);
+   expect(rows.every(row=>row.y+row.height<=height-theme.bottomPad+.01)).toBe(true);
+   expect(rows.flatMap(row=>row.runs.map(g=>g.text)).join('')).toBe('图表'+'起点'.repeat(170)+'错误语法结尾');
+  }
+ });
  it('各比例按字形分页，无漏段、超宽、重复或孤立的小标题',()=>{
   const text='春天来了，去海边。👨‍👧‍👦'.repeat(73)+'x'.repeat(91);
   const {blocks}=shareContent(text+'\n\n## 末章\n\n最后一行');

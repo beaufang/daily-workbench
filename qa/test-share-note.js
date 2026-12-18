@@ -117,6 +117,36 @@
   assert(root().querySelector('.wb-share-pager').textContent.includes('1 / 1'),'带空单元格和强调的三列表格单页显示');
   fs.writeFileSync(folder+'/table.png',Buffer.from(await (await fetch(img().src)).arrayBuffer()));
   await closeModal(root(),'关闭表格');await wait(()=>!root(),'表格关闭');
+  const flow=['# 问题处理流程','','~~~mermaid','flowchart TD',' %% 备注',' A[收集问题] --> B{已有答案？}',' B -->|有| C[写下结论]',' B -->|无| D[继续查证]','~~~','','把待查的问题留到下次讨论。'].join('\n');
+  editor.setValue(flow);await wait(()=>editor.getValue()===flow,'流程图笔记');
+  editor.setCursor({line:0,ch:0});await command();
+  const diagramThemes=Array.from(root().querySelectorAll('.wb-share-theme'));
+  const palette=['#a43321','#a43321','#254f79','#e2b878','#406451'];
+  const colorPixels=(color)=>{
+   const canvas=createEl('canvas');canvas.width=1600;canvas.height=2000;
+   const ctx=canvas.getContext('2d');ctx.drawImage(img(),0,0);
+   const pixels=ctx.getImageData(320,480,1100,1000).data;
+   const rgb=parseInt(color.slice(1),16);
+   let matches=0;
+   for(let i=0;i<pixels.length;i+=4)if(((pixels[i]<<16)|(pixels[i+1]<<8)|pixels[i+2])===rgb)matches++;
+   return matches;
+  };
+  for(const [i,b] of diagramThemes.entries()){
+   if(i){const before=img().src;b.click();await ready(before);}
+   assert(!root().querySelector('.wb-share-warning:not([hidden])')&&colorPixels(palette[i])>500,b.textContent+' 的 PNG 中有模板配色的流程图边框');
+   assert(root().querySelector('.wb-share-pager').textContent.includes('1 / 1'),b.textContent+' 流程图完整单页');
+   fs.writeFileSync(folder+'/mermaid-'+b.textContent+'.png',Buffer.from(await (await fetch(img().src)).arrayBuffer()));
+  }
+  const previousTheme=img().src;
+  diagramThemes[2].click();diagramThemes[3].click();await ready(previousTheme);
+  assert(colorPixels(palette[3])>500,'连续切换模板保留最后的图表配色');
+  await closeModal(root(),'关闭流程图');await wait(()=>!root(),'流程图关闭');
+  const mixed=['# 讨论记录','','~~~mermaid','sequenceDiagram',' 小林->>小雨: 明天开会吗？',' 小雨-->>小林: 好的','~~~','','~~~mermaid','not-a-graph','~~~','','会议结束。'].join('\n');
+  editor.setValue(mixed);await wait(()=>editor.getValue()===mixed,'混合图表笔记');
+  editor.setCursor({line:0,ch:0});await command();
+  assert(root().querySelector('.wb-share-warning:not([hidden])')?.textContent.includes('1 张 Mermaid 图未能绘制'),'仅无效图表回退源码并提示');
+  fs.writeFileSync(folder+'/mermaid-fallback.png',Buffer.from(await (await fetch(img().src)).arrayBuffer()));
+  await closeModal(root(),'关闭混合图表');await wait(()=>!root(),'混合图表关闭');
   await editor.setValue(essay);
   await wait(()=>editor.getValue()===essay,'长文编辑');
   editor.setCursor({line:0,ch:0});await command();

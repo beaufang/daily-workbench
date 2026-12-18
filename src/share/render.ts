@@ -324,6 +324,10 @@ export function drawPage(canvas:HTMLCanvasElement,theme:Theme,height:number,page
   if(row.image){
    const w=Math.min(width,h*row.image.width/row.image.height);
    const ix=x+(width-w)/2;
+   if(kind==='mermaid'){
+    c.drawImage(row.image,ix,y,w,h);
+    continue;
+   }
    const rad=id==='atelier'||id==='editorial'?4:16;
    c.save();rounded(c,ix,y,w,h,rad);c.clip();
    c.drawImage(row.image,ix,y,w,h);

@@ -1,9 +1,10 @@
 import { marked, type Token, type Tokens } from 'marked';
+import { fenceClose, fenceOpen } from '../markdown';
 
 export type Span={text:string;bold?:boolean;italic?:boolean;mark?:boolean;mono?:boolean;strike?:boolean};
 export type Table={rows:Span[][][];align:Tokens.Table['align']};
 export type Block={runs:Span[];image?:string;bullet?:string}&(
- {kind:'text'|'heading'|'quote'|'code'|'rule'|'image'}|{kind:'table';table:Table}
+ {kind:'text'|'heading'|'quote'|'code'|'rule'|'image'}|{kind:'table';table:Table}|{kind:'mermaid';source:string}
 );
 
 function inline(parts:Token[],push:(span:Span)=>void,image?:(path:string)=>void,style:Omit<Span,'text'>={}){
@@ -30,10 +31,26 @@ function inline(parts:Token[],push:(span:Span)=>void,image?:(path:string)=>void,
  }
 }
 
+function stripDiagramComments(text:string){
+ if(!text.includes('%%')||!/mermaid/i.test(text))return text;
+ let fence:ReturnType<typeof fenceOpen>=null,diagram=false;
+ return text.split('\n').filter(raw=>{
+  const line=raw.replace(/^(?: {0,3}>[ \t]?)+/,'');
+  if(fence){
+   if(fenceClose(line,fence))fence=null;
+   else if(diagram&&/^\s*%%/.test(line))return false;
+  }else{
+   fence=fenceOpen(line);
+   diagram=!!fence&&/^mermaid(?:\s|$)/i.test(line.trimStart().slice(fence.length).trimStart());
+  }
+  return true;
+ }).join('\n');
+}
+
 export function shareContent(markdown:string,fallback=''){
  const blocks:Block[]=[];
- const clean=markdown.replace(/\r\n?/g,'\n')
-  .replace(/^\uFEFF?---[ \t]*\n(?:.*\n)*?(?:---|\.\.\.)[ \t]*(?:\n|$)/,'')
+ const clean=stripDiagramComments(markdown.replace(/\r\n?/g,'\n')
+  .replace(/^\uFEFF?---[ \t]*\n(?:.*\n)*?(?:---|\.\.\.)[ \t]*(?:\n|$)/,''))
   .replace(/<!--[\s\S]*?(?:-->|$)|%%[\s\S]*?(?:%%|$)/g,'')
   .replace(/[ \t]+\^[\w-]+[ \t]*$/gm,'');
  const walk=(tokens:Token[],quote=false,bullet?:string)=>{
@@ -56,6 +73,10 @@ export function shareContent(markdown:string,fallback=''){
     continue;
    }
    if(token.type==='hr'){blocks.push({kind:'rule',runs:[]});continue;}
+   if(token.type==='code'&&/^mermaid(?:\s|$)/i.test(token.lang??'')){
+    blocks.push({kind:'mermaid',source:token.text,runs:[]});
+    continue;
+   }
    if(token.type==='code'){blocks.push({kind:'code',runs:[{text:token.text.replace(/\t/g,'  '),mono:true}]});continue;}
    if(!('tokens' in token)||!token.tokens)continue;
    const kind=token.type==='heading'?'heading':quote?'quote':'text';

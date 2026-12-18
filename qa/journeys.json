@@ -64,7 +64,7 @@
       "kind": "journey",
       "features": ["records"],
       "requiresVisible": true,
-      "minimumAssertions": 20
+      "minimumAssertions": 40
     },
     {
       "file": "test-record-longform.js",

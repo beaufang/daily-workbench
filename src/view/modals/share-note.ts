@@ -2,6 +2,7 @@ import { MarkdownView, Modal, Notice, Platform, TFile } from 'obsidian';
 import type HomePlugin from '../../main';
 import { themes, type Theme } from '../../share/art';
 import { shareContent } from '../../share/content';
+import { renderDiagrams } from '../../share/diagram';
 import { paginate, formats, WIDTH } from '../../share/layout';
 import { drawPage, png, specimen } from '../../share/render';
 import { button, icon, node } from '../dom';
@@ -96,7 +97,7 @@ class ShareModal extends Modal{
     }finally{URL.revokeObjectURL(url);}
    }catch{continue;}
   }
-  if(!this.closed)this.build(links.size-this.images.size);
+  if(!this.closed)await this.build(links.size-this.images.size);
  }
  private build(skipped:number){
   const root=this.contentEl,doc=root.ownerDocument;
@@ -174,6 +175,9 @@ class ShareModal extends Modal{
   watermark.addEventListener('change',()=>{batch=[];if(file)refresh();else layout();});
   const paint=(target:HTMLCanvasElement,i:number)=>drawPage(target,theme,height,pages,i,author.value,{watermark:watermark.checked});
   if(skipped)node('div',panel,'wb-share-warning',skipped+' 个嵌入未显示（外链、受限、过大或格式不支持）');
+  const sources=this.source.blocks.flatMap(block=>block.kind==='mermaid'?[block.source]:[]);
+  const warning=node('div',panel,'wb-share-warning');
+  warning.hidden=true;
   const status=node('div',panel,'wb-share-status');status.setAttribute('role','status');
   const actions=node('div',root,'wb-share-actions');
   const nav=doc.defaultView!.navigator;
@@ -266,16 +270,31 @@ class ShareModal extends Modal{
     this.url=URL.createObjectURL(file);preview.src=this.url;controls();
    }catch{preview.hidden=true;status.textContent='图片生成失败，请缩短选区。';}
   };
-  const layout=()=>{
+  let diagrams=new Map<string,HTMLCanvasElement>(),diagramTheme:Theme|undefined,revision=0;
+  const layout=async()=>{
+   window.clearTimeout(this.refreshTimer);
+   const current=++revision;
    batch=[];
    choices.forEach((b,i)=>b.setAttribute('aria-pressed',String(themes[i]===theme)));
    ratios.forEach((b,i)=>b.setAttribute('aria-pressed',String(formats[i].height===height)));
    sizeButtons.forEach((b,i)=>b.setAttribute('aria-pressed',String(sizes[i].scale===typeScale)));
+   if(sources.length&&diagramTheme!==theme){
+    file=undefined;controls();
+    preview.hidden=true;count.textContent='—';warning.hidden=true;
+    status.textContent='正在绘制 Mermaid 图…';
+    const cancelled=()=>this.closed||current!==revision;
+    const rendered=await renderDiagrams(sources,theme,doc,this.app,this.path,cancelled);
+    if(cancelled())return;
+    diagrams=rendered;diagramTheme=theme;
+   }
+   const failed=sources.filter(source=>!diagrams.has(source)).length;
+   warning.hidden=!failed;
+   warning.textContent=failed?failed+' 张 Mermaid 图未能绘制，已改为显示源码。':'';
    pages=paginate(title.value,this.source.blocks,theme,height,(font,text)=>{
     brush.font=font;return brush.measureText(text).width;
-   },this.images,typeScale);
+   },this.images,typeScale,diagrams);
    index=0;refresh();
   };
-  layout();
+  return layout();
  }
 }

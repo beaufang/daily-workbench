@@ -158,21 +158,24 @@ function columnEnd(rows:Row[],start:number,limit:number){
  return {end:i,used};
 }
 
-export function paginate(title:string,blocks:Block[],theme:Theme,height:number,measure:Measure,images:Map<string,HTMLCanvasElement>,typeScale=1){
+export function paginate(title:string,blocks:Block[],theme:Theme,height:number,measure:Measure,images:Map<string,HTMLCanvasElement>,typeScale=1,diagrams:ReadonlyMap<string,HTMLCanvasElement>=new Map()){
  const widths=new Map<string,number>();
  const cached:Measure=(font,text)=>{
   const key=font+'|'+text;
   if(!widths.has(key))widths.set(key,measure(font,text));
   return widths.get(key)!;
  };
- const visible=blocks.filter(b=>b.kind!=='image'||images.has(b.image!));
+ const visible=blocks.filter(b=>b.kind!=='image'||images.has(b.image!)).map((block):Block=>
+  block.kind==='mermaid'&&!diagrams.has(block.source)
+   ?{kind:'code',runs:[{text:block.source.replace(/\t/g,'  ')||'mermaid',mono:true}]}:block);
  const length=visible.reduce((sum,b)=>sum+b.runs.reduce((n,r)=>n+Array.from(r.text).length,0),0);
  const hasTable=visible.some(b=>b.kind==='table');
- const short=!hasTable&&length<=115&&visible.length<=5&&!visible.some(b=>b.kind==='image'||b.kind==='code');
+ const fullWidth=hasTable||visible.some(b=>b.kind==='mermaid');
+ const short=!fullWidth&&length<=115&&visible.length<=5&&!visible.some(b=>b.kind==='image'||b.kind==='code');
  const journal=theme.id==='editorial'||theme.id==='journal';
  const aphorism=short&&!title.trim()&&visible.length===1&&!visible[0].bullet&&
   (visible[0].kind==='text'||visible[0].kind==='quote');
- const two=!hasTable&&theme.columns===2&&!short&&length+visible.length*12>=270;
+ const two=!fullWidth&&theme.columns===2&&!short&&length+visible.length*12>=270;
  const vertical=aphorism&&theme.id==='editorial'&&!visible[0].runs.some(r=>r.text.includes('\n'));
  const margin=theme.margin;
  const full=WIDTH-margin-theme.right;
@@ -202,14 +205,17 @@ export function paginate(title:string,blocks:Block[],theme:Theme,height:number,m
   for(const block of visible){
    const {bullet}=block;
    const kind=aphorism?'text':block.kind;
-   const image=block.image?images.get(block.image):undefined;
+   const image=block.kind==='mermaid'?diagrams.get(block.source):block.image?images.get(block.image):undefined;
    const heading=kind==='heading',quote=kind==='quote',code=kind==='code';
    const size=heading?Math.round(base*1.24):code||kind==='table'?Math.round(base*.84):base;
    const inset=quote?Math.round(base*(theme.id==='editorial'?.60:.74)):code?Math.round(base*.64):0;
    const indent=bullet?(bullet==='☐'||bullet==='☑'?Math.round(size*1.35):bullet==='•'?Math.round(size*.82):Math.ceil(cached('600 '+size+'px '+theme.face,bullet)+size*.38)):0;
    const common={kind,indent,x:margin,y:0,width:column,size,inset};
    if(kind==='rule'||image){
-    rows.push({...common,image,gap:Math.round(base*.85),runs:[],height:image?Math.max(1,Math.min(height*.44,Math.round(column*image.height/image.width))):28,first:true,last:true});
+    const titleSpace=!rows.length&&headings.length?headings.reduce((n,r)=>n+r.height,84):0;
+    const maxHeight=kind==='mermaid'&&image?Math.min(image.height,bottom-top-Math.min((bottom-top)*.25,titleSpace)):height*.44;
+    const imageHeight=image?Math.max(1,Math.min(maxHeight,Math.round(column*image.height/image.width))):28;
+    rows.push({...common,image,gap:Math.round(base*.85),runs:[],height:imageHeight,first:true,last:true});
     prevKind=kind;
     continue;
    }
