@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { shareContent } from '../src/share/content';
-import { paginate } from '../src/share/layout';
+import { paginate,formats } from '../src/share/layout';
 import { themes } from '../src/share/art';
+
+const fontMeasure=(font:string)=>Number(font.match(/(\d+)px/)![1]);
 
 describe('分享图片',()=>{
  it('清理属性和批注元数据，保留双链显示名、任务、重点和本地图片',()=>{
@@ -17,17 +19,50 @@ describe('分享图片',()=>{
  it('各比例按字形分页，无漏段、超宽、重复或孤立的小标题',()=>{
   const text='春天来了，去海边。👨‍👧‍👦'.repeat(73)+'x'.repeat(91);
   const {blocks}=shareContent(text+'\n\n## 末章\n\n最后一行');
-  for(const theme of themes)for(const height of [1080,1350,1440]){
+  for(const theme of themes)for(const {height} of formats){
    const pages=paginate('标题',blocks,theme,height,()=>46,new Map());
    expect(pages.length).toBeGreaterThan(1);
-   expect(pages.flat(2).flatMap(r=>r.runs.map(g=>g.text)).join('')).toBe('标题'+text+'末章最后一行');
-   for(const page of pages){
+   expect(pages.flatMap(p=>p.rows).flatMap(r=>r.runs.map(g=>g.text)).join('')).toBe('标题'+text+'末章最后一行');
+   for(const {rows:page} of pages){
     expect(page.at(-1)?.kind).not.toBe('heading');
-    expect(page.reduce((sum,r)=>sum+r.height+r.gap,0)).toBeLessThanOrEqual(height-286);
-    expect(page.every(r=>r.runs.reduce((sum,g)=>sum+g.width,0)<=896)).toBe(true);
+    expect(page.every(r=>r.y+r.height<=height-121)).toBe(true);
+    expect(page.every(r=>r.runs.reduce((sum,g)=>sum+g.width,0)<=r.width-r.indent-r.inset*2)).toBe(true);
     expect(page.every(r=>!/^([，。]|‍)/.test(r.runs[0]?.text))).toBe(true);
    }
   }
+ });
+ it('短记录主动放大，单栏居中，不添加标题或署名',()=>{
+  for(const theme of themes)for(const {height} of formats){
+   const {blocks}=shareContent('今早沿湖慢跑。');
+   const pages=paginate('',blocks,theme,height,fontMeasure,new Map());
+   expect(pages).toHaveLength(1);
+   const [page]=pages;
+   expect(page.columns).toBeUndefined();
+   expect(page.aphorism).toBe(true);
+   expect(page.rows[0].size).toBeGreaterThan(100);
+   const last=page.rows.at(-1)!;
+   expect(Math.abs((page.rows[0].y+last.y+last.height)/2-height/2)).toBeLessThan(height*.06);
+   expect(page.rows.every(r=>r.kind==='text')).toBe(true);
+   expect(page.rows.flatMap(r=>r.runs.map(g=>g.text)).join('')).toBe('今早沿湖慢跑。');
+  }
+ });
+ it('标题保留强调，支持主动分行，长文从左栏顺序流向右栏',()=>{
+  const {blocks,title}=shareContent('# 如何用==一页纸的方法==读懂一篇论文\n\n'+'正文内容测试，'.repeat(97));
+  expect(title).toContain('==一页纸的方法==');
+  const [first]=paginate('如何用\n==一页纸的方法==\n读懂一篇论文',blocks,themes[0],2000,fontMeasure,new Map());
+  expect(first.rows.filter(r=>r.kind==='title')).toHaveLength(3);
+  expect(first.rows[1].runs.every(g=>g.mark)).toBe(true);
+  expect(first.columns).toBeDefined();
+  expect(first.rows.find(r=>r.kind==='text')?.drop).toBeGreaterThan(100);
+  expect(first.rows.at(-1)!.x).toBeGreaterThan(800);
+ });
+ it('短段尽量在语义停顿处分行，标题中的强调可单独成行',()=>{
+  const phrases=['把注意力放回手里正在做的事。','哪怕只读完一页，','写下一句真正想说的话，','也算没有辜负这个下午。'];
+  const {blocks}=shareContent(phrases.join(''));
+  const [page]=paginate('',blocks,themes[0],2000,fontMeasure,new Map());
+  expect(page.rows.map(r=>r.runs.map(g=>g.text).join(''))).toEqual(phrases);
+  const [article]=paginate('如何用==一页纸的方法==读懂一篇论文',blocks,themes[0],2000,fontMeasure,new Map());
+  expect(article.rows.filter(r=>r.kind==='title')).toHaveLength(3);
  });
  it('不把正文中的分隔线当作文件属性',()=>{
   expect(shareContent('开场\n\n---\n\n保留\n\n---\n\n结尾').blocks.map(b=>b.kind)).toEqual(['text','rule','text','rule','text']);

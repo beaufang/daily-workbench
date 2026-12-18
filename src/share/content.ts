@@ -61,6 +61,6 @@ export function shareContent(markdown:string,fallback=''){
   }
  };
  walk(marked.lexer(clean));
- const title=blocks[0]?.kind==='heading'?blocks.shift()!.runs.map(r=>r.text).join(''):fallback;
+ const title=blocks[0]?.kind==='heading'?blocks.shift()!.runs.map(r=>r.mark?'=='+r.text+'==':r.text).join(''):fallback;
  return {title,blocks};
 }

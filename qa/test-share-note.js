@@ -4,7 +4,7 @@
  const win=require('@electron/remote').getCurrentWindow(),bounds=win.getBounds(),maximized=win.isMaximized();
  const root=()=>document.querySelector('.wb-share');
  const img=()=>root()?.querySelector('.wb-share-preview');
- const ready=async previous=>wait(()=>img()?.complete&&img().naturalWidth===1080&&img().src!==previous&&img(),'PNG');
+ const ready=async previous=>wait(()=>img()?.complete&&img().naturalWidth===1600&&img().src!==previous&&img(),'PNG');
  const command=async()=>{
   assert(app.commands.executeCommandById('daily-workbench:share-note-image'),'命令可用');
   return ready('');
@@ -12,6 +12,18 @@
  const folder=globalThis.qaCaptureRoot;
  fs.mkdirSync(folder,{recursive:true});
  const sample='# 允许自己慢一点\n\n今天绕远路回家，沿河走了四十分钟。风从桥洞里穿过，水面上全是碎金。\n\n> 有些风景，只在步行的速度里出现。\n\n回家后，我在日历上圈出一个下午，写下四个字：==留给自己==。';
+ const essay=['# 如何用==一页纸的方法==读懂一篇论文',
+  '读论文的时候，我们很容易把精力花在逐句翻译上。读完最后一页，回头却说不清作者解决了什么问题。换一种读法：拿出一张白纸，先把真正想知道的事写下来。',
+  '纸的上半部留给问题和方法，下半部留给证据与疑问。写不下的时候，先试着删掉一句无关紧要的背景介绍。',
+  '## 先看图，还是先看摘要？',
+  '拿到一篇实验论文，我会先翻到结果页，找到作者最想让我看见的那张图。读横轴和纵轴，辨认每条线代表的实验条件，再用自己的话复述一次变化的方向。',
+  '回到摘要，找出与这张图对应的那句话。如果作者说新方法有明显优势，就要追问：和什么比较？样本有多大？优势在什么条件下消失？',
+  '## 把结论写成一个问题',
+  '有些论文的标题写得很宽泛，真正的证据却很具体。比如一项关于记忆的研究，可能只测了二十名学生在短时间内记住单词的数量。',
+  '> 把论文合上。如果还能用两句话说清它的发现和局限，这一页纸就有了价值。',
+  '## 留下一个反例',
+  '最后，在纸的右下角留一点位置，写下一个可能推翻结论的场景。下次遇到相近的研究，就从这里开始读。'
+ ].join('\n\n');
  const article=sample+'\n\n'+('## 再走一段\n\n后来才发现，那条小路一直通向旧书店。\n\n'.repeat(12));
  const file=await app.vault.create('QA-share-'+Date.now()+'.md',article);
  const leaf=app.workspace.getLeaf('tab'),saved=[];
@@ -28,18 +40,19 @@
   const editor=leaf.view.editor;
   editor.setSelection({line:0,ch:0},editor.offsetToPos(sample.length));
   await command();
-  assert(root().querySelector('input').value==='允许自己慢一点','选区标题');
+  assert(root().querySelector('textarea').value==='允许自己慢一点','选区标题');
   const choices=Array.from(root().querySelectorAll('.wb-share-theme'));
   assert(choices.length===5,'五种模板');
   const old=img().src;
-  type(root().querySelectorAll('input')[1],'林间来信');
+  type(root().querySelector('input'),'林间来信');
   await ready(old);
   for(const b of choices){
    const before=img().src;b.click();await ready(before);
-   assert(img().naturalHeight===1440&&root().querySelector('.wb-share-pager').textContent.includes('1 / 1'),b.textContent+' 单页');
+   assert(img().naturalHeight===2000&&root().querySelector('.wb-share-pager').textContent.includes('1 / 1'),b.textContent+' 单页');
    const blob=await (await fetch(img().src)).arrayBuffer();
    fs.writeFileSync(folder+'/'+b.textContent+'.png',Buffer.from(blob));
   }
+  const firstTemplate=img().src;choices[0].click();await ready(firstTemplate);
   await capture('desktop');
   if(maximized){win.unmaximize();await wait(()=>!win.isMaximized(),'退出最大化');}
   win.setSize(500,850);
@@ -52,7 +65,7 @@
   const change=img().src;
   await click(()=>btn(root(),'1:1  方形'),'选择方形');await ready(change);
   const total=Number(root().querySelector('.wb-share-pager').textContent.split('/').pop());
-  assert(total>1&&img().naturalHeight===1080,'整篇多页方形');
+  assert(total>1&&img().naturalHeight===1600,'整篇多页方形');
   const first=img().src;
   root().querySelector('.wb-share-pager button:last-child').click();await ready(first);
   assert(root().querySelector('.wb-share-pager').textContent.startsWith('2 /'),'翻页');
@@ -68,13 +81,31 @@
   fs.writeFileSync(folder+'/page-2.png',preview);
   await closeModal(root(),'关闭整篇');await wait(()=>!root(),'整篇关闭');
   win.setBounds(bounds);if(maximized)win.maximize();
+  await editor.setValue(essay);
+  await wait(()=>editor.getValue()===essay,'长文编辑');
+  editor.setCursor({line:0,ch:0});await command();
+  const previous=img().src;
+  type(root().querySelector('textarea'),'如何用\n==一页纸的方法==\n读懂一篇论文');
+  await ready(previous);
+  assert(img().naturalHeight===2000&&img().naturalWidth===1600,'参考图尺寸');
+  fs.writeFileSync(folder+'/journal.png',Buffer.from(await (await fetch(img().src)).arrayBuffer()));
+  await closeModal(root(),'关闭学刊');await wait(()=>!root(),'学刊关闭');
+  const fragment='把注意力放回手里正在做的事。哪怕只读完一页，写下一句真正想说的话，也算没有辜负这个下午。';
+  editor.setValue(fragment);
+  editor.setSelection(editor.offsetToPos(0),editor.offsetToPos(fragment.length));await command();
+  fs.writeFileSync(folder+'/fragment.png',Buffer.from(await (await fetch(img().src)).arrayBuffer()));
+  await closeModal(root(),'关闭短文');await wait(()=>!root(),'短文关闭');
   const daily=await qa.plugin.capture.preview('daily');
   const diary='## 记录\n### 08:00:00\n今早沿湖慢跑。\n### 08:10:00\n另一条不应出现的记录。\n';
   await qa.write(daily.path,diary);
   const home=await qa.home(),entries=qa.definitions(home);
   await click(()=>entries.record('今早沿湖慢跑')?.querySelector('.wb-record-menu'),'记录操作');
   await qa.menu(qa.plugin.t('shareImage'));await ready('');
-  assert(root().querySelector('input').value===''&&root().querySelector('.wb-share-pager').textContent.includes('1 / 1'),'单条记录不带日记标题');
+  assert(root().querySelector('textarea').value===''&&root().querySelector('.wb-share-pager').textContent.includes('1 / 1'),'单条记录不带日记标题');
+  for(const b of root().querySelectorAll('.wb-share-theme')){
+   const before=img().src;b.click();await ready(before);
+   fs.writeFileSync(folder+'/short-'+b.textContent+'.png',Buffer.from(await (await fetch(img().src)).arrayBuffer()));
+  }
   qa.plugin.setRecordPrivacy(true);await wait(()=>!root(),'隐私模式关闭预览');
   assert(await qa.read(daily.path)===diary,'分享记录未改日记');
   return {passed:qa.results.length,results:qa.results};

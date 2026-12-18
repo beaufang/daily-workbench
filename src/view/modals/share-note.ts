@@ -1,8 +1,8 @@
 import { MarkdownView, Modal, Notice, Platform, TFile } from 'obsidian';
 import type HomePlugin from '../../main';
-import { illustrate, themes, type Theme } from '../../share/art';
+import { specimen, themes, type Theme } from '../../share/art';
 import { shareContent } from '../../share/content';
-import { paginate } from '../../share/layout';
+import { paginate, formats, WIDTH } from '../../share/layout';
 import { drawPage, png } from '../../share/render';
 import { button, icon, node } from '../dom';
 
@@ -87,7 +87,7 @@ class ShareModal extends Modal{
     try{
      const img=doc.createElement('img');img.src=url;await img.decode();
      if(this.closed)return;
-     const scale=Math.min(1,896/img.naturalWidth,1100/img.naturalHeight);
+     const scale=Math.min(1,1396/img.naturalWidth,1500/img.naturalHeight);
      const canvas=doc.createElement('canvas');
      canvas.width=Math.max(1,Math.round(img.naturalWidth*scale));canvas.height=Math.max(1,Math.round(img.naturalHeight*scale));
      canvas.getContext('2d')!.drawImage(img,0,0,canvas.width,canvas.height);
@@ -106,7 +106,7 @@ class ShareModal extends Modal{
   const pager=node('div',stage,'wb-share-pager');
   const panel=node('div',root,'wb-share-panel');
   const canvas=doc.createElement('canvas'),brush=canvas.getContext('2d')!;
-  let theme:Theme=themes[0],height=1440,index=0,pages:ReturnType<typeof paginate>=[],file:File|undefined;
+  let theme:Theme=themes[0],height=formats[0].height,index=0,pages:ReturnType<typeof paginate>=[],file:File|undefined;
   const prev=button(pager,'',()=>turn(-1));icon(prev,'chevron-left');prev.ariaLabel='上一张';
   const count=node('span',pager);
   const next=button(pager,'',()=>turn(1));icon(next,'chevron-right');next.ariaLabel='下一张';
@@ -124,21 +124,21 @@ class ShareModal extends Modal{
    node('div',panel,'wb-share-label',label);
    return node('div',panel,'wb-share-options');
   };
-  const presets=group('插画模板');
+  const presets=group('排版模板');
   const choices=themes.map(option=>{
    const b=button(presets,'',()=>{theme=option;layout();},'wb-share-theme');
-   const thumb=node('canvas',b);thumb.width=162;thumb.height=105;
-   const c=thumb.getContext('2d')!;c.scale(.15,.15);c.fillStyle=option.paper;c.fillRect(0,0,1080,700);
-   illustrate(c,option,460);c.fillStyle=option.ink;c.fillRect(102,513,532,42);c.fillRect(102,591,810,17);
+   const thumb=node('canvas',b);thumb.width=thumb.height=180;
+   specimen(thumb.getContext('2d')!,option);
    node('span',b,'',option.name);return b;
   });
-  const formats=group('图片比例');
-  const sizes=[1440,1350,1080];
-  const ratios=sizes.map((size,i)=>button(formats,['3:4  竖版','4:5  竖版','1:1  方形'][i],()=>{height=size;layout();}));
-  const field=(label:string,value:string,hint:string)=>{
+  const ratiosGroup=group('图片比例');
+  const ratios=formats.map(format=>button(ratiosGroup,format.label,()=>{height=format.height;layout();}));
+  const field=(label:string,value:string,hint:string,multi=false)=>{
    const line=node('label',panel,'wb-share-field');
    node('span',line,'wb-share-label',label);
-   const input=node('input',line);input.type='text';input.placeholder=hint;input.value=value;
+   const input=multi?node('textarea',line):node('input',line);
+   if(input.instanceOf(HTMLInputElement))input.type='text';
+   input.placeholder=hint;input.value=value;
    input.addEventListener('input',()=>{
     window.clearTimeout(this.refreshTimer);
     file=undefined;batch=[];controls();
@@ -146,7 +146,8 @@ class ShareModal extends Modal{
    });
    return input;
   };
-  const title=field('标题',this.source.title,'留空隐藏标题');
+  const title=field('标题',this.source.title,'留空隐藏标题',true);
+  node('div',panel,'wb-share-help','回车换行，用 ==重点== 标出标题中的强调文字');
   const author=field('署名','','可选');
   author.maxLength=30;
   if(skipped)node('div',panel,'wb-share-warning',skipped+' 个嵌入未显示（外链、受限、过大或格式不支持）');
@@ -232,7 +233,7 @@ class ShareModal extends Modal{
    file=undefined;controls();
    count.textContent=pages.length?(index+1)+' / '+pages.length:'—';
    preview.hidden=!pages.length;
-   status.textContent=pages.length?'PNG · 1080 × '+height+(Platform.isMobile?' · 可长按预览图':''):'没有可分享的内容';
+   status.textContent=pages.length?'PNG · '+WIDTH+' × '+height+(Platform.isMobile?' · 可长按预览图':''):'没有可分享的内容';
    if(!pages.length)return;
    try{
     drawPage(canvas,theme,height,pages,index,author.value);
@@ -245,7 +246,7 @@ class ShareModal extends Modal{
   const layout=()=>{
    batch=[];
    choices.forEach((b,i)=>b.setAttribute('aria-pressed',String(themes[i]===theme)));
-   ratios.forEach((b,i)=>b.setAttribute('aria-pressed',String(sizes[i]===height)));
+   ratios.forEach((b,i)=>b.setAttribute('aria-pressed',String(formats[i].height===height)));
    pages=paginate(title.value,this.source.blocks,theme,height,(font,text)=>{
     brush.font=font;return brush.measureText(text).width;
    },this.images);

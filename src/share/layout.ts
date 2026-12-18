@@ -1,18 +1,24 @@
 import type { Block, Span } from './content';
 import type { Theme } from './art';
 
-const sans='-apple-system,"PingFang SC","Microsoft YaHei",sans-serif';
+export const WIDTH=1600;
+export const formats=[{height:2000,label:'4:5  竖版'},{height:2133,label:'3:4  竖版'},{height:1600,label:'1:1  方形'}];
 const segmenter=typeof Intl.Segmenter==='function'?new Intl.Segmenter('zh',{granularity:'grapheme'}):null;
 type Glyph=Span&{font:string;width:number};
-export type Row={kind:Block['kind']|'title';height:number;gap:number;runs:Glyph[];bullet?:string;indent:number;image?:HTMLCanvasElement};
+export type Row={
+ kind:Block['kind']|'title';height:number;gap:number;runs:Glyph[];bullet?:string;indent:number;image?:HTMLCanvasElement;
+ x:number;y:number;width:number;size:number;section?:number;drop?:number;inset:number;last:boolean;first:boolean;
+};
+export type Page={rows:Row[];divider?:number;columns?:{top:number;bottom:number};short:boolean;aphorism:boolean};
 type Measure=(font:string,text:string)=>number;
 const closing=/^[，。？！、；：）》】”’…,.!?;:%)]/;
 const opening=/[（《【“‘(]$/;
 const word=/^[a-zA-Z0-9_]$/;
 
-function wrap(runs:Span[],width:number,measure:Measure,fontFor:(span:Span)=>string){
+function wrap(runs:Span[],width:number,measure:Measure,fontFor:(span:Span)=>string,drop=0){
  const lines:Glyph[][]=[];
  let line:Glyph[]=[],used=0;
+ const available=()=>width-(lines.length<3?drop:0);
  function emit(at=line.length){
   lines.push(line.splice(0,at));
   used=line.reduce((sum,r)=>sum+r.width,0);
@@ -24,7 +30,7 @@ function wrap(runs:Span[],width:number,measure:Measure,fontFor:(span:Span)=>stri
    const text=typeof unit==='string'?unit:unit.segment;
    if(text==='\n'){emit();continue;}
    const w=measure(font,text);
-   if(used+w>width&&line.length){
+   if(used+w>available()&&line.length){
     let at=line.length;
     if(word.test(text)){
      while(at&&word.test(line[at-1].text))at--;
@@ -33,7 +39,7 @@ function wrap(runs:Span[],width:number,measure:Measure,fontFor:(span:Span)=>stri
     if(closing.test(text)&&at>1)at--;
     while(at>1&&opening.test(line[at-1].text))at--;
     emit(at);
-    if(used+w>width)emit();
+    if(used+w>available())emit();
     if(text===' '&&!run.mono)continue;
    }
    line.push({...run,text,font,width:w});used+=w;
@@ -43,51 +49,202 @@ function wrap(runs:Span[],width:number,measure:Measure,fontFor:(span:Span)=>stri
  return lines;
 }
 
+function balancePhrase(lines:Glyph[][],room:number){
+ const glyphs=lines.flat(),count=glyphs.length;
+ const total=glyphs.reduce((n,g)=>n+g.width,0);
+ const target=total/lines.length;
+ const scores=Array<number>(count+1).fill(Infinity);
+ const breaks=Array<number>(count+1).fill(0);
+ scores[count]=0;
+ for(let i=count-1;i>=0;i--){
+  let used=0;
+  for(let j=i;j<count;j++){
+   const end=glyphs[j].text,next=glyphs[j+1]?.text??'';
+   used+=glyphs[j].width;
+   if(used>room)break;
+   if(next&&(opening.test(end)||closing.test(next)||word.test(end)&&word.test(next)))continue;
+   const penalty=!next||/[。！？；]/.test(end)?0:/[，、：\s]/.test(end)?0.03:0.65;
+   const cost=scores[j+1]+(used/target-1)**2+penalty+(j===i?1:0);
+   if(cost<scores[i]){scores[i]=cost;breaks[i]=j+1;}
+  }
+ }
+ if(!breaks[0])return lines;
+ const result:Glyph[][]=[];
+ for(let i=0;i<count;i=breaks[i])result.push(glyphs.slice(i,breaks[i]));
+ return result;
+}
+
+function headline(text:string):Span[]{
+ return text.trim().split(/(==[^=\n]+==)/g).filter(Boolean).map(piece=>
+  /^==[^=\n]+==$/.test(piece)?{text:piece.slice(2,-2),mark:true}:{text:piece});
+}
+
+function columnEnd(rows:Row[],start:number,limit:number){
+ let used=0,i=start;
+ while(i<rows.length){
+  const row=rows[i],next=rows[i+1];
+  const step=(i===start?0:row.gap)+row.height;
+  let reserve=0;
+  if(next&&(row.kind==='heading'||(!row.last&&(row.first||next.last))))reserve=next.gap+next.height;
+  if(row.drop)reserve=2*row.height;
+  if(used+step+(row.drop||step+reserve<=limit?reserve:0)>limit)break;
+  used+=step;i++;
+ }
+ return {end:i,used};
+}
+
 export function paginate(title:string,blocks:Block[],theme:Theme,height:number,measure:Measure,images:Map<string,HTMLCanvasElement>){
- const pages:Row[][]=[];
- const max=height-286;
- const brief=blocks.reduce((n,b)=>n+b.runs.reduce((sum,r)=>sum+r.text.length,0),0)<80&&blocks.length<=4;
- const base=brief?52:42;
  const widths=new Map<string,number>();
  const cached:Measure=(font,text)=>{
   const key=font+'|'+text;
   if(!widths.has(key))widths.set(key,measure(font,text));
   return widths.get(key)!;
  };
- const rows:Row[]=[];
- const content:(Omit<Block,'kind'>&{kind:Row['kind']})[]=[...blocks];
- if(title.trim())content.unshift({kind:'title',runs:[{text:title.trim()}]});
- for(const block of content){
-  const {kind,bullet}=block;
-  const indent=bullet?Math.max(58,measure('bold 40px '+sans,bullet)+18):kind==='quote'?45:kind==='code'?22:0;
-  const image=block.image?images.get(block.image):undefined;
-  if(kind==='rule'||image){
-   rows.push({kind,indent,image,gap:24,runs:[],height:image?Math.min(max-160,Math.round(896*image.height/image.width)):32});
-   continue;
+ const visible=blocks.filter(b=>b.kind!=='image'||images.has(b.image!));
+ const length=visible.reduce((sum,b)=>sum+b.runs.reduce((n,r)=>n+Array.from(r.text).length,0),0);
+ const short=length<=110&&visible.length<=5&&!visible.some(b=>b.kind==='image'||b.kind==='code');
+ const aphorism=short&&!title.trim()&&visible.length===1&&visible[0].kind==='text'&&!visible[0].bullet&&!visible[0].runs.some(r=>r.text.includes('\n'));
+ const two=theme.columns===2&&!short&&length+visible.length*12>=340;
+ const margin=theme.id==='book'?146:theme.id==='letter'?132:102;
+ const full=WIDTH-margin*2;
+ const column=two?(full-74)/2:full;
+ const poster=aphorism&&length<=36;
+ const body=poster?(length<=5?246:length<=10?218:length<=16?172:length<=24?144:118):
+  two?35:short?(length<=16?144:length<=36?110:length<=65?92:78):length<230?56:46;
+ const top=theme.id==='journal'?116:144,bottom=height-121;
+ const measureRows=(scale:number)=>{
+  const headings:Row[]=[],rows:Row[]=[];
+  let section=0;
+  const base=Math.round(body*scale);
+  const titleSize=Math.round((short?Math.max(108,body):theme.id==='type'?116:106)*scale);
+  const parts=headline(title);
+  const titleFont=(span:Span)=>(theme.id==='type'?'800 ':'400 ')+titleSize+'px '+(span.mark?theme.emphasis:theme.display);
+  let titleLines=wrap(parts,full,cached,titleFont);
+  if(!title.includes('\n')&&titleLines.length>1){
+   const accented=parts.length===3&&parts[1].mark&&parts.every(p=>!closing.test(p.text)&&p.text.trim().length>=2);
+   if(accented)titleLines=parts.flatMap(part=>wrap([part],full,cached,titleFont));
+   else if(title.length<100)titleLines=balancePhrase(titleLines,full);
   }
-  if(kind==='image')continue;
-  const heading=kind==='heading'||kind==='title';
-  const size=kind==='title'?(brief?87:76):kind==='heading'?52:kind==='code'?35:base;
-  const lines=wrap(block.runs,896-indent-(kind==='code'?22:0),cached,span=>{
-   const face=span.mono?'Menlo,Consolas,monospace':heading?theme.face:sans;
-   return (heading||span.bold?'bold ':'')+size+'px '+face;
-  });
-  lines.forEach((runs,index)=>rows.push({
-   kind,indent,runs,bullet:index===0?bullet:undefined,height:Math.round(size*(heading?1.32:1.59)),
-   gap:index?0:kind==='heading'||rows.at(-1)?.kind==='title'?38:bullet?12:26
+  titleLines.forEach((runs,index)=>headings.push({
+   kind:'title',height:Math.round(titleSize*1.32),runs,gap:0,indent:0,x:margin,y:0,width:full,size:titleSize,
+   inset:0,first:index===0,last:index===titleLines.length-1
   }));
- }
- let page:Row[]=[],used=0;
- for(let i=0;i<rows.length;i++){
-  const row=rows[i],next=rows[i+1];
-  const keep=next&&(row.kind==='heading'||row.kind==='title'||(row.gap&&!next.gap)||(!next.gap&&rows[i+2]?.gap!==0));
-  const extra=keep&&next.height+next.gap+row.height<=max?next.height+next.gap:0;
-  if(page.length&&used+row.gap+row.height+extra>max){
-   pages.push(page);page=[];used=0;
+  for(const block of visible){
+   const {kind,bullet}=block;
+   const image=block.image?images.get(block.image):undefined;
+   const heading=kind==='heading',quote=kind==='quote',code=kind==='code';
+   const size=heading?Math.round(base*1.32):code?Math.round(base*.86):base;
+   const inset=quote?Math.round(base*.87):code?18:0;
+   const indent=bullet?Math.ceil(cached('bold '+size+'px '+theme.face,bullet)+size*.35):0;
+   const common={kind,indent,x:margin,y:0,width:column,size,inset};
+   if(kind==='rule'||image){
+    rows.push({...common,image,gap:34,runs:[],height:image?Math.max(1,Math.min(height*.47,Math.round(column*image.height/image.width))):26,first:true,last:true});
+    continue;
+   }
+   const room=column-indent-2*inset;
+   const font=(span:Span)=>(heading||span.bold||aphorism&&theme.id==='type'?'700 ':'400 ')+size+'px '+(span.mono?'Menlo,Consolas,monospace':quote?theme.emphasis:theme.face);
+   const lead=two&&!rows.length&&kind==='text'&&!bullet&&/^[\u3400-\u9fff]/.test(block.runs[0]?.text)&&block.runs[0].text.length>=45;
+   const drop=lead?Math.round(base*4.35):0;
+   const runs=lead?[{...block.runs[0],text:block.runs[0].text.slice(1)},...block.runs.slice(1)]:block.runs;
+   let lines=wrap(runs,room,cached,font,drop);
+   if(aphorism&&lines.length>1)lines=balancePhrase(lines,room);
+   if(lead)lines[0].unshift({text:block.runs[0].text[0],font:font({text:''}),width:0});
+   if(heading)section++;
+   lines.forEach((runs,i)=>{
+    const first=i===0,last=i===lines.length-1;
+    const tag=first&&heading&&!short?section:undefined;
+    const pad=(first?inset:0)+(last?inset:0);
+    rows.push({...common,first,last,runs,section:tag,bullet:first?bullet:undefined,
+     gap:!first?0:heading?Math.round(base*1.8):bullet?12:Math.round(base*.85),
+     height:Math.round(size*(heading?1.36:short?1.48:1.51))+pad+(tag?34:0),
+     indent:indent+(i<3?drop:0),drop:first?drop:0});
+   });
   }
-  if(!page.length)row.gap=0;
-  page.push(row);used+=row.gap+row.height;
+  return {headings,rows};
+ };
+ let {headings,rows}=measureRows(1);
+ const space=bottom-top;
+ const sum=(lines:Row[])=>lines.reduce((n,r,i)=>n+r.height+(i?r.gap:0),0);
+ if(short){
+  for(const scale of [.88,.76,.65,.54,.43]){
+   if(sum(headings)+sum(rows)+95<=space)break;
+   ({headings,rows}=measureRows(scale));
+  }
  }
- if(page.length)pages.push(page);
+ if(!rows.length&&!headings.length)return [];
+ if(sum(headings)+(rows[0]?.drop?rows[0].height*3:rows[0]?.height??0)+95>space){
+  rows=[...headings,...rows];headings=[];
+ }
+ const pages:Page[]=[];
+ const capacity=two?2:1;
+ function fit(start:number,available:number){
+  for(let c=0;c<capacity&&start<rows.length;c++)start=columnEnd(rows,start,available).end;
+  return start;
+ }
+ let cursor=0;
+ do{
+  const page:Page={rows:[],short,aphorism};
+  const first=!pages.length;
+  const titles=first?headings:[];
+  const gap=titles.length&&rows.length?94:0;
+  let y=top;
+  if(short&&first)y+=Math.max(0,space-sum(titles)-sum(rows)-gap)*.46;
+  for(const row of titles){row.y=y;page.rows.push(row);y+=row.height;}
+  if(gap){page.divider=y+Math.round(gap*.4);y+=gap;}
+  const split=two&&rows[cursor]?.kind!=='title'&&rows.length>cursor;
+  let limit=bottom-y;
+  const available=limit;
+  const nextPage=fit(cursor,limit);
+  if(nextPage>cursor&&nextPage<rows.length&&fit(nextPage,space*.65)===rows.length&&rows[cursor]?.kind!=='title'){
+   let lo=0,hi=Math.floor(limit*.45);
+   while(lo<hi){
+    const cut=Math.ceil((lo+hi)/2);
+    const start=fit(cursor,limit-cut);
+    if(start>cursor&&fit(start,space-cut)===rows.length)lo=cut;
+    else hi=cut-1;
+   }
+   limit-=lo;
+  }
+  if(split){
+   const left=columnEnd(rows,cursor,limit);
+   if(left.end===rows.length||columnEnd(rows,left.end,limit).end===rows.length){
+    let lo=rows[cursor].drop?rows[cursor].height*3:0,hi=limit;
+    for(let i=cursor;i<rows.length;i++)lo=Math.max(lo,rows[i].height);
+    while(lo<hi){
+     const mid=Math.floor((lo+hi)/2);
+     const cut=columnEnd(rows,cursor,mid).end;
+     if(columnEnd(rows,cut,mid).end===rows.length)hi=mid;
+     else lo=mid+1;
+    }
+    limit=hi;
+   }
+  }
+  let deepest=y;
+  for(let col=0;col<(split?2:1)&&cursor<rows.length;col++){
+   const start=cursor;
+   const end=columnEnd(rows,start,limit).end;
+   if(end===start&&page.rows.length)break;
+   const selected=rows.slice(start,end);
+   const spare=available-sum(selected);
+   const gaps=selected.slice(1).reduce((n,r)=>n+r.gap,0);
+   const stretch=short||!gaps?1:Math.min(2.1,1+Math.max(0,spare-24)/gaps);
+   let pos=y;
+   if(col)page.columns={top:y,bottom:deepest};
+   while(cursor<Math.max(end,start+1)){
+    const row=rows[cursor];
+    if(cursor>start)pos+=row.gap*stretch;
+    row.x=margin+col*(column+74);row.y=pos;
+    page.rows.push(row);pos+=row.height;cursor++;
+   }
+   deepest=Math.max(deepest,pos);
+  }
+  if(page.columns)page.columns.bottom=deepest;
+  if(!short&&!titles.length&&deepest<bottom-120){
+   const shift=Math.floor((bottom-deepest)*.38);
+   for(const row of page.rows)row.y+=shift;
+   if(page.columns){page.columns.top+=shift;page.columns.bottom+=shift;}
+  }
+  pages.push(page);
+ }while(cursor<rows.length);
  return pages;
 }
