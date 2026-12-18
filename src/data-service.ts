@@ -6,7 +6,7 @@ function within(path:string,root:string){return path===root||path.startsWith(roo
 function sameItems(current:string[],next:string[]){if(current.length!==next.length)return false;for(let i=0;i<current.length;i++)if(current[i]!==next[i])return false;return true;}
 function prohibited(path:string){return path.split('/').some(s=>s.startsWith('.')||/^(private|node_modules)$/i.test(s))||/\.(mdenc|pem|key|p12|pfx|keystore)$/i.test(path)||/(^|\/)(\.env(?:\..*)?|credentials?(?:\..*)?|secrets?(?:\..*)?|tokens?(?:\..*)?|id_(rsa|ed25519)(?:\..*)?)$/i.test(path);}
 const KNOWN_NON_MD_EXT=/\.(?:md|base|canvas|pdf|png|jpe?g|gif|webp|avif|bmp|svg|ico|mp3|wav|m4a|ogg|flac|mp4|webm|mov|mkv|zip|tar|gz|7z|rar|txt|csv|tsv|json|yaml|yml|xml|html?|css|pem|key|p12|pfx|keystore|mdenc)$/i;
-const MAYBE_SANITIZE=/[\[<.\/\\]|id_(?:rsa|ed25519)/i;
+const MAYBE_SANITIZE=/[[<./\\]|id_(?:rsa|ed25519)/i;
 export class HomeDataService {
  private cache=new Map<string,string>();
  private cacheBytes=0;

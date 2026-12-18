@@ -1210,28 +1210,26 @@ export class RecordsPane {
  }
  private replaceImageTokens(textNode:Text,images:string[],sourcePath:string){
   const data=textNode.data;IMAGE_TOKEN_PATTERN.lastIndex=0;if(!IMAGE_TOKEN_PATTERN.test(data))return;
-  const doc=textNode.ownerDocument;
-  const fragment=doc.createDocumentFragment();let cursor=0;let match:RegExpExecArray|null;
+  const fragment=textNode.ownerDocument.defaultView!.createFragment();let cursor=0;let match:RegExpExecArray|null;
   IMAGE_TOKEN_PATTERN.lastIndex=0;
   while((match=IMAGE_TOKEN_PATTERN.exec(data))){
    if(match.index>cursor)fragment.append(data.slice(cursor,match.index));
-   const raw=images[+match[1]];const image=raw===undefined?null:this.recordImage(raw,sourcePath,doc);
-   if(image)fragment.append(image);
+   const raw=images[+match[1]];
+   if(raw!==undefined)this.recordImage(raw,sourcePath,fragment);
    cursor=IMAGE_TOKEN_PATTERN.lastIndex;
   }
   if(cursor<data.length)fragment.append(data.slice(cursor));
   textNode.replaceWith(fragment);
  }
- private recordImage(raw:string,sourcePath:string,doc:Document=this.shell.contentEl.ownerDocument):HTMLElement|null{
-  const link=raw.split('#')[0].trim();if(!link)return null;
+ private recordImage(raw:string,sourcePath:string,fragment:DocumentFragment){
+  const link=raw.split('#')[0].trim();if(!link)return;
   const file=this.plugin.app.metadataCache.getFirstLinkpathDest(link,sourcePath);
-  if(!(file instanceof TFile)||!this.plugin.data.allowed(file.path))return null;
-  const image=doc.createElement('img');
+  if(!(file instanceof TFile)||!this.plugin.data.allowed(file.path))return;
+  const image=fragment.createEl('img');
   image.className='wb-record-image';image.src=this.plugin.app.vault.getResourcePath(file);image.alt=file.name;image.setAttribute('role','button');image.setAttribute('aria-label','打开图片：'+file.name);image.tabIndex=0;image.draggable=false;image.loading='lazy';
   const openImg=(event:Event)=>{event.preventDefault();event.stopPropagation();void this.plugin.openTarget({kind:'note',path:file.path}).catch(error=>new Notice(errorText(error)));};
   image.addEventListener('click',openImg);
   image.addEventListener('keydown',event=>{if((event.key==='Enter'||event.key===' ')&&!event.isComposing)openImg(event);});
-  return image;
  }
  private recordRowKey(event:KeyboardEvent,article:HTMLElement,row:RecordEntry){
   const key=event.key;if(event.isComposing||event.altKey||event.ctrlKey||event.metaKey)return;

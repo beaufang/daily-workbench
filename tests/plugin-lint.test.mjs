@@ -23,7 +23,16 @@ describe('社区插件检查', () => {
       el.setCssProps({ '--h': flag ? '1' : '2' });
       el.setCssStyles({ height: h });
       el.style.width = '100%';
-      class Example extends Base {
+      void /[\\[]/;
+      void /a  b/;
+      el.ownerDocument.createElement('span');
+      const doc = el.ownerDocument;
+      doc.createDocumentFragment();
+      void (el as HTMLElement);
+      declare const ev: KeyboardEvent;
+      void ev.keyCode;
+      const unused = 1;
+      export class Example extends Base {
         onunload() {
           this.app.workspace.detachLeavesOfType('direct');
           for (const name of ['a']) this.app.workspace.detachLeavesOfType(name);
@@ -31,18 +40,32 @@ describe('社区插件检查', () => {
         }
         close() { this.app.workspace.detachLeavesOfType('ok'); }
       }
-      class Other { onunload() { if (flag) this.detachLeavesOfType('ok'); } }
+      export class Other { onunload() { if (flag) this.detachLeavesOfType('ok'); } }
     `, { filePath: 'src/main.ts' });
     expect(result.messages.filter(m => m.severity === 2).map(m => m.ruleId)).toEqual([
       'obsidianmd/no-unsupported-api',
       'local/no-conditional-static-style',
       'local/no-conditional-static-style',
       'obsidianmd/no-static-styles-assignment',
+      'no-useless-escape',
+      'no-regex-spaces',
+      'no-restricted-syntax',
+      'no-restricted-syntax',
+      '@typescript-eslint/no-unnecessary-type-assertion',
+      '@typescript-eslint/no-deprecated',
+      '@typescript-eslint/no-unused-vars',
       'obsidianmd/detach-leaves',
       'local/no-nested-detach',
       'local/no-nested-detach',
     ]);
   }, 60000);
+
+  it('重复属性阻断检查，允许用 @supports 提供兼容回退', async () => {
+    const css = await stylelint.lint({ code: '.a { height:100vh; height:100dvh; max-height:100vh; max-height:100dvh; }' });
+    expect(css.errored).toBe(true);
+    expect(css.results[0].warnings.map(w => w.rule)).toEqual(Array(2).fill('declaration-block-no-duplicate-properties'));
+    expect((await stylelint.lint({ code: '.a { height:100vh; } @supports (height:100dvh) { .a { height:100dvh; } }' })).errored).toBe(false);
+  });
 
   it('样式建议只警告', async () => {
     const css = await stylelint.lint({ code: '.a:has(.b) { color: red !important; }' });

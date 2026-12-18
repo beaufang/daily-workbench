@@ -9,7 +9,7 @@ import type { ProgressKind } from '../workbench/goal-checkins';
 import type { WorkbenchRecord } from '../workbench/parse';
 import { recordCompletion, type RecordCompletion } from '../record-completion';
 import { linkCandidates, type LinkCandidateHost, type LinkSuggestion } from '../link-candidates';
-import { button, icon, isNodeTarget, node, showMenuAt } from './dom';
+import { button, icon, node, showMenuAt } from './dom';
 import { DueDateModal, NotePickerModal } from './modals/pickers';
 import { TaskRecurrenceModal } from './modals/task-recurrence';
 import { refreshAfterComposition } from './input-suggest';

@@ -67,7 +67,7 @@ function insertMetaSeparators(metadata:HTMLElement){
  if(!metadata.childElementCount){metadata.remove();return;}
  const doc=metadata.ownerDocument;
  for(const item of Array.from(metadata.children).slice(1)){
-  const sep=doc.createElement('span');sep.className='wb-meta-sep';
+  const sep=doc.defaultView!.createSpan('wb-meta-sep');
   sep.setAttribute('aria-hidden','true');sep.textContent='·';item.before(sep);
  }
 }
@@ -815,7 +815,7 @@ export class TasksPane {
   if(readError)recoveryNotice(panel,readError,{stale:!goalMode&&staleView.stale,retry:()=>this.retryTasks(),settings:()=>this.plugin.openSettings()});
   if(!snapshot)return;
   if(snapshot.failures)node('p',panel,'wb-warning',snapshot.failures+' 份日记暂时读取失败，当前列表可能不完整。请刷新后重试。');
-  const bands=panel.ownerDocument.createElement('div');
+  const bands=panel.ownerDocument.defaultView!.createDiv();
   if(this.session.clipboard){
    const clipBar=node('div',bands,'wb-clip-banner');
    node('span',clipBar,'wb-clipboard','已剪切：'+this.session.clipboard.name+'（在目标任务「⋯」菜单粘贴）');
@@ -1362,14 +1362,14 @@ export class TasksPane {
  async renderInline(key:string,text:string,path:string,component:Component,inline=false,highlight='',doc=this.shell.contentEl.ownerDocument):Promise<HTMLElement>{
   const cacheKey=highlight?'':`${key}#${this.plugin.data.treeVersion}:${this.plugin.data.policyVersion}@${docId(doc)}`;
   if(cacheKey){const cached=this.renderCache.get(cacheKey);if(cached)return cached;}
-  const host=doc.createElement('span');host.className='wb-inline';
+  const host=doc.defaultView!.createSpan('wb-inline');
   if(!inline&&!highlight&&!/(?:[*_`~[#<\\&$]|==|%%|https?:\/\/|www\.)/i.test(text)){
    host.textContent=text;
    this.cacheInline(cacheKey,host);
    return host;
   }
   try{
-   const tmp=doc.createElement('div');await MarkdownRenderer.render(this.plugin.app,demoteEmbeds(text),tmp,path,component);
+   const tmp=doc.defaultView!.createDiv();await MarkdownRenderer.render(this.plugin.app,demoteEmbeds(text),tmp,path,component);
    if(this.taskRender!==component)return host;
    hardenRendered(tmp,(raw,sourcePath)=>this.plugin.data.resolveLink(raw,sourcePath),path,{tags:true,openTag:(tag,shift)=>this.filterByTag(tag,shift),open:target=>{void this.plugin.openTarget(target).catch(error=>new Notice(errorText(error)));}});
    if(inline)host.append(inlinePreview(tmp));else host.append(...Array.from(tmp.childNodes));
@@ -1407,7 +1407,7 @@ export class TasksPane {
   const reference=row.reference?.trim();if(!reference)return content;
   const target=await this.plugin.workbench.referenceTarget(row);
   if(!target)return content;
-  const anchor=content.ownerDocument.createElement('a');
+  const anchor=content.ownerDocument.defaultView!.createEl('a');
   if(target.kind==='url')anchor.href=target.path;else anchor.dataset.href=target.path;
   anchor.classList.add(target.kind==='url'?'external-link':'internal-link','wb-record-link');
   anchor.addEventListener('click',event=>{event.preventDefault();event.stopPropagation();void this.plugin.openTarget(target).catch(error=>new Notice(errorText(error)));});
@@ -2372,7 +2372,7 @@ export class TasksPane {
   const allowed=state==='active'?(row.state==='pending'||row.state==='doing'):state==='doing'?row.state==='doing':row.state===state;
   const box=node('input',hit,'wb-checkbox wb-select-box');box.type='checkbox';box.checked=!!this.session.selecting?.has(row.id);box.disabled=!!row.problem||!allowed;box.tabIndex=-1;
   box.setAttribute('aria-label','选择：'+(this.plugin.workbench.display(row)||'任务'));box.dataset.wbFocus='select-'+row.id;
-  box.addEventListener('click',event=>this.toggleSelect(row.id,!!(event as MouseEvent).shiftKey,box.checked));
+  box.addEventListener('click',event=>this.toggleSelect(row.id,event.shiftKey,box.checked));
  }
  batchBoxes(){const list=this.batch?.list;if(!list?.isConnected)return [];return Array.from(list.querySelectorAll<HTMLInputElement>('.wb-select-box')).filter(box=>!box.disabled);}
  batchChosen(){const set=this.session.selecting;if(!set)return [];return this.batchBoxes().map(box=>box.dataset.wbFocus!.slice('select-'.length)).filter(id=>set.has(id)).map(id=>this.rowIndex.get(id)).filter((row):row is WorkbenchRecord=>!!row);}

@@ -8,7 +8,7 @@ import { GOAL_TASK_SECTION, type WorkbenchRecord } from './workbench/parse';
 const NON_ASCII=/[^\x20-\x7e]/;
 const ZH_COLLATOR=new Intl.Collator('zh-CN');
 const ALIAS_DIRTY=/[|[\]\r\n\t]| {2}|^ | $/;
-const CLEAN_TITLE_CHECK=/[\[<.\/\\|\]\r\n\t]| {2}|^ | $|id_(?:rsa|ed25519)/i;
+const CLEAN_TITLE_CHECK=/[[<./\\|\]\r\n\t]| {2}|^ | $|id_(?:rsa|ed25519)/i;
 const recordProgressLinkCache=new WeakMap<RecordEntry,{text:string;links:WikiLink[]}>();
 
 function compareTextZh(a:string,b:string):number {

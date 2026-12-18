@@ -262,7 +262,7 @@ export async function updateVaultNoteDigest(
    }
   });
  }else{
-  const beforeFm=await data.metadata(path).catch(()=>({} as Record<string,unknown>));
+  const beforeFm=await data.metadata(path).catch(()=>({}));
   plan=planVaultDigest(beforeFm,propKey,deferKey,rule,action);
   const forwardUpdates:{key:string;value:unknown}[]=[];
   if(plan.touchProp)forwardUpdates.push({key:plan.targetPropKey,value:plan.writtenProp});

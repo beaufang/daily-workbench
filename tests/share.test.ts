@@ -17,6 +17,48 @@ describe('分享图片',()=>{
   expect(blocks[2].bullet).toBe('☑');
   expect(blocks[3].image).toBe('照片.png');
  });
+ it('保留三列表格的空单元格、强调、双链和对齐，长表续页重复表头',()=>{
+  const data='| **观察系统** | [[书\\|边界]] | ==思考== |\n| | 行为 | 结构 |';
+  const {blocks}=shareContent('| 层次 | 子技能 | 核心能力 |\n| --- | :---: | ---: |\n'+Array(20).fill(data).join('\n'));
+  for(const theme of themes)for(const {height} of formats){
+   const pages=paginate('',blocks,theme,height,fontMeasure,new Map());
+   expect(pages.length).toBeGreaterThan(1);
+   const rows=pages.flatMap(p=>p.rows.slice(1));
+   expect(rows).toHaveLength(40);
+   for(const page of pages){
+    expect(page.rows[0].table?.header).toBe(true);
+    expect(page.rows.length).toBeGreaterThan(1);
+    expect(page.rows.at(-1)!.y+page.rows.at(-1)!.height).toBeLessThanOrEqual(height-theme.bottomPad);
+   }
+   const first=rows[0].table!,second=rows[1].table!;
+   expect(first.lines.map(line=>line.runs.map(g=>g.text).join(''))).toEqual(['观察系统','边界','思考']);
+   expect(first.lines[0].runs.every(g=>g.bold)).toBe(true);
+   expect(first.lines[2].runs.every(g=>g.mark)).toBe(true);
+   expect(second.lines[0].x).toBe(first.lines[1].x);
+   expect(second.lines[1].x).toBe(first.lines[2].x);
+   expect(first.widths).toHaveLength(3);
+  }
+ });
+ it('超高单元格跨页保留所有字形，超宽表格分组后不越界',()=>{
+  const text='长'.repeat(1700);
+  const titles=Array.from({length:14},(_,i)=>'列'+i);
+  const wide=[titles,titles.map(()=>'---'),titles.map(()=>'值')].map(row=>row.join('|')).join('\n');
+  const {blocks}=shareContent('| 甲 | 乙 |\n| --- | --- |\n| '+text+' | 末尾 |\n\n'+wide);
+  const theme=themes[0],height=1600;
+  const pages=paginate('',blocks,theme,height,fontMeasure,new Map());
+  const rows=pages.flatMap(p=>p.rows);
+  const glyphs=rows.flatMap(r=>r.table!.lines.flatMap(l=>l.runs.map(g=>g.text)));
+  expect(glyphs.filter(g=>g==='长')).toHaveLength(text.length);
+  expect(glyphs.filter(g=>g==='值')).toHaveLength(14);
+  expect(glyphs.filter(g=>g==='末')).toHaveLength(1);
+  for(const row of rows){
+   expect(row.y+row.height).toBeLessThanOrEqual(height-theme.bottomPad);
+   for(const line of row.table!.lines){
+    expect(line.x+line.width).toBeLessThanOrEqual(row.width);
+    expect(line.y+line.height).toBeLessThanOrEqual(row.height);
+   }
+  }
+ });
  it('各比例按字形分页，无漏段、超宽、重复或孤立的小标题',()=>{
   const text='春天来了，去海边。👨‍👧‍👦'.repeat(73)+'x'.repeat(91);
   const {blocks}=shareContent(text+'\n\n## 末章\n\n最后一行');

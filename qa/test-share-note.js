@@ -91,6 +91,21 @@
   fs.writeFileSync(folder+'/page-2.png',preview);
   await closeModal(root(),'关闭整篇');await wait(()=>!root(),'整篇关闭');
   win.setBounds(bounds);if(maximized)win.maximize();
+  const table=[
+   '# 读书会计划','',
+   '| 阶段 | 活动 | 目标 |','| --- | --- | --- |',
+   '| **选书准备** | ① 个人提名（Nominations） | ==说明推荐理由== |',
+   '| | ② 投票（Voting） | 选出本月共读书目 |',
+   '| **小组讨论** | ③ 问题清单（Questions） | 写下最想讨论的三个问题 |',
+   '| | ④ 交流（Discussion） | 比较不同的理解和例子 |',
+   '| **读后回顾** | ⑤ 复盘（Reflection） | 写下一个可以立即实践的想法 |'
+  ].join('\n');
+  editor.setValue(table);
+  await wait(()=>editor.getValue()===table,'表格笔记');
+  editor.setCursor({line:0,ch:0});await command();
+  assert(root().querySelector('.wb-share-pager').textContent.includes('1 / 1'),'带空单元格和强调的三列表格单页显示');
+  fs.writeFileSync(folder+'/table.png',Buffer.from(await (await fetch(img().src)).arrayBuffer()));
+  await closeModal(root(),'关闭表格');await wait(()=>!root(),'表格关闭');
   await editor.setValue(essay);
   await wait(()=>editor.getValue()===essay,'长文编辑');
   editor.setCursor({line:0,ch:0});await command();

@@ -3,9 +3,11 @@ import { applyViewState, defaultSettings, legacyViewSnapshot, normalizeHistory, 
 import { normalizeLayout } from '../src/workbench/layout';
 it('旧配置归一化：丢弃已废弃的 tabs 与 cards 字段并保持默认启动关闭',()=>{const legacy={...defaultSettings(),tabs:[{id:'overview',name:'总览',hidden:true}],cards:[{id:'focus',kind:'focus',tab:'overview',name:'今日聚焦',path:'',heading:'',limit:99}]};const restored=restoreSettings(legacy as Partial<HomeSettings>);expect(restored).not.toHaveProperty('tabs');expect(restored).not.toHaveProperty('cards');expect(defaultSettings().openOnStartup).toBe(false);});
 it('旧设置的待读清单目标在加载时清除，其余阅读配置保留',()=>{const raw=defaultSettings();raw.featureSettings.reading={filter:'article',types:{article:['web-clip']},queue:{kind:'heading',path:'Notes/Queue.md',heading:'队列'}};const restored=restoreSettings(JSON.parse(JSON.stringify(raw)));expect(restored.featureSettings.reading).toEqual({filter:'article',types:{article:['web-clip']}});});
-it('工作台主题以共享设置保存，旧版和无效设置默认使用内置主题',()=>{
- expect(restoreSettings({}).theme).toBe('builtin');
- expect(restoreSettings({theme:'unknown' as never}).theme).toBe('builtin');
+it('工作台主题以共享设置保存，缺失和无效设置默认跟随 Obsidian',()=>{
+ expect(defaultSettings().theme).toBe('obsidian');
+ expect(restoreSettings({}).theme).toBe('obsidian');
+ expect(sharedSettingsSnapshot(restoreSettings({theme:'builtin'})).theme).toBe('builtin');
+ expect(restoreSettings({theme:'unknown' as never}).theme).toBe('obsidian');
  const settings=restoreSettings({theme:'obsidian'});
  expect(sharedSettingsSnapshot(settings).theme).toBe('obsidian');
 });

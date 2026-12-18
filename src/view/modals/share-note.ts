@@ -85,10 +85,10 @@ class ShareModal extends Modal{
     if(!target||!this.plugin.data.allowed(target.path)||target.stat.size>20_000_000)continue;
     const url=URL.createObjectURL(new Blob([await this.app.vault.readBinary(target)]));
     try{
-     const img=doc.createElement('img');img.src=url;await img.decode();
+     const img=doc.defaultView!.createEl('img');img.src=url;await img.decode();
      if(this.closed)return;
      const scale=Math.min(1,1396/img.naturalWidth,1500/img.naturalHeight);
-     const canvas=doc.createElement('canvas');
+     const canvas=doc.defaultView!.createEl('canvas');
      canvas.width=Math.max(1,Math.round(img.naturalWidth*scale));canvas.height=Math.max(1,Math.round(img.naturalHeight*scale));
      canvas.getContext('2d')!.drawImage(img,0,0,canvas.width,canvas.height);
      this.images.set(link,canvas);pixels+=canvas.width*canvas.height;
@@ -105,7 +105,7 @@ class ShareModal extends Modal{
   preview.alt='分享图片预览';
   const pager=node('div',stage,'wb-share-pager');
   const panel=node('div',root,'wb-share-panel');
-  const canvas=doc.createElement('canvas'),brush=canvas.getContext('2d')!;
+  const canvas=doc.defaultView!.createEl('canvas'),brush=canvas.getContext('2d')!;
   let theme:Theme=themes[0],height=formats[0].height,index=0,pages:ReturnType<typeof paginate>=[],file:File|undefined;
   const prev=button(pager,'',()=>turn(-1));icon(prev,'chevron-left');prev.ariaLabel='上一张';
   const count=node('span',pager);
@@ -158,7 +158,7 @@ class ShareModal extends Modal{
   const save=button(actions,'保存全部到附件',async()=>{
    if(this.busy||!file)return;
    this.busy=true;controls();
-   const stamp=Date.now(),out=doc.createElement('canvas');
+   const stamp=Date.now(),out=doc.defaultView!.createEl('canvas');
    let saved=0,last='';
    try{
     for(let i=0;i<pages.length;i++){
@@ -184,7 +184,7 @@ class ShareModal extends Modal{
   const shareAll=button(actions,'分享全部',async()=>{
    if(this.busy||!file)return;
    this.busy=true;controls();
-   const out=doc.createElement('canvas');
+   const out=doc.defaultView!.createEl('canvas');
    try{
     if(!batch.length){
      let bytes=0;
@@ -217,7 +217,7 @@ class ShareModal extends Modal{
   });
   const download=button(actions,'下载此张',()=>{
    if(!file)return;
-   const a=doc.createElement('a');a.href=this.url;a.download=file.name;a.click();
+   const a=doc.defaultView!.createEl('a');a.href=this.url;a.download=file.name;a.click();
   });
   download.hidden=Platform.isMobile;
   copy.hidden=!nav.clipboard?.write||typeof ClipboardItem==='undefined';

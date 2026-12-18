@@ -104,7 +104,7 @@ components:
 
 内置主题的浅色用暖白 `paper` 作底，深色由 Obsidian 的 `.theme-dark` 切换。`card` 用于输入、卡片和浮层，`ink` 用于正文，`muted` 和 `faint` 用于辅助信息。普通边界用 `line` 或 `line-subtle`，需要容易识别的控件边界用 `control-line`。
 
-选择「跟随 Obsidian」时，工作台的背景、正文、强调色和浮层从宿主主题变量取值。设置页使用宿主控件的原生强调色。
+默认选择「跟随 Obsidian」，工作台的背景、正文、强调色和浮层从宿主主题变量取值。设置页使用宿主控件的原生强调色。
 
 `accent`、`accent-hover` 和 `accent-ink` 管理主要操作。`wash` 对应选中或关联内容，`hover` 对应悬停。`alert` 和 `warn` 分别用于错误或危险操作、警告或临期提示。颜色要和图标、状态或文字一起表达含义。
 

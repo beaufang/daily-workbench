@@ -288,7 +288,22 @@ export function drawPage(canvas:HTMLCanvasElement,theme:Theme,height:number,page
   c.fillText('“',gx,gy);
  }
  drawBlockContainers(c,page.rows,theme);
- for(const row of page.rows){
+ const lines=page.rows.flatMap(row=>{
+  if(!row.table)return [row];
+  const {x,y,width,height,table}=row;
+  if(table.header){
+   c.fillStyle=theme.wash;c.fillRect(x,y,width,height);
+   c.fillStyle=accent;c.fillRect(x,y,width,3);
+  }
+  c.strokeStyle=theme.rule;c.lineWidth=2;
+  let left=x;
+  for(const w of table.widths){
+   c.strokeRect(left,y,w,height);
+   left+=w;
+  }
+  return table.lines.map(line=>({...line,x:x+line.x,y:y+line.y}));
+ });
+ for(const row of lines){
   const {kind,x,y,size,width,inset,indent,height:h,runs}=row;
   const middle=y+h/2;
   if(row.image){

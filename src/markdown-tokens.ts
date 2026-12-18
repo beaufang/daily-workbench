@@ -112,7 +112,7 @@ const markdownImagePattern=/!\[[^\]\n]*\]\([^\n)]*\)/g;
 const markdownWebLinkPattern=/\[[^\]\n]*\]\(\s*<?https?:\/\/[^\s<>)]+>?(?:\s+(?:"[^"\n]*"|'[^'\n]*'))?\s*\)/i;
 const markdownLocalLinkPattern=/\[[^\]\n]*\]\(\s*(?!https?:\/\/|mailto:|#)[^\s)]+\s*\)/i;
 const angleWebLinkPattern=/<https?:\/\/[^\s<>]+>/i;
-const bareWebLinkPattern=/(?:^|[\s(（【\[,:;，：；])(?:https?:\/\/[^\s<>()\[\]]+|www\.[a-z\d-]+(?:\.[a-z\d-]+)+(?:\/[^\s<>()\[\]]*)?)/i;
+const bareWebLinkPattern=/(?:^|[\s(（【[,:;，：；])(?:https?:\/\/[^\s<>()[\]]+|www\.[a-z\d-]+(?:\.[a-z\d-]+)+(?:\/[^\s<>()[\]]*)?)/i;
 
 export function recordLinkPresence(text:string):RecordLinkPresence {
  const lines=text.replace(/\r\n|\r/g,'\n').split('\n');

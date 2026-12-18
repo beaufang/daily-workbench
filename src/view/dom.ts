@@ -10,7 +10,7 @@ export function docId(doc:Document):number{
  return id;
 }
 export function accessibleName(el:HTMLElement,text:string){
- const label=el.ownerDocument.createElement('span');
+ const label=el.ownerDocument.defaultView!.createSpan();
  label.hidden=true;label.id='wb-accessible-name-'+(++accessibleNameId);label.textContent=text;
  el.before(label);el.setAttribute('aria-labelledby',label.id);
 }

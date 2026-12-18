@@ -198,7 +198,7 @@ async function getEvaluatedReviewPool(
   if(rule.enabled){
    const entries=(await data.list()).filter(entry=>!entry.folder&&/\.md$/i.test(entry.path)&&data.allowed(entry.path)).map(entry=>({path:entry.path,mtime:entry.mtime??0}));
    const allEvaluated=await Promise.all(entries.map(async item=>{
-    const fm=await data.metadata(item.path).catch(()=>({} as Record<string,unknown>));
+    const fm=await data.metadata(item.path).catch(()=>({}));
     const info=evaluateNoteFrontmatter(fm,rule,today);
     return {item,info,sortKey:noteSortKey(info.created,item.mtime)};
    }));
@@ -209,7 +209,7 @@ async function getEvaluatedReviewPool(
   const {entries:all}=await listReviewNotes(data,folders);
   const availableFolders=[...new Set(folders.filter(folder=>data.allowed(folder)))];
   const entries=await Promise.all(all.map(async item=>{
-   const fm=await data.metadata(item.path).catch(()=>({} as Record<string,unknown>));
+   const fm=await data.metadata(item.path).catch(()=>({}));
    const info=evaluateNoteFrontmatter(fm,rule,today);
    return {item,info,sortKey:noteSortKey(info.created,item.mtime)};
   }));

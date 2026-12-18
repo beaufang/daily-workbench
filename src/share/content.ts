@@ -1,7 +1,34 @@
 import { marked, type Token, type Tokens } from 'marked';
 
 export type Span={text:string;bold?:boolean;italic?:boolean;mark?:boolean;mono?:boolean;strike?:boolean};
-export type Block={kind:'text'|'heading'|'quote'|'code'|'rule'|'image';runs:Span[];image?:string;bullet?:string};
+export type Table={rows:Span[][][];align:Tokens.Table['align']};
+export type Block={runs:Span[];image?:string;bullet?:string}&(
+ {kind:'text'|'heading'|'quote'|'code'|'rule'|'image'}|{kind:'table';table:Table}
+);
+
+function inline(parts:Token[],push:(span:Span)=>void,image?:(path:string)=>void,style:Omit<Span,'text'>={}){
+ for(const part of parts){
+  if(part.type==='image'){if(image)image(part.href);else push({...style,text:part.text});continue;}
+  if(part.type==='br'||part.type==='html'&&/^<br\s*\/?>$/i.test(part.raw)){push({text:'\n'});continue;}
+  if(part.type==='codespan'){push({...style,text:part.text,mono:true});continue;}
+  if('tokens' in part&&part.tokens){
+   inline(part.tokens,push,image,{...style,bold:style.bold||part.type==='strong',italic:style.italic||part.type==='em',strike:style.strike||part.type==='del'});
+   continue;
+  }
+  if(part.type!=='text'&&part.type!=='escape')continue;
+  for(let piece of String(part.text).split(/(!?\[\[[^\]\n]+\]\]|==[^=\n]+==)/g)){
+   if(!piece)continue;
+   if(image&&piece.startsWith('![[')){image(piece.slice(3,-2).split('|')[0]);continue;}
+   if(piece.startsWith('![['))piece=piece.slice(1);
+   if(piece.startsWith('[[')){
+    const [target,alias]=piece.slice(2,-2).split('|');
+    push({...style,text:alias||target.split('/').pop()||''});
+   }else if(piece.startsWith('==')&&piece.endsWith('==')&&piece.length>4){
+    push({...style,text:piece.slice(2,-2),mark:true});
+   }else push({...style,text:piece});
+  }
+ }
+}
 
 export function shareContent(markdown:string,fallback=''){
  const blocks:Block[]=[];
@@ -19,9 +46,13 @@ export function shareContent(markdown:string,fallback=''){
    }
    if(token.type==='blockquote'){walk(token.tokens??[],true);continue;}
    if(token.type==='table'){
-    for(const cells of [token.header,...token.rows]){
-     blocks.push({kind:'text',runs:[{text:cells.map((c:Tokens.TableCell)=>c.text).join('   ·   '),bold:cells===token.header}]});
-    }
+    const table=token as Tokens.Table;
+    const rows=[table.header,...table.rows].map((cells,i)=>cells.map(cell=>{
+     const runs:Span[]=[];
+     inline(cell.tokens,span=>runs.push(span),undefined,{bold:i===0});
+     return runs;
+    }));
+    blocks.push({kind:'table',runs:[],table:{rows,align:table.align}});
     continue;
    }
    if(token.type==='hr'){blocks.push({kind:'rule',runs:[]});continue;}
@@ -34,29 +65,7 @@ export function shareContent(markdown:string,fallback=''){
     runs=[];
    };
    const image=(path:string)=>{flush();blocks.push({kind:'image',image:path,runs:[]});};
-   const inline=(parts:Token[],style:Omit<Span,'text'>={})=>{
-    for(const part of parts){
-     if(part.type==='image'){image(part.href);continue;}
-     if(part.type==='br'){runs.push({text:'\n'});continue;}
-     if(part.type==='codespan'){runs.push({text:part.text,mono:true});continue;}
-     if('tokens' in part&&part.tokens){
-      inline(part.tokens,{...style,bold:style.bold||part.type==='strong',italic:style.italic||part.type==='em',strike:style.strike||part.type==='del'});
-      continue;
-     }
-     if(part.type!=='text'&&part.type!=='escape')continue;
-     for(const piece of String(part.text).split(/(!?\[\[[^\]\n]+\]\]|==[^=\n]+==)/g)){
-      if(!piece)continue;
-      if(piece.startsWith('![[')){image(piece.slice(3,-2).split('|')[0]);continue;}
-      if(piece.startsWith('[[')){
-       const [target,alias]=piece.slice(2,-2).split('|');
-       runs.push({...style,text:alias||target.split('/').pop()||''});
-      }else if(piece.startsWith('==')&&piece.endsWith('==')&&piece.length>4){
-       runs.push({...style,text:piece.slice(2,-2),mark:true});
-      }else runs.push({...style,text:piece});
-     }
-    }
-   };
-   inline(token.tokens);
+   inline(token.tokens,span=>runs.push(span),image);
    flush();
   }
  };

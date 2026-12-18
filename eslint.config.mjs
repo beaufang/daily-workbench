@@ -10,7 +10,7 @@ export default [{
     parser: tseslint.parser,
     parserOptions: { project: './tsconfig.json', tsconfigRootDir: import.meta.dirname },
   },
-  plugins: { obsidianmd, local },
+  plugins: { obsidianmd, local, '@typescript-eslint': tseslint.plugin },
   rules: {
     'no-control-regex': required,
     'obsidianmd/no-unsupported-api': required,
@@ -24,6 +24,15 @@ export default [{
     'obsidianmd/prefer-instanceof': 'warn',
     'obsidianmd/prefer-window-timers': 'warn',
     'obsidianmd/no-global-this': 'warn',
-    'obsidianmd/prefer-create-el': 'warn',
+    'obsidianmd/prefer-create-el': required,
+    'no-useless-escape': required,
+    'no-regex-spaces': required,
+    '@typescript-eslint/no-unnecessary-type-assertion': required,
+    '@typescript-eslint/no-deprecated': required,
+    '@typescript-eslint/no-unused-vars': [required, { argsIgnorePattern: '^_', ignoreRestSiblings: true }],
+    'no-restricted-syntax': [required, {
+      selector: 'CallExpression[callee.type="MemberExpression"][callee.property.name=/^(createElement|createDocumentFragment)$/]',
+      message: 'Use Obsidian createEl or createFragment in the target window.',
+    }],
   },
 }];

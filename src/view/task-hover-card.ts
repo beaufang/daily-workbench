@@ -62,7 +62,7 @@ export class TaskHoverCard{
   this.bindActive(doc);
  }
  private build(doc:Document){
-  const card=doc.createElement('div');card.className='wb-hover-card';card.setAttribute('aria-hidden','true');
+  const card=doc.defaultView!.createDiv('wb-hover-card');card.setAttribute('aria-hidden','true');
   card.addEventListener('mouseenter',()=>this.cancelHide());
   card.addEventListener('mouseleave',()=>this.scheduleHide());
   this.card=card;

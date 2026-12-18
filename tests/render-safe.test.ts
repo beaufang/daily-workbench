@@ -21,6 +21,7 @@ interface FakeElement {
  append:(...items:(FakeNode|string)[])=>void;
 }
 interface FakeFragment {
+ createEl:(tag:string,options:{cls:string;text:string})=>FakeElement;
  kind:'fragment';
  parentElement:FakeElement|null;
  children:FakeNode[];
@@ -28,7 +29,7 @@ interface FakeFragment {
 }
 interface FakeDocument {
  createElement:(tag:string)=>FakeElement;
- createDocumentFragment:()=>FakeFragment;
+ defaultView:{createFragment:()=>FakeFragment};
  createTreeWalker:(root:FakeElement,whatToShow:number)=>{currentNode:FakeText|null;nextNode:()=>FakeText|null};
 }
 
@@ -94,15 +95,20 @@ function createFakeDom(){
    };
    return el;
   },
-  createDocumentFragment(){
+  defaultView:{createFragment(){
    const fragment:FakeFragment={
     kind:'fragment',
+    createEl(tag,options){
+     const el=doc.createElement(tag);
+     el.className=options.cls;el.textContent=options.text;fragment.append(el);
+     return el;
+    },
     parentElement:null,
     children:[],
     append(...items:(FakeNode|string)[]){appendTo(fragment,null,items);},
    };
    return fragment;
-  },
+  }},
   createTreeWalker(root:FakeElement){
    const list:FakeText[]=[];
    const visit=(node:FakeNode)=>{

@@ -39,7 +39,7 @@ Click the house icon in the left ribbon or run the command **Open Workbench** (`
 
 ![Dual-pane workbench view showing timestamped notes and reading annotations on the left and focused tasks on the right.](https://raw.githubusercontent.com/beaufang/daily-workbench/main/docs/screenshots/overview.png)
 
-*Screenshots use the Minimal light theme in a sample vault. Daily Workbench ships with its own built-in theme and also supports following your active Obsidian theme.*
+*Screenshots use the Minimal light theme in a sample vault. Daily Workbench follows your active Obsidian theme by default. You can switch to the built-in theme in settings.*
 
 ## Workflow Highlights
 

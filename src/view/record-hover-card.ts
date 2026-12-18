@@ -69,10 +69,10 @@ export class RecordRefCard{
   this.bindActive(doc);
  }
  private build(doc:Document){
-  const card=doc.createElement('div');card.className='wb-hover-card';card.setAttribute('aria-hidden','true');
+  const card=doc.defaultView!.createDiv('wb-hover-card');card.setAttribute('aria-hidden','true');
   card.addEventListener('mouseenter',()=>this.cancelHide());
   card.addEventListener('mouseleave',()=>{if(!this.resizing)this.scheduleHide();});
-  const handle=doc.createElement('div');handle.className='wb-hover-card-resize';handle.setAttribute('aria-hidden','true');
+  const handle=doc.defaultView!.createDiv('wb-hover-card-resize');handle.setAttribute('aria-hidden','true');
   handle.addEventListener('pointerdown',event=>this.startResize(event));
   this.resizeHandle=handle;
   this.card=card;

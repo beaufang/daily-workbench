@@ -102,7 +102,7 @@ export class GoalReviewModal extends Modal {
   this.titleEl.classList.add('wb-modal-title');
   this.titleEl.textContent=this.goal.title+' · '+this.plugin.t('reviewWrite');
   this.contentEl.onkeydown=event=>{
-   if(event.key!=='Enter'||!(event.ctrlKey||event.metaKey)||event.isComposing||event.keyCode===229||event.repeat)return;
+   if(event.key!=='Enter'||!(event.ctrlKey||event.metaKey)||event.isComposing||event.repeat)return;
    const save=this.contentEl.querySelector('[data-wb-focus="goal-review-save"]');
    if(!save?.instanceOf(HTMLButtonElement))return;
    event.preventDefault();event.stopPropagation();save.click();

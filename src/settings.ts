@@ -167,7 +167,7 @@ export interface HomeSettings {
  featureSettings:Record<string,unknown>; layout:WorkbenchLayout; taskViews:Record<string,TaskViewState>; recordView:RecordViewState; recordPrivacy:boolean;
 }
 export function defaultSettings():HomeSettings {return {
- policy:{excludePaths:[]},openOnStartup:false,theme:'builtin',
+ policy:{excludePaths:[]},openOnStartup:false,theme:'obsidian',
  history:[],recordLinks:[],savedRecordFilters:[],wipLimit:3,
  sections:{records:'记录',workbench:'工作台',quickTask:'待跟进'},
  dailySource:{folder:'',format:'',template:''},
@@ -186,7 +186,7 @@ export function defaultSettings():HomeSettings {return {
 export function restoreSettings(raw:Partial<HomeSettings>|null):HomeSettings {
  const defaults=defaultSettings(); if(!raw)return defaults;
  const value={...defaults,...raw,featureSettings:{...raw.featureSettings}};
- value.theme=raw.theme==='obsidian'?'obsidian':defaults.theme;
+ value.theme=raw.theme==='builtin'?'builtin':defaults.theme;
  delete (value as Record<string,unknown>).shortcuts;
  delete (value as Record<string,unknown>).work;
  delete (value as Record<string,unknown>).tabs;

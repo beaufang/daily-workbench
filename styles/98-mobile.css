@@ -45,7 +45,10 @@
 .is-mobile .home-workbench input.wb-search { height:32px; }
 .is-mobile .home-workbench input.wb-quick-input { height:32px; }
 
-.is-mobile .modal.wb-longform-modal { width:100vw; max-width:100vw; height:100vh; height:100dvh; max-height:100vh; max-height:100dvh; border:0; border-radius:0; }
+.is-mobile .modal.wb-longform-modal { width:100vw; max-width:100vw; height:100vh; max-height:100vh; border:0; border-radius:0; }
+@supports (height:100dvh) {
+ .is-mobile .modal.wb-longform-modal { height:100dvh; max-height:100dvh; }
+}
 .is-mobile .wb-longform-modal .modal-header.wb-longform-head { gap:8px; height:auto; min-height:48px; padding:6px 46px 6px 14px; flex-wrap:wrap; }
 .is-mobile .wb-longform-head .wb-longform-tools { max-width:100%; overflow-x:auto; scrollbar-width:none; padding-left:0; border-left:0; }
 .is-mobile .wb-longform-head .wb-longform-tools::-webkit-scrollbar { display:none; }

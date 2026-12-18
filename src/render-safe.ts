@@ -6,7 +6,7 @@ type OpenTag=(tag:string,shift:boolean)=>void;
 export function hardenRendered(content:HTMLElement,resolve:(raw:string,sourcePath:string)=>Target|null,sourcePath:string,options:{tags?:boolean;openTag?:OpenTag;open?:(target:Target)=>void;tabbableLinks?:boolean}={}){
  const doc=content.ownerDocument;
  for(const el of Array.from(content.querySelectorAll<HTMLElement>('img,picture,source,track,audio,video,iframe,object,embed,canvas,form,select,textarea,button,input,script,style,link,meta,.internal-embed,.markdown-embed,.file-embed'))){
-  if(el.instanceOf(HTMLInputElement)&&el.classList.contains('task-list-item-checkbox')){const clone=doc.createElement('input');clone.type='checkbox';clone.className=el.className;clone.checked=el.checked;clone.disabled=true;clone.tabIndex=-1;el.replaceWith(clone);continue;}
+  if(el.instanceOf(HTMLInputElement)&&el.classList.contains('task-list-item-checkbox')){const clone=doc.defaultView!.createEl('input');clone.type='checkbox';clone.className=el.className;clone.checked=el.checked;clone.disabled=true;clone.tabIndex=-1;el.replaceWith(clone);continue;}
   el.remove();
  }
  for(const el of Array.from(content.querySelectorAll<HTMLElement>('*'))){el.removeAttribute('style');el.removeAttribute('srcdoc');el.removeAttribute('title');for(const name of Array.from(el.getAttributeNames()))if(/^on/i.test(name))el.removeAttribute(name);}
@@ -42,11 +42,11 @@ function markTags(content:HTMLElement,openTag?:OpenTag){
   const text=node.data;
   const matches=textTagSpans(text);
   if(!matches.length)continue;
-  const fragment=doc.createDocumentFragment();let offset=0;
+  const fragment=doc.defaultView!.createFragment();let offset=0;
   for(const match of matches){
    fragment.append(text.slice(offset,match.start));
-   const tag=doc.createElement('a');tag.textContent=match.text;bindTag(tag,match.tag,openTag);
-   fragment.append(tag);offset=match.end;
+   const tag=fragment.createEl('a',{text:match.text});bindTag(tag,match.tag,openTag);
+   offset=match.end;
   }
   fragment.append(text.slice(offset));
   node.replaceWith(fragment);
@@ -70,10 +70,10 @@ export function markHits(content:HTMLElement,query:string){
  }
  for(const node of nodes){
   const text=node.data;
-  let index=0;let at=hitPosition(text,needle);if(at<0)continue;const fragment=doc.createDocumentFragment();
+  let index=0;let at=hitPosition(text,needle);if(at<0)continue;const fragment=doc.defaultView!.createFragment();
   while(at>=0){
    if(at>index)fragment.append(text.slice(index,at));
-   const mark=doc.createElement('mark');mark.className='wb-hit';mark.textContent=text.slice(at,at+needle.length);fragment.append(mark);
+   fragment.createEl('mark',{cls:'wb-hit',text:text.slice(at,at+needle.length)});
    index=at+needle.length;at=hitPosition(text,needle,index);
   }
   if(index<text.length)fragment.append(text.slice(index));
@@ -82,7 +82,7 @@ export function markHits(content:HTMLElement,query:string){
 }
 export function inlinePreview(rendered:HTMLElement):DocumentFragment{
  const doc=rendered.ownerDocument;
- const fragment=doc.createDocumentFragment();
+ const fragment=doc.defaultView!.createFragment();
  const first=rendered.querySelector('p,li')||rendered;
  const nodes:Node[]=[];
  let trimNext=false;

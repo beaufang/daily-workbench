@@ -101,7 +101,7 @@ export function parseGoalReviews(text:string,path:string){
    continue;
   }
   if(!current||!row.text.trim())continue;
-  const child=row.text.match(/^  -\s+(.+)$/);
+  const child=row.text.match(/^ {2}-\s+(.+)$/);
   if(child){
    if(field)current[field]=current[field]?current[field]+'\n'+child[1].trim():child[1].trim();
    continue;
