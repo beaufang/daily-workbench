@@ -89,6 +89,19 @@ describe('分享图片',()=>{
    expect(rows.flatMap(row=>row.runs.map(g=>g.text)).join('')).toBe('图表'+'起点'.repeat(170)+'错误语法结尾');
   }
  });
+ it('长图适当缩小，与标题、短说明一起排版，避免单句占满一页',()=>{
+  const diagram='~~~mermaid\nflowchart TD\nA --> B\n~~~';
+  const {blocks}=shareContent(['说明',diagram,'下图',diagram,'结尾'].join('\n\n'));
+  const diagrams=new Map([['flowchart TD\nA --> B',{width:400,height:1800} as HTMLCanvasElement]]);
+  for(const theme of themes){
+   const pages=paginate('标题',blocks,theme,1600,fontMeasure,new Map(),1,diagrams);
+   expect(pages).toHaveLength(2);
+   for(const page of pages){
+    expect(page.rows.find(row=>row.image)!.height).toBeGreaterThan(780);
+    expect(page.rows.at(-1)!.y+page.rows.at(-1)!.height).toBeLessThanOrEqual(1600-theme.bottomPad+.01);
+   }
+  }
+ });
  it('各比例按字形分页，无漏段、超宽、重复或孤立的小标题',()=>{
   const text='春天来了，去海边。👨‍👧‍👦'.repeat(73)+'x'.repeat(91);
   const {blocks}=shareContent(text+'\n\n## 末章\n\n最后一行');

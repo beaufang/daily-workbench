@@ -143,6 +143,22 @@ function tableRows(table:Table,width:number,size:number,space:number,measure:Mea
  return result;
 }
 
+function fitDiagrams(rows:Row[],space:number,titleSpace:number){
+ let room=space-titleSpace;
+ for(let i=0;i<rows.length;i++){
+  const row=rows[i],next=rows[i+1];
+  if(i&&room<space)room-=row.gap;
+  if(row.kind==='mermaid'){
+   const minimum=row.height*.7;
+   if(room<minimum)room=space;
+   const caption=next?.kind==='text'&&next.first&&next.last?next.gap+next.height:0;
+   row.height=Math.min(row.height,room-caption>=minimum?room-caption:room);
+  }
+  if(room<row.height)room=space;
+  room-=row.height;
+ }
+}
+
 function columnEnd(rows:Row[],start:number,limit:number){
  let used=rows[start]?.table?.repeat?.height??0,i=start;
  while(i<rows.length){
@@ -170,7 +186,8 @@ export function paginate(title:string,blocks:Block[],theme:Theme,height:number,m
    ?{kind:'code',runs:[{text:block.source.replace(/\t/g,'  ')||'mermaid',mono:true}]}:block);
  const length=visible.reduce((sum,b)=>sum+b.runs.reduce((n,r)=>n+Array.from(r.text).length,0),0);
  const hasTable=visible.some(b=>b.kind==='table');
- const fullWidth=hasTable||visible.some(b=>b.kind==='mermaid');
+ const hasDiagram=visible.some(b=>b.kind==='mermaid');
+ const fullWidth=hasTable||hasDiagram;
  const short=!fullWidth&&length<=115&&visible.length<=5&&!visible.some(b=>b.kind==='image'||b.kind==='code');
  const journal=theme.id==='editorial'||theme.id==='journal';
  const aphorism=short&&!title.trim()&&visible.length===1&&!visible[0].bullet&&
@@ -212,8 +229,7 @@ export function paginate(title:string,blocks:Block[],theme:Theme,height:number,m
    const indent=bullet?(bullet==='☐'||bullet==='☑'?Math.round(size*1.35):bullet==='•'?Math.round(size*.82):Math.ceil(cached('600 '+size+'px '+theme.face,bullet)+size*.38)):0;
    const common={kind,indent,x:margin,y:0,width:column,size,inset};
    if(kind==='rule'||image){
-    const titleSpace=!rows.length&&headings.length?headings.reduce((n,r)=>n+r.height,84):0;
-    const maxHeight=kind==='mermaid'&&image?Math.min(image.height,bottom-top-Math.min((bottom-top)*.25,titleSpace)):height*.44;
+    const maxHeight=kind==='mermaid'&&image?Math.min(image.height,bottom-top):height*.44;
     const imageHeight=image?Math.max(1,Math.min(maxHeight,Math.round(column*image.height/image.width))):28;
     rows.push({...common,image,gap:Math.round(base*.85),runs:[],height:imageHeight,first:true,last:true});
     prevKind=kind;
@@ -275,7 +291,7 @@ export function paginate(title:string,blocks:Block[],theme:Theme,height:number,m
    if(sum(headings)+sum(rows)+84<=space)break;
    ({headings,rows}=measureRows(scale));
   }
- }else if(!two&&length<=240){
+ }else if(!hasDiagram&&!two&&length<=240){
   const need=sum(headings)+sum(rows)+78;
   if(typeScale===1&&need>space&&need<=space*1.28){
    for(const scale of [.92,.86,.80]){
@@ -285,6 +301,7 @@ export function paginate(title:string,blocks:Block[],theme:Theme,height:number,m
   }
  }
  if(!rows.length&&!headings.length)return [];
+ if(hasDiagram)fitDiagrams(rows,space,headings.length?sum(headings)+84:0);
  if(sum(headings)+(rows[0]?.drop?rows[0].height*2:rows[0]?.height??0)+84>space){
   rows=[...headings,...rows];headings=[];
  }
