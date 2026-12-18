@@ -60,6 +60,13 @@
       "reason": "已被工作台 2.0 两栏架构与统一看板替代"
     },
     {
+      "file": "test-share-note.js",
+      "kind": "journey",
+      "features": ["records"],
+      "requiresVisible": true,
+      "minimumAssertions": 17
+    },
+    {
       "file": "test-record-longform.js",
       "kind": "journey",
       "features": [

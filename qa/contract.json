@@ -1,6 +1,10 @@
 {
   "note": "现役 QA 与视图的共享选择器和 HomeView 成员；退役状态由 journeys.json 管理，缺席断言按脚本登记，不提供全局旧名豁免。",
   "selectors": [
+    "wb-share",
+    "wb-share-preview",
+    "wb-share-theme",
+    "wb-share-pager",
     "wb-agent-record",
     "wb-agent-review",
     "wb-agent-task",

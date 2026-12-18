@@ -1,3 +1,4 @@
+import { openShare } from './modals/share-note';
 import { Component, MarkdownRenderer, Menu, Notice, Platform, setTooltip, TFile } from 'obsidian';
 import { CaptureDraft, RecordTimeError, calendarDate, calendarShiftParts, composeRecord, localCalendar } from '../capture-service';
 import type HomePlugin from '../main';
@@ -1313,6 +1314,7 @@ export class RecordsPane {
   const menu=new Menu();
   menu.addItem(item=>item.setTitle(row.starred?this.plugin.t('unstar'):this.plugin.t('starAdd')).setIcon('star').onClick(()=>void this.toggleRecordStar(row)));
   menu.addItem(item=>item.setTitle(this.plugin.t('distill')).setIcon('sparkles').onClick(()=>this.distillRecords([row])));
+  menu.addItem(item=>item.setTitle(this.plugin.t('shareImage')).setIcon('image').onClick(()=>openShare(this.plugin,row.path,row.text)));
   menu.addItem(item=>item.setTitle('编辑内容').setIcon('pencil').onClick(()=>this.editInline(article,row)));
   menu.addItem(item=>item.setTitle('弹窗长文编辑').setIcon('maximize-2').onClick(()=>new RecordEditModal(this.plugin,row,undo=>{this.rememberRecordUndo(undo,'已保存记录修改');}).open()));
   menu.addItem(item=>item.setTitle('在标签页中深入编辑').setIcon('external-link').onClick(()=>{void this.plugin.openRecordStudio({mode:'continuous',entry:row,text:row.text,attachments:[]},{newTab:true}).catch(error=>new Notice(errorText(error)));}));

@@ -1,0 +1,256 @@
+import { MarkdownView, Modal, Notice, Platform, TFile } from 'obsidian';
+import type HomePlugin from '../../main';
+import { illustrate, themes, type Theme } from '../../share/art';
+import { shareContent } from '../../share/content';
+import { paginate } from '../../share/layout';
+import { drawPage, png } from '../../share/render';
+import { button, icon, node } from '../dom';
+
+export function registerShare(plugin:HomePlugin){
+ const {workspace}=plugin.app;
+ const valid=(file:TFile)=>file.extension.toLowerCase()==='md'&&plugin.data.allowed(file.path);
+ function editorShare(file:TFile,text:string,selection:string){
+  openShare(plugin,file.path,selection||text,selection?'':file.basename);
+ }
+ plugin.addCommand({id:'share-note-image',name:plugin.t('shareImage'),checkCallback:checking=>{
+  const view=workspace.getActiveViewOfType(MarkdownView);
+  if(!view?.file||!valid(view.file))return false;
+  if(!checking){
+   if(view.getMode()==='source')editorShare(view.file,view.editor.getValue(),view.editor.getSelection());
+   else openShare(plugin,view.file.path,view.getViewData(),view.file.basename);
+  }
+  return true;
+ }});
+ plugin.registerEvent(workspace.on('editor-menu',(menu,editor,info)=>{
+  const file=info.file;
+  if(!file||!valid(file))return;
+  const selection=editor.getSelection();
+  menu.addItem(item=>item.setTitle(plugin.t(selection?'shareSelection':'shareImage')).setIcon('image')
+   .onClick(()=>editorShare(file,editor.getValue(),selection)));
+ }));
+ plugin.registerEvent(workspace.on('file-menu',(menu,file)=>{
+  if(!(file instanceof TFile)||!valid(file))return;
+  menu.addItem(item=>item.setTitle(plugin.t('shareImage')).setIcon('image').onClick(async()=>{
+   const view=workspace.getActiveViewOfType(MarkdownView);
+   try{
+    const text=view?.file===file?view.getViewData():await plugin.data.read(file.path);
+    openShare(plugin,file.path,text,file.basename);
+   }catch{new Notice('笔记读取失败，请检查来源');}
+  }));
+ }));
+}
+
+export function openShare(plugin:HomePlugin,path:string,text:string,title=''){
+ if(!plugin.data.allowed(path))return;
+ if(plugin.recordPrivacy&&plugin.workbench.isDaily(path)){new Notice('请先关闭记录隐私模式');return;}
+ new ShareModal(plugin,path,shareContent(text,title)).open();
+}
+
+class ShareModal extends Modal{
+ private images=new Map<string,HTMLCanvasElement>();
+ private unsubscribe?:()=>void;
+ private url='';
+ private refreshTimer?:number;
+ private closed=false;
+ private busy=false;
+
+ constructor(private plugin:HomePlugin,private path:string,private source:ReturnType<typeof shareContent>){
+  super(plugin.app);
+ }
+ onOpen(){
+  this.modalEl.classList.add('wb-share-modal');
+  this.titleEl.textContent=this.plugin.t('shareImage');
+  this.titleEl.classList.add('wb-modal-title');
+  this.contentEl.classList.add('wb-share');
+  this.unsubscribe=this.plugin.onRecordPrivacy(enabled=>{if(enabled&&this.plugin.workbench.isDaily(this.path))this.close();});
+  this.contentEl.textContent='正在排版…';
+  void this.load().catch(()=>{this.contentEl.textContent='图片生成失败，请尝试分享较短的选区。';});
+ }
+ onClose(){
+  this.closed=true;window.clearTimeout(this.refreshTimer);this.unsubscribe?.();
+  if(this.url)URL.revokeObjectURL(this.url);
+  this.images.clear();this.contentEl.empty();
+ }
+ private async load(){
+  const doc=this.contentEl.ownerDocument;
+  const links=new Set(this.source.blocks.flatMap(b=>b.image?[b.image]:[]));
+  let pixels=0;
+  for(const link of links){
+   if(this.closed)return;
+   if(pixels>=12_000_000||!/\.(png|jpe?g|gif|webp|avif|bmp)$/i.test(link)||/[:\\]|^\/\//.test(link))continue;
+   try{
+    const decoded=decodeURIComponent(link);
+    if(!this.plugin.data.allowed(decoded.replace(/^\.\//,'')))continue;
+    const target=this.app.metadataCache.getFirstLinkpathDest(decoded,this.path);
+    if(!target||!this.plugin.data.allowed(target.path)||target.stat.size>20_000_000)continue;
+    const url=URL.createObjectURL(new Blob([await this.app.vault.readBinary(target)]));
+    try{
+     const img=doc.createElement('img');img.src=url;await img.decode();
+     if(this.closed)return;
+     const scale=Math.min(1,896/img.naturalWidth,1100/img.naturalHeight);
+     const canvas=doc.createElement('canvas');
+     canvas.width=Math.max(1,Math.round(img.naturalWidth*scale));canvas.height=Math.max(1,Math.round(img.naturalHeight*scale));
+     canvas.getContext('2d')!.drawImage(img,0,0,canvas.width,canvas.height);
+     this.images.set(link,canvas);pixels+=canvas.width*canvas.height;
+    }finally{URL.revokeObjectURL(url);}
+   }catch{continue;}
+  }
+  if(!this.closed)this.build(links.size-this.images.size);
+ }
+ private build(skipped:number){
+  const root=this.contentEl,doc=root.ownerDocument;
+  root.empty();
+  const stage=node('div',root,'wb-share-stage');
+  const preview=node('img',stage,'wb-share-preview');
+  preview.alt='分享图片预览';
+  const pager=node('div',stage,'wb-share-pager');
+  const panel=node('div',root,'wb-share-panel');
+  const canvas=doc.createElement('canvas'),brush=canvas.getContext('2d')!;
+  let theme:Theme=themes[0],height=1440,index=0,pages:ReturnType<typeof paginate>=[],file:File|undefined;
+  const prev=button(pager,'',()=>turn(-1));icon(prev,'chevron-left');prev.ariaLabel='上一张';
+  const count=node('span',pager);
+  const next=button(pager,'',()=>turn(1));icon(next,'chevron-right');next.ariaLabel='下一张';
+  let startX=0;
+  preview.addEventListener('touchstart',e=>{startX=e.touches[0].clientX;},{passive:true});
+  preview.addEventListener('touchend',e=>{
+   const delta=e.changedTouches[0].clientX-startX;
+   if(Math.abs(delta)>50)turn(delta>0?-1:1);
+  });
+  const turn=(step:number)=>{
+   if(!file||this.busy||index+step<0||index+step>=pages.length)return;
+   index+=step;refresh();
+  };
+  const group=(label:string)=>{
+   node('div',panel,'wb-share-label',label);
+   return node('div',panel,'wb-share-options');
+  };
+  const presets=group('插画模板');
+  const choices=themes.map(option=>{
+   const b=button(presets,'',()=>{theme=option;layout();},'wb-share-theme');
+   const thumb=node('canvas',b);thumb.width=162;thumb.height=105;
+   const c=thumb.getContext('2d')!;c.scale(.15,.15);c.fillStyle=option.paper;c.fillRect(0,0,1080,700);
+   illustrate(c,option,460);c.fillStyle=option.ink;c.fillRect(102,513,532,42);c.fillRect(102,591,810,17);
+   node('span',b,'',option.name);return b;
+  });
+  const formats=group('图片比例');
+  const sizes=[1440,1350,1080];
+  const ratios=sizes.map((size,i)=>button(formats,['3:4  竖版','4:5  竖版','1:1  方形'][i],()=>{height=size;layout();}));
+  const field=(label:string,value:string,hint:string)=>{
+   const line=node('label',panel,'wb-share-field');
+   node('span',line,'wb-share-label',label);
+   const input=node('input',line);input.type='text';input.placeholder=hint;input.value=value;
+   input.addEventListener('input',()=>{
+    window.clearTimeout(this.refreshTimer);
+    file=undefined;batch=[];controls();
+    this.refreshTimer=window.setTimeout(()=>layout(),180);
+   });
+   return input;
+  };
+  const title=field('标题',this.source.title,'留空隐藏标题');
+  const author=field('署名','','可选');
+  author.maxLength=30;
+  if(skipped)node('div',panel,'wb-share-warning',skipped+' 个嵌入未显示（外链、受限、过大或格式不支持）');
+  const status=node('div',panel,'wb-share-status');status.setAttribute('role','status');
+  const actions=node('div',root,'wb-share-actions');
+  const nav=doc.defaultView!.navigator;
+  const pageName=(i:number)=>'Note-'+String(i+1).padStart(3,'0')+'.png';
+  const save=button(actions,'保存全部到附件',async()=>{
+   if(this.busy||!file)return;
+   this.busy=true;controls();
+   const stamp=Date.now(),out=doc.createElement('canvas');
+   let saved=0,last='';
+   try{
+    for(let i=0;i<pages.length;i++){
+     if(this.closed)return;
+     status.textContent='正在保存 '+(i+1)+' / '+pages.length;
+     drawPage(out,theme,height,pages,i,author.value);
+     const bytes=await png(out).arrayBuffer();
+     if(this.closed||!this.plugin.data.allowed(this.path))return;
+     last=await this.app.fileManager.getAvailablePathForAttachment('Note-'+stamp+'-'+String(i+1).padStart(3,'0')+'.png',this.path);
+     if(this.closed)return;
+     await this.plugin.data.createBinary(last,bytes);saved++;
+    }
+    status.textContent='已保存 '+saved+' 张到 '+(last.slice(0,last.lastIndexOf('/')+1)||'库根目录');
+   }catch{status.textContent='已保存 '+saved+' 张，第 '+(saved+1)+' 张失败。请检查附件目录和可用空间。';}
+   finally{out.width=0;this.busy=false;controls();}
+  },'mod-cta');
+  const share=button(actions,'分享此张',async()=>{
+   if(!file)return;
+   try{await nav.share({files:[file]});}
+   catch(error){if((error as Error).name!=='AbortError')status.textContent='系统分享不可用，请保存到附件。';}
+  });
+  let batch:File[]=[];
+  const shareAll=button(actions,'分享全部',async()=>{
+   if(this.busy||!file)return;
+   this.busy=true;controls();
+   const out=doc.createElement('canvas');
+   try{
+    if(!batch.length){
+     let bytes=0;
+     for(let i=0;i<pages.length;i++){
+      if(this.closed)return;
+      status.textContent='正在准备 '+(i+1)+' / '+pages.length;
+      drawPage(out,theme,height,pages,i,author.value);
+      const blob=png(out);
+      await new Promise<void>(resolve=>window.setTimeout(resolve,0));
+      bytes+=blob.size;
+      if(bytes>48_000_000)throw Error('size');
+      batch.push(new File([blob],pageName(i),{type:'image/png'}));
+     }
+     if(!nav.canShare({files:batch}))throw Error('unsupported');
+     if(!nav.userActivation?.isActive){
+      status.textContent='已准备好 '+batch.length+' 张，再点一次「分享全部」打开系统分享。';return;
+     }
+    }
+    if(!this.closed)await nav.share({files:batch});
+    status.textContent='已交给系统分享';batch=[];
+   }catch(error){
+    batch=[];
+    status.textContent=(error as Error).name==='AbortError'?'已取消分享':'无法一次分享整组图片，请保存到附件或单张分享。';
+   }finally{out.width=0;this.busy=false;controls();}
+  });
+  const copy=button(actions,'复制此张',async()=>{
+   if(!file)return;
+   try{await nav.clipboard.write([new ClipboardItem({'image/png':file})]);status.textContent='已复制此张图片';}
+   catch{status.textContent='复制失败，请保存到附件。';}
+  });
+  const download=button(actions,'下载此张',()=>{
+   if(!file)return;
+   const a=doc.createElement('a');a.href=this.url;a.download=file.name;a.click();
+  });
+  download.hidden=Platform.isMobile;
+  copy.hidden=!nav.clipboard?.write||typeof ClipboardItem==='undefined';
+  const controls=()=>{
+   for(const b of [...choices,...ratios,title,author])b.disabled=this.busy;
+   prev.disabled=this.busy||!file||!index;next.disabled=this.busy||!file||index+1>=pages.length;
+   for(const b of [share,shareAll,save,copy,download])b.disabled=this.busy||!file;
+   share.hidden=!file||!nav.share||!nav.canShare?.({files:[file]});
+   shareAll.hidden=share.hidden||pages.length<2;
+  };
+  const refresh=()=>{
+   window.clearTimeout(this.refreshTimer);
+   file=undefined;controls();
+   count.textContent=pages.length?(index+1)+' / '+pages.length:'—';
+   preview.hidden=!pages.length;
+   status.textContent=pages.length?'PNG · 1080 × '+height+(Platform.isMobile?' · 可长按预览图':''):'没有可分享的内容';
+   if(!pages.length)return;
+   try{
+    drawPage(canvas,theme,height,pages,index,author.value);
+    const blob=png(canvas);
+    if(this.url)URL.revokeObjectURL(this.url);
+    file=new File([blob],pageName(index),{type:'image/png'});
+    this.url=URL.createObjectURL(file);preview.src=this.url;controls();
+   }catch{preview.hidden=true;status.textContent='图片生成失败，请缩短选区。';}
+  };
+  const layout=()=>{
+   batch=[];
+   choices.forEach((b,i)=>b.setAttribute('aria-pressed',String(themes[i]===theme)));
+   ratios.forEach((b,i)=>b.setAttribute('aria-pressed',String(sizes[i]===height)));
+   pages=paginate(title.value,this.source.blocks,theme,height,(font,text)=>{
+    brush.font=font;return brush.measureText(text).width;
+   },this.images);
+   index=0;refresh();
+  };
+  layout();
+ }
+}

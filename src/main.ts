@@ -1,3 +1,4 @@
+import { registerShare } from './view/modals/share-note';
 import { MarkdownView, Platform, Plugin, PluginSettingTab, Notice, TFile, TFolder, getLanguage, moment, parseYaml, stringifyYaml, type App, type Editor, type SettingDefinitionItem } from 'obsidian';
 import { HomeDataService } from './data-service';
 import { normalizePath } from './source';
@@ -121,6 +122,7 @@ export default class HomePlugin extends Plugin implements FeatureHost {
   });
   this.agentApi=agentGateway.api;
   this.register(()=>agentGateway.dispose());
+  registerShare(this);
   registerFeatures(this);this.registerView(HOME_VIEW,leaf=>new HomeView(leaf,this));
   this.registerView(RECORD_SIDEBAR_VIEW,leaf=>new RecordSidebarView(leaf,this));
   this.registerView(RECORD_EDITOR_VIEW,leaf=>new RecordEditorView(leaf,this));

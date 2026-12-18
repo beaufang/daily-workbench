@@ -1,0 +1,34 @@
+.modal.wb-share-modal { width:min(860px,96vw); max-width:96vw; max-height:94dvh; padding:20px 24px; }
+.modal-content.wb-share { display:grid; grid-template-columns:minmax(0,1.25fr) minmax(300px,1fr); gap:0 24px; overflow:auto; padding:2px; }
+.wb-share-stage { grid-row:1 / 3; min-width:0; display:flex; flex-direction:column; justify-content:center; align-items:center; gap:12px; border-radius:10px; padding:20px 14px 10px; background:var(--background-secondary); }
+.wb-share-preview { max-height:63dvh; max-width:100%; object-fit:contain; border-radius:4px; box-shadow:0 6px 20px #13191624; -webkit-touch-callout:default; user-select:auto; touch-action:pan-y; }
+.wb-share-pager,.wb-share-options,.wb-share-actions { display:flex; gap:6px; align-items:center; }
+.wb-share-pager { gap:16px; color:var(--text-muted); font-size:13px; font-variant-numeric:tabular-nums; }
+.wb-share-pager button { width:38px; height:36px; background:transparent; box-shadow:none; }
+.wb-share button:disabled { opacity:.42; }
+.wb-share-panel { display:flex; flex-direction:column; justify-content:flex-end; min-width:0; padding:0 2px 4px; }
+.wb-share-label { display:block; font-size:13px; font-weight:550; color:var(--text-muted); margin:16px 0 8px; }
+.wb-share-panel > .wb-share-label:first-child { margin-top:4px; }
+.wb-share-options button { border:1px solid var(--background-modifier-border); background:transparent; flex:1; min-width:0; height:36px; padding:2px; font-size:12px; border-radius:8px; box-shadow:none; }
+.wb-share-options button.wb-share-theme { flex-direction:column; height:auto; padding:3px 3px 6px; gap:4px; }
+.wb-share-theme canvas { display:block; width:100%; min-width:0; border-radius:4px; }
+.wb-share-options button[aria-pressed=true] { border-color:var(--interactive-accent); color:var(--text-accent); background:var(--background-modifier-hover); box-shadow:inset 0 0 0 1px var(--interactive-accent); }
+.wb-share-field input[type=text] { width:100%; height:36px; padding-inline:10px; }
+.wb-share-status,.wb-share-warning { font-size:12px; line-height:1.5; color:var(--text-muted); margin-top:14px; overflow-wrap:anywhere; }
+.wb-share-warning { color:var(--text-warning); }
+.wb-share-actions { align-self:start; padding:8px 2px; flex-wrap:wrap; }
+.wb-share-actions button { flex:1; min-height:38px; padding:4px 8px; font-size:13px; }
+.wb-share-actions button.mod-cta { flex-basis:100%; }
+.wb-share [hidden] { display:none; }
+@media (max-width:720px) {
+ .modal.wb-share-modal { width:100vw; max-width:100vw; max-height:96dvh; padding:12px 14px max(14px,env(safe-area-inset-bottom)); }
+ .modal-content.wb-share { display:block; scroll-padding-bottom:130px; }
+ .wb-share-stage { padding:10px 6px 2px; gap:4px; }
+ .wb-share-preview { max-height:40dvh; }
+ .wb-share-panel { margin-top:10px; }
+ .wb-share-label { margin:10px 0 5px; }
+ .wb-share-field { display:grid; grid-template-columns:44px minmax(0,1fr); align-items:center; margin-top:10px; }
+ .wb-share-field input[type=text] { font-size:16px; }
+ .wb-share-actions { position:sticky; bottom:0; background:var(--background-primary); border-top:1px solid var(--background-modifier-border); }
+ .wb-share-actions button { min-height:44px; padding-inline:6px; }
+}
