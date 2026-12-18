@@ -39,9 +39,11 @@ describe('记录输入原位预览',()=>{
  it('完整的标题、引用、任务和待办状态',()=>{
   const source='#### 总结\n> 摘录\n- [ ] 计划\n  - [x] 结果';
   expect(styles(source,'heading')).toEqual(['总结']);
-  expect(styles(source,'quote')).toEqual(['> 摘录']);
-  expect(styles(source,'todo')).toEqual(['[ ]']);
-  expect(styles(source,'done')).toEqual(['[x]']);
+  expect(styles(source,'quote')).toEqual(['摘录']);
+  expect(styles('> **观察** 与 *分析*','quote-prefix')).toEqual(['> ']);
+  expect(styles(source,'todo')).toEqual(['- [ ]']);
+  expect(styles(source,'done')).toEqual(['- [x]']);
+  expect(styles('1. [x] 已做','list')).toEqual(['1.']);
  });
 });
 describe('多级列表',()=>{

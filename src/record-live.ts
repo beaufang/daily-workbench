@@ -21,12 +21,16 @@ function lineMarks(line:string){
   start=block[0].length;
   const marker=block[2];
   if(marker.startsWith('#'))add('heading',block[1].length,line.length,marker.length+1);
-  else if(marker==='>')add('quote',block[1].length,line.length);
+  else if(marker==='>'){
+   add('quote-prefix',block[1].length,start);
+   add('quote',start,line.length);
+  }
   else{
-   add('list',block[1].length,block[1].length+marker.length);
    const task=/^\[([xX ])\] /.exec(line.slice(start));
+   const numbered=/^\d/.test(marker);
+   if(!task||numbered)add('list',block[1].length,block[1].length+marker.length);
    if(task){
-    add(task[1]===' '?'todo':'done',start,start+3);
+    add(task[1]===' '?'todo':'done',numbered?start:block[1].length,start+3);
     start+=4;
     if(task[1]!==' ')add('checked',start,line.length);
    }
@@ -66,7 +70,7 @@ function lineMarks(line:string){
  if(ranges.length)RangeSet.spans([RangeSet.of(ranges,true)],0,line.length,{
   span(from,to,active){
    if(!active.length)return;
-   const source=active.find(mark=>mark.kind==='syntax'||mark.kind==='todo'||mark.kind==='done');
+   const source=active.find(mark=>mark.kind==='syntax'||mark.kind==='quote-prefix'||mark.kind==='todo'||mark.kind==='done');
    runs.push({from,to,style:active.map(mark=>'wb-md-'+mark.kind).join(' '),source});
   },
   point(){}

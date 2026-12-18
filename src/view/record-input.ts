@@ -87,7 +87,7 @@ export class RecordInput extends AbstractInputSuggest<RecordSuggestion> {
    return;
   }
   if(mod&&event.key==='Enter'){event.preventDefault();event.stopImmediatePropagation();this.dismiss();if(!this.inactive&&!this.disabled)this.options.onSubmit();return;}
-  if(!mod&&!event.altKey&&!this.completion&&['Enter','Tab'].includes(event.key)){
+  if(!event.defaultPrevented&&!mod&&!event.altKey&&!this.completion&&['Enter','Tab'].includes(event.key)){
    const action=event.key==='Tab'?(event.shiftKey?'outdent':'indent'):(event.shiftKey?'break':'enter');
    if(this.editMarkdown(action)){event.preventDefault();event.stopImmediatePropagation();return;}
   }
@@ -294,7 +294,8 @@ export class RecordInput extends AbstractInputSuggest<RecordSuggestion> {
   el.classList.add('wb-record-suggestion');const title=el.createDiv();title.textContent=value.label;
   if(value.kind!=='tag'){const path=el.createEl('small');path.textContent=value.path;}
  }
- override selectSuggestion(value:RecordSuggestion,_event:MouseEvent|KeyboardEvent){
+ override selectSuggestion(value:RecordSuggestion,event:MouseEvent|KeyboardEvent){
+  if(event?.type==='keydown')event.preventDefault();
   const completion=this.completion;
   if(value.kind==='quick'&&!value.path&&!value.value){this.dismiss();return;}
   if(!completion||completion.text!==this.value||!this.data.allowed(value.path)||this.composing){this.dismiss();return;}

@@ -24,6 +24,14 @@
   assert(getComputedStyle(syntax()).fontSize==='0px'&&compact.querySelector('.wb-md-link')?.textContent==='别名','隐藏非编辑标记并显示双链别名');
   caret(compact,3);await wait(()=>getComputedStyle(syntax()).fontSize!=='0px','光标进入显示语法');
   caret(compact,sample.length);await wait(()=>getComputedStyle(syntax()).fontSize==='0px','离开后恢复预览');
+  input(compact,'**重点**');await wait(()=>compact.querySelector('.wb-md-strong'),'完成加粗渲染');
+  document.execCommand('insertText',false,'继续');
+  assert(compact.textContent==='**重点**继续','隐藏标记后可继续输入');
+  caret(compact,3);await wait(()=>getComputedStyle(syntax()).fontSize!=='0px','格式内部显示源码');
+  document.execCommand('insertText',false,'新');
+  assert(compact.textContent==='**重新点**继续','格式内部输入不动前后文');
+  press(compact,'z',{ctrlKey:true});
+  assert(compact.textContent==='**重点**继续','格式内部修改一步撤销');
   input(compact,'10. 父项\n- 子项');press(compact,'Tab');
   assert(compact.textContent==='10. 父项\n    - 子项','快速记录按编号父项内容列缩进');
   press(compact,'Enter');press(compact,'Enter');

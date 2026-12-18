@@ -76,7 +76,7 @@
       "requires": [
         "test-workbench-fixture.js"
       ],
-      "minimumAssertions": 44
+      "minimumAssertions": 47
     },
     {
       "file": "capture-record-longform.js",
