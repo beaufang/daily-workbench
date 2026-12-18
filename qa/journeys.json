@@ -25,6 +25,14 @@
       "minimumAssertions": 25
     },
     {
+      "file": "test-goal-recovery.js",
+      "kind": "journey",
+      "features": ["tasks"],
+      "requires": ["test-workbench-fixture.js"],
+      "requiresVisible": true,
+      "minimumAssertions": 10
+    },
+    {
       "file": "test-long-term-goals.js",
       "kind": "journey",
       "features": ["tasks"],

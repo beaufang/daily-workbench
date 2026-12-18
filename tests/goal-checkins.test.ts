@@ -13,7 +13,7 @@ const today='2026-12-07';
 const header='---\ntype: long-term-goal\nstatus: active\ncustom: 保留\ncheckin: true\n---\n';
 const body='\n自由正文\n## 任务\n- [ ] 读书\n\n## 想法\n保留结尾';
 const input={date:today,time:'09:07'};
-function fixture(initial=header+body,heading='打卡'){
+function fixture(initial=header+body,heading='打卡',isDaily=(_path:string)=>false){
  const files:Record<string,string>=initial?{[path]:initial}:{};
  const read=vi.fn(async(p:string)=>files[p]);
  const store:SafeStore={
@@ -30,10 +30,45 @@ function fixture(initial=header+body,heading='打卡'){
    const [key,value]=row.split(': ');return [key,value==='true'?true:value];
   })),
   stringify:props=>Object.entries(props).map(([key,value])=>key+': '+String(value)).join('\n')
- },()=>false,()=>heading);
+ },isDaily,()=>heading);
  const goal=async()=>(await goals.list())[0];
  return {files,goals,goal,read,data,store};
 }
+
+describe('找回已有目标',()=>{
+ it('取消后停止读取，索引更新后重新查找可发现已有文件',async()=>{
+  const {store,goals,read}=fixture();
+  store.children=async()=>[{path,folder:false,mtime:1}];
+  expect(await goals.discoverFolders()).toEqual([]);
+  const abort=new AbortController();
+  store.metadata=async()=>{abort.abort();return {type:'long-term-goal'};};
+  expect(await goals.discoverFolders(abort.signal)).toEqual([]);
+  expect(read).not.toHaveBeenCalled();
+  expect(await goals.discoverFolders()).toEqual([{folder:DEFAULT_GOAL_FOLDER,titles:['阅读'],archived:0}]);
+ });
+ it('按可选目录预览已有目标，排除日记、普通笔记、无权限路径和无效缓存，不改写正本',async()=>{
+  const {files,goals,read,store,data}=fixture('','打卡',p=>p.startsWith('日记/'));
+  const paths=['旧目录/阅读.md','旧目录/归档/跑步.md','备份/阅读.md','普通/笔记.md','过期/误报.md','忽略/隐藏.md','根目录.md','旧目录/表.base','日记/2026-12-01.md'];
+  for(const p of paths)files[p]=p.includes('误报')?'普通正文':header+body+'\n## 打卡\n- 2026-12-01\n';
+  files[paths[1]]=files[paths[1]].replace('active','completed');
+  data.settings.policy.excludePaths=['忽略'];
+  store.children=async folder=>paths.filter(p=>!folder||p.startsWith(folder+'/')).map(path=>({path,folder:false,mtime:1}));
+  const metadata=vi.fn(async(p:string)=>p.includes('普通')?{}:{type:'long-term-goal'});
+  store.metadata=metadata;
+  const before={...files};
+  expect(await goals.list()).toEqual([]);
+  const groups=await goals.discoverFolders();
+  expect(groups.map(group=>group.folder).sort()).toEqual(['备份','旧目录','旧目录/归档'].sort());
+  expect(groups.find(group=>group.folder==='旧目录')).toMatchObject({titles:expect.arrayContaining(['阅读','跑步']),archived:1});
+  expect(metadata).not.toHaveBeenCalledWith('忽略/隐藏.md');
+  expect(read).not.toHaveBeenCalledWith('普通/笔记.md');
+  expect(goals.folder).toBe(DEFAULT_GOAL_FOLDER);
+  goals.localFolder='旧目录';
+  expect((await goals.list()).map(g=>g.checkins.length)).toEqual([1,1]);
+  expect(data.settings.longTermGoalsFolder).toBe('');
+  expect(files).toEqual(before);
+ });
+});
 
 describe('目标打卡正本',()=>{
  it('只在有效的二级打卡标题下读取，跳过围栏、注释、错误日期和其它章节',()=>{

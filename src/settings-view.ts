@@ -187,7 +187,7 @@ export function renderHomeSettings(el:HTMLElement,p:HomePlugin,redisplay:()=>voi
    });
 
    new Setting(common).setName(p.t('settingsGoalFolder'))
-    .setDesc(p.data.allowed(p.goals.folder)?p.goals.folder:p.t('settingsGoalFolderBlocked'))
+    .setDesc(p.data.allowed(p.goals.folder)?p.goals.folder+(p.goals.localFolder?p.t('settingsGoalFolderLocal'):''):p.t('settingsGoalFolderBlocked'))
     .addButton(choice=>{
      settingsKey(choice.buttonEl,'long-term-goals-folder',p.t('settingsGoalFolder'));
      choice.buttonEl.setAttribute('aria-haspopup','dialog');

@@ -26,6 +26,7 @@ import { accessibleName, button, docId, errorText, icon, isNodeTarget, modKey, n
 import { DeleteModal, ProposalModal } from './modals/confirm';
 import { DetailModal } from './modals/task-detail';
 import { AddModal, type TaskDraft } from './modals/task-add';
+import { GoalRecoveryModal } from './modals/goal-recovery';
 import { GoalNameModal } from './modals/goal-name';
 import { GoalPanel, type GoalPanelHost } from './goal-panel';
 import { GoalFolderPickerModal } from './modals/pickers';
@@ -307,9 +308,18 @@ export class TasksPane {
   const chooseFolder=()=>void new GoalFolderPickerModal(this.plugin,path=>{
    void this.plugin.setGoalFolder(path).catch(error=>this.shell.notify(errorText(error),'error'));
   }).load();
+  const recoveryButton=(parent:HTMLElement)=>{
+   const recover=button(parent,'找回已有目标',()=>new GoalRecoveryModal(this.plugin,archived=>{
+    this.goalFilterText='';this.resumeLastGoal=false;this.overviewScroll=0;
+    this.selectGoal(undefined,archived,archived?'goals-archive':'goals-active');
+   },chooseFolder).open(),'wb-text-button');
+   recover.dataset.wbFocus='goal-recover';recover.setAttribute('aria-haspopup','dialog');
+  };
   if(!this.plugin.data.allowed(folder)){
    const empty=node('div',panel,'wb-empty');node('p',empty,'','当前目标目录不可用。');
-   const choose=button(empty,'选择目录',chooseFolder,'wb-primary');choose.dataset.wbFocus='goal-folder';
+   const actions=node('div',empty,'wb-empty-actions');
+   recoveryButton(actions);
+   const choose=button(actions,'选择目录',chooseFolder,'wb-primary');choose.dataset.wbFocus='goal-folder';
    choose.setAttribute('aria-haspopup','dialog');
    return;
   }
@@ -339,7 +349,10 @@ export class TasksPane {
    const empty=node('div',panel,'wb-empty');
    icon(empty,this.archivedGoals?'archive':'target');
    node('p',empty,'',this.archivedGoals?'暂无归档目标。':'暂无进行中的目标。');
-   if(!this.archivedGoals)button(empty,'＋ 新建第一个目标',()=>this.openNewGoalModal(),'wb-text-button');
+   node('p',empty,'wb-hint','当前目录：'+folder);
+   const links=node('div',empty,'wb-empty-actions');
+   if(!this.archivedGoals)button(links,'＋ 新建目标',()=>this.openNewGoalModal(),'wb-text-button');
+   recoveryButton(links);
    return;
   }
   const needle=this.goalFilterText.trim().toLocaleLowerCase();
@@ -375,6 +388,7 @@ export class TasksPane {
    this.goalPanel.overview(pick,row,goal,today,dates.get(goal.path));
    this.renderGoalMenu(row,goal,true);
   }
+  recoveryButton(node('div',panel,'wb-goal-recover-link'));
  }
  private renderGoalSwitcherStrip(panel:HTMLElement,goals:LongTermGoal[],current:LongTermGoal,signal:AbortSignal){
   const peers=this.peerGoals(goals,this.archivedGoals);

@@ -32,6 +32,7 @@ import { NoteAnnotationManager } from './note-annotation-overlay';
 import { extractReadingSelectionContext, extractSelectionContext, type NoteAnnotation, type PendingNoteQuote } from './note-annotations';
 import { NoteAnnotateModal, type NoteAnnotateResult } from './view/modals/note-annotate';
 
+const LOCAL_GOAL_FOLDER='daily-workbench:goal-folder';
 const FOLLOW_OBSIDIAN_THEME='wb-follow-obsidian';
 type MomentApi=((input?:unknown,format?:string,strict?:boolean)=>{isValid():boolean;format(fmt:string):string})&{locale():string};
 const parseMoment=moment as unknown as MomentApi;
@@ -113,6 +114,8 @@ export default class HomePlugin extends Plugin implements FeatureHost {
   if(this.pendingLegacyViews)void this.savePrefs().catch(()=>new Notice(this.t('errLegacyPrefMigration')));
   this.capture=captureService(this);this.workbench=new WorkbenchService(this.data,this.capture,{id:()=>`wb-${crypto.randomUUID()}`,isDaily:(relative,format)=>relative.endsWith('.md')&&parseMoment(relative.slice(0,-3),format,true).isValid()});
   this.goals=new LongTermGoals(this.data,{parse:parseYaml,stringify:stringifyYaml},path=>this.workbench.isDaily(path),()=>this.t('goalSection'));
+  const localFolder:unknown=this.app.loadLocalStorage(LOCAL_GOAL_FOLDER);
+  if(typeof localFolder==='string')this.goals.localFolder=normalizePath(localFolder)??undefined;
   this.records=new RecordService(this.data,this.capture,{isDaily:(relative,format)=>relative.endsWith('.md')&&parseMoment(relative.slice(0,-3),format,true).isValid(),date:(relative,format)=>{const parsed=parseMoment(relative.replace(/\.md$/i,''),format,true);return parsed.isValid()?parsed.format('YYYY-MM-DD'):null;}});
   this.distill=new DistillService(this.data,this.records,this.capture);
   const agentGateway=new WorkbenchAgentGateway(this,async drafts=>{
@@ -169,13 +172,22 @@ export default class HomePlugin extends Plugin implements FeatureHost {
   await this.openHome();
   (await this.agentHome()).openLongTermGoals();
  }
- async setGoalFolder(path:string){
+ async setGoalFolder(path:string,scope:'shared'|'local'='shared'){
   const folder=normalizePath(path);
   if(!folder||!this.data.allowed(folder))throw Error(this.t('errGoalFolderInvalid'));
   const entry=await this.data.stat(folder);
-  const available=entry?entry.folder:folder===DEFAULT_GOAL_FOLDER;
+  const available=entry?entry.folder:scope==='shared'&&folder===DEFAULT_GOAL_FOLDER;
   if(!available)throw Error(this.t('errGoalFolderMissing'));
-  await this.persistSettings(false,{longTermGoalsFolder:folder===DEFAULT_GOAL_FOLDER?'':folder});
+  if(scope==='local'){
+   this.app.saveLocalStorage(LOCAL_GOAL_FOLDER,folder);
+   this.goals.localFolder=folder;
+  }else{
+   await this.persistSettings(false,{longTermGoalsFolder:folder===DEFAULT_GOAL_FOLDER?'':folder});
+   if(this.goals.localFolder){
+    this.app.saveLocalStorage(LOCAL_GOAL_FOLDER,null);
+    this.goals.localFolder=undefined;
+   }
+  }
   this.refresh();
  }
  goalTasks(path:string){return new WorkbenchService(this.data,this.capture,this.workbench.environment,this.goals.taskFile(path));}

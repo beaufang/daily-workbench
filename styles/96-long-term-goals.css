@@ -135,6 +135,22 @@
  min-width:0;
  margin:0 0 10px;
 }
+.wb-goal-recover-link { text-align:center; margin-top:12px; }
+.wb-recovery-folders { display:grid; gap:8px; max-height:45vh; overflow:auto; }
+.wb-recovery-folder {
+ display:flex;
+ align-items:center;
+ gap:12px;
+ padding:12px;
+ border:1px solid var(--wb-field-border);
+ border-radius:var(--wb-r-tool);
+ cursor:pointer;
+}
+.wb-recovery-folder:focus-within { border-color:var(--wb-accent); }
+.wb-recovery-folder input:checked + span strong { color:var(--wb-accent); }
+.wb-recovery-folder input { flex:none; margin:0; accent-color:var(--wb-accent); }
+.wb-recovery-folder > span { min-width:0; overflow-wrap:anywhere; }
+.wb-recovery-folder .wb-hint { display:block; margin:4px 0 0; }
 .wb-goal-list-head {
  margin:0 0 12px;
 }

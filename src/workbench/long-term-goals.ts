@@ -14,6 +14,7 @@ export class ReviewNoteExists extends Error {}
 export const PIN_LIMIT=3;
 const GOAL_TYPE='long-term-goal';
 export const DEFAULT_GOAL_FOLDER='Notes/长期目标';
+export interface GoalFolderMatch {folder:string;titles:string[];archived:number}
 export type GoalStatus='active'|'completed'|'abandoned';
 export interface LongTermGoal {
  path:string;
@@ -65,7 +66,40 @@ export class LongTermGoals {
  private fileCache=new Map<string,{version:number;goal:LongTermGoal|null}>();
  private listCache?:{folder:string;treeVer:number;contentVer:number;policyVer:number;dailyKey:string;goals:LongTermGoal[]};
  constructor(private readonly data:HomeDataService,private readonly yaml:YamlCodec,private readonly isDaily:(path:string)=>boolean,private readonly checkinHeading=()=>'打卡'){}
- get folder(){return this.data.settings.longTermGoalsFolder||DEFAULT_GOAL_FOLDER;}
+ localFolder?:string;
+ get folder(){return this.localFolder||this.data.settings.longTermGoalsFolder||DEFAULT_GOAL_FOLDER;}
+ async discoverFolders(signal?:AbortSignal):Promise<GoalFolderMatch[]>{
+  const files=await this.data.list();
+  const matches:{path:string;archived:boolean}[]=[];
+  const groups=new Map<string,GoalFolderMatch>();
+  for(const [index,{path}] of files.entries()){
+   if(index&&index%250===0&&typeof window!=='undefined')await new Promise<void>(resolve=>window.setTimeout(resolve,0));
+   if(signal?.aborted)return [];
+   const slash=path.lastIndexOf('/');
+   if(slash<1||!path.toLowerCase().endsWith('.md')||!this.data.allowed(path))continue;
+   const meta=await this.data.metadata(path).catch(()=>undefined);
+   if(meta?.type!==GOAL_TYPE||this.isDaily(path)||signal?.aborted)continue;
+   const text=await this.data.read(path).catch(()=>undefined);
+   const header=text===undefined?null:this.header(text);
+   if(!header)continue;
+   const folder=path.slice(0,slash);
+   if(!groups.has(folder))groups.set(folder,{folder,titles:[],archived:0});
+   const status=goalStatus(header.properties.status);
+   matches.push({path,archived:status==='completed'||status==='abandoned'});
+  }
+  for(const {path,archived} of matches){
+   if(!this.data.allowed(path)||this.isDaily(path))continue;
+   const title=path.slice(path.lastIndexOf('/')+1,-3);
+   for(let end=path.lastIndexOf('/');end>0;end=path.lastIndexOf('/',end-1)){
+    const group=groups.get(path.slice(0,end));
+    if(!group)continue;
+    group.titles.push(title);
+    if(archived)group.archived++;
+   }
+  }
+  return [...groups.values()].filter(group=>group.titles.length)
+   .sort((a,b)=>b.titles.length-a.titles.length||a.folder.localeCompare(b.folder,'zh-CN'));
+ }
  owns(path:string){
   const normalized=normalizePath(path);
   return !!(normalized&&normalized.startsWith(this.folder+'/')&&/\.md$/i.test(normalized)
