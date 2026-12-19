@@ -1,4 +1,5 @@
 import type HomePlugin from '../main';
+import { normalizeQueryText, replaceAnnotationComment, type NoteAnnotation } from '../note-annotations';
 import type { RecordEntry } from '../record-service';
 import { SourceError } from '../source';
 import type { RecordEditState } from '../record-edit-state';
@@ -6,7 +7,7 @@ import { button, errorText, modalGate, node, shortcutHint } from './dom';
 import { RecordInput } from './record-input';
 import { saveRecordFiles } from './record-files';
 
-interface RecordEditorOptions {saved:(row:RecordEntry,undo?:()=>Promise<void>)=>void;close:()=>void;changed?:()=>void;continuous?:boolean;state?:RecordEditState;escape?:boolean;seamless?:boolean}
+interface RecordEditorOptions {annotation?:NoteAnnotation;saved:(row:RecordEntry,undo?:()=>Promise<void>)=>void;close:()=>void;changed?:()=>void;continuous?:boolean;state?:RecordEditState;escape?:boolean;seamless?:boolean}
 export class RecordEditor {
  readonly el:HTMLElement;
  readonly input:RecordInput;
@@ -23,8 +24,13 @@ export class RecordEditor {
  constructor(readonly plugin:HomePlugin,public row:RecordEntry,parent:HTMLElement,readonly options:RecordEditorOptions){
   const el=this.el=node('section',parent,'wb-record-editor'+(options.seamless?' is-seamless':''));el.setAttribute('aria-label','编辑记录');
   if(!options.seamless){const context=node('div',el,'wb-record-editor-context');node('span',context,'',row.date+(row.time?' '+row.time:''));node('span',context,'wb-record-editor-source',row.path);}
+  const {annotation}=options;
+  if(annotation){
+   el.setAttribute('aria-label','编辑批注');
+   node('blockquote',el,'wb-note-quote-preview is-clamped',normalizeQueryText(annotation.quote)||annotation.quote);
+  }
   const textLabel=node('div',el,'wb-field');if(!options.seamless)node('span',textLabel,'wb-field-label','内容');
-  this.input=new RecordInput(plugin.app,plugin.data,textLabel,{label:'记录内容',value:options.state?.text??row.text,onChange:()=>this.changed(),onSubmit:()=>this.save.click(),onUndoWrite:()=>void this.undoLast(),onPasteFiles:async files=>{
+  this.input=new RecordInput(plugin.app,plugin.data,textLabel,{label:annotation?'批注内容':'记录内容',placeholder:annotation?'写下你的想法…':undefined,value:options.state?.text??annotation?.comment??row.text,onChange:()=>this.changed(),onSubmit:()=>this.save.click(),onUndoWrite:()=>void this.undoLast(),onPasteFiles:async files=>{
    this.receiving++;this.sync();try{return await saveRecordFiles(plugin,files,this.row.path);}finally{this.receiving--;this.sync();}
   }});
   if(options.state)this.input.restoreAttachments(options.state.attachments);
@@ -36,7 +42,7 @@ export class RecordEditor {
   if(options.escape!==false)el.addEventListener('keydown',event=>{if(event.key==='Escape'&&!event.isComposing&&!this.input.isComposing){event.preventDefault();event.stopPropagation();this.requestClose();}});
   this.sync();
  }
- get dirty(){return this.input.value!==this.row.text;}
+ get dirty(){return this.input.value!==(this.options.annotation?.comment??this.row.text);}
  get state():RecordEditState{return {row:{...this.row},text:this.input.value,attachments:this.input.attachmentPaths};}
  mount(parent:HTMLElement){parent.append(this.el);}
  focus(){if(!this.destroyed&&this.el.isConnected)this.input.inputEl.focus({preventScroll:true});}
@@ -44,7 +50,9 @@ export class RecordEditor {
  private sync(){
   if(this.destroyed)return;
   this.dirtyLabel.textContent=this.dirty?'有未保存的修改':'';
-  this.save.disabled=this.busy||this.receiving>0||!this.dirty||!this.input.value.trim();this.cancel.disabled=this.busy||this.receiving>0;this.reload.disabled=this.busy||this.receiving>0;
+  const empty=!this.input.value.trim();
+  if(this.options.annotation)this.save.textContent=empty&&this.options.annotation.comment?'仅保留引文':'保存批注';
+  this.save.disabled=this.busy||this.receiving>0||!this.dirty||(!this.options.annotation?.comment&&empty);this.cancel.disabled=this.busy||this.receiving>0;this.reload.disabled=this.busy||this.receiving>0;
   this.input.setDisabled(this.busy);
  }
  requestClose(after=this.options.close){
@@ -66,10 +74,12 @@ export class RecordEditor {
   try{
    let undo:(()=>Promise<void>)|undefined;
    const previous=this.row;
-   const row=await this.plugin.records.edit(previous,{text:this.input.value},action=>{undo=action;});
+   const text=this.options.annotation?replaceAnnotationComment(this.options.annotation,this.input.value):this.input.value;
+   const row=await this.plugin.records.edit(previous,{text},action=>{undo=action;});
    this.row=row;this.lastWrite=undo?{row:previous,undo}:undefined;
    if(this.destroyed)return;
-   this.input.commitValue(row.text);this.reload.hidden=true;this.status.textContent='已保存';this.status.classList.add('is-ok');this.options.changed?.();this.options.saved(row,undo);this.plugin.refresh();
+   if(!this.options.annotation)this.input.commitValue(row.text);
+   this.reload.hidden=true;this.status.textContent='已保存';this.status.classList.add('is-ok');this.options.changed?.();this.options.saved(row,undo);this.plugin.refresh();
   }catch(error){if(!this.destroyed){this.reload.hidden=!(error instanceof SourceError&&error.code==='stale');this.status.textContent=error instanceof SourceError&&error.code==='stale'?'正本已变化，草稿已保留；请重新读取或到原日记核对。':errorText(error)+'。草稿已保留。';}}
   finally{this.busy=false;this.sync();if(this.options.continuous)this.focus();}
  }

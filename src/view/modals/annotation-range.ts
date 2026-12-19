@@ -1,17 +1,14 @@
 import { Menu, Modal, Notice, setTooltip } from 'obsidian';
 import type HomePlugin from '../../main';
 import { normalizeQueryText, annotationChoices, type AnnotationSelection, annotationRangeText, locateAnnotationInPrepared, prepareNoteSource, QUOTE_MAX_LENGTH, type NoteAnnotation } from '../../note-annotations';
+import { annotationNotice } from '../annotation-actions';
 import { button, errorText, icon, node } from '../dom';
 
 async function saveAnnotationRange(plugin:HomePlugin,annotation:NoteAnnotation,source:string,range:AnnotationSelection,doc:Document){
  let undo:(()=>Promise<void>)|undefined;
  await plugin.records.adjustAnnotation(annotation,source,range.from,range.to,action=>{undo=action;});
- const refresh=()=>plugin.refresh(annotation.row.path);
- refresh();
- const message=doc.defaultView!.createFragment();
- const line=message.createSpan({text:'已调整批注范围　'});
- button(line,'撤销',async()=>{notice.hide();await undo?.();refresh();});
- const notice=new Notice(message,6500);
+ plugin.refresh(annotation.row.path);
+ annotationNotice(plugin,annotation.row.path,doc,'已调整批注范围',undo);
 }
 
 export async function offerAnnotationUpdate(plugin:HomePlugin,path:string,snapshot:string,selection:AnnotationSelection,doc:Document,position?:{x:number;y:number}){

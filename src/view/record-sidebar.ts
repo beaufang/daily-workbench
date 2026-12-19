@@ -1,4 +1,4 @@
-import { ItemView, Platform, setTooltip, TFile, type ViewStateResult, type WorkspaceLeaf } from 'obsidian';
+import { ItemView, Menu, Platform, setTooltip, TFile, type ViewStateResult, type WorkspaceLeaf } from 'obsidian';
 import type HomePlugin from '../main';
 import { CaptureDraft, RecordTimeError } from '../capture-service';
 import {
@@ -13,7 +13,8 @@ import {
 import { RECORD_INPUT_HEIGHT_MAX, RECORD_INPUT_HEIGHT_MIN, recordDraftState, type RecordDraftState } from '../record-draft';
 import { recordExcerpt, type RecordEntry } from '../record-service';
 import { recordMentionPaths } from '../record-topics';
-import { button, errorText, icon, modKey, node } from './dom';
+import { deleteAnnotation, annotationNotice } from './annotation-actions';
+import { button, errorText, icon, modKey, node, showMenuAt } from './dom';
 import { RecordEditor } from './record-editor';
 import { RecordEditModal } from './modals/record-edit';
 import { RecordInput } from './record-input';
@@ -262,8 +263,18 @@ export class RecordSidebarView extends ItemView {
    return btn;
   };
   if(!editing&&noteAnn){
+   act('pencil',noteAnn.comment?'编辑批注':'补充想法',()=>this.editHistoryItem(card,row,noteAnn));
    act('text-select','调整批注范围',()=>this.plugin.adjustAnnotation(noteAnn));
-   act('locate-fixed','定位原文片段',()=>void this.plugin.jumpToNoteAnnotation(noteAnn));
+   const more=act('ellipsis','更多批注操作',()=>{
+    const menu=new Menu();
+    menu.addItem(item=>item.setTitle('定位原文片段').setIcon('locate-fixed').onClick(()=>this.plugin.jumpToNoteAnnotation(noteAnn)));
+    menu.addItem(item=>item.setTitle('编辑完整记录').setIcon('maximize-2').onClick(()=>this.editHistoryModal(row)));
+    menu.addItem(item=>item.setTitle('打开所在日记').setIcon('book-open').onClick(()=>this.plugin.openTarget({kind:'note',path:row.path,line:row.line})));
+    showMenuAt(more,menu);
+   });
+   more.setAttribute('aria-haspopup','menu');
+   act('trash-2','删除批注',()=>deleteAnnotation(this.plugin,noteAnn,card.ownerDocument)).classList.add('wb-ann-delete');
+   return;
   }
   if(!editing){
    act('pencil','原位编辑（或双击）',()=>this.editHistoryItem(card,row));
@@ -277,7 +288,7 @@ export class RecordSidebarView extends ItemView {
   prev.card.replaceChildren(...prev.children);
   prev.card.classList.remove('is-editing');
  }
- private editHistoryItem(card:HTMLElement,row:RecordEntry){
+ private editHistoryItem(card:HTMLElement,row:RecordEntry,annotation?:NoteAnnotation){
   if(this.inlineEditor&&this.isInlineRow(row)){this.inlineEditor.focus();return;}
   const open=()=>{
    const prevChildren=Array.from(card.childNodes);
@@ -299,7 +310,11 @@ export class RecordSidebarView extends ItemView {
    };
    this.inlineEditor=new RecordEditor(this.plugin,row,card,{
     close:()=>finish(false),
-    saved:()=>finish(true),
+    annotation,
+    saved:(_,undo)=>{
+     if(annotation)annotationNotice(this.plugin,row.path,card.ownerDocument,'已更新批注',undo);
+     finish(true);
+    },
     seamless:true,
    });
    this.inlineEditor.focus();
@@ -450,7 +465,7 @@ export class RecordSidebarView extends ItemView {
      const target=event.target as HTMLElement|null;
      if(target?.closest('a,button,input,[contenteditable],.wb-record-editor'))return;
      event.preventDefault();
-     this.editHistoryItem(card,row);
+     this.editHistoryItem(card,row,ann);
     });
    }
    if(orderedRows.length>shown.length){

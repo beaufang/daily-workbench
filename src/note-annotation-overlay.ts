@@ -18,11 +18,11 @@ import type { RecordEntry } from './record-service';
 import { hardenRendered } from './render-safe';
 import { button, errorText, icon, isNodeTarget, node } from './view/dom';
 import { offerAnnotationUpdate } from './view/modals/annotation-range';
-import { RecordEditModal } from './view/modals/record-edit';
+import { AnnotationEditModal, deleteAnnotation } from './view/annotation-actions';
 
 const PULSE_MS=1600;
 const HOVER_SHOW_MS=300;
-const HOVER_HIDE_MS=180;
+const HOVER_HIDE_MS=280;
 const EDIT_DEBOUNCE_MS=220;
 
 export const noteRecordId=(row:Pick<RecordEntry,'path'|'line'>)=>row.path+'#'+row.line;
@@ -165,13 +165,13 @@ const annotationStateField=StateField.define<AnnotationStateValue>({
   this.cancelShow();
   void this.show(anchor,notePath,ids);
  }
- scheduleShow(anchor:HTMLElement,notePath:string,ids:string[]){
+ scheduleShow(anchor:HTMLElement,notePath:string,ids:string[],pointer?:MouseEvent){
   this.cancelHide();
   this.cancelShow();
   if(!ids.length)return;
   this.showTimer=window.setTimeout(()=>{
    if(!anchor.isConnected)return;
-   void this.show(anchor,notePath,ids);
+   void this.show(anchor,notePath,ids,pointer);
   },HOVER_SHOW_MS);
  }
  scheduleHide(){
@@ -195,7 +195,7 @@ const annotationStateField=StateField.define<AnnotationStateValue>({
   this.resetRender();
   if(this.card)this.card.classList.remove('is-open');
  }
- private async show(anchor:HTMLElement,notePath:string,ids:string[]){
+ private async show(anchor:HTMLElement,notePath:string,ids:string[],pointer?:MouseEvent){
   const seq=++this.renderSeq;
   this.activeKey=notePath+'|'+ids.join('\n');
   if(this.disposed||!this.plugin.data.allowed(notePath))return;
@@ -239,6 +239,9 @@ const annotationStateField=StateField.define<AnnotationStateValue>({
     return this.plugin.revealAnnotationInHome(ann.row);
    },'wb-ann-home');
    icon(home,'arrow-up-right');
+   if(!ann.comment||matched.length>1){
+    node('blockquote',item,'wb-ann-popover-quote',normalizeQueryText(ann.quote)||ann.quote);
+   }
    if(ann.comment){
     const commentEl=node('div',item,'wb-ann-popover-comment');
     try{
@@ -266,22 +269,29 @@ const annotationStateField=StateField.define<AnnotationStateValue>({
     this.close();
     this.plugin.adjustAnnotation(ann);
    });
-   addAction(actions,'pencil','编辑',()=>{
+   addAction(actions,'pencil',ann.comment?'编辑':'补充想法',()=>{
     this.close();
-    new RecordEditModal(this.plugin,ann.row,()=>this.plugin.refresh(ann.row.path)).open();
+    new AnnotationEditModal(this.plugin,ann).open();
    });
    addAction(actions,'book-open','原日记',()=>{
     this.close();
     void this.plugin.openTarget({kind:'note',path:ann.row.path,line:ann.row.line}).catch(error=>new Notice(errorText(error)));
    });
+   const trash=button(actions,'',()=>{
+    this.close();
+    deleteAnnotation(this.plugin,ann,doc);
+   },'wb-ann-delete');
+   icon(trash,'trash-2');trash.setAttribute('aria-label','删除批注');setTooltip(trash,'删除批注');
   }
   if(this.disposed||this.renderSeq!==seq||!anchor.isConnected)return;
   if(!card.isConnected)doc.body.append(card);
   card.classList.remove('is-open');
   const margin=8,gap=6;
-  const rect=anchor.getBoundingClientRect();
+  const line=pointer&&Array.from(anchor.getClientRects()).find(r=>pointer.clientY>=r.top&&pointer.clientY<=r.bottom);
+  const rect=line??anchor.getBoundingClientRect();
   const width=card.offsetWidth,height=card.offsetHeight;
-  const left=Math.min(Math.max(margin,rect.left),Math.max(margin,win.innerWidth-width-margin));
+  const preferred=line&&pointer?Math.max(rect.left,pointer.clientX-width/2):rect.left;
+  const left=Math.min(Math.max(margin,preferred),Math.max(margin,win.innerWidth-width-margin));
   let top=rect.bottom+gap;
   if(top+height>win.innerHeight-margin)top=rect.top-height-gap;
   if(top<margin)top=Math.max(margin,win.innerHeight-height-margin);
@@ -413,6 +423,7 @@ export class NoteAnnotationManager {
    this.refreshReadingViews(path);
    return;
   }
+  this.popover.close();
   this.revision++;
   this.dirty=true;
   void this.ensureLoaded().then(()=>{
@@ -424,6 +435,7 @@ export class NoteAnnotationManager {
 
  refreshDisplay(){
   if(this.disposed)return;
+  this.popover.close();
   for(const editor of this.editors)editor.refresh();
   this.refreshReadingViews();
  }
@@ -524,8 +536,11 @@ export class NoteAnnotationManager {
      return;
     }
     if(mark){
-     const id=mark.dataset.wbAnnId;
-     if(id)manager.popover.scheduleShow(mark,path,[id]);
+     const ids:string[]=[];
+     for(let part:HTMLElement|null=mark;part;part=part.parentElement?.closest<HTMLElement>('.wb-note-ann-mark')??null){
+      if(part.dataset.wbAnnId)ids.push(part.dataset.wbAnnId);
+     }
+     if(ids.length)manager.popover.scheduleShow(mark,path,ids,event);
     }
    }
 
@@ -546,7 +561,7 @@ export class NoteAnnotationManager {
      event.preventDefault();
      event.stopPropagation();
      const ids=(badge.dataset.wbAnnIds||'').split('\n').filter(Boolean);
-     if(Platform.isMobile){
+     if(Platform.isMobile||ids.length>1){
       if(ids.length)manager.popover.toggle(badge,path,ids);
       return;
      }
@@ -723,33 +738,16 @@ export class NoteAnnotationManager {
    if(hit)matches.push({id:noteRecordId(ann.row),start:hit.start,end:hit.end});
   }
   let hadMarks=false;
-  if(matches.length){
-   matches.sort((a,b)=>b.start-a.start||b.end-a.end);
-   let segments=initial;
-   let minWrappedStart=Number.POSITIVE_INFINITY;
-   for(const hit of matches){
-    if(hit.end>minWrappedStart){
-     segments=this.collectNormalizedSegments(el);
-     if(!segments.text)break;
-    }
-    const lastSpan=this.wrapSegmentRange(segments.spans,hit.start,hit.end,hit.id,path);
-    if(hit.start<minWrappedStart)minWrappedStart=hit.start;
-    if(lastSpan){
-     hadMarks=true;
-     const nextEl=lastSpan.nextElementSibling as HTMLElement|null;
-     if(nextEl?.classList.contains('wb-note-ann-badge')){
-      const ids=(nextEl.dataset.wbAnnIds||'').split('\n').filter(Boolean);
-      if(!ids.includes(hit.id))ids.push(hit.id);
-      nextEl.dataset.wbAnnIds=ids.join('\n');
-      const countEl=nextEl.querySelector('.wb-note-ann-badge-count')??node('span',nextEl,'wb-note-ann-badge-count');
-      countEl.textContent=String(ids.length);
-      nextEl.setAttribute('aria-label','查看 '+ids.length+' 条工作台批注');
-     }else{
-      const badge=this.createReadingBadge(el.ownerDocument,path,hit.id);
-      lastSpan.after(badge);
-     }
-    }
-   }
+  const bounds=[...new Set(matches.flatMap(hit=>[hit.start,hit.end]))].sort((a,b)=>b-a);
+  for(let i=1;i<bounds.length;i++){
+   const left=bounds[i],right=bounds[i-1];
+   const active=matches.filter(hit=>hit.start<=left&&hit.end>=right);
+   if(!active.length)continue;
+   const lastSpan=this.wrapSegmentRange(initial.spans,left,right,active.map(hit=>hit.id),path);
+   if(!lastSpan)continue;
+   hadMarks=true;
+   const ending=active.filter(hit=>hit.end===right).map(hit=>hit.id);
+   if(ending.length)lastSpan.after(this.createReadingBadge(el.ownerDocument,path,ending));
   }
   this.readingSigs.set(el,{sig,len:el.textContent?.length??0,hadMarks});
  }
@@ -764,30 +762,27 @@ export class NoteAnnotationManager {
   return queries;
  }
 
- private createReadingBadge(doc:Document,path:string,id:string):HTMLButtonElement {
+ private createReadingBadge(doc:Document,path:string,ids:string[]):HTMLButtonElement {
   const badge=doc.defaultView!.createEl('button');
   badge.type='button';
   badge.className='wb-note-ann-badge';
-  badge.dataset.wbAnnIds=id;
+  badge.dataset.wbAnnIds=ids.join('\n');
   badge.tabIndex=-1;
-  badge.setAttribute('aria-label','查看工作台批注');
+  const label=ids.length>1?'查看 '+ids.length+' 条工作台批注':'查看工作台批注';
+  badge.setAttribute('aria-label',label);
   const glyph=badge.createSpan('wb-note-ann-badge-icon');
   glyph.setAttribute('aria-hidden','true');
   setIcon(glyph,'message-square');
-  setTooltip(badge,'查看工作台批注');
+  if(ids.length>1)node('span',badge,'wb-note-ann-badge-count',String(ids.length));
   if(!Platform.isMobile){
-   badge.addEventListener('mouseenter',()=>{
-    const ids=(badge.dataset.wbAnnIds||'').split('\n').filter(Boolean);
-    this.popover.scheduleShow(badge,path,ids);
-   });
+   badge.addEventListener('mouseenter',()=>this.popover.scheduleShow(badge,path,ids));
    badge.addEventListener('mouseleave',()=>this.popover.scheduleHide());
   }
   badge.addEventListener('click',event=>{
    event.preventDefault();
    event.stopPropagation();
-   const ids=(badge.dataset.wbAnnIds||'').split('\n').filter(Boolean);
-   if(Platform.isMobile){
-    if(ids.length)this.popover.toggle(badge,path,ids);
+   if(Platform.isMobile||ids.length>1){
+    this.popover.toggle(badge,path,ids);
     return;
    }
    const firstId=ids[0];
@@ -838,7 +833,7 @@ export class NoteAnnotationManager {
   spans:{node:Text;rawStart:number;rawEnd:number;normStart:number;normEnd:number}[],
   start:number,
   end:number,
-  id:string,
+  ids:string[],
   path:string
  ):HTMLElement|null {
   const overlapping=spans.filter(s=>s.normEnd>start&&s.normStart<end);
@@ -864,23 +859,24 @@ export class NoteAnnotationManager {
    const len=chunk.rawTo-chunk.rawFrom;
    if(len<target.data.length)target.splitText(len);
    const wrap=target.ownerDocument.defaultView!.createSpan('wb-note-ann-mark');
-   wrap.dataset.wbAnnId=id;
+   wrap.dataset.wbAnnId=ids[0];
+   wrap.dataset.wbAnnIds=ids.join('\n');
    if(!Platform.isMobile){
-    wrap.addEventListener('mouseenter',()=>this.popover.scheduleShow(wrap,path,[id]));
+    wrap.addEventListener('mouseenter',event=>this.popover.scheduleShow(wrap,path,ids,event));
     wrap.addEventListener('mouseleave',()=>this.popover.scheduleHide());
    }
    wrap.addEventListener('click',event=>{
     if(Platform.isMobile){
      event.preventDefault();
      event.stopPropagation();
-     this.popover.toggle(wrap,path,[id]);
+     this.popover.toggle(wrap,path,ids);
      return;
     }
     if(!event.altKey)return;
     event.preventDefault();
     event.stopPropagation();
     this.popover.close();
-    void this.plugin.revealAnnotationInSidebar(path,id);
+    void this.plugin.revealAnnotationInSidebar(path,ids[0]);
    });
    target.parentNode?.insertBefore(wrap,target);
    wrap.append(target);
@@ -938,7 +934,7 @@ export class NoteAnnotationManager {
   const id=noteRecordId(annotation.row);
   const container=view.previewMode?.containerEl??view.contentEl;
   this.refreshReadingViews(file.path);
-  const marks=Array.from(container.querySelectorAll<HTMLElement>('.wb-note-ann-mark[data-wb-ann-id="'+CSS.escape(id)+'"]'));
+  const marks=Array.from(container.querySelectorAll<HTMLElement>('.wb-note-ann-mark')).filter(mark=>mark.dataset.wbAnnIds?.split('\n').includes(id));
   if(marks.length){
    marks[0].scrollIntoView({block:'center'});
    for(const mark of marks)mark.classList.add('wb-note-ann-pulse');

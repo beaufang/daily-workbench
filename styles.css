@@ -3355,7 +3355,7 @@ button.wb-note-ann-badge:hover {
 .wb-ann-popover {
  position:fixed;
  z-index:var(--layer-popover,60);
- width:344px;
+ width:370px;
  max-width:calc(100vw - 16px);
  padding:0;
  border:1px solid var(--wb-line);
@@ -3788,6 +3788,30 @@ body .wb-ann-popover button.wb-ann-home { margin-left:auto; flex:none; padding:0
 .wb-ann-home > span:first-child { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 body .wb-ann-popover button.wb-ann-home:hover,.home-workbench button.wb-ann-home:hover { background:var(--wb-wash); }
 .wb-ann-home:focus-visible { outline:2px solid var(--wb-accent); outline-offset:1px; }
+
+body .wb-ann-popover button.wb-ann-delete {
+ display:inline-flex; align-items:center; justify-content:center; margin:0 0 0 auto; padding:0; width:26px; height:24px;
+ min-height:24px; flex:none; color:var(--wb-muted); background:transparent; box-shadow:none; border:0; border-radius:6px;
+}
+.wb-ann-delete .wb-icon { display:flex; }
+.wb-ann-delete .wb-icon svg { width:14px; height:14px; }
+body .wb-ann-popover button.wb-ann-delete:is(:hover,:focus-visible),
+.home-workbench button.wb-ann-delete:is(:hover,:focus-visible) { color:var(--text-error); background:color-mix(in srgb,var(--text-error) 10%,transparent); }
+.wb-ann-popover-quote {
+ margin:0; padding:3px 8px; color:var(--wb-muted); border-inline-start:2px solid var(--wb-accent);
+ font-size:12px; line-height:1.6; overflow-wrap:anywhere; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;
+}
+.wb-delete-annotation .wb-ann-delete-meta { display:flex; align-items:center; gap:7px; font-size:12px; line-height:1.5; color:var(--wb-muted); }
+.wb-ann-delete-meta .wb-icon { display:flex; }
+.wb-ann-delete-meta .wb-icon svg { width:14px; height:14px; }
+.wb-delete-annotation .wb-ann-delete-preview { margin:12px 0 16px; }
+.wb-ann-delete-comment { white-space:pre-wrap; font-size:14px; line-height:1.65; overflow-wrap:anywhere; max-height:20vh; overflow:auto; }
+.wb-delete-annotation .wb-hint { font-size:12px; color:var(--wb-muted); line-height:1.6; }
+.wb-edit-annotation .wb-record-editor { margin:0; }
+.wb-edit-annotation .wb-record-editor .wb-field { margin:12px 0; }
+.wb-edit-annotation .wb-record-editor .wb-record-input { min-height:112px; }
+.is-record-privacy .wb-ann-popover-quote:not(:hover),
+.is-record-privacy .wb-record-editor .wb-note-quote-preview:not(:hover) { filter:blur(5px); user-select:none; }
 @media (hover:none),(pointer:coarse) {
  .home-workbench .wb-rec-actions { position:static; width:fit-content; margin:0 0 6px auto; padding:0; border:0; background:transparent; box-shadow:none; opacity:1; pointer-events:auto; }
  .home-workbench .wb-record-text .wb-code-copy { opacity:1; }

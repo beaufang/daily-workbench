@@ -16,6 +16,7 @@ import { dueDisplay, shortDate } from '../workbench/metadata';
 import type { WorkbenchRecord } from '../workbench/parse';
 import type { Priority } from '../task-view-settings';
 import { button, copyText, docId, errorText, icon, isNodeTarget, modKey, node, ringStep, showMenuAt, syncExpandButton } from './dom';
+import { deleteAnnotation } from './annotation-actions';
 import { DeleteModal } from './modals/confirm';
 import { RecordAnnotateModal } from './modals/record-annotate';
 import { NoteAnnotateModal } from './modals/note-annotate';
@@ -26,7 +27,7 @@ import { RecordReviewModal } from './modals/record-review';
 import { AgentRecordReviewModal } from './modals/agent-drafts';
 import { recordDraftState } from '../record-draft';
 import type { TaskDraft } from './modals/task-add';
-import type { UndoEntry, ViewSession } from './session';
+import type { UndoDeletion, UndoEntry, ViewSession } from './session';
 import { DeferredSave } from './deferred-save';
 import { RecordInput, type RecordSelection } from './record-input';
 import { RecordEditor } from './record-editor';
@@ -1196,7 +1197,8 @@ export class RecordsPane {
     if(this.inlinePrev?.article===article&&article.isConnected){this.restoreInlinePrev();article.focus({preventScroll:true});}
     else{this.inlinePrev=undefined;this.session.pendingFocus=recordKey(row);void this.shell.render();}
    };
-   this.inlineEditor=new RecordEditor(this.plugin,row,body,{close:()=>finish(),saved:(current,undo)=>{this.rememberRecordUndo(undo,'已保存记录修改');finish(current);},seamless:true});this.inlineEditor.focus();
+   const annotation=parseNoteAnnotation(row,this.plugin.data,path=>this.plugin.workbench.isDaily(path));
+   this.inlineEditor=new RecordEditor(this.plugin,row,body,{annotation,close:()=>finish(),saved:(current,undo)=>{this.rememberRecordUndo(undo,'已保存记录修改');finish(current);},seamless:true});this.inlineEditor.focus();
   };
   if(this.inlineEditor)this.inlineEditor.requestClose(open);else open();
  }
@@ -1333,7 +1335,23 @@ export class RecordsPane {
   }));
   menu.addItem(item=>item.setTitle('打开所在日记').setIcon('book-open').onClick(()=>{void this.plugin.openTarget({kind:'note',path:row.path,line:row.line}).catch(error=>new Notice(errorText(error)));}));
   menu.addSeparator();
-  menu.addItem(item=>item.setTitle('删除').setIcon('trash-2').onClick(()=>{const focus=shiftedNeighborKeyBeforeDelete(this.recordShown,row);new DeleteModal(this.plugin,{title:'删除记录',target:this.plugin.recordPrivacy?row.date+' '+row.time.slice(0,5)+' 的记录':row.text.split('\n')[0],hint:['该记录将从原日记移除。','可在当前工作台撤销最近一次删除；插件重载或日记继续编辑后，需从日记历史恢复。'],remove:()=>this.plugin.records.remove(row),deleted:undo=>{this.session.recordUndo=undo;this.recordMessage='已删除记录';this.session.flash('已删除记录','ok',undefined,true);this.session.announce('已删除记录，可按 '+modKey()+'+Z 撤销');this.session.pendingFocus=focus;void this.shell.render();}}).open();}));
+  menu.addItem(item=>item.setTitle(noteAnn?'删除批注':'删除').setIcon('trash-2').onClick(()=>{
+   const focus=shiftedNeighborKeyBeforeDelete(this.recordShown,row);
+   const deleted=(undo:UndoDeletion)=>{
+    this.session.recordUndo=undo;
+    this.recordMessage=noteAnn?'已删除批注':'已删除记录';
+    this.session.flash(this.recordMessage,'ok',undefined,true);
+    this.session.announce(this.recordMessage+'，可按 '+modKey()+'+Z 撤销');
+    this.session.pendingFocus=focus;
+    void this.shell.render();
+   };
+   if(noteAnn){deleteAnnotation(this.plugin,noteAnn,article.ownerDocument,deleted);return;}
+   new DeleteModal(this.plugin,{
+    title:'删除记录',target:this.plugin.recordPrivacy?row.date+' '+row.time.slice(0,5)+' 的记录':row.text.split('\n')[0],
+    hint:['该记录将从原日记移除。','可在当前工作台撤销最近一次删除；插件重载或日记继续编辑后，需从日记历史恢复。'],
+    remove:()=>this.plugin.records.remove(row),deleted
+   }).open();
+  }));
   showMenuAt(anchor,menu);
  }
  private rememberRecordUndo(undo:(()=>Promise<void>)|undefined,message:string){

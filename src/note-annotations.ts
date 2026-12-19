@@ -727,6 +727,13 @@ export function parseNoteAnnotation(
  };
 }
 
+export function replaceAnnotationComment(annotation:NoteAnnotation,value:string){
+ const body=annotation.row.text;
+ const prefix=body.slice(0,body.length-annotation.comment.length).trimEnd();
+ const comment=value.trim();
+ return comment?prefix+'\n\n'+comment:prefix;
+}
+
 export function sortLocatedAnnotations(items:readonly LocatedAnnotation[],order:'document'|'recent'):LocatedAnnotation[] {
  const copy=[...items];
  if(order==='recent'){

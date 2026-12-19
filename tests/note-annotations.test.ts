@@ -7,6 +7,7 @@ import { RecordService, parseAnnotationLink, scanRecords } from '../src/record-s
 import {
  QUOTE_MAX_LENGTH,
  annotationChoices,
+ replaceAnnotationComment,
  prepareNoteSource,
  extractReadingSelectionContext,
  extractSelectionContext,
@@ -401,5 +402,40 @@ describe('用选区更新已有批注',()=>{
   expect(choices.map(item=>item.annotation.quote)).toEqual(['先做笔记','做笔','开始阅读','整理思路']);
   expect(choices.map(item=>item.unchanged)).toEqual([true,false,false,false]);
   expect(choices.map(item=>item.overlap)).toEqual([4,2,0,0]);
+ });
+});
+
+describe('文章批注的单独编辑和删除',()=>{
+ it('清空想法保留带别名的原链接、引文、星标、沉淀和指纹，可再次补充',async()=>{
+  const notePath='Notes/原文.md',path='Daily/2026-12-09.md';
+  const prefix='[[原文#章节|来源]]\n> 一行\n> 第二行';
+  const f=fixture({[notePath]:'## 章节\n一行\n第二行',[path]:'## 记录\n### 08:00:00\n'+prefix+'\n\n想法\n\n第二段\n<!-- wb:star --> <!-- wb:distilled=[[整理]] --> <!-- wb:quote pre="章节" -->\n'});
+  await f.data.ensureLinkCandidates();
+  const row=scanRecords(f.files[path],path,'2026-12-09')[0];
+  const ann=parseNoteAnnotation(row,f.data,f.isDailyPath)!;
+  const kept=await f.records.edit(row,{text:replaceAnnotationComment(ann,'')});
+  expect(kept).toMatchObject({text:prefix,starred:true,distilled:['整理'],quoteMeta:{pre:'章节'}});
+  const blank=parseNoteAnnotation(kept,f.data,f.isDailyPath)!;
+  const added=await f.records.edit(kept,{text:replaceAnnotationComment(blank,'新的想法')});
+  expect(added.text).toBe(prefix+'\n\n新的想法');
+ });
+ it('同段多条批注只删除选中项，拒绝陈旧删除和覆盖后续修改的撤销',async()=>{
+  const notePath='Notes/来源.md',article='一段相同的引文';
+  const f=fixture({[notePath]:article});
+  const first=await f.records.annotateNote({notePath,quote:article,comment:'第一条'});
+  const next=await f.records.annotateNote({notePath,quote:article,comment:'第二条'});
+  const {path}=first.row;
+  const before=f.files[path];
+  const removed=await f.records.remove(first.row);
+  expect(f.files[path]).not.toContain('第一条');
+  expect(f.files[path]).toContain('第二条');
+  await expect(f.records.remove(first.row)).rejects.toThrow();
+  await removed.undo();
+  expect(f.files[path]).toBe(before);
+  const second=await f.records.remove(next.row);
+  f.files[path]+='\n## 其他内容\n后来的修改\n';
+  await expect(second.undo()).rejects.toThrow('原日记已继续编辑');
+  expect(f.files[path]).toContain('后来的修改');
+  expect(f.files[notePath]).toBe(article);
  });
 });
