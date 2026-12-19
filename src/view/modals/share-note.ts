@@ -135,7 +135,7 @@ class ShareModal extends Modal{
   });
   const turn=(step:number)=>{
    if(!file||this.busy||index+step<0||index+step>=pages.length)return;
-   index+=step;void refresh();
+   index+=step;refresh();
   };
   const group=(label:string)=>{
    node('div',panel,'wb-share-label',label);
@@ -201,7 +201,7 @@ class ShareModal extends Modal{
     for(let i=0;i<pages.length;i++){
      if(this.closed)return;
      status.textContent='正在保存 '+(i+1)+' / '+pages.length;
-     const blob=await exportPage(out,i,file);
+     const blob=exportPage(out,i,file);
      const bytes=await blob.arrayBuffer();
      if(this.closed||!this.plugin.data.allowed(this.path))return;
      last=await this.app.fileManager.getAvailablePathForAttachment('Note-'+stamp+'-'+String(i+1).padStart(3,'0')+'.png',this.path);
@@ -228,7 +228,8 @@ class ShareModal extends Modal{
      for(let i=0;i<pages.length;i++){
       if(this.closed)return;
       status.textContent='正在准备 '+(i+1)+' / '+pages.length;
-      const blob=await exportPage(out,i,file);
+      const blob=exportPage(out,i,file);
+      await new Promise<void>(resolve=>window.setTimeout(resolve,0));
       if(this.closed)return;
       bytes+=blob.size;
       if(bytes>48_000_000)throw Error('size');
@@ -267,8 +268,7 @@ class ShareModal extends Modal{
    }
   };
   let diagrams=new Map<string,HTMLCanvasElement>(),diagramKey='',revision=0;
-  const refresh=async()=>{
-   const current=++revision;
+  const refresh=()=>{
    window.clearTimeout(this.refreshTimer);
    file=undefined;controls();
    count.textContent=pages.length?(index+1)+' / '+pages.length:'—';
@@ -278,13 +278,11 @@ class ShareModal extends Modal{
    if(!pages.length)return;
    try{
     paint(canvas,index);
-    const blob=await png(canvas);
-    if(this.closed||current!==revision)return;
+    const blob=png(canvas);
     if(this.url)URL.revokeObjectURL(this.url);
     file=new File([blob],pageName(index),{type:'image/png'});
     this.url=URL.createObjectURL(file);preview.src=this.url;controls();
    }catch{
-    if(this.closed||current!==revision)return;
     preview.hidden=true;status.textContent='图片生成失败，请缩短选区。';
    }
   };
@@ -312,7 +310,7 @@ class ShareModal extends Modal{
    pages=paginate(title.value,this.source.blocks,active,height,(font,text)=>{
     brush.font=font;return brush.measureText(text).width;
    },this.images,typeScale,diagrams);
-   index=0;await refresh();
+   index=0;refresh();
   };
   return layout();
  }

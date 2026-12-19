@@ -559,8 +559,15 @@ export function drawPage(canvas:HTMLCanvasElement,theme:Theme,height:number,page
  }
 }
 
-export function png(canvas:HTMLCanvasElement):Promise<Blob>{
- return new Promise((resolve,reject)=>{
-  canvas.toBlob(blob=>blob?resolve(blob):reject(Error('无法编码图片')),'image/png');
- });
+export function png(canvas:HTMLCanvasElement):Blob{
+ const encoded=canvas.toDataURL('image/png');
+ const prefix='data:image/png;base64,';
+ if(!encoded.startsWith(prefix))throw Error('无法编码图片');
+ const data=encoded.slice(prefix.length);
+ const array=Uint8Array as typeof Uint8Array&{fromBase64?:(value:string)=>Uint8Array<ArrayBuffer>};
+ if(array.fromBase64)return new Blob([array.fromBase64(data)],{type:'image/png'});
+ const raw=atob(data);
+ const bytes=new Uint8Array(raw.length);
+ for(let i=0;i<bytes.length;i++)bytes[i]=raw.charCodeAt(i);
+ return new Blob([bytes],{type:'image/png'});
 }
