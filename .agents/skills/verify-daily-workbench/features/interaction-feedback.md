@@ -4,13 +4,13 @@
 - 任务筛选、快捷键入口和记录时间悬停时各显示一条 Obsidian 提示。任务和子任务标题悬停时显示详情预览，并保留可访问名称。
 - 若任务或记录创建成功后被当前筛选隐藏，回执提供「查看」与关闭操作。记录菜单「复制文本 / 复制引用」也用悬浮反馈，标题重名时复制引用会退回日记链接并提示。
 - 工作台非输入态按 `?`，或运行命令「查看工作台快捷键」，打开五组快捷键说明「全局」「任务与看板」「记录行」「双栏与比例」「编辑器与模态」。关闭后恢复原控件的 DOM 焦点。`/` 打开或聚焦所在栏的搜索。设置「帮助」与总览共用任务和记录快捷键定义。
-- 设置页 `.wb-settings` 内的强调色为浅色 `#4a653c`、深色 `#a2c08d`。
+- 默认跟随 Obsidian 的强调色。「工作台内置」下设置页 `.wb-settings` 的强调色为浅色 `#4a653c`、深色 `#a2c08d`。
 
 ## 实机验证
 
 - `test-workbench-v2.js` 拖动卡片到进行中，点击底部 `.wb-toast-undo` 恢复，再验证记录转任务的悬浮提示。
 - `test-workbench-tooltips.js` 在可见后台窗验证单条提示、记录完整时间、任务与子任务预览，并留存截图。
 - 从任务页签派发 `?`，核对五组标题与关闭后 DOM 焦点，或用命令 ID `daily-workbench:shortcuts` 打开总览。系统焦点下的视觉轮廓需单独验证。
-- `capture-settings.js` 验证浅、深色下设置页的强调色与复选框色，并保存截图。提示的完整寿命还有 `tests/view-session.test.ts` 的逻辑断言。
+- `test-theme-task-list.js` 核对跟随宿主的浅深色与浮层。`capture-settings.js` 使用固定色断言，先选择「工作台内置」，结束后恢复原主题。它验证浅、深色下设置页的强调色与复选框色，并保存截图。提示的完整寿命还有 `tests/view-session.test.ts` 的逻辑断言。
 
 实现入口在 `src/home-view.ts`、`src/view/flash.ts`、`src/view/session.ts`、`src/shortcut-help.ts` 与 `styles/50-panes.css`。

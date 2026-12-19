@@ -26,7 +26,7 @@
 - 主旅程：`Run-QaScript.ps1 -Script test-workbench.js …` 覆盖新增（写入当天日记与保留其他章节）、空输入提示、列表显示（含跨年未完成）。
 - 管理旅程：`test-workbench-management.js` 覆盖编辑器补 ID 与光标、详情编辑、备注、筛选排序、删除取消/确认/撤销。
 - 回顾与焦点旅程：`test-workbench-review.js` 覆盖筛选隔离、清除全部筛选、已完成范围与完成日期、重开后退出已完成、页签焦点与记录删除后的焦点；事项删除后的焦点（应移到相邻行尾省略号）无脚本覆盖，手动驱动时按此核对。
-- 单旅程冒烟（自清理）：`Run-QaScript.ps1 -Script smoke-work-task.js -ScriptRoot "$skill\scripts" …`。
+- 现版的[工作清单冒烟](../SKILL.md#工作清单冒烟)使用共享夹具和「全部任务」列表。
 - 手动示例（先加载 `qa-ui.js`）：
 
   ```powershell

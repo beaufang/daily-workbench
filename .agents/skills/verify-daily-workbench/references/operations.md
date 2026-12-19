@@ -6,9 +6,9 @@ QA 使用 PowerShell 7.3 或以上版本，通过 `pwsh -NoProfile -File <脚本
 
 `qa/track-lib.ps1` 是本机路径解析入口。CLI 按 `OBSIDIAN_CLI`、常见安装位置、PATH 探测；测试库从本机轨道注册表解析。工作台登记默认位于源码仓库上级的 `.wb-tree/daily-workbench/tracks.json`。已有 `.wb-tree/obsidian-home/tracks.json` 的机器沿用旧登记，避免丢失在用工作树。不要从主库复制正文或配置。
 
-从仓库根用 `qa/Attach-QaVault.ps1 -Name codex-home-qa` 准备合成库。用 `-Path` 指定库外目录，或用 `-ExistingDir` 登记已经建立的合成库。需要 Tasks 参与验收时，用 `-TasksPluginPath` 指定 Tasks 的独立构建产物目录。登记后用 `qa/New-Track.ps1 -Slug <轨道名> -QaVault codex-home-qa` 创建带合成库的轨道，并在该工作树运行 [验收步骤](../SKILL.md#执行)。
+从仓库根用 `qa/Attach-QaVault.ps1 -Name codex-home-qa` 准备合成库。用 `-Path` 指定库外目录，或用 `-ExistingDir` 登记已经建立的合成库。完整套件和两条 Tasks 联查旅程需要 `obsidian-tasks-plugin`。新库用 `-TasksPluginPath` 指定 Tasks 的独立构建产物目录。登记后用 `qa/New-Track.ps1 -Slug <轨道名> -QaVault codex-home-qa` 创建带合成库的轨道，并在该工作树运行 [验收步骤](../SKILL.md#执行)。
 
-构建需要 `package.json` 指定的 Node 版本；首次或依赖改变后 `npm ci`。`npm run build` 先类型检查，再拼接样式和打包。部署仅复制 `main.js`、`manifest.json`、`styles.css` 到测试库，并明确重载插件。
+构建需要 `package.json` 指定的 Node 版本；首次或依赖改变后运行 `npm ci`。若 npm 10 在 0.74.0 报 `Missing: esbuild@0.28.2 from lock file`，可用 `npm ci --legacy-peer-deps` 安装现有锁定依赖，保留锁文件并重新运行检查和构建。`npm run build` 先类型检查，再拼接样式和打包。部署复制 `main.js`、`manifest.json`、`styles.css` 到测试库并重载插件。若合成库仍启用旧 ID `obsidian-home`，部署会先停用旧插件。
 
 Obsidian 必须运行且测试库窗口已经打开。若 CLI 返回 `Command "eval" not found`，窗口尚未就绪。打开测试库窗口会显示它；仅在当前任务已授权开窗时使用官方 IPC，从任一现有窗口执行：
 
@@ -20,7 +20,7 @@ $cli = Get-ObsidianCli
 
 CLI 的 `version` 与 `eval` 是应用级内建命令：`version` 返回应用版本（如 `1.15.0 (installer 1.15.0)`），与库无关；插件状态核对（enabled / manifest 版本 / 命令注册）一律走 `eval`——Obsidian 命令是回调，不会把返回值传回 CLI，所以不要用「加一个 version 命令」的方式做部署核对。刚拉起某库窗口时 CLI 调用可能瞬时误报 `Command "..." not found`，等启动完成后重试即可，不要据此改装插件。
 
-核心日记落盘配置为 `Daily/Workbench`、`YYYY-MM-DD`、`Templates/Workbench`。只改内存的 options 会在重载后丢失。来源允许范围包含对应日记目录和模板；doctor 核对日记目录在允许范围内。`Create-Fixtures.ps1` 用于新建合成库，不用它重置现有库，否则会覆盖配置与基线。
+产品支持库根目录日记。共享夹具使用固定子目录，体检要求合成库的核心日记启用并填写目录。合成库落盘配置为 `Daily/Workbench`、`YYYY-MM-DD`、`Templates/Workbench`。只改内存的 options 会在重载后丢失。来源允许范围包含对应日记目录和模板；doctor 核对日记目录在允许范围内。`Create-Fixtures.ps1` 用于新建合成库，不用它重置现有库，否则会覆盖配置与基线。
 
 ## 后台窗口
 
