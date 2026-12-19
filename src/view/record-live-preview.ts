@@ -30,6 +30,14 @@ export class RecordLivePreview {
   this.markers=[];
  }
  changed(){this.dirty=true;this.schedule();}
+ taskAt(target:EventTarget|null){
+  if(this.dirty)return;
+  const marker=this.markers.find(item=>item.el===target);
+  if(!marker||!marker.el.matches(':is(.wb-md-todo,.wb-md-done):not(.wb-md-reveal)'))return;
+  const token=this.el.textContent?.slice(marker.end-3,marker.end);
+  if(token!=='[ ]'&&token!=='[x]'&&token!=='[X]')return;
+  return {offset:marker.end-2,checked:token!=='[ ]'};
+ }
  private selectionChanged=()=>{
   if(this.markers.length&&(this.el.ownerDocument.activeElement===this.el||this.el.querySelector('.wb-md-reveal')))this.schedule();
  };

@@ -698,6 +698,9 @@ body .wb-topics-popup button.wb-topics-save:disabled { opacity:.5; cursor:defaul
  width:15px; height:15px; vertical-align:-2.5px; margin-inline-end:4px;
  border:1.5px solid var(--wb-control-line,var(--checkbox-border-color)); border-radius:4px;
 }
+.wb-record-input:not([aria-disabled="true"]) :is(.wb-md-todo,.wb-md-done):not(.wb-md-reveal) { cursor:pointer; }
+.wb-record-input:not([aria-disabled="true"]) .wb-md-todo:not(.wb-md-reveal):hover { border-color:var(--wb-accent,var(--interactive-accent)); background:var(--wb-wash,var(--background-modifier-hover)); }
+.wb-record-input:not([aria-disabled="true"]) .wb-md-done:not(.wb-md-reveal):hover { background:var(--wb-accent-hover,var(--interactive-accent-hover)); }
 .wb-record-input .wb-md-done:not(.wb-md-reveal) {
  background:var(--wb-accent,var(--interactive-accent)); border-color:transparent;
 }

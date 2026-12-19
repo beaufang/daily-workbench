@@ -70,10 +70,28 @@ export class RecordInput extends AbstractInputSuggest<RecordSuggestion> {
   listen(el,'drop',event=>{const drop=event as DragEvent;el.classList.remove('is-dropping');if(this.composing)return;const files=Array.from(drop.dataTransfer?.files??[]);if(!files.length)return;event.preventDefault();void this.receiveFiles(files);});
   listen(el,'keydown',event=>{const press=event as KeyboardEvent;const key=press.key;if(['ArrowLeft','ArrowRight','Home','End'].includes(key)){this.lastInputType='';this.dismiss();}if((press.ctrlKey||press.metaKey)&&!press.altKey&&key.toLowerCase()==='v')this.plainPasteAt=press.shiftKey?Date.now():0;});
   listen(el,'mouseup',()=>{this.lastInputType='';this.dismiss();});
-  if(!Platform.isMobile)this.preview=new RecordLivePreview(el,()=>recordSelection(el),selection=>restoreRecordSelection(el,selection),()=>this.composing);
+  if(!Platform.isMobile){
+   this.preview=new RecordLivePreview(el,()=>recordSelection(el),selection=>restoreRecordSelection(el,selection),()=>this.composing);
+   listen(el,'mousedown',event=>this.handleCheckbox(event as MouseEvent));
+   listen(el,'click',event=>this.handleCheckbox(event as MouseEvent));
+  }
   this.bindWindowKeys();
   this.attachmentBar=container.createDiv();this.attachmentBar.className='wb-attachment-bar';this.attachmentBar.setAttribute('role','list');this.attachmentBar.setAttribute('aria-label','待提交附件');
   this.updateEmpty();this.syncAttachments();
+ }
+ private handleCheckbox(event:MouseEvent){
+  if(this.inactive||this.disabled||this.composing||event.button!==0||event.defaultPrevented||event.shiftKey||event.ctrlKey||event.metaKey||event.altKey)return;
+  const task=this.preview?.taskAt(event.target);
+  if(!task)return;
+  event.preventDefault();
+  event.stopPropagation();
+  if(event.type!=='click')return;
+  const {offset,checked}=task;
+  const selection=recordSelection(this.inputEl)??{anchor:offset+2,head:offset+2};
+  const scroll=this.inputEl.scrollTop;
+  this.dismiss();
+  this.insert(checked?' ':'x',offset,offset+1,selection);
+  this.inputEl.scrollTop=scroll;
  }
  private onWinKey=(event:KeyboardEvent)=>{
   const el=this.inputEl;

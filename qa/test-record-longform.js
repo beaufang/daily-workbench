@@ -40,6 +40,32 @@
    const text=range.getClientRects()[0];
    assert(r.width>=14&&r.width===r.height&&Math.abs(r.top+r.height/2-text.top-text.height/2)<3,'待办框和同行正文垂直居中 '+box.textContent);
   }
+  const clickBox=box=>{
+   const down=new MouseEvent('mousedown',{bubbles:true,cancelable:true});
+   box.dispatchEvent(down);
+   box.dispatchEvent(new MouseEvent('mouseup',{bubbles:true,cancelable:true}));
+   box.click();
+   return down.defaultPrevented;
+  };
+  const draft='- [ ] 待办\n- [x] 已办',checked='- [x] 待办\n- [x] 已办';
+  caret(compact,draft.length,draft.length-2);
+  assert(clickBox(compact.querySelector('.wb-md-todo')),'按下待办框不会移动选区');
+  await wait(()=>compact.querySelectorAll('.wb-md-done').length===2,'勾选显示完成态');
+  assert(compact.textContent===checked&&home.view.getState().capture.text===checked&&document.getSelection().toString()==='已办','点击只更新所选待办并保留草稿和选区');
+  press(compact,'z',{ctrlKey:true});assert(compact.textContent===draft,'一次撤销恢复待办');
+  press(compact,'z',{ctrlKey:true,shiftKey:true});assert(compact.textContent===checked,'重做恢复勾选');
+  await wait(()=>compact.querySelectorAll('.wb-md-done').length===2,'重做后重绘');
+  clickBox(compact.querySelector('.wb-md-done'));
+  assert(compact.textContent===draft,'再次点击取消勾选');
+  input(compact,'1. [X] 父项\n   - [ ] 子项');
+  await wait(()=>compact.querySelector('.wb-md-done'),'编号待办预览');
+  clickBox(compact.querySelector('.wb-md-done'));
+  assert(compact.textContent==='1. [ ] 父项\n   - [ ] 子项','取消大写勾选保留编号和子项');
+  await wait(()=>compact.querySelectorAll('.wb-md-todo').length===2,'子项待办预览');
+  const nested=compact.querySelectorAll('.wb-md-todo')[1];
+  caret(compact,compact.textContent.lastIndexOf('[')+1);
+  await wait(()=>getComputedStyle(nested).fontSize!=='0px','光标进入待办标记');
+  assert(!clickBox(nested)&&compact.textContent==='1. [ ] 父项\n   - [ ] 子项','编辑源码时点击标记不会误勾选');
   input(compact,'10. 父项\n- 子项');press(compact,'Tab');
   assert(compact.textContent==='10. 父项\n    - 子项','快速记录按编号父项内容列缩进');
   press(compact,'Enter');press(compact,'Enter');
@@ -75,8 +101,12 @@
   app.workspace.requestSaveLayout();await app.workspace.requestSaveLayout.run();const disk=JSON.parse(await app.vault.adapter.read(app.vault.configDir+'/workspace.json'));assert(JSON.stringify(disk).includes('附件草稿'),'草稿实际写入原生工作区状态');
   clone=app.workspace.createLeafBySplit(home,'vertical');await clone.setViewState({type:'daily-workbench',state,active:false});await clone.loadIfDeferred();await clone.view.render();const restored=clone.view.contentEl.querySelector('[data-wb-focus="capture-input"]');assert(restored.textContent===state.capture.text,'新工作台从工作区状态恢复全文');assert(clone.view.contentEl.querySelector('.wb-attachment-chip'),'恢复后附件条完整');input(restored,'另一实例草稿');assert(compact.textContent===state.capture.text,'两个工作台草稿独立');clone.detach();clone=undefined;
   toggle().click();await wait(field,'失败展开');input(field(),'QA长文失败草稿');p.capture.submit=async()=>{throw Error('QA failed write');};press(field(),'Enter',{ctrlKey:true});await wait(()=>root().querySelector('.wb-capture-status.is-error'),'失败提示');assert(field().textContent==='QA长文失败草稿','提交失败保留全文');assert(!field().getAttribute('aria-disabled')||field().getAttribute('aria-disabled')==='false','提交失败恢复编辑');p.capture.submit=submit;
-  input(field(),'QA长文成功记录\n\n第二段\n- 条目一\n- 条目二\n  - **二级**\n    - [[示例|三级]]');press(field(),'Enter',{ctrlKey:true});await wait(()=>field()?.textContent==='','成功提交');
-  const text=await app.vault.adapter.read(daily.path);assert(text.includes('QA长文成功记录')&&text.includes('\n第二段\n')&&text.includes('- 条目二\n  - **二级**\n    - [[示例|三级]]'),'多段正文与列表写回当日日记（标题化格式正文不再缩进续行）');assert((text.match(/QA长文成功记录/g)||[]).length===1,'长文提交只生成一条记录');assert(!text.includes('QA长文失败草稿'),'失败尝试不写入日记');assert(root()&&home.view.getState().capture.text==='','成功后留在大编辑区并清空草稿状态');assert(!root().querySelector('.wb-attachment-chip'),'成功后清空附件条');close();await wait(()=>!root(),'结束收起');
+  input(field(),'QA长文成功记录\n\n第二段\n- 条目一\n- 条目二\n  - **二级**\n    - [[示例|三级]]\n  - [ ] 待核对');
+  await wait(()=>field().querySelector('.wb-md-todo'),'展开编辑待办预览');
+  clickBox(field().querySelector('.wb-md-todo'));
+  assert(field().textContent.endsWith('\n  - [x] 待核对'),'展开编辑勾选保留缩进');
+  press(field(),'Enter',{ctrlKey:true});await wait(()=>field()?.textContent==='','成功提交');
+  const text=await app.vault.adapter.read(daily.path);assert(text.includes('    - [[示例|三级]]\n  - [x] 待核对'),'勾选状态随记录写回日记');assert(text.includes('QA长文成功记录')&&text.includes('\n第二段\n')&&text.includes('- 条目二\n  - **二级**\n    - [[示例|三级]]'),'多段正文与列表写回当日日记（标题化格式正文不再缩进续行）');assert((text.match(/QA长文成功记录/g)||[]).length===1,'长文提交只生成一条记录');assert(!text.includes('QA长文失败草稿'),'失败尝试不写入日记');assert(root()&&home.view.getState().capture.text==='','成功后留在大编辑区并清空草稿状态');assert(!root().querySelector('.wb-attachment-chip'),'成功后清空附件条');close();await wait(()=>!root(),'结束收起');
   const savedState={capture:{text:'QA关闭恢复草稿',attachments:[]}};await home.view.setState(savedState,{history:false});const recovery=structuredClone(home.view.getState());const reopened=app.workspace.getLeaf('tab');home.detach();home=reopened;await home.setViewState({type:'daily-workbench',state:recovery,active:false});await home.loadIfDeferred();await home.view.render();assert(home.view.contentEl.querySelector('[data-wb-focus="capture-input"]').textContent===savedState.capture.text,'关闭并重建工作台可恢复草稿');
   return {passed:results.length,results,manual:['未重启整个 Obsidian；已验证 workspace.json 落盘与关闭后重建视图','真实中文 IME 手感未手工验证；组合事件守卫已验证']};
  }catch(error){failure=error;throw error;}
