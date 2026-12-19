@@ -75,6 +75,15 @@ describe('社区插件检查', () => {
     ]);
   });
 
+  it('社区审查会标记的浏览器特性只警告，单词简写写法不触发', async () => {
+    const flagged = await stylelint.lint({ code: '.a { text-decoration:underline; text-decoration-color:red; } .b { text-decoration:underline dotted; }' });
+    expect(flagged.errored).toBe(false);
+    expect(flagged.results[0].warnings.map(w => [w.rule, w.line, w.severity])).toEqual([
+      ['plugin/no-unsupported-browser-features', 1, 'warning'], ['plugin/no-unsupported-browser-features', 1, 'warning'],
+    ]);
+    expect((await stylelint.lint({ code: '.a { text-decoration:line-through; } .b { color:red; }' })).results[0].warnings).toEqual([]);
+  });
+
   it('根文档检查引用式链接和 HTML，放行锚点、绝对链接和代码示例', () => {
     const ok = '[top](#top) [docs](https://example.org/doc) `[demo](local)`\n\n~~~\n![a](a.png)\n~~~';
     expect(checkReadme(ok).errors).toEqual([]);

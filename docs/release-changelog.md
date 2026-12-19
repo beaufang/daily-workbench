@@ -58,10 +58,11 @@
 - **本地检查**：`npm run check`（以及 `.githooks/commit-msg` 在改动代码、`manifest.json`、`versions.json` 或 `CHANGELOG.md` 时）会自动校验版本号一致性与 `CHANGELOG.md` 格式、导语、分类、简体中文可读性，拦截占位词、空分类与原始 `feat:`/`fix:` 提交前缀。
 - **独立预检**：可随时运行 `npm run check:changelog` 单独检查。
 - **CI 自动发布**：推送无 `v` 前缀的 SemVer Tag（如 `0.68.0`）或手动触发 `Release Daily Workbench` 工作流时，CI 会先跑 `npm run check`，再从 `CHANGELOG.md` 提取对应版本的正文并自动追加与上一版本的代码对比链接写入 GitHub Release。
+- **发版 Tag 推送预检**：`.githooks/pre-push` 会在推送无 `v` 前缀的 SemVer Tag 前查询 GitHub，发现同名 Release（草稿或已发布）即拦截。Release 只能由发版工作流创建并带附件：提前创建的 Release 会在构建产物上传前公开，社区审查会把缺少 `main.js`、`manifest.json` 记为 Error。预检需要已安装并登录的 `gh`，查不到 Release 状态时同样拦截；确认要跳过时用 `git push --no-verify`。
 
 ### 标准发版清单
 
 1. 同步更新 `manifest.json`、`package.json`、`package-lock.json` 与 `versions.json` 的版本号（如有新增高版本 API，同步核对 `minAppVersion`）。
 2. 将研发期记在 `## [Unreleased]` 下的用户可见变化整理到新的 `## [X.Y.Z] - YYYY-MM-DD` 节（置于已发布版本最顶部），按本规范润色导语与条目。
 3. 本地运行 `npm run build` 与 `npm run check`，确认全部通过（含更新日志与元数据校验）。
-4. 提交变更、推送 `main`，并打同名无 `v` 前缀 Tag（如 `git tag 0.68.0 && git push origin 0.68.0`）触发自动构建与发版。
+4. 提交变更、推送 `main`，并打同名无 `v` 前缀 Tag（如 `git tag 0.68.0 && git push origin 0.68.0`）触发自动构建与发版。不要提前在 GitHub 网页或用 `gh release create` 创建同名 Release，草稿也不行。

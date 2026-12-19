@@ -8,6 +8,9 @@ const temporary: string[] = [];
 const gitExecutable = spawnSync('where.exe', ['git'], {encoding:'utf8',windowsHide:true}).stdout.trim().split(/\r?\n/)[0];
 const gitRoot = resolve(spawnSync(gitExecutable, ['--exec-path'], {encoding:'utf8',windowsHide:true}).stdout.trim(), '../../..');
 const hook = resolve(__dirname, '../.githooks/commit-msg');
+const pushHook = resolve(__dirname, '../.githooks/pre-push');
+const gitOnlyPath = [dirname(gitExecutable), join(gitRoot, 'bin'), join(gitRoot, 'usr/bin')].join(';');
+const gitOnly = { Path: gitOnlyPath, PATH: gitOnlyPath };
 function fixture() {
   const root = mkdtempSync(join(tmpdir(), 'home-hook-')); temporary.push(root);
   const git = (args: string[], extra: NodeJS.ProcessEnv = {}) => spawnSync(gitExecutable, ['-c', 'user.name=Hook Test', '-c', 'user.email=hook@example.invalid', '-c', 'commit.gpgsign=false', ...args], { cwd: root, encoding: 'utf8', timeout: 20000, windowsHide: true, env: { ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_'))), ...extra } });
@@ -52,7 +55,7 @@ describe.runIf(process.platform === 'win32')('真实提交钩子', () => {
   it('缺少 Node 时阻止代码提交', () => {
     const f=fixture(); f.put('qa/one.ps1','changed');
     expect(f.git(['add','qa']).status).toBe(0);
-    const result=f.git(['commit','-qm','缺 Node'],{Path:[dirname(gitExecutable),join(gitRoot,'bin'),join(gitRoot,'usr/bin')].join(';'),PATH:[dirname(gitExecutable),join(gitRoot,'bin'),join(gitRoot,'usr/bin')].join(';')});
+    const result=f.git(['commit','-qm','缺 Node'],gitOnly);
     expect(result.status).not.toBe(0); expect(result.stderr).toContain('缺少 node');
     expect(existsSync(f.marker)).toBe(false);
   },30000);
@@ -65,8 +68,48 @@ describe.runIf(process.platform === 'win32')('真实提交钩子', () => {
     expect(existsSync(f.marker)).toBe(false);
   }, 30000);
   it('其他文档提交不运行插件检查', () => {
-    const f = fixture(); f.put('docs/help.md', 'docs'); expect(f.git(['add', 'docs']).status).toBe(0);
-    expect(f.git(['commit', '-qm', '文档']).status).toBe(0);
+    const f=fixture(); f.put('docs/help.md','docs'); expect(f.git(['add','docs']).status).toBe(0);
+    expect(f.git(['commit','-qm','文档']).status).toBe(0);
     expect(existsSync(f.marker)).toBe(false);
+  }, 30000);
+});
+
+function pushFixture() {
+  const f = fixture();
+  const remote = mkdtempSync(join(tmpdir(), 'home-remote-')); temporary.push(remote);
+  expect(f.git(['init', '-q', '--bare', remote]).status).toBe(0);
+  f.put('.githooks/pre-push', readFileSync(pushHook, 'utf8'));
+  f.put('scripts/push-guard.mjs', "import {readFileSync,writeFileSync} from 'node:fs';writeFileSync('guard.txt',JSON.stringify([process.argv.slice(2),readFileSync(0,'utf8')]));process.exitCode=Number(process.env.HOOK_TEST_FAIL || 0);");
+  expect(f.git(['add', '.githooks', 'scripts']).status).toBe(0);
+  expect(f.git(['-c', 'core.hooksPath=', 'commit', '-qm', '推送钩子']).status).toBe(0);
+  expect(f.git(['remote', 'add', 'origin', remote]).status).toBe(0);
+  return { ...f, remote, branch: f.git(['branch', '--show-current']).stdout.trim() };
+}
+const remoteHas = (f: ReturnType<typeof pushFixture>, ref: string) => f.git(['--git-dir', f.remote, 'rev-parse', '--verify', '-q', ref]).status === 0;
+
+describe.runIf(process.platform === 'win32')('真实推送钩子', () => {
+  it('推送分支时预检拿到远端参数和引用清单，通过后远端收到提交', () => {
+    const f = pushFixture();
+    const result = f.git(['push', '-q', 'origin', f.branch]);
+    expect(result.status, result.stderr + result.stdout).toBe(0);
+    const [args, refs] = JSON.parse(readFileSync(join(f.root, 'guard.txt'), 'utf8'));
+    expect(args).toEqual(['origin', f.remote]);
+    expect(refs.trim()).toMatch(new RegExp(`^refs/heads/${f.branch} [0-9a-f]{40} refs/heads/${f.branch} 0{40}$`));
+    expect(f.git(['--git-dir', f.remote, 'rev-parse', `refs/heads/${f.branch}`]).stdout.trim()).toBe(f.git(['rev-parse', 'HEAD']).stdout.trim());
+  }, 30000);
+  it('预检拒绝时推送被阻止，远端不产生引用', () => {
+    const f = pushFixture();
+    const result = f.git(['push', '-q', 'origin', f.branch], { HOOK_TEST_FAIL: '1' });
+    expect(result.status).not.toBe(0);
+    expect(remoteHas(f, `refs/heads/${f.branch}`)).toBe(false);
+  }, 30000);
+  it('缺少 Node 时只拦截发版 tag，分支推送照常', () => {
+    const f = pushFixture();
+    expect(f.git(['tag', '0.75.1']).status).toBe(0);
+    expect(f.git(['push', '-q', 'origin', f.branch], gitOnly).status).toBe(0);
+    const blocked = f.git(['push', '-q', 'origin', '0.75.1'], gitOnly);
+    expect(blocked.status).not.toBe(0);
+    expect(blocked.stderr).toContain('缺少 node');
+    expect(remoteHas(f, 'refs/tags/0.75.1')).toBe(false);
   }, 30000);
 });

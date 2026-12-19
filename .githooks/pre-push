@@ -1,0 +1,10 @@
+#!/bin/sh
+set -eu
+
+if command -v node >/dev/null 2>&1; then
+  exec node scripts/push-guard.mjs "$@"
+fi
+if grep -Eq '^refs/tags/[0-9]+\.[0-9]+\.[0-9]+ +[0-9a-f]+ +refs/tags/[^ ]+ +0+$'; then
+  echo "[pre-push] 缺少 node，发版 tag 推送已阻止；安装 Node 后重试，或用 git push --no-verify 跳过预检。" >&2
+  exit 1
+fi

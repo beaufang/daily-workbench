@@ -169,11 +169,7 @@ class ShareModal extends Modal{
   node('div',panel,'wb-share-help','回车换行，用 ==重点== 标出标题中的强调文字');
   const author=field('署名','','可选');
   author.maxLength=30;
-  const branding=node('label',panel,'wb-share-branding');
-  const watermark=node('input',branding);watermark.type='checkbox';watermark.checked=true;
-  node('span',branding,'','显示工作台水印');
-  watermark.addEventListener('change',()=>{batch=[];if(file)refresh();else layout();});
-  const paint=(target:HTMLCanvasElement,i:number)=>drawPage(target,theme,height,pages,i,author.value,{watermark:watermark.checked});
+  const paint=(target:HTMLCanvasElement,i:number)=>drawPage(target,theme,height,pages,i,author.value);
   if(skipped)node('div',panel,'wb-share-warning',skipped+' 个嵌入未显示（外链、受限、过大或格式不支持）');
   const sources=this.source.blocks.flatMap(block=>block.kind==='mermaid'?[block.source]:[]);
   const warning=node('div',panel,'wb-share-warning');
@@ -249,7 +245,7 @@ class ShareModal extends Modal{
   download.hidden=Platform.isMobile;
   copy.hidden=!nav.clipboard?.write||typeof ClipboardItem==='undefined';
   const controls=()=>{
-   for(const b of [...choices,...ratios,...sizeButtons,title,author,watermark])b.disabled=this.busy;
+   for(const b of [...choices,...ratios,...sizeButtons,title,author])b.disabled=this.busy;
    prev.disabled=this.busy||!file||!index;next.disabled=this.busy||!file||index+1>=pages.length;
    for(const b of [share,shareAll,save,copy,download,zoom])b.disabled=this.busy||!file;
    share.hidden=!file||!nav.share||!nav.canShare?.({files:[file]});

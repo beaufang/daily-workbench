@@ -67,10 +67,6 @@
   const imgBeforeSize=img().src;
   await click(()=>btn(root(),'大字'),'放大字号');
   await ready(imgBeforeSize);
-  const enlarged=img().src;
-  root().querySelector('input[type=checkbox]').click();
-  await ready(enlarged);
-  assert(!root().querySelector('input[type=checkbox]').checked,'关闭水印');
   root().querySelector('.wb-share-zoom').click();
   const detail=await wait(()=>document.querySelector('.wb-share-detail img'),'放大预览');
   assert(detail.src===img().src,'放大查看同一张图片');

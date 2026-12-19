@@ -24,6 +24,7 @@ npm run check
 
 - Keep plain Markdown daily notes as the single source of truth; changes should not introduce opaque data formats that break readability when the plugin is disabled.
 - Follow the Obsidian Plugin Guidelines: prefer Obsidian DOM helpers (`createEl` / `createDiv` / `createSpan` / `createFragment`), use `.instanceOf(...)` for cross-window DOM checks, avoid static inline styles and deprecated APIs, and keep `styles.css` synchronized via `npm run build`.
+- Stylelint warns when `styles/*.css` uses a CSS feature that Obsidian's automated plugin review reports as unsupported or partially supported. It runs the same `doiuse` engine as the review against Chromium 126 (Electron 31, as shipped with Obsidian 1.7.4, the oldest version the review reports for this plugin); the baseline is set in `stylelint.config.mjs` and is deliberately older than `minAppVersion`. Replace new occurrences with an equivalent supported declaration instead of suppressing the rule. The warning never fails `npm run check`.
 - Ensure `manifest.json`, `versions.json`, `package.json`, and `package-lock.json` stay aligned when bumping versions, and update `CHANGELOG.md` in user-facing Simplified Chinese per `docs/release-changelog.md` (enforced by `npm run check` and CI release).
 - Run `npm run build` and `npm run check` before opening a pull request.
 

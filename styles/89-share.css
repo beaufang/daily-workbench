@@ -27,7 +27,6 @@
 .wb-share-stage button.wb-share-zoom:hover { color:var(--text-normal); background:var(--background-modifier-hover); }
 .modal.wb-share-detail { width:min(1040px,96vw); max-width:96vw; max-height:96dvh; padding:12px; }
 .wb-share-detail img { display:block; width:100%; cursor:zoom-out; }
-.wb-share-branding { display:flex; gap:6px; margin-top:12px; align-items:center; font-size:13px; color:var(--text-muted); }
 @media (prefers-reduced-motion:reduce) {
  .wb-share-options button { transition:none; }
  .wb-share-options button.wb-share-theme:hover:not(:disabled) { transform:none; }

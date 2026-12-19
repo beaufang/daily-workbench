@@ -709,7 +709,7 @@ body .wb-topics-popup button.wb-topics-save:disabled { opacity:.5; cursor:defaul
  mask:center / 12px 12px no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2 6l2.6 2.6L10 3.3' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 }
 .wb-record-input .wb-md-checked:not(.wb-md-syntax) {
- color:var(--text-muted); text-decoration:line-through; text-decoration-color:var(--text-faint);
+ color:var(--text-muted); text-decoration:line-through;
 }
 .modal-title.wb-modal-title { font-family:"Inter","Segoe UI Variable",-apple-system,"PingFang SC","HarmonyOS Sans SC","Microsoft YaHei UI",var(--font-interface,system-ui),sans-serif; font-size:16px; font-weight:650; letter-spacing:.01em; }
 .wb-modal {
@@ -1377,7 +1377,6 @@ body .wb-slot-overflow-popup button.wb-text-button:hover { background:var(--wb-h
 .wb-share-stage button.wb-share-zoom:hover { color:var(--text-normal); background:var(--background-modifier-hover); }
 .modal.wb-share-detail { width:min(1040px,96vw); max-width:96vw; max-height:96dvh; padding:12px; }
 .wb-share-detail img { display:block; width:100%; cursor:zoom-out; }
-.wb-share-branding { display:flex; gap:6px; margin-top:12px; align-items:center; font-size:13px; color:var(--text-muted); }
 @media (prefers-reduced-motion:reduce) {
  .wb-share-options button { transition:none; }
  .wb-share-options button.wb-share-theme:hover:not(:disabled) { transform:none; }
