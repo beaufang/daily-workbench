@@ -60,10 +60,8 @@ export class RecordEditModal extends Modal {
    this.tools=renderFormatToolbar(this.head,this.editor.input);this.head.insertBefore(this.tools,this.popout);
    const row=this.editor.row;
    const dest=this.dest=node('p',this.head,'wb-longform-dest');const destText=row.date+(row.time?' '+row.time:'')+' · '+row.path;dest.textContent=destText;dest.setAttribute('aria-label',destText);this.head.insertBefore(dest,this.popout);
-   this.editor.input.setMarkdownEditing(true);
   }else{
    this.tools?.remove();this.tools=undefined;this.dest?.remove();this.dest=undefined;
-   this.editor.input.setMarkdownEditing(false);
   }
  }
  onClose(){window.clearTimeout(this.focusTimer);this.unbindPrivacy?.();this.unbindPrivacy=undefined;this.editor?.destroy();this.editor=undefined;}
