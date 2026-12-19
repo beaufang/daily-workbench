@@ -61,8 +61,10 @@ describe('社区插件检查', () => {
     ]);
   }, 60000);
 
-  it('社区审查报出的类型感知规则本地同样命中，并按阻断级别生效', async () => {
-    const eslint = new ESLint();
+  it('社区审查报出的类型感知规则本地同样命中，并按阻断级别生效', async ({ onTestFinished }) => {
+    vi.stubEnv('CI', 'true');
+    onTestFinished(() => vi.unstubAllEnvs());
+    const eslint = new ESLint({ overrideConfig: { languageOptions: { parserOptions: { disallowAutomaticSingleRunInference: true } } } });
     const [result] = await eslint.lintText(`
       declare const push: (span: { text: string }) => void;
       declare const image: (path: string) => void;
@@ -88,8 +90,10 @@ describe('社区插件检查', () => {
     ]);
   }, 60000);
 
-  it('以官方 recommended 为基线：拼接 innerHTML 被提示，行内关闭 obsidianmd 规则报错', async () => {
-    const eslint = new ESLint();
+  it('以官方 recommended 为基线：拼接 innerHTML 被提示，行内关闭 obsidianmd 规则报错', async ({ onTestFinished }) => {
+    vi.stubEnv('CI', 'true');
+    onTestFinished(() => vi.unstubAllEnvs());
+    const eslint = new ESLint({ overrideConfig: { languageOptions: { parserOptions: { disallowAutomaticSingleRunInference: true } } } });
     const [html] = await eslint.lintText(`
       declare const el: HTMLElement;
       export function probe(): void { el.innerHTML += '<b>x</b>'; }
