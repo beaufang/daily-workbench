@@ -5,8 +5,8 @@ export const serif='"Georgia","Source Serif 4","Noto Serif SC","Songti SC","Sour
 export const kai='"Kaiti SC","LXGW WenKai","KaiTi","STKaiti",'+serif;
 export const mono='"Cascadia Code","JetBrains Mono","SF Mono","Menlo","Consolas",monospace';
 
-export type ThemeId='journal'|'editorial'|'nocturne'|'atelier'|'stationery';
-export type ChromeStyle='journal'|'atelier'|'nocturne'|'stationery';
+export type ThemeId='journal'|'editorial'|'nocturne'|'atelier'|'stationery'|'softlight';
+export type ChromeStyle='journal'|'atelier'|'nocturne'|'stationery'|'softlight';
 export type MarkStyle='underline'|'bar'|'block';
 export type QuoteStyle='bar'|'inset-bar'|'rules';
 
@@ -255,6 +255,63 @@ export const themes:readonly Theme[]=[
   bodyMarkAccent:false,
   metaSerif:true,
   aphorismFont:'emphasis'
+ },
+ {
+  id:'softlight',
+  name:'柔光',
+  paper:'#f5f2fa',
+  ink:'#28263c',
+  muted:'#625f77',
+  accent:'#65538c',
+  quoteInk:'#49425f',
+  codeInk:'#39344c',
+  wash:'rgba(255,255,255,.42)',
+  markBg:'rgba(155,130,207,.24)',
+  codeBg:'rgba(255,255,255,.54)',
+  rule:'rgba(86,70,128,.23)',
+  surfaceBorder:'rgba(255,255,255,.76)',
+  watermark:'rgba(40,38,60,.4)',
+  dark:false,
+  frosted:true,
+  texture:'silk',
+  backdrop:{
+   kind:'mesh',
+   base:[[0,'#eeeafa'],[.52,'#fff9ef'],[1,'#e3ddfa']],
+   spots:[
+    {x:.94,y:.18,rx:.44,ry:.82,rotation:.48,color:'#c2b4ef',alpha:.86},
+    {x:.16,y:.68,rx:.48,ry:.8,rotation:.56,color:'#ffffff'},
+    {x:.94,y:.86,rx:.72,ry:.42,rotation:-.72,color:'#f7c9b5',alpha:.82}
+   ]
+  },
+  chrome:'softlight',
+  markStyle:'block',
+  quoteStyle:'rules',
+  face:sans,
+  display:serif,
+  emphasis:serif,
+  titleWeight:'600',
+  aphorismWeight:'400',
+  columns:1,
+  margin:184,
+  right:184,
+  top:244,
+  bottomPad:224,
+  baseTitleSize:98,
+  quoteInsetScale:.78,
+  quoteLeadScale:0,
+  codeRadius:22,
+  imageRadius:22,
+  watermarkOffset:36,
+  dropCap:false,
+  verticalAphorism:false,
+  numberedHeadings:false,
+  titleMarkLight:false,
+  boldMark:false,
+  centerAphorism:true,
+  titleMarkAccent:true,
+  bodyMarkAccent:false,
+  metaSerif:false,
+  aphorismFont:'display'
  }
 ];
 

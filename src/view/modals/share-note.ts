@@ -143,25 +143,20 @@ class ShareModal extends Modal{
   };
   const presets=group('排版模板');
   presets.classList.add('wb-share-themes');
-  const thumbs:HTMLCanvasElement[]=[];
   const effectThumbs:HTMLCanvasElement[]=[];
-  const repaintThumbs=()=>{
-   thumbs.forEach((thumb,i)=>specimen(thumb.getContext('2d')!,resolveTheme(themes[i],effect)));
-  };
   const repaintDefaultEffect=()=>{
    if(effectThumbs[0])effectSwatch(effectThumbs[0].getContext('2d')!,theme,effects[0]);
   };
   const choices=themes.map(option=>{
    const b=button(presets,'',()=>{theme=option;repaintDefaultEffect();layout();},'wb-share-theme');
    const thumb=node('canvas',b);thumb.width=160;thumb.height=200;
-   thumbs.push(thumb);
-   specimen(thumb.getContext('2d')!,resolveTheme(option,effect));
+   specimen(thumb.getContext('2d')!,option);
    node('span',b,'',option.name);return b;
   });
   const effectsGroup=group('配色效果');
   effectsGroup.classList.add('wb-share-effects');
   const effectChoices=effects.map(option=>{
-   const b=button(effectsGroup,'',()=>{effect=option;repaintThumbs();layout();},'wb-share-effect');
+   const b=button(effectsGroup,'',()=>{effect=option;void layout();},'wb-share-effect');
    const swatch=node('canvas',b);swatch.width=120;swatch.height=56;
    effectThumbs.push(swatch);
    effectSwatch(swatch.getContext('2d')!,theme,option);

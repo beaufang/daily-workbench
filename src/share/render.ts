@@ -113,42 +113,29 @@ function drawPaperTexture(c:CanvasRenderingContext2D,height:number){
  c.fillRect(0,0,WIDTH,height);
 }
 
+const grainLayers=new WeakMap<HTMLCanvasElement,HTMLCanvasElement>();
+
 function drawSilkTexture(c:CanvasRenderingContext2D,height:number){
- const size=192;
- const tile=c.canvas.ownerDocument.defaultView!.createEl('canvas');
- tile.width=tile.height=size;
- const brush=tile.getContext('2d')!;
- const pixels=brush.createImageData(size,size);
- const data=pixels.data;
- const columns=new Float32Array(size);
- let seed=97;
- for(let x=0;x<size;x++){
-  seed=Math.imul(seed,1664525)+1013904223|0;
-  const wave=Math.sin(x/size*Math.PI*14)*0.45+Math.sin(x/size*Math.PI*38+1.2)*0.35+Math.sin(x/size*Math.PI*74+0.5)*0.2;
-  const drift=((seed>>>24)/255-0.5)*0.6;
-  columns[x]=wave+drift;
- }
- seed=313;
- for(let i=0;i<data.length;i+=4){
-  const px=i/4;
-  const x=px%size;
-  const y=Math.floor(px/size);
-  seed=Math.imul(seed,1664525)+1013904223|0;
-  const weave=columns[x]+Math.sin(y/size*Math.PI*26+x*0.09)*0.12;
-  const dither=((seed>>>16)&15)<3;
-  if(dither){
-   const tone=seed<0?0:255;
+ if(c.canvas.width<WIDTH)return;
+ let grain=grainLayers.get(c.canvas);
+ if(!grain||grain.height<height){
+  grain=c.canvas.ownerDocument.defaultView!.createEl('canvas');
+  grain.width=WIDTH;grain.height=height;
+  const brush=grain.getContext('2d')!;
+  const pixels=brush.createImageData(WIDTH,height);
+  const data=pixels.data;
+  let seed=313;
+  for(let i=0;i<data.length;i+=4){
+   seed=Math.imul(seed,1664525)+1013904223|0;
+   if((seed>>>29)>2)continue;
+   const tone=seed&(1<<20)?255:0;
    data[i]=data[i+1]=data[i+2]=tone;
-   data[i+3]=3+(seed>>>27)%5;
-  }else if(Math.abs(weave)>0.28){
-   const tone=weave>0?255:0;
-   data[i]=data[i+1]=data[i+2]=tone;
-   data[i+3]=Math.min(5,Math.max(2,Math.round(Math.abs(weave)*3.6)));
+   data[i+3]=2+((seed>>>23)&3);
   }
+  brush.putImageData(pixels,0,0);
+  grainLayers.set(c.canvas,grain);
  }
- brush.putImageData(pixels,0,0);
- c.fillStyle=c.createPattern(tile,'repeat')!;
- c.fillRect(0,0,WIDTH,height);
+ c.drawImage(grain,0,0);
 }
 
 function drawTexture(c:CanvasRenderingContext2D,kind:TextureKind,height:number){
@@ -162,6 +149,10 @@ const chromeRenderers:Record<ChromeStyle,ChromeRenderer>={
    const w=WIDTH-theme.margin-theme.right;
    drawBackdropSpec(c,theme.backdrop,WIDTH,height);
    drawTexture(c,theme.texture,height);
+   if(theme.frosted){
+    c.fillStyle=theme.rule;c.fillRect(theme.margin,130,w,1.5);c.fillRect(theme.margin,height-146,w,1.5);
+    return;
+   }
    c.fillStyle=theme.ink;c.fillRect(theme.margin,124,w,3.5);c.fillRect(theme.margin,height-143,w,3);
    c.fillStyle=theme.rule;c.fillRect(theme.margin,134,w,2);c.fillRect(theme.margin,height-151,w,2);
   },
@@ -264,6 +255,38 @@ const chromeRenderers:Record<ChromeStyle,ChromeRenderer>={
    text(num,x+26,center,label,theme.accent,'left',indent-32);
   }
  },
+ softlight:{
+  backdrop(c,theme,height){
+   drawBackdropSpec(c,theme.backdrop,WIDTH,height);
+   drawTexture(c,theme.texture,height);
+  },
+  header({c,theme,height,margin,full,signature,number,metaFont,label,folio,text}){
+   rounded(c,margin,104,216,62,31);
+   c.fillStyle=theme.wash;c.fill();
+   c.lineWidth=1.5;c.strokeStyle=theme.surfaceBorder;c.stroke();
+   c.strokeStyle=theme.accent;c.lineWidth=2.5;
+   c.beginPath();c.arc(margin+43,137,13,Math.PI,2*Math.PI);
+   c.moveTo(margin+23,137);c.lineTo(margin+63,137);
+   c.moveTo(margin+35,145);c.lineTo(margin+51,145);c.stroke();
+   text('L U M E N',margin+82,135,label,theme.accent);
+   if(number)text(number,WIDTH-margin,135,folio,theme.muted,'right',240);
+   if(signature)text(signature,margin,height-132,metaFont,theme.muted,'left',full);
+  },
+  divider(c,theme,y,margin){
+   const fade=c.createLinearGradient(margin,0,margin+244,0);
+   fade.addColorStop(0,theme.accent);
+   fade.addColorStop(1,alphaColor(theme.accent,0));
+   c.fillStyle=fade;c.fillRect(margin,y,244,2);
+  },
+  section(){},
+  ornament(c,theme){
+   rounded(c,theme.margin,145,378,108,54);
+   c.fillStyle=theme.wash;c.fill();
+   c.strokeStyle=theme.surfaceBorder;c.lineWidth=10;c.stroke();
+   c.fillStyle=theme.accent;c.beginPath();c.arc(theme.margin+67,199,22,0,Math.PI*2);c.fill();
+   c.fillRect(theme.margin+128,190,186,18);
+  }
+ },
  stationery:{
   backdrop(c,theme,height){
    drawBackdropSpec(c,theme.backdrop,WIDTH,height);
@@ -283,13 +306,15 @@ const chromeRenderers:Record<ChromeStyle,ChromeRenderer>={
     rounded(c,56,56,WIDTH-112,height-112,radius);
     c.stroke();
    }
-   c.save();
-   rounded(c,56,56,WIDTH-112,height-112,radius);
-   c.clip();
-   c.fillStyle=theme.accent;
-   c.fillRect(56,56,WIDTH-112,8);
-   c.restore();
-   c.strokeStyle=theme.rule;c.lineWidth=1.4;c.strokeRect(80,82,WIDTH-160,height-164);
+   if(!theme.frosted){
+    c.save();
+    rounded(c,56,56,WIDTH-112,height-112,radius);
+    c.clip();
+    c.fillStyle=theme.accent;
+    c.fillRect(56,56,WIDTH-112,8);
+    c.restore();
+    c.strokeStyle=theme.rule;c.lineWidth=1.4;c.strokeRect(80,82,WIDTH-160,height-164);
+   }
    c.fillStyle=theme.rule;
    for(let x=theme.margin;x<WIDTH-theme.margin;x+=14){
     c.fillRect(x,182,5,1.5);c.fillRect(x,height-184,5,1.5);
@@ -426,21 +451,18 @@ function drawBlockContainers(c:CanvasRenderingContext2D,rows:Row[],theme:Theme){
    const r=theme.frosted?14:theme.quoteStyle==='inset-bar'?16:0;
    rounded(c,x,top,width,h,r);c.fillStyle=theme.wash;c.fill();
    if(theme.frosted){
-    c.strokeStyle=theme.surfaceBorder;
-    c.lineWidth=1.2;
-    rounded(c,x,top,width,h,r);
-    c.stroke();
-   }
-   if(theme.quoteStyle==='rules'){
+    const edge=c.createLinearGradient(0,top,0,bottom);
+    edge.addColorStop(0,theme.surfaceBorder);
+    edge.addColorStop(1,'rgba(255,255,255,0)');
+    c.strokeStyle=edge;c.lineWidth=1.5;c.stroke();
+    if(theme.quoteStyle!=='rules'){
+     rounded(c,x+14,top+16,4,h-32,2);
+     c.fillStyle=theme.accent;c.fill();
+    }
+   }else if(theme.quoteStyle==='rules'){
     c.fillStyle=theme.rule;c.fillRect(x,top,width,1.5);c.fillRect(x,bottom-1.5,width,1.5);
    }else if(theme.quoteStyle==='inset-bar'){
     c.fillStyle=theme.accent;c.fillRect(x+22,top+16,4,h-32);
-   }else if(theme.frosted){
-    c.save();
-    rounded(c,x,top,width,h,r);
-    c.clip();
-    c.fillStyle=theme.accent;c.fillRect(x,top,5,h);
-    c.restore();
    }else{
     c.fillStyle=theme.accent;c.fillRect(x,top,5,h);
    }
@@ -575,8 +597,11 @@ export function drawPage(canvas:HTMLCanvasElement,theme:Theme,height:number,page
    const mw=endX-markStart;
    if(mw>1){
     if(theme.markStyle==='underline'){
-     c.fillStyle=theme.frosted?theme.markBg:alphaColor(theme.accent,0.24);
-     c.fillRect(markStart,center+size*.50,mw,theme.frosted?5:3);
+     c.fillStyle=alphaColor(theme.accent,theme.frosted?.76:.24);
+     if(theme.frosted){
+      const weight=Math.max(4,size*.075);
+      rounded(c,markStart,center+size*.51,mw,weight,weight/2);c.fill();
+     }else c.fillRect(markStart,center+size*.50,mw,3);
     }else{
      const mh=theme.markStyle==='block'?size*1.12:size*.44;
      const my=theme.markStyle==='block'?center-mh/2:center+size*.10;

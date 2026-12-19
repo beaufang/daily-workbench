@@ -205,7 +205,7 @@ export function paginate(title:string,blocks:Block[],theme:Theme,height:number,m
   let section=0,prose=false;
   let prevKind:Block['kind']|undefined;
   const base=Math.round(body*scale*typeScale);
-  const titleSize=Math.round((two?98:short?Math.max(92,Math.round(body*1.56)):theme.baseTitleSize)*scale);
+  const titleSize=Math.round((two?98:short?Math.max(theme.baseTitleSize,92,Math.round(body*1.56)):theme.baseTitleSize)*scale);
   const parts=headline(title);
   const titleFont=(span:Span)=>(span.mark&&theme.titleMarkLight?'400 ':theme.titleWeight+' ')+titleSize+'px '+(span.mark?theme.emphasis:theme.display);
   let titleLines=wrap(parts,full,cached,titleFont);

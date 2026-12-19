@@ -78,7 +78,7 @@ export const effects:readonly ShareEffect[]=[
    codeBg:'rgba(255,255,255,0.54)',
    rule:'rgba(64,84,116,0.22)',
    surfaceBorder:'rgba(255,255,255,0.78)',
-   sheetBg:'rgba(255,255,255,0.60)',
+   sheetBg:'rgba(255,255,255,0.22)',
    sheetBorder:'rgba(255,255,255,0.84)',
    watermark:'rgba(30,40,56,0.38)',
    frosted:true,
@@ -89,11 +89,11 @@ export const effects:readonly ShareEffect[]=[
     angle:'diagonal',
     base:[[0,'#fbf9fc'],[0.48,'#e8edf7'],[1,'#a9bdd8']],
     spots:[
-     {x:0.92,y:0.08,rx:0.72,ry:0.48,color:'#f3d2db',alpha:0.92},
-     {x:0.62,y:0.16,rx:0.56,ry:0.36,color:'#eed7e5',alpha:0.55},
-     {x:0.06,y:0.52,rx:0.68,ry:0.62,color:'#fbf9fc',alpha:0.94},
-     {x:0.52,y:0.74,rx:0.72,ry:0.50,color:'#b8cfe8',alpha:0.72},
-     {x:0.96,y:0.96,rx:0.68,ry:0.56,color:'#6882a8',alpha:0.58}
+     {x:.96,y:.08,rx:.7,ry:.48,rotation:.28,color:'#f6b8ca',alpha:0.93},
+     {x:.83,y:.64,rx:.36,ry:.84,rotation:.56,color:'#8eaddb',alpha:0.72},
+     {x:.19,y:.62,rx:.42,ry:.9,rotation:.55,color:'#ffffff',alpha:1},
+     {x:.44,y:.74,rx:.24,ry:.74,rotation:.7,color:'#fffafa',alpha:0.56},
+     {x:1,y:.98,rx:.52,ry:.55,rotation:.28,color:'#6687b5',alpha:0.54}
     ]
    }
   }
@@ -113,7 +113,7 @@ export const effects:readonly ShareEffect[]=[
    codeBg:'rgba(255,252,247,0.54)',
    rule:'rgba(110,80,70,0.22)',
    surfaceBorder:'rgba(255,252,247,0.78)',
-   sheetBg:'rgba(255,252,247,0.60)',
+   sheetBg:'rgba(255,252,247,0.22)',
    sheetBorder:'rgba(255,252,247,0.84)',
    watermark:'rgba(45,31,27,0.38)',
    frosted:true,
@@ -122,12 +122,13 @@ export const effects:readonly ShareEffect[]=[
    backdrop:{
     kind:'mesh',
     angle:'diagonal',
-    base:[[0,'#fdf6ee'],[0.46,'#f3dfd0'],[1,'#c89b8d']],
+    base:[[0,'#fdf6ee'],[0.46,'#f9ebe1'],[1,'#e0b7a1']],
     spots:[
-     {x:0.78,y:0.10,rx:0.78,ry:0.50,color:'#fad7b8',alpha:0.92},
-     {x:0.06,y:0.66,rx:0.72,ry:0.66,color:'#fffbf5',alpha:0.95},
-     {x:0.72,y:0.56,rx:0.66,ry:0.52,color:'#dfa594',alpha:0.64},
-     {x:0.96,y:0.96,rx:0.68,ry:0.56,color:'#8f6a62',alpha:0.56}
+     {x:.87,y:.08,rx:.65,ry:.54,rotation:.32,color:'#ffc793',alpha:0.9},
+     {x:.94,y:.65,rx:.4,ry:.9,rotation:.52,color:'#eea184',alpha:0.66},
+     {x:.18,y:.66,rx:.55,ry:.86,rotation:.45,color:'#fffefa',alpha:1},
+     {x:.44,y:.62,rx:.24,ry:.91,rotation:.58,color:'#fffdf6',alpha:0.72},
+     {x:1.04,y:.96,rx:.52,ry:.55,rotation:.2,color:'#aa7666',alpha:0.52}
     ]
    }
   }
@@ -147,7 +148,7 @@ export const effects:readonly ShareEffect[]=[
    codeBg:'rgba(255,255,255,0.54)',
    rule:'rgba(55,99,89,0.22)',
    surfaceBorder:'rgba(255,255,255,0.78)',
-   sheetBg:'rgba(255,255,255,0.60)',
+   sheetBg:'rgba(255,255,255,0.22)',
    sheetBorder:'rgba(255,255,255,0.84)',
    watermark:'rgba(27,43,39,0.38)',
    frosted:true,
@@ -158,10 +159,11 @@ export const effects:readonly ShareEffect[]=[
     angle:'diagonal',
     base:[[0,'#f9fbf8'],[0.48,'#e6efe9'],[1,'#9fbab0']],
     spots:[
-     {x:0.88,y:0.10,rx:0.74,ry:0.48,color:'#e6edd9',alpha:0.88},
-     {x:0.08,y:0.56,rx:0.70,ry:0.64,color:'#fcfefc',alpha:0.94},
-     {x:0.56,y:0.72,rx:0.70,ry:0.50,color:'#b7d2c6',alpha:0.70},
-     {x:0.96,y:0.96,rx:0.68,ry:0.56,color:'#5c7e76',alpha:0.56}
+     {x:.82,y:.04,rx:.7,ry:.46,rotation:-.23,color:'#e3efb9',alpha:0.9},
+     {x:.84,y:.7,rx:.4,ry:.84,rotation:.72,color:'#76c3b6',alpha:0.79},
+     {x:.14,y:.5,rx:.54,ry:.84,rotation:.24,color:'#ffffff',alpha:1},
+     {x:.46,y:.68,rx:.22,ry:.9,rotation:.63,color:'#f5fffa',alpha:0.68},
+     {x:1,y:.98,rx:.51,ry:.44,rotation:.3,color:'#427c79',alpha:0.6}
     ]
    }
   }
@@ -181,7 +183,7 @@ export const effects:readonly ShareEffect[]=[
    codeBg:'rgba(255,255,255,0.10)',
    rule:'rgba(224,218,242,0.22)',
    surfaceBorder:'rgba(255,255,255,0.18)',
-   sheetBg:'rgba(18,21,34,0.58)',
+   sheetBg:'rgba(18,21,34,0.25)',
    sheetBorder:'rgba(255,255,255,0.18)',
    watermark:'rgba(243,240,248,0.44)',
    frosted:true,
@@ -190,12 +192,13 @@ export const effects:readonly ShareEffect[]=[
    backdrop:{
     kind:'mesh',
     angle:'diagonal',
-    base:[[0,'#1c2033'],[0.5,'#191d2e'],[1,'#10131e']],
+    base:[[0,'#1c2033'],[0.5,'#202541'],[1,'#10172e']],
     spots:[
-     {x:0.88,y:0.12,rx:0.74,ry:0.52,color:'#7d5378',alpha:0.48},
-     {x:0.12,y:0.78,rx:0.76,ry:0.58,color:'#395a8a',alpha:0.46},
-     {x:0.16,y:0.18,rx:0.58,ry:0.44,color:'#4d6082',alpha:0.30},
-     {x:0.76,y:0.62,rx:0.56,ry:0.44,color:'#8c6170',alpha:0.24}
+     {x:.9,y:.08,rx:.64,ry:.55,rotation:.34,color:'#ac608d',alpha:0.62},
+     {x:.14,y:.72,rx:.48,ry:.82,rotation:.58,color:'#427fbc',alpha:0.66},
+     {x:.18,y:.65,rx:.24,ry:.76,rotation:.54,color:'#6ecedb',alpha:0.24},
+     {x:.62,y:.37,rx:.26,ry:.9,rotation:.68,color:'#7877ce',alpha:0.42},
+     {x:.96,y:.94,rx:.58,ry:.46,rotation:.1,color:'#163a60',alpha:0.64}
     ]
    }
   }

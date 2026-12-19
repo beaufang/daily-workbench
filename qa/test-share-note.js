@@ -52,7 +52,9 @@
   await command();
   assert(root().querySelector('textarea').value==='允许自己慢一点','选区标题');
   const choices=Array.from(root().querySelectorAll('.wb-share-theme'));
-  assert(choices.length===5,'五种模板');
+  assert(choices.map(b=>b.textContent).join(',')==='精装,刊页,美术馆,墨夜,素笺,柔光','保留原有模板并追加柔光');
+  const specimens=()=>Array.from(root().querySelectorAll('.wb-share-theme'),b=>b.querySelector('canvas').toDataURL());
+  const nativeSpecimens=specimens();
   const effectButtons=Array.from(root().querySelectorAll('.wb-share-effect'));
   assert(effectButtons.length===5,'五种配色效果');
   assert(effectButtons[0].getAttribute('aria-pressed')==='true','默认选中原生配色');
@@ -72,7 +74,11 @@
    {effect:2,theme:0,name:'gradient-杏纱-精装'},
    {effect:2,theme:4,name:'gradient-杏纱-素笺'},
    {effect:3,theme:1,name:'gradient-青岚-刊页'},
-   {effect:4,theme:3,name:'gradient-暮霭-墨夜'}
+   {effect:4,theme:3,name:'gradient-暮霭-墨夜'},
+   {effect:4,theme:5,name:'gradient-暮霭-柔光'},
+   {effect:3,theme:5,name:'gradient-青岚-柔光'},
+   {effect:2,theme:5,name:'gradient-杏纱-柔光'},
+   {effect:1,theme:5,name:'gradient-霜玫-柔光'}
   ];
   for(const sampleCase of effectSamples){
    const curEffects=Array.from(root().querySelectorAll('.wb-share-effect'));
@@ -83,14 +89,18 @@
    if(curEffects[sampleCase.effect].getAttribute('aria-pressed')!=='true'){
     const prev=img().src;curEffects[sampleCase.effect].click();await ready(prev);
    }
+   assert(specimens().every((url,i)=>url===nativeSpecimens[i]),sampleCase.name+' 下模板缩略图保持原色');
    assert(curEffects[sampleCase.effect].getAttribute('aria-pressed')==='true',sampleCase.name+' 配色激活');
    assert(img().naturalHeight===2000&&root().querySelector('.wb-share-pager').textContent.includes('1 / 1'),sampleCase.name+' 单页');
-   fs.writeFileSync(folder+'/'+sampleCase.name+'.png',Buffer.from(await (await fetch(img().src)).arrayBuffer()));
+   const output=Buffer.from(await (await fetch(img().src)).arrayBuffer());
+   assert(!output.equals(fs.readFileSync(folder+'/'+curThemes[sampleCase.theme].textContent+'.png')),sampleCase.name+' 已应用到大图');
+   fs.writeFileSync(folder+'/'+sampleCase.name+'.png',output);
   }
   const beforeShotTheme=img().src;choices[0].click();await ready(beforeShotTheme);
-  const beforeShotEffect=img().src;effectButtons[1].click();await ready(beforeShotEffect);
+  assert(effectButtons[1].getAttribute('aria-pressed')==='true','切换排版保留霜玫配色');
   await capture('desktop');
   const beforeResetEffect=img().src;effectButtons[0].click();await ready(beforeResetEffect);
+  assert(Buffer.from(await (await fetch(img().src)).arrayBuffer()).equals(fs.readFileSync(folder+'/精装.png')),'恢复默认后与原生精装 PNG 一致');
   const imgBeforeSize=img().src;
   await click(()=>btn(root(),'大字'),'放大字号');
   await ready(imgBeforeSize);
@@ -144,7 +154,7 @@
   editor.setValue(flow);await wait(()=>editor.getValue()===flow,'流程图笔记');
   editor.setCursor({line:0,ch:0});await command();
   const diagramThemes=Array.from(root().querySelectorAll('.wb-share-theme'));
-  const palette=['#a43321','#a43321','#254f79','#e2b878','#406451'];
+  const palette=['#a43321','#a43321','#254f79','#e2b878','#406451','#65538c'];
   const colorPixels=(color)=>{
    const canvas=createEl('canvas');canvas.width=1600;canvas.height=2000;
    const ctx=canvas.getContext('2d');ctx.drawImage(img(),0,0);
