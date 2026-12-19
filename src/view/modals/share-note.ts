@@ -135,7 +135,7 @@ class ShareModal extends Modal{
   });
   const turn=(step:number)=>{
    if(!file||this.busy||index+step<0||index+step>=pages.length)return;
-   index+=step;refresh();
+   index+=step;void refresh();
   };
   const group=(label:string)=>{
    node('div',panel,'wb-share-label',label);
@@ -169,8 +169,8 @@ class ShareModal extends Modal{
    input.placeholder=hint;input.value=value;
    input.addEventListener('input',()=>{
     window.clearTimeout(this.refreshTimer);
-    file=undefined;batch=[];controls();
-    this.refreshTimer=window.setTimeout(()=>layout(),180);
+    revision++;file=undefined;batch=[];controls();
+    this.refreshTimer=window.setTimeout(()=>{void layout();},180);
    });
    return input;
   };
@@ -180,6 +180,11 @@ class ShareModal extends Modal{
   author.maxLength=30;
   const paint=(target:HTMLCanvasElement,i:number)=>drawPage(target,theme,height,pages,i,author.value);
   if(skipped)node('div',panel,'wb-share-warning',skipped+' 个嵌入未显示（外链、受限、过大或格式不支持）');
+  const exportPage=(out:HTMLCanvasElement,i:number,previewFile:File)=>{
+   if(i===index)return previewFile;
+   paint(out,i);
+   return png(out);
+  };
   const sources=this.source.blocks.flatMap(block=>block.kind==='mermaid'?[block.source]:[]);
   const warning=node('div',panel,'wb-share-warning');
   warning.hidden=true;
@@ -196,8 +201,8 @@ class ShareModal extends Modal{
     for(let i=0;i<pages.length;i++){
      if(this.closed)return;
      status.textContent='正在保存 '+(i+1)+' / '+pages.length;
-     paint(out,i);
-     const bytes=await png(out).arrayBuffer();
+     const blob=await exportPage(out,i,file);
+     const bytes=await blob.arrayBuffer();
      if(this.closed||!this.plugin.data.allowed(this.path))return;
      last=await this.app.fileManager.getAvailablePathForAttachment('Note-'+stamp+'-'+String(i+1).padStart(3,'0')+'.png',this.path);
      if(this.closed)return;
@@ -223,9 +228,8 @@ class ShareModal extends Modal{
      for(let i=0;i<pages.length;i++){
       if(this.closed)return;
       status.textContent='正在准备 '+(i+1)+' / '+pages.length;
-      paint(out,i);
-      const blob=png(out);
-      await new Promise<void>(resolve=>window.setTimeout(resolve,0));
+      const blob=await exportPage(out,i,file);
+      if(this.closed)return;
       bytes+=blob.size;
       if(bytes>48_000_000)throw Error('size');
       batch.push(new File([blob],pageName(i),{type:'image/png'}));
@@ -257,10 +261,14 @@ class ShareModal extends Modal{
    for(const b of [...choices,...ratios,...sizeButtons,title,author])b.disabled=this.busy;
    prev.disabled=this.busy||!file||!index;next.disabled=this.busy||!file||index+1>=pages.length;
    for(const b of [share,shareAll,save,copy,download,zoom])b.disabled=this.busy||!file;
-   share.hidden=!file||!nav.share||!nav.canShare?.({files:[file]});
-   shareAll.hidden=share.hidden||pages.length<2;
+   if(file||!this.url){
+    share.hidden=!file||!nav.share||!nav.canShare?.({files:[file]});
+    shareAll.hidden=share.hidden||pages.length<2;
+   }
   };
-  const refresh=()=>{
+  let diagrams=new Map<string,HTMLCanvasElement>(),diagramKey='',revision=0;
+  const refresh=async()=>{
+   const current=++revision;
    window.clearTimeout(this.refreshTimer);
    file=undefined;controls();
    count.textContent=pages.length?(index+1)+' / '+pages.length:'—';
@@ -270,13 +278,16 @@ class ShareModal extends Modal{
    if(!pages.length)return;
    try{
     paint(canvas,index);
-    const blob=png(canvas);
+    const blob=await png(canvas);
+    if(this.closed||current!==revision)return;
     if(this.url)URL.revokeObjectURL(this.url);
     file=new File([blob],pageName(index),{type:'image/png'});
     this.url=URL.createObjectURL(file);preview.src=this.url;controls();
-   }catch{preview.hidden=true;status.textContent='图片生成失败，请缩短选区。';}
+   }catch{
+    if(this.closed||current!==revision)return;
+    preview.hidden=true;status.textContent='图片生成失败，请缩短选区。';
+   }
   };
-  let diagrams=new Map<string,HTMLCanvasElement>(),diagramKey='',revision=0;
   const layout=async()=>{
    window.clearTimeout(this.refreshTimer);
    const current=++revision;
@@ -301,7 +312,7 @@ class ShareModal extends Modal{
    pages=paginate(title.value,this.source.blocks,active,height,(font,text)=>{
     brush.font=font;return brush.measureText(text).width;
    },this.images,typeScale,diagrams);
-   index=0;refresh();
+   index=0;await refresh();
   };
   return layout();
  }

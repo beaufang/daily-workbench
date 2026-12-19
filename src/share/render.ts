@@ -1,7 +1,6 @@
 import { sans, serif, type ChromeStyle, type Theme } from './art';
 import { alphaColor, type BackdropSpec, type TextureKind } from './effects';
 import { WIDTH, type Page, type Row } from './layout';
-
 import { bloom, branch, gallery, goldSun, nightfall, silk, star } from './illustration';
 
 type TextDraw=(value:string,x:number,y:number,font:string,color:string,align?:CanvasTextAlign,max?:number)=>void;
@@ -115,7 +114,7 @@ function drawSilkTexture(c:CanvasRenderingContext2D,height:number){
   let seed=313;
   for(let i=0;i<data.length;i+=4){
    seed=Math.imul(seed,1664525)+1013904223|0;
-   if((seed>>>29)>2)continue;
+   if((seed>>>27)!==0)continue;
    const tone=seed&(1<<20)?255:0;
    data[i]=data[i+1]=data[i+2]=tone;
    data[i+3]=2+((seed>>>23)&3);
@@ -198,7 +197,7 @@ const chromeRenderers:Record<ChromeStyle,ChromeRenderer>={
    rule(c,137,center,49,theme.accent,3);
   },
   sample(c,theme){
-   gallery(c,105,118,218,theme.accent);rule(c,389,132,1080,theme.ink,12);
+   gallery(c,100,90,146,theme.accent);rule(c,322,138,1148,theme.ink,12);
    rule(c,394,672,345,theme.accent,33);
   }
  },
@@ -305,7 +304,7 @@ export function specimen(c:CanvasRenderingContext2D,theme:Theme){
  c.textAlign=center?'center':'left';c.textBaseline='middle';
  c.font=theme.titleWeight+' 218px '+theme.display;
  c.fillStyle=theme.ink;
- c.fillText(theme.name,center?800:theme.margin,center?442:402,1100);
+ c.fillText(theme.name,center?800:theme.margin,center?442:theme.chrome==='twilight'?310:402,1100);
  c.restore();
 }
 
@@ -367,7 +366,6 @@ function drawBlockContainers(c:CanvasRenderingContext2D,rows:Row[],theme:Theme){
     }
    }else if(theme.quoteStyle==='rules'){
     c.fillStyle=theme.rule;c.fillRect(x,top,width,1.5);c.fillRect(x,bottom-1.5,width,1.5);
-
    }else{
     c.fillStyle=theme.accent;c.fillRect(x,top,5,h);
    }
@@ -561,11 +559,8 @@ export function drawPage(canvas:HTMLCanvasElement,theme:Theme,height:number,page
  }
 }
 
-export function png(canvas:HTMLCanvasElement):Blob{
- const encoded=canvas.toDataURL('image/png');
- if(!encoded.startsWith('data:image/png;base64,'))throw Error('无法编码图片');
- const binary=atob(encoded.slice(encoded.indexOf(',')+1));
- const bytes=new Uint8Array(binary.length);
- for(let i=0;i<bytes.length;i++)bytes[i]=binary.charCodeAt(i);
- return new Blob([bytes],{type:'image/png'});
+export function png(canvas:HTMLCanvasElement):Promise<Blob>{
+ return new Promise((resolve,reject)=>{
+  canvas.toBlob(blob=>blob?resolve(blob):reject(Error('无法编码图片')),'image/png');
+ });
 }

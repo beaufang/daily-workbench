@@ -78,7 +78,10 @@
    const blob=await (await fetch(img().src)).arrayBuffer();
    fs.writeFileSync(folder+'/'+b.ariaLabel+'.png',Buffer.from(blob));
   }
-  const beforeRose=img().src;choices[3].click();await ready(beforeRose);
+  const beforeRose=img().src;
+  choices[4].click();choices[1].click();choices[3].click();await ready(beforeRose);
+  assert(choices[3].getAttribute('aria-pressed')==='true','快速切换样式以最后一次为准');
+  assert(root().querySelector('.wb-share-pager').hidden,'单页隐藏翻页控件');
   await capture('desktop');
   assert(Buffer.from(await (await fetch(img().src)).arrayBuffer()).equals(fs.readFileSync(folder+'/霜玫.png')),'再次选择霜玫，导出一致');
   const imgBeforeSize=img().src;
@@ -101,7 +104,8 @@
   const change=img().src;
   await click(()=>btn(root(),'1:1 方形'),'选择方形');await ready(change);
   const total=Number(root().querySelector('.wb-share-pager').textContent.split('/').pop());
-  assert(total>1&&img().naturalHeight===1600,'整篇多页方形');
+  assert(total>1&&img().naturalHeight===1600&&!root().querySelector('.wb-share-pager').hidden,'多页方形显示翻页控件');
+  const cover=Buffer.from(await (await fetch(img().src)).arrayBuffer());
   const first=img().src;
   root().querySelector('.wb-share-pager button:last-child').click();await ready(first);
   assert(root().querySelector('.wb-share-pager').textContent.startsWith('2 /'),'翻页');
@@ -112,6 +116,7 @@
    await wait(()=>root().textContent.includes('已保存 '+total+' 张到'),'保存完成');
   }finally{app.vault.offref(onCreate);}
   assert(saved.length===total,'全部分页落盘');
+  assert(cover.equals(Buffer.from(await app.vault.readBinary(saved[0]))),'重新绘制第一页与初次预览逐字节相同');
   assert(preview.equals(Buffer.from(await app.vault.readBinary(saved[1]))),'保存与预览逐字节相同');
   assert(await app.vault.read(file)===article,'笔记原文不变');
   fs.writeFileSync(folder+'/page-2.png',preview);

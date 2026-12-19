@@ -1,6 +1,6 @@
 .modal.wb-share-modal { width:min(980px,96vw); max-width:96vw; max-height:94dvh; padding:20px 24px; }
 .modal-content.wb-share { display:grid; grid-template-columns:minmax(0,1.4fr) minmax(300px,1fr); gap:0 24px; overflow:auto; padding:2px; }
-.wb-share-stage { position:relative; grid-row:1 / 3; min-width:0; display:flex; flex-direction:column; justify-content:center; align-items:center; gap:12px; border-radius:10px; padding:30px 22px; background:var(--background-secondary); }
+.wb-share-stage { position:relative; grid-row:1 / 3; min-width:0; display:flex; flex-direction:column; justify-content:center; align-items:center; gap:12px; border-radius:10px; padding:40px 26px; background:var(--background-secondary); }
 .wb-share-preview { max-height:67dvh; cursor:zoom-in; max-width:100%; object-fit:contain; border-radius:4px; box-shadow:0 12px 32px rgba(15,20,18,.16), 0 2px 8px rgba(15,20,18,.08); -webkit-touch-callout:default; user-select:auto; touch-action:pan-y; }
 .wb-share-pager,.wb-share-options,.wb-share-actions { display:flex; gap:6px; align-items:center; }
 .wb-share-pager { gap:16px; color:var(--text-muted); font-size:13px; font-variant-numeric:tabular-nums; }
@@ -35,7 +35,7 @@
 @media (max-width:720px) {
  .modal.wb-share-modal { width:100vw; max-width:100vw; max-height:96dvh; padding:12px 14px max(14px,env(safe-area-inset-bottom)); }
  .modal-content.wb-share { display:block; scroll-padding-bottom:130px; }
- .wb-share-stage { padding:10px 6px 2px; gap:4px; }
+ .wb-share-stage { padding:12px 6px; gap:4px; }
  .wb-share-preview { max-height:40dvh; cursor:default; }
  .wb-share-panel { margin-top:10px; }
  .wb-share-label { margin:10px 0 5px; }

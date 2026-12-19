@@ -198,7 +198,7 @@ export function paginate(title:string,blocks:Block[],theme:Theme,height:number,m
  const gutter=76;
  const column=two?(full-gutter)/2:full;
  const displaySize=length<=5?214:length<=10?Math.min(192,Math.floor(full/length)):length<=16?139:length<=24?105:length<=36?85:length<=60?74:64;
- const body=aphorism?displaySize:two?(length<360?45:40):short?(length<=32?64:length<=72?56:50):hasTable?42:length<240?48:45;
+ const body=aphorism?displaySize:two?(length<360?45:40):short?(length<=32?68:length<=82?56:52):hasTable?42:length<240?48:45;
  const top=theme.top,bottom=height-theme.bottomPad;
  const measureRows=(scale:number)=>{
   const headings:Row[]=[],rows:Row[]=[];

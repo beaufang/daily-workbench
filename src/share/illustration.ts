@@ -65,14 +65,15 @@ export function branch(c:Brush,x:number,y:number,size:number,angle:number,ink:st
 
 export function silk(c:Brush,h:number){
  c.save();c.scale(WIDTH,h);
- for(const [x,y,k,strength] of [[.16,1.04,.86,.48],[.28,1.11,.76,.25],[-.16,.81,.98,.32],[.48,1.1,.77,.33]]){
-  const shine=c.createLinearGradient(x,y-.32,x+.32,y-.04);
+ for(const [x,y,k,strength] of [[.16,1.04,.86,.36],[.28,1.11,.76,.23],[-.16,.81,.98,.28],[.48,1.1,.77,.34]]){
+  const shine=c.createLinearGradient(x,y,k,.16);
   shine.addColorStop(0,'rgba(255,255,255,0)');
-  shine.addColorStop(.47,alphaColor('#ffffff',strength));
+  shine.addColorStop(.32,alphaColor('#ffffff',strength));
+  shine.addColorStop(.76,alphaColor('#ffffff',strength*.5));
   shine.addColorStop(1,'rgba(255,255,255,0)');
   c.beginPath();c.moveTo(x,y);
   c.bezierCurveTo(x+.58,y-.28,k-.19,.24,1.25,.12);
-  c.bezierCurveTo(k-.22,.44,x+.76,y-.25,x,y+.08);
+  c.bezierCurveTo(k-.22,.44,x+.76,y-.25,x,y);
   c.fillStyle=shine;c.fill();
  }
  for(let i=0;i<22;i++){
@@ -110,24 +111,40 @@ export function nightfall(c:Brush,h:number,depth:number){
  const glow=c.createRadialGradient(mx,my,0,mx,my,mr*5);
  glow.addColorStop(0,'rgba(255,216,186,.78)');glow.addColorStop(.35,'rgba(255,168,148,.25)');glow.addColorStop(1,'rgba(255,178,162,0)');
  disc(c,mx,my,mr*5,glow);disc(c,mx,my,mr,'#ffead1');
- for(let i=0;i<85;i++){
-  const t=random(),w=(1-t)*random()*mr*1.85;
-  c.fillStyle=alphaColor('#ffdec0',(.06+random()*.56)*(1-t));
-  c.fillRect(mx-w*.5+(random()-.5)*mr*(.6+t),horizon+t*depth*.33,w,1+random()*2);
+ const lake=c.createLinearGradient(0,horizon,0,h);
+ lake.addColorStop(0,'#cd8996');lake.addColorStop(.28,'#635780');
+ lake.addColorStop(.68,'#2f3259');lake.addColorStop(1,'#13162e');
+ c.fillStyle=lake;c.fillRect(0,horizon,WIDTH,h-horizon);
+ for(let i=0;i<700;i++){
+  const t=random(),length=random()*(18+145*t);
+  c.fillStyle=alphaColor(i%2?'#f2b9bc':'#0c1234',random()*.13);
+  c.fillRect(random()*WIDTH,horizon+t*depth*.36,length,random()*2+.5);
+ }
+ for(let i=0;i<128;i++){
+  const t=random(),w=(1-t)*random()*mr*1.56;
+  c.fillStyle=alphaColor('#ffdec0',(.08+random()*.62)*(1-t));
+  c.fillRect(mx-w*.5+(random()-.5)*mr*(.6+t),horizon+t*depth*.32,w,1+random()*2);
  }
  const ridges=['#846484','#55496e','#343457','#151e39'];
  ridges.forEach((ink,i)=>{
   c.beginPath();
+  const water=horizon+i*depth*.074;
+  const bank=(t:number)=>water-depth*(i*.045)*Math.exp(-((t-.74)**2)/(.012+i*.029));
+  const start=i*.051;
   for(let x=0;x<=WIDTH;x+=2){
    const t=x/WIDTH;
    let slope=.15*Math.cos(t*6+i*1.32)+.15;
    for(let j=1;j<8;j++)slope+=Math.sin(t*9*2**j+i*6.2+j*12.6)*.125/1.76**j;
-   const shore=Math.min(1,Math.abs(t-.74)*(i%2?3.6:2.4));
-   const y=horizon+depth*(.034*i-.034-(.14+slope)*shore*(1-i*.14));
-   c.lineTo(x,y);
+   const shore=Math.min(1,Math.max(0,(Math.abs(t-.74)-start)*(i%2?3.6:2.4)));
+   const y=bank(t)-depth*((i===0?.04:0)+(.12+slope)*shore*(1-i*.08));
+   c.lineTo(x,Math.max(h-depth*.96,y));
   }
-  const water=horizon+i*depth*.052;
-  c.lineTo(WIDTH,water);c.lineTo(0,water);
+  for(let x=WIDTH;x>=0;x-=2){
+   const t=x/WIDTH;
+   const gap=Math.abs(t-.74);
+   const edge=bank(t)+depth*Math.max(0,gap-start)*.14;
+   c.lineTo(x,Math.min(water,edge));
+  }
   const shade=c.createLinearGradient(0,horizon-depth*.26,0,h);
   shade.addColorStop(0,ink);shade.addColorStop(1,i===3?'#0d1228':ink);
   c.fillStyle=shade;c.fill();
