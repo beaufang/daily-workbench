@@ -1,10 +1,11 @@
 import { MarkdownView, Modal, Notice, Platform, TFile } from 'obsidian';
 import type HomePlugin from '../../main';
-import { themes, type Theme } from '../../share/art';
+import { resolveTheme, themes, type Theme } from '../../share/art';
+import { effects, type ShareEffect } from '../../share/effects';
 import { shareContent } from '../../share/content';
 import { renderDiagrams } from '../../share/diagram';
 import { paginate, formats, WIDTH } from '../../share/layout';
-import { drawPage, png, specimen } from '../../share/render';
+import { drawPage, effectSwatch, png, specimen } from '../../share/render';
 import { button, icon, node } from '../dom';
 
 export function registerShare(plugin:HomePlugin){
@@ -110,7 +111,7 @@ class ShareModal extends Modal{
    const detail=this.detail=new Modal(this.app);
    detail.onClose=()=>{this.detail=undefined;detail.contentEl.empty();};
    detail.modalEl.classList.add('wb-share-detail');
-   detail.titleEl.textContent=theme.name+' · '+count.textContent;
+   detail.titleEl.textContent=theme.name+(effect.palette?' · '+effect.name:'')+' · '+count.textContent;
    const large=node('img',detail.contentEl);
    large.alt=preview.alt;large.src=this.url;
    large.addEventListener('click',()=>detail.close());
@@ -121,7 +122,8 @@ class ShareModal extends Modal{
   const pager=node('div',stage,'wb-share-pager');
   const panel=node('div',root,'wb-share-panel');
   const canvas=doc.defaultView!.createEl('canvas'),brush=canvas.getContext('2d')!;
-  let theme:Theme=themes[0],height=formats[0].height,index=0,pages:ReturnType<typeof paginate>=[],file:File|undefined;
+  let theme:Theme=themes[0],effect:ShareEffect=effects[0],height=formats[0].height,index=0,pages:ReturnType<typeof paginate>=[],file:File|undefined;
+  const currentTheme=()=>resolveTheme(theme,effect);
   const prev=button(pager,'',()=>turn(-1));icon(prev,'chevron-left');prev.ariaLabel='上一张';
   const count=node('span',pager);
   const next=button(pager,'',()=>turn(1));icon(next,'chevron-right');next.ariaLabel='下一张';
@@ -140,10 +142,29 @@ class ShareModal extends Modal{
    return node('div',panel,'wb-share-options');
   };
   const presets=group('排版模板');
+  presets.classList.add('wb-share-themes');
+  const thumbs:HTMLCanvasElement[]=[];
+  const effectThumbs:HTMLCanvasElement[]=[];
+  const repaintThumbs=()=>{
+   thumbs.forEach((thumb,i)=>specimen(thumb.getContext('2d')!,resolveTheme(themes[i],effect)));
+  };
+  const repaintDefaultEffect=()=>{
+   if(effectThumbs[0])effectSwatch(effectThumbs[0].getContext('2d')!,theme,effects[0]);
+  };
   const choices=themes.map(option=>{
-   const b=button(presets,'',()=>{theme=option;layout();},'wb-share-theme');
+   const b=button(presets,'',()=>{theme=option;repaintDefaultEffect();layout();},'wb-share-theme');
    const thumb=node('canvas',b);thumb.width=160;thumb.height=200;
-   specimen(thumb.getContext('2d')!,option);
+   thumbs.push(thumb);
+   specimen(thumb.getContext('2d')!,resolveTheme(option,effect));
+   node('span',b,'',option.name);return b;
+  });
+  const effectsGroup=group('配色效果');
+  effectsGroup.classList.add('wb-share-effects');
+  const effectChoices=effects.map(option=>{
+   const b=button(effectsGroup,'',()=>{effect=option;repaintThumbs();layout();},'wb-share-effect');
+   const swatch=node('canvas',b);swatch.width=120;swatch.height=56;
+   effectThumbs.push(swatch);
+   effectSwatch(swatch.getContext('2d')!,theme,option);
    node('span',b,'',option.name);return b;
   });
   const ratiosGroup=group('图片比例');
@@ -169,7 +190,7 @@ class ShareModal extends Modal{
   node('div',panel,'wb-share-help','回车换行，用 ==重点== 标出标题中的强调文字');
   const author=field('署名','','可选');
   author.maxLength=30;
-  const paint=(target:HTMLCanvasElement,i:number)=>drawPage(target,theme,height,pages,i,author.value);
+  const paint=(target:HTMLCanvasElement,i:number)=>drawPage(target,currentTheme(),height,pages,i,author.value);
   if(skipped)node('div',panel,'wb-share-warning',skipped+' 个嵌入未显示（外链、受限、过大或格式不支持）');
   const sources=this.source.blocks.flatMap(block=>block.kind==='mermaid'?[block.source]:[]);
   const warning=node('div',panel,'wb-share-warning');
@@ -245,7 +266,7 @@ class ShareModal extends Modal{
   download.hidden=Platform.isMobile;
   copy.hidden=!nav.clipboard?.write||typeof ClipboardItem==='undefined';
   const controls=()=>{
-   for(const b of [...choices,...ratios,...sizeButtons,title,author])b.disabled=this.busy;
+   for(const b of [...choices,...effectChoices,...ratios,...sizeButtons,title,author])b.disabled=this.busy;
    prev.disabled=this.busy||!file||!index;next.disabled=this.busy||!file||index+1>=pages.length;
    for(const b of [share,shareAll,save,copy,download,zoom])b.disabled=this.busy||!file;
    share.hidden=!file||!nav.share||!nav.canShare?.({files:[file]});
@@ -266,27 +287,30 @@ class ShareModal extends Modal{
     this.url=URL.createObjectURL(file);preview.src=this.url;controls();
    }catch{preview.hidden=true;status.textContent='图片生成失败，请缩短选区。';}
   };
-  let diagrams=new Map<string,HTMLCanvasElement>(),diagramTheme:Theme|undefined,revision=0;
+  let diagrams=new Map<string,HTMLCanvasElement>(),diagramKey='',revision=0;
   const layout=async()=>{
    window.clearTimeout(this.refreshTimer);
    const current=++revision;
    batch=[];
    choices.forEach((b,i)=>b.setAttribute('aria-pressed',String(themes[i]===theme)));
+   effectChoices.forEach((b,i)=>b.setAttribute('aria-pressed',String(effects[i]===effect)));
    ratios.forEach((b,i)=>b.setAttribute('aria-pressed',String(formats[i].height===height)));
    sizeButtons.forEach((b,i)=>b.setAttribute('aria-pressed',String(sizes[i].scale===typeScale)));
-   if(sources.length&&diagramTheme!==theme){
+   const active=currentTheme();
+   const paletteKey=theme.id+':'+effect.id;
+   if(sources.length&&diagramKey!==paletteKey){
     file=undefined;controls();
     preview.hidden=true;count.textContent='—';warning.hidden=true;
     status.textContent='正在绘制 Mermaid 图…';
     const cancelled=()=>this.closed||current!==revision;
-    const rendered=await renderDiagrams(sources,theme,doc,this.app,this.path,cancelled);
+    const rendered=await renderDiagrams(sources,active,doc,this.app,this.path,cancelled);
     if(cancelled())return;
-    diagrams=rendered;diagramTheme=theme;
+    diagrams=rendered;diagramKey=paletteKey;
    }
    const failed=sources.filter(source=>!diagrams.has(source)).length;
    warning.hidden=!failed;
    warning.textContent=failed?failed+' 张 Mermaid 图未能绘制，已改为显示源码。':'';
-   pages=paginate(title.value,this.source.blocks,theme,height,(font,text)=>{
+   pages=paginate(title.value,this.source.blocks,active,height,(font,text)=>{
     brush.font=font;return brush.measureText(text).width;
    },this.images,typeScale,diagrams);
    index=0;refresh();

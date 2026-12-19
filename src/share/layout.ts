@@ -189,11 +189,10 @@ export function paginate(title:string,blocks:Block[],theme:Theme,height:number,m
  const hasDiagram=visible.some(b=>b.kind==='mermaid');
  const fullWidth=hasTable||hasDiagram;
  const short=!fullWidth&&length<=115&&visible.length<=5&&!visible.some(b=>b.kind==='image'||b.kind==='code');
- const journal=theme.id==='editorial'||theme.id==='journal';
  const aphorism=short&&!title.trim()&&visible.length===1&&!visible[0].bullet&&
   (visible[0].kind==='text'||visible[0].kind==='quote');
  const two=!fullWidth&&theme.columns===2&&!short&&length+visible.length*12>=270;
- const vertical=aphorism&&theme.id==='editorial'&&!visible[0].runs.some(r=>r.text.includes('\n'));
+ const vertical=aphorism&&theme.verticalAphorism&&!visible[0].runs.some(r=>r.text.includes('\n'));
  const margin=theme.margin;
  const full=WIDTH-margin-theme.right;
  const gutter=76;
@@ -206,9 +205,9 @@ export function paginate(title:string,blocks:Block[],theme:Theme,height:number,m
   let section=0,prose=false;
   let prevKind:Block['kind']|undefined;
   const base=Math.round(body*scale*typeScale);
-  const titleSize=Math.round((two?98:short?Math.max(92,Math.round(body*1.56)):theme.id==='atelier'?82:92)*scale);
+  const titleSize=Math.round((two?98:short?Math.max(92,Math.round(body*1.56)):theme.baseTitleSize)*scale);
   const parts=headline(title);
-  const titleFont=(span:Span)=>(span.mark&&journal?'400 ':theme.titleWeight+' ')+titleSize+'px '+(span.mark?theme.emphasis:theme.display);
+  const titleFont=(span:Span)=>(span.mark&&theme.titleMarkLight?'400 ':theme.titleWeight+' ')+titleSize+'px '+(span.mark?theme.emphasis:theme.display);
   let titleLines=wrap(parts,full,cached,titleFont);
   if(!title.includes('\n')){
    const accented=parts.length===3&&parts[1].mark&&parts.every(p=>!closing.test(p.text)&&p.text.trim().length>=2)&&(titleLines.length>1||title.length>=12);
@@ -225,7 +224,7 @@ export function paginate(title:string,blocks:Block[],theme:Theme,height:number,m
    const image=block.kind==='mermaid'?diagrams.get(block.source):block.image?images.get(block.image):undefined;
    const heading=kind==='heading',quote=kind==='quote',code=kind==='code';
    const size=heading?Math.round(base*1.24):code||kind==='table'?Math.round(base*.84):base;
-   const inset=quote?Math.round(base*(theme.id==='editorial'?.60:.74)):code?Math.round(base*.64):0;
+   const inset=quote?Math.round(base*theme.quoteInsetScale):code?Math.round(base*.64):0;
    const indent=bullet?(bullet==='☐'||bullet==='☑'?Math.round(size*1.35):bullet==='•'?Math.round(size*.82):Math.ceil(cached('600 '+size+'px '+theme.face,bullet)+size*.38)):0;
    const common={kind,indent,x:margin,y:0,width:column,size,inset};
    if(kind==='rule'||image){
@@ -235,14 +234,15 @@ export function paginate(title:string,blocks:Block[],theme:Theme,height:number,m
     prevKind=kind;
     continue;
    }
-   const quoteLead=quote&&theme.id==='stationery'?Math.round(base*.28):0;
-   const numbered=heading&&!short&&theme.id!=='atelier';
+   const quoteLead=quote?Math.round(base*theme.quoteLeadScale):0;
+   const numbered=heading&&!short&&theme.numberedHeadings;
    const numberSpace=numbered?Math.round(base*1.95):0;
    const room=column-indent-2*inset-quoteLead-numberSpace;
    const font=(span:Span)=>{
-    const weight=heading?'700':span.bold?'700':span.mark&&theme.id==='atelier'?'700':aphorism&&theme.id==='atelier'?'500':'400';
+    const weight=heading?'700':span.bold?'700':span.mark&&theme.boldMark?'700':aphorism?theme.aphorismWeight:'400';
     const sz=span.mono?Math.round(size*.88):size;
-    const family=span.mono?mono:aphorism?(theme.id==='stationery'||span.mark&&journal?theme.emphasis:theme.display):(quote||span.italic)?theme.emphasis:theme.face;
+    const aphorismFamily=theme.aphorismFont==='emphasis'?theme.emphasis:theme.aphorismFont==='mark-emphasis'?(span.mark?theme.emphasis:theme.display):theme.display;
+    const family=span.mono?mono:aphorism?aphorismFamily:(quote||span.italic)?theme.emphasis:theme.face;
     return weight+' '+sz+'px '+family;
    };
    if(block.kind==='table'){
@@ -251,7 +251,7 @@ export function paginate(title:string,blocks:Block[],theme:Theme,height:number,m
     continue;
    }
    const opening=kind==='text'&&!bullet;
-   const lead=opening&&journal&&!short&&!prose&&/^[\u3400-\u9fff]/.test(block.runs[0]?.text)&&
+   const lead=opening&&theme.dropCap&&!short&&!prose&&/^[\u3400-\u9fff]/.test(block.runs[0]?.text)&&
     !block.runs[0].mono&&!block.runs[0].strike;
    if(opening)prose=true;
    const dropSize=lead?Math.round(base*(two?2.4:2.12)):0;

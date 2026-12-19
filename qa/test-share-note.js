@@ -53,6 +53,9 @@
   assert(root().querySelector('textarea').value==='允许自己慢一点','选区标题');
   const choices=Array.from(root().querySelectorAll('.wb-share-theme'));
   assert(choices.length===5,'五种模板');
+  const effectButtons=Array.from(root().querySelectorAll('.wb-share-effect'));
+  assert(effectButtons.length===5,'五种配色效果');
+  assert(effectButtons[0].getAttribute('aria-pressed')==='true','默认选中原生配色');
   const old=img().src;
   type(root().querySelector('input'),'林间来信');
   await ready(old);
@@ -63,7 +66,31 @@
    fs.writeFileSync(folder+'/'+b.textContent+'.png',Buffer.from(blob));
   }
   const firstTemplate=img().src;choices[0].click();await ready(firstTemplate);
+  const effectSamples=[
+   {effect:1,theme:0,name:'gradient-霜玫-精装'},
+   {effect:1,theme:2,name:'gradient-霜玫-美术馆'},
+   {effect:2,theme:0,name:'gradient-杏纱-精装'},
+   {effect:2,theme:4,name:'gradient-杏纱-素笺'},
+   {effect:3,theme:1,name:'gradient-青岚-刊页'},
+   {effect:4,theme:3,name:'gradient-暮霭-墨夜'}
+  ];
+  for(const sampleCase of effectSamples){
+   const curEffects=Array.from(root().querySelectorAll('.wb-share-effect'));
+   const curThemes=Array.from(root().querySelectorAll('.wb-share-theme'));
+   if(curThemes[sampleCase.theme].getAttribute('aria-pressed')!=='true'){
+    const prev=img().src;curThemes[sampleCase.theme].click();await ready(prev);
+   }
+   if(curEffects[sampleCase.effect].getAttribute('aria-pressed')!=='true'){
+    const prev=img().src;curEffects[sampleCase.effect].click();await ready(prev);
+   }
+   assert(curEffects[sampleCase.effect].getAttribute('aria-pressed')==='true',sampleCase.name+' 配色激活');
+   assert(img().naturalHeight===2000&&root().querySelector('.wb-share-pager').textContent.includes('1 / 1'),sampleCase.name+' 单页');
+   fs.writeFileSync(folder+'/'+sampleCase.name+'.png',Buffer.from(await (await fetch(img().src)).arrayBuffer()));
+  }
+  const beforeShotTheme=img().src;choices[0].click();await ready(beforeShotTheme);
+  const beforeShotEffect=img().src;effectButtons[1].click();await ready(beforeShotEffect);
   await capture('desktop');
+  const beforeResetEffect=img().src;effectButtons[0].click();await ready(beforeResetEffect);
   const imgBeforeSize=img().src;
   await click(()=>btn(root(),'大字'),'放大字号');
   await ready(imgBeforeSize);
@@ -136,6 +163,13 @@
   const previousTheme=img().src;
   diagramThemes[2].click();diagramThemes[3].click();await ready(previousTheme);
   assert(colorPixels(palette[3])>500,'连续切换模板保留最后的图表配色');
+  const diagramEffects=Array.from(root().querySelectorAll('.wb-share-effect'));
+  const beforeDiagramEffect=img().src;
+  diagramEffects[1].click();await ready(beforeDiagramEffect);
+  assert(!root().querySelector('.wb-share-warning:not([hidden])')&&colorPixels('#546e94')>500,'霜玫渐变配色同步应用到流程图边框');
+  fs.writeFileSync(folder+'/mermaid-霜玫.png',Buffer.from(await (await fetch(img().src)).arrayBuffer()));
+  const afterDiagramEffect=img().src;
+  diagramEffects[0].click();await ready(afterDiagramEffect);
   await closeModal(root(),'关闭流程图');await wait(()=>!root(),'流程图关闭');
   const mixed=['# 讨论记录','','~~~mermaid','sequenceDiagram',' 小林->>小雨: 明天开会吗？',' 小雨-->>小林: 好的','~~~','','~~~mermaid','not-a-graph','~~~','','会议结束。'].join('\n');
   editor.setValue(mixed);await wait(()=>editor.getValue()===mixed,'混合图表笔记');

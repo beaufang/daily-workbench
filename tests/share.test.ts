@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { shareContent } from '../src/share/content';
 import { paginate, formats } from '../src/share/layout';
-import { themes } from '../src/share/art';
-import { drawPage, WATERMARK_TEXT } from '../src/share/render';
+import { resolveTheme, themes, type Theme } from '../src/share/art';
+import { effects, type ShareEffect } from '../src/share/effects';
+import { drawPage, effectSwatch, WATERMARK_TEXT } from '../src/share/render';
 
 const fontMeasure=(font:string)=>Number(font.match(/(\d+)px/)![1]);
 
@@ -193,19 +194,20 @@ describe('分享图片',()=>{
   const {blocks}=shareContent('今早沿湖慢跑。');
   const noop=()=>{};
   const grad=()=>({addColorStop:noop});
+  const makeCtx=(texts:string[])=>({
+   fillStyle:'',strokeStyle:'',lineWidth:1,lineCap:'butt',lineJoin:'miter',globalAlpha:1,
+   shadowColor:'',shadowBlur:0,shadowOffsetY:0,font:'',textAlign:'left',textBaseline:'middle',
+   canvas:{width:0,height:0,ownerDocument:{defaultView:{createEl:()=>({width:0,height:0,getContext:()=>({
+    createImageData:()=>({data:[]}),putImageData:noop
+   })})}}},createPattern:noop,quadraticCurveTo:noop,
+   createLinearGradient:grad,createRadialGradient:grad,
+   fillRect:noop,strokeRect:noop,beginPath:noop,closePath:noop,moveTo:noop,lineTo:noop,
+   arc:noop,roundRect:noop,fill:noop,stroke:noop,save:noop,restore:noop,translate:noop,rotate:noop,scale:noop,clip:noop,drawImage:noop,
+   fillText:(value:string)=>{texts.push(value);}
+  });
   const run=(theme:typeof themes[number],watermark?:boolean)=>{
    const texts:string[]=[];
-   const ctx={
-    fillStyle:'',strokeStyle:'',lineWidth:1,lineCap:'butt',lineJoin:'miter',
-    shadowColor:'',shadowBlur:0,shadowOffsetY:0,font:'',textAlign:'left',textBaseline:'middle',
-    canvas:{ownerDocument:{defaultView:{createEl:()=>({getContext:()=>({
-     createImageData:()=>({data:[]}),putImageData:noop
-    })})}}},createPattern:noop,quadraticCurveTo:noop,
-    createLinearGradient:grad,createRadialGradient:grad,
-    fillRect:noop,strokeRect:noop,beginPath:noop,closePath:noop,moveTo:noop,lineTo:noop,
-    arc:noop,roundRect:noop,fill:noop,stroke:noop,save:noop,restore:noop,translate:noop,rotate:noop,clip:noop,drawImage:noop,
-    fillText:(value:string)=>{texts.push(value);}
-   };
+   const ctx=makeCtx(texts);
    const canvas={width:0,height:0,getContext:()=>ctx} as unknown as HTMLCanvasElement;
    const pages=paginate('',blocks,theme,2000,fontMeasure,new Map());
    drawPage(canvas,theme,2000,pages,0,'',watermark===undefined?{}:{watermark});
@@ -215,5 +217,75 @@ describe('分享图片',()=>{
    expect(run(theme)).toContain(WATERMARK_TEXT);
    expect(run(theme,false)).not.toContain(WATERMARK_TEXT);
   }
+ });
+ it('支持柔光渐变配色与全部模板组合，并保持默认效果与可扩展接口',()=>{
+  const {blocks}=shareContent('# 晨雾\n\n沿湖慢跑。\n\n> 风很轻。\n\n```\nconst a = 1;\n```');
+  const noop=()=>{};
+  const grad=()=>({addColorStop:noop});
+  const makeCtx=()=>({
+   fillStyle:'',strokeStyle:'',lineWidth:1,lineCap:'butt',lineJoin:'miter',globalAlpha:1,
+   shadowColor:'',shadowBlur:0,shadowOffsetY:0,font:'',textAlign:'left',textBaseline:'middle',
+   canvas:{width:120,height:56,ownerDocument:{defaultView:{createEl:()=>({width:0,height:0,getContext:()=>({
+    createImageData:()=>({data:[]}),putImageData:noop
+   })})}}},createPattern:noop,quadraticCurveTo:noop,
+   createLinearGradient:grad,createRadialGradient:grad,
+   fillRect:noop,strokeRect:noop,beginPath:noop,closePath:noop,moveTo:noop,lineTo:noop,
+   arc:noop,roundRect:noop,fill:noop,stroke:noop,save:noop,restore:noop,translate:noop,rotate:noop,scale:noop,clip:noop,drawImage:noop,
+   fillText:noop
+  });
+  const defaultEffect=effects[0];
+  for(const theme of themes){
+   expect(resolveTheme(theme,defaultEffect)).toBe(theme);
+   for(const effect of effects){
+    const resolved=resolveTheme(theme,effect);
+    if(effect.palette){
+     expect(resolved.backdrop.kind).toBe('mesh');
+     expect(resolved.texture).toBe('silk');
+     expect(resolved.accent).not.toBe(resolved.ink);
+    }
+    const ctx=makeCtx();
+    const canvas={width:0,height:0,getContext:()=>ctx} as unknown as HTMLCanvasElement;
+    const pages=paginate('晨雾',blocks,resolved,2000,fontMeasure,new Map());
+    expect(pages.length).toBeGreaterThan(0);
+    expect(()=>drawPage(canvas,resolved,2000,pages,0,'署名')).not.toThrow();
+    expect(()=>drawPage(canvas,resolved,2000,pages,0,'署名',{watermark:false})).not.toThrow();
+    expect(()=>effectSwatch(ctx as unknown as CanvasRenderingContext2D,theme,effect)).not.toThrow();
+   }
+  }
+  const customEffect:ShareEffect={
+   id:'custom-aurora',
+   name:'定制极光',
+   palette:{
+    paper:'#eef4f8',
+    ink:'#162230',
+    muted:'#4c6278',
+    accent:'#2b6c8c',
+    quoteInk:'#2c4b66',
+    codeInk:'#1f3448',
+    wash:'rgba(255,255,255,0.45)',
+    markBg:'rgba(120,190,220,0.34)',
+    codeBg:'rgba(255,255,255,0.56)',
+    rule:'rgba(43,108,140,0.22)',
+    surfaceBorder:'rgba(255,255,255,0.80)',
+    watermark:'rgba(22,34,48,0.36)',
+    dark:false,
+    frosted:true,
+    texture:'silk',
+    backdrop:{
+     kind:'mesh',
+     angle:'horizontal',
+     base:[[0,'#f6fafd'],[1,'#c7dce9']],
+     spots:[{x:0.8,y:0.2,rx:0.6,ry:0.5,color:'#98cbe0',alpha:0.6}],
+     veil:{color:'#ffffff',alpha:0.08}
+    }
+   }
+  };
+  const customTheme:Theme={...themes[0],name:'自定义'};
+  const resolvedCustom=resolveTheme(customTheme,customEffect);
+  expect(resolvedCustom.accent).toBe('#2b6c8c');
+  const ctx=makeCtx();
+  const canvas={width:0,height:0,getContext:()=>ctx} as unknown as HTMLCanvasElement;
+  const pages=paginate('定制',blocks,resolvedCustom,2000,fontMeasure,new Map());
+  expect(()=>drawPage(canvas,resolvedCustom,2000,pages,0,'作者')).not.toThrow();
  });
 });
