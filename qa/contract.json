@@ -256,6 +256,8 @@
     "wb-md-link",
     "wb-md-syntax",
     "wb-md-strong",
+    "wb-md-todo",
+    "wb-md-done",
     "wb-accent",
     "wb-ink",
     "wb-paper",

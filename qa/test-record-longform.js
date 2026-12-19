@@ -32,6 +32,14 @@
   assert(compact.textContent==='**重新点**继续','格式内部输入不动前后文');
   press(compact,'z',{ctrlKey:true});
   assert(compact.textContent==='**重点**继续','格式内部修改一步撤销');
+  input(compact,'- [ ] 待办\n- [x] 已办');
+  await wait(()=>compact.querySelector('.wb-md-todo')&&compact.querySelector('.wb-md-done'),'待办状态预览');
+  for(const box of compact.querySelectorAll('.wb-md-todo,.wb-md-done')){
+   const r=box.getBoundingClientRect(),range=document.createRange();
+   range.selectNodeContents(box.nextSibling);
+   const text=range.getClientRects()[0];
+   assert(r.width>=14&&r.width===r.height&&Math.abs(r.top+r.height/2-text.top-text.height/2)<3,'待办框和同行正文垂直居中 '+box.textContent);
+  }
   input(compact,'10. 父项\n- 子项');press(compact,'Tab');
   assert(compact.textContent==='10. 父项\n    - 子项','快速记录按编号父项内容列缩进');
   press(compact,'Enter');press(compact,'Enter');

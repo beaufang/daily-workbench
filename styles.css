@@ -694,7 +694,7 @@ body .wb-topics-popup button.wb-topics-save:disabled { opacity:.5; cursor:defaul
 .wb-record-input .wb-md-reveal { color:var(--text-muted); }
 .wb-record-input :is(.wb-md-syntax,.wb-md-todo,.wb-md-done):not(.wb-md-reveal) { font-size:0px; }
 .wb-record-input :is(.wb-md-todo,.wb-md-done):not(.wb-md-reveal) {
- display:inline-block; position:relative; box-sizing:border-box;
+ display:inline-block; position:relative; box-sizing:border-box; overflow:hidden;
  width:15px; height:15px; vertical-align:-2.5px; margin-inline-end:4px;
  border:1.5px solid var(--wb-control-line,var(--checkbox-border-color)); border-radius:4px;
 }
