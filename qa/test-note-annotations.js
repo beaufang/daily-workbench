@@ -136,6 +136,7 @@
   await pause(180);
   const editorChoices=await chooseRange(mark());
   assert(editorChoices.length===1&&editorChoices[0].textContent.includes('QA第一条文章批注')&&editorChoices[0].textContent.includes('异步状态机'),'菜单显示原引文和批注内容');
+  assert(editorChoices[0].textContent.includes('幂等设计')&&!editorChoices[0].textContent.includes('https://example.com'),'摘要显示链接文字');
   assert(document.querySelector('.wb-quote-selection').textContent.includes(q1)&&(await read(todayPath))===updated,'菜单预览新选区，未点选不写入');
   editorChoices[0].closest('.menu-item').click();
   await wait(async()=>(await read(todayPath)).includes('> '+q1+'\n'),'原文扩选写入原日记');
@@ -194,13 +195,13 @@
   assert(cardsBefore()[0].textContent.includes('QA第二条侧栏批注'),'默认按时间倒序展示批注');
 
   const beforeUpdate=await read(todayPath);
-  noteLeaf.view.editor.setSelection(noteLeaf.view.editor.offsetToPos(idx2+8),noteLeaf.view.editor.offsetToPos(idx2+13));
+  noteLeaf.view.editor.setSelection(noteLeaf.view.editor.offsetToPos(idx2+5),noteLeaf.view.editor.offsetToPos(idx2+10));
   const second=await wait(()=>Array.from(noteLeaf.view.contentEl.querySelectorAll('.wb-note-ann-mark')).find(el=>el.textContent.includes('工作台')),'第二条下划线');
   const choices=await chooseRange(second);
   assert(choices.length===2&&choices[0].textContent.includes('QA第二条侧栏批注')&&choices[0].textContent.includes('重叠'),'多个候选时与选区重叠的批注排在前面');
   await shot('selection-editor');
   choices[0].closest('.menu-item').click();
-  await wait(async()=>(await read(todayPath)).includes('> '+q2.slice(8,13)+'\n'),'缩短第二条批注');
+  await wait(async()=>(await read(todayPath)).includes('> '+q2.slice(5,10)+'\n'),'缩短第二条批注');
   assert((await read(todayPath)).includes('> 异步状态机\n')&&(await read(notePath))===initialArticle,'只修改所选批注');
   await undoRange(beforeUpdate);
   await wait(()=>cardsBefore().some(el=>el.textContent.includes(q2)),'撤销后侧栏引文恢复');

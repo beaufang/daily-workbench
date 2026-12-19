@@ -653,7 +653,9 @@ export class NoteAnnotationManager {
    }
   }
   const compact=(value:string)=>value.replace(/\s+/g,'');
-  if(from<to&&compact(prepared.projected.text.slice(from,to))===compact(range.toString()))return {from,to};
+  const fragment=range.cloneContents();
+  fragment.querySelectorAll('.wb-note-ann-badge').forEach(badge=>badge.remove());
+  if(from<to&&compact(prepared.projected.text.slice(from,to))===compact(fragment.textContent??''))return {from,to};
  }
  private applyReadingDecorations(el:HTMLElement,path:string){
   const annotations=this.plugin.settings.noteAnnotationDecorations?this.forNote(path):[];
@@ -672,10 +674,14 @@ export class NoteAnnotationManager {
    });
    this.cachedReading={path,version,annotations,value};
   }
-  void this.cachedReading!.value.then(index=>{
-   if(this.disposed||!this.plugin.settings.noteAnnotationDecorations||this.forNote(path)!==annotations||version!==this.plugin.data.fileVersion(path))return;
+  const request=this.cachedReading!;
+  void request.value.catch(()=>{
+   if(this.cachedReading===request)this.cachedReading=undefined;
+   return undefined;
+  }).then(index=>{
+   if(this.disposed||!this.plugin.settings.noteAnnotationDecorations||this.forNote(path)!==annotations||version!==this.plugin.data.fileVersion(path)||this.contexts.get(el)?.sourcePath!==path)return;
    this.paintReading(el,path,annotations,index);
-  }).catch(()=>{if(this.cachedReading?.annotations===annotations)this.cachedReading=undefined;});
+  });
  }
  private paintReading(el:HTMLElement,path:string,annotations:NoteAnnotation[],index?:ReadingIndex){
   const sig=annotations.length?this.plugin.data.fileVersion(path)+'|'+this.revision+'|'+path:'';

@@ -1,6 +1,6 @@
 import { Menu, Modal, Notice, setTooltip } from 'obsidian';
 import type HomePlugin from '../../main';
-import { annotationChoices, type AnnotationSelection, annotationRangeText, locateAnnotationInPrepared, prepareNoteSource, QUOTE_MAX_LENGTH, type NoteAnnotation } from '../../note-annotations';
+import { normalizeQueryText, annotationChoices, type AnnotationSelection, annotationRangeText, locateAnnotationInPrepared, prepareNoteSource, QUOTE_MAX_LENGTH, type NoteAnnotation } from '../../note-annotations';
 import { button, errorText, icon, node } from '../dom';
 
 async function saveAnnotationRange(plugin:HomePlugin,annotation:NoteAnnotation,source:string,range:AnnotationSelection,doc:Document){
@@ -43,8 +43,8 @@ export async function offerAnnotationUpdate(plugin:HomePlugin,path:string,snapsh
    const meta=node('div',row,'wb-quote-meta');
    if(overlap)node('span',meta,'wb-quote-match',unchanged?'当前范围':'与选区重叠');
    node('span',meta,'',annotation.row.date+' '+annotation.row.time);
-   node('strong',row,'',annotation.quote.replace(/\s+/g,' '));
-   if(annotation.comment)node('span',row,'wb-quote-comment',plugin.recordPrivacy?'批注内容已隐藏':annotation.comment.replace(/\s+/g,' '));
+   node('strong',row,'',normalizeQueryText(annotation.quote)||annotation.quote);
+   if(annotation.comment)node('span',row,'wb-quote-comment',plugin.recordPrivacy?'批注内容已隐藏':normalizeQueryText(annotation.comment)||'附件');
    menu.addItem(item=>item.setTitle(fragment).setDisabled(unchanged).onClick(async()=>{
     try{await saveAnnotationRange(plugin,annotation,source,{from,to},doc);}
     catch(error){new Notice(errorText(error));}
