@@ -1,9 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { shareContent } from '../src/share/content';
 import { paginate, formats } from '../src/share/layout';
-import { resolveTheme, themes, type Theme } from '../src/share/art';
-import { effects, type ShareEffect } from '../src/share/effects';
-import { drawPage, effectSwatch, WATERMARK_TEXT } from '../src/share/render';
+import { preferredTheme, themes, type Theme } from '../src/share/art';
+import { drawPage, specimen, WATERMARK_TEXT } from '../src/share/render';
 
 const fontMeasure=(font:string)=>Number(font.match(/(\d+)px/)![1]);
 
@@ -131,12 +130,12 @@ describe('分享图片',()=>{
    const center=(theme.top+height-theme.bottomPad)/2;
    expect(Math.abs((page.rows[0].y+last.y+last.height)/2-center)).toBeLessThan(height*.08);
    expect(page.rows.every(r=>r.kind==='text')).toBe(true);
-   expect(page.rows.map(r=>r.runs.map(g=>g.text).join(''))).toEqual(['今早沿湖','慢跑。']);
+   expect(page.rows.map(r=>r.runs.map(g=>g.text).join(''))).toEqual(['今早沿湖慢跑。']);
    expect(page.rows.flatMap(r=>r.runs.map(g=>g.text)).join('')).toBe('今早沿湖慢跑。');
   }
  });
  it('标题保留强调，支持主动分行，刊页长文从左栏顺序流向右栏',()=>{
-  const editorial=themes.find(t=>t.columns===2)!;
+  const editorial:Theme={...themes[0],columns:2};
   const {blocks,title}=shareContent('# 如何用==一页纸的方法==读懂一篇论文\n\n'+'正文内容测试，'.repeat(97));
   expect(title).toContain('==一页纸的方法==');
   const [first]=paginate('如何用\n==一页纸的方法==\n读懂一篇论文',blocks,editorial,2000,fontMeasure,new Map());
@@ -180,7 +179,7 @@ describe('分享图片',()=>{
    const rows=pages.flatMap(p=>p.rows);
    expect(rows.flatMap(row=>row.runs.map(g=>g.text)).join('')).toBe('记下此刻'+text);
    expect(rows.every(r=>r.x+r.width<=1600-theme.right&&r.y+r.height<=height-theme.bottomPad)).toBe(true);
-   if(theme.id==='journal'||theme.id==='editorial'){
+   if(theme.dropCap){
     const first=pages[0].rows[1],second=pages[0].rows[2];
     expect(first.drop).toBeGreaterThan(first.dropSize!);
     expect(second.indent).toBe(first.indent);
@@ -199,7 +198,7 @@ describe('分享图片',()=>{
    shadowColor:'',shadowBlur:0,shadowOffsetY:0,font:'',textAlign:'left',textBaseline:'middle',
    canvas:{width:0,height:0,ownerDocument:{defaultView:{createEl:()=>({width:0,height:0,getContext:()=>({
     createImageData:()=>({data:[]}),putImageData:noop
-   })})}}},createPattern:noop,quadraticCurveTo:noop,
+   })})}}},createPattern:noop,quadraticCurveTo:noop,bezierCurveTo:noop,
    createLinearGradient:grad,createRadialGradient:grad,
    fillRect:noop,strokeRect:noop,beginPath:noop,closePath:noop,moveTo:noop,lineTo:noop,
    arc:noop,roundRect:noop,fill:noop,stroke:noop,save:noop,restore:noop,translate:noop,rotate:noop,scale:noop,clip:noop,drawImage:noop,
@@ -214,78 +213,25 @@ describe('分享图片',()=>{
    return texts;
   };
   for(const theme of themes){
+   const thumbnail=makeCtx([]);
+   thumbnail.canvas.width=400;thumbnail.canvas.height=200;
+   specimen(thumbnail as unknown as CanvasRenderingContext2D,theme);
    expect(run(theme)).toContain(WATERMARK_TEXT);
    expect(run(theme,false)).not.toContain(WATERMARK_TEXT);
   }
  });
- it('支持柔光渐变配色与全部模板组合，并保持默认效果与可扩展接口',()=>{
-  const {blocks}=shareContent('# 晨雾\n\n沿湖慢跑。\n\n> 风很轻。\n\n```\nconst a = 1;\n```');
-  const noop=()=>{};
-  const grad=()=>({addColorStop:noop});
-  const makeCtx=()=>({
-   fillStyle:'',strokeStyle:'',lineWidth:1,lineCap:'butt',lineJoin:'miter',globalAlpha:1,
-   shadowColor:'',shadowBlur:0,shadowOffsetY:0,font:'',textAlign:'left',textBaseline:'middle',
-   canvas:{width:120,height:56,ownerDocument:{defaultView:{createEl:()=>({width:0,height:0,getContext:()=>({
-    createImageData:()=>({data:[]}),putImageData:noop
-   })})}}},createPattern:noop,quadraticCurveTo:noop,
-   createLinearGradient:grad,createRadialGradient:grad,
-   fillRect:noop,strokeRect:noop,beginPath:noop,closePath:noop,moveTo:noop,lineTo:noop,
-   arc:noop,roundRect:noop,fill:noop,stroke:noop,save:noop,restore:noop,translate:noop,rotate:noop,scale:noop,clip:noop,drawImage:noop,
-   fillText:noop
-  });
-  const defaultEffect=effects[0];
+ it('六款图片样式按固定顺序展示，未知样式回退精装',()=>{
+  expect(themes.map(t=>t.name)).toEqual(['精装','美术馆','墨夜','霜玫','杏纱','暮霭']);
+  expect(new Set(themes.map(t=>t.chrome)).size).toBe(6);
+  for(const theme of themes)expect(preferredTheme(theme.id)).toBe(theme);
+  for(const unknown of [null,undefined,'editorial','mist-celadon',{}])expect(preferredTheme(unknown)).toBe(themes[0]);
+ });
+ it('仅为精装的无标题中文短句启用竖排候选',()=>{
+  const {blocks}=shareContent('闲看庭前花开花落。');
   for(const theme of themes){
-   expect(resolveTheme(theme,defaultEffect)).toBe(theme);
-   for(const effect of effects){
-    const resolved=resolveTheme(theme,effect);
-    if(effect.palette){
-     expect(resolved.backdrop.kind).toBe('mesh');
-     expect(resolved.texture).toBe('silk');
-     expect(resolved.accent).not.toBe(resolved.ink);
-    }
-    const ctx=makeCtx();
-    const canvas={width:0,height:0,getContext:()=>ctx} as unknown as HTMLCanvasElement;
-    const pages=paginate('晨雾',blocks,resolved,2000,fontMeasure,new Map());
-    expect(pages.length).toBeGreaterThan(0);
-    expect(()=>drawPage(canvas,resolved,2000,pages,0,'署名')).not.toThrow();
-    expect(()=>drawPage(canvas,resolved,2000,pages,0,'署名',{watermark:false})).not.toThrow();
-    expect(()=>effectSwatch(ctx as unknown as CanvasRenderingContext2D,theme,effect)).not.toThrow();
-   }
+   const pages=paginate('',blocks,theme,2000,fontMeasure,new Map());
+   expect(pages[0].vertical).toBe(theme.id==='journal');
+   expect(paginate('题记',blocks,theme,2000,fontMeasure,new Map())[0].vertical).toBe(false);
   }
-  const customEffect:ShareEffect={
-   id:'custom-aurora',
-   name:'定制极光',
-   palette:{
-    paper:'#eef4f8',
-    ink:'#162230',
-    muted:'#4c6278',
-    accent:'#2b6c8c',
-    quoteInk:'#2c4b66',
-    codeInk:'#1f3448',
-    wash:'rgba(255,255,255,0.45)',
-    markBg:'rgba(120,190,220,0.34)',
-    codeBg:'rgba(255,255,255,0.56)',
-    rule:'rgba(43,108,140,0.22)',
-    surfaceBorder:'rgba(255,255,255,0.80)',
-    watermark:'rgba(22,34,48,0.36)',
-    dark:false,
-    frosted:true,
-    texture:'silk',
-    backdrop:{
-     kind:'mesh',
-     angle:'horizontal',
-     base:[[0,'#f6fafd'],[1,'#c7dce9']],
-     spots:[{x:0.8,y:0.2,rx:0.6,ry:0.5,color:'#98cbe0',alpha:0.6}],
-     veil:{color:'#ffffff',alpha:0.08}
-    }
-   }
-  };
-  const customTheme:Theme={...themes[0],name:'自定义'};
-  const resolvedCustom=resolveTheme(customTheme,customEffect);
-  expect(resolvedCustom.accent).toBe('#2b6c8c');
-  const ctx=makeCtx();
-  const canvas={width:0,height:0,getContext:()=>ctx} as unknown as HTMLCanvasElement;
-  const pages=paginate('定制',blocks,resolvedCustom,2000,fontMeasure,new Map());
-  expect(()=>drawPage(canvas,resolvedCustom,2000,pages,0,'作者')).not.toThrow();
  });
 });

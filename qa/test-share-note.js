@@ -10,6 +10,7 @@
   return ready('');
  };
  const folder=globalThis.qaCaptureRoot;
+ const key='daily-workbench:share-style',preference=app.loadLocalStorage(key);
  fs.mkdirSync(folder,{recursive:true});
  const sample='# 允许自己慢一点\n\n今天绕远路回家，沿河走了四十分钟。风从桥洞里穿过，水面上全是碎金。\n\n> 有些风景，只在步行的速度里出现。\n\n回家后，我在日历上圈出一个下午，写下四个字：==留给自己==。';
  const essay=['# 如何用==一页纸的方法==读懂一篇论文',
@@ -44,6 +45,7 @@
   fs.writeFileSync(folder+'/'+name+'.png',shot.toPNG());
  };
  try{
+  app.saveLocalStorage(key,null);
   await leaf.openFile(file,{active:false,state:{mode:'source'}});
   app.workspace.setActiveLeaf(leaf,{focus:false});
   await wait(()=>leaf.view.editor?.getValue()===article,'笔记就绪');
@@ -52,55 +54,33 @@
   await command();
   assert(root().querySelector('textarea').value==='允许自己慢一点','选区标题');
   const choices=Array.from(root().querySelectorAll('.wb-share-theme'));
-  assert(choices.map(b=>b.textContent).join(',')==='精装,刊页,美术馆,墨夜,素笺,柔光','保留原有模板并追加柔光');
+  assert(choices.map(b=>b.ariaLabel).join(',')==='精装,美术馆,墨夜,霜玫,杏纱,暮霭','六款成品样式');
+  assert(choices[0].getAttribute('aria-pressed')==='true','首次打开默认精装');
+  assert(!/自定义|配色效果|排版模板/.test(root().textContent),'无需二次选配色');
+  const checkGrid=()=>{
+   const rects=choices.map(b=>b.getBoundingClientRect());
+   assert(new Set(rects.map(r=>r.top)).size===2&&new Set(rects.map(r=>r.left)).size===3,'样式两行三列');
+   assert(rects.every(r=>r.height>=40&&r.width>=80),'样式卡尺寸可点击');
+  };
+  checkGrid();
   const specimens=()=>Array.from(root().querySelectorAll('.wb-share-theme'),b=>b.querySelector('canvas').toDataURL());
   const nativeSpecimens=specimens();
-  const effectButtons=Array.from(root().querySelectorAll('.wb-share-effect'));
-  assert(effectButtons.length===5,'五种配色效果');
-  assert(effectButtons[0].getAttribute('aria-pressed')==='true','默认选中原生配色');
+  assert(new Set(nativeSpecimens).size===6,'六款缩略图各不相同');
   const old=img().src;
   type(root().querySelector('input'),'林间来信');
   await ready(old);
   for(const b of choices){
    const before=img().src;b.click();await ready(before);
-   assert(img().naturalHeight===2000&&root().querySelector('.wb-share-pager').textContent.includes('1 / 1'),b.textContent+' 单页');
+   assert(img().naturalHeight===2000&&root().querySelector('.wb-share-pager').textContent.includes('1 / 1'),b.ariaLabel+' 单页');
+   assert(b.getAttribute('aria-pressed')==='true'&&choices.filter(item=>item.getAttribute('aria-pressed')==='true').length===1,b.ariaLabel+' 单选');
+   assert(specimens().every((url,i)=>url===nativeSpecimens[i]),b.ariaLabel+' 缩略图稳定');
+   assert(app.loadLocalStorage(key)!==null,b.ariaLabel+' 写入设备偏好');
    const blob=await (await fetch(img().src)).arrayBuffer();
-   fs.writeFileSync(folder+'/'+b.textContent+'.png',Buffer.from(blob));
+   fs.writeFileSync(folder+'/'+b.ariaLabel+'.png',Buffer.from(blob));
   }
-  const firstTemplate=img().src;choices[0].click();await ready(firstTemplate);
-  const effectSamples=[
-   {effect:1,theme:0,name:'gradient-霜玫-精装'},
-   {effect:1,theme:2,name:'gradient-霜玫-美术馆'},
-   {effect:2,theme:0,name:'gradient-杏纱-精装'},
-   {effect:2,theme:4,name:'gradient-杏纱-素笺'},
-   {effect:3,theme:1,name:'gradient-青岚-刊页'},
-   {effect:4,theme:3,name:'gradient-暮霭-墨夜'},
-   {effect:4,theme:5,name:'gradient-暮霭-柔光'},
-   {effect:3,theme:5,name:'gradient-青岚-柔光'},
-   {effect:2,theme:5,name:'gradient-杏纱-柔光'},
-   {effect:1,theme:5,name:'gradient-霜玫-柔光'}
-  ];
-  for(const sampleCase of effectSamples){
-   const curEffects=Array.from(root().querySelectorAll('.wb-share-effect'));
-   const curThemes=Array.from(root().querySelectorAll('.wb-share-theme'));
-   if(curThemes[sampleCase.theme].getAttribute('aria-pressed')!=='true'){
-    const prev=img().src;curThemes[sampleCase.theme].click();await ready(prev);
-   }
-   if(curEffects[sampleCase.effect].getAttribute('aria-pressed')!=='true'){
-    const prev=img().src;curEffects[sampleCase.effect].click();await ready(prev);
-   }
-   assert(specimens().every((url,i)=>url===nativeSpecimens[i]),sampleCase.name+' 下模板缩略图保持原色');
-   assert(curEffects[sampleCase.effect].getAttribute('aria-pressed')==='true',sampleCase.name+' 配色激活');
-   assert(img().naturalHeight===2000&&root().querySelector('.wb-share-pager').textContent.includes('1 / 1'),sampleCase.name+' 单页');
-   const output=Buffer.from(await (await fetch(img().src)).arrayBuffer());
-   assert(!output.equals(fs.readFileSync(folder+'/'+curThemes[sampleCase.theme].textContent+'.png')),sampleCase.name+' 已应用到大图');
-   fs.writeFileSync(folder+'/'+sampleCase.name+'.png',output);
-  }
-  const beforeShotTheme=img().src;choices[0].click();await ready(beforeShotTheme);
-  assert(effectButtons[1].getAttribute('aria-pressed')==='true','切换排版保留霜玫配色');
+  const beforeRose=img().src;choices[3].click();await ready(beforeRose);
   await capture('desktop');
-  const beforeResetEffect=img().src;effectButtons[0].click();await ready(beforeResetEffect);
-  assert(Buffer.from(await (await fetch(img().src)).arrayBuffer()).equals(fs.readFileSync(folder+'/精装.png')),'恢复默认后与原生精装 PNG 一致');
+  assert(Buffer.from(await (await fetch(img().src)).arrayBuffer()).equals(fs.readFileSync(folder+'/霜玫.png')),'再次选择霜玫，导出一致');
   const imgBeforeSize=img().src;
   await click(()=>btn(root(),'大字'),'放大字号');
   await ready(imgBeforeSize);
@@ -111,11 +91,13 @@
   if(maximized){win.unmaximize();await wait(()=>!win.isMaximized(),'退出最大化');}
   win.setSize(500,850);
   await wait(()=>innerWidth<=520,'窄窗');
-  await capture('narrow');
+  await capture('narrow');checkGrid();
   assert(root().scrollWidth<=root().clientWidth+1,'窄窗不横溢');
   await closeModal(root(),'关闭选区');await wait(()=>!root(),'选区关闭');
   editor.setCursor({line:0,ch:0});
   await command();
+  assert(root().querySelector('.wb-share-theme[aria-pressed=true]').ariaLabel==='霜玫','重新打开沿用上次样式');
+  assert(!root().querySelector('input').value,'不会保存署名');
   const change=img().src;
   await click(()=>btn(root(),'1:1 方形'),'选择方形');await ready(change);
   const total=Number(root().querySelector('.wb-share-pager').textContent.split('/').pop());
@@ -154,7 +136,7 @@
   editor.setValue(flow);await wait(()=>editor.getValue()===flow,'流程图笔记');
   editor.setCursor({line:0,ch:0});await command();
   const diagramThemes=Array.from(root().querySelectorAll('.wb-share-theme'));
-  const palette=['#a43321','#a43321','#254f79','#e2b878','#406451','#65538c'];
+  const palette=['#a43321','#2149ae','#e2b878','#395788','#8f4f42','#ffdbbb'];
   const colorPixels=(color)=>{
    const canvas=createEl('canvas');canvas.width=1600;canvas.height=2000;
    const ctx=canvas.getContext('2d');ctx.drawImage(img(),0,0);
@@ -165,21 +147,14 @@
    return matches;
   };
   for(const [i,b] of diagramThemes.entries()){
-   if(i){const before=img().src;b.click();await ready(before);}
-   assert(!root().querySelector('.wb-share-warning:not([hidden])')&&colorPixels(palette[i])>500,b.textContent+' 的 PNG 中有模板配色的流程图边框');
-   assert(root().querySelector('.wb-share-pager').textContent.includes('1 / 1'),b.textContent+' 流程图完整单页');
-   fs.writeFileSync(folder+'/mermaid-'+b.textContent+'.png',Buffer.from(await (await fetch(img().src)).arrayBuffer()));
+   const before=img().src;b.click();await ready(before);
+   assert(!root().querySelector('.wb-share-warning:not([hidden])')&&colorPixels(palette[i])>500,b.ariaLabel+' 的 PNG 中有模板配色的流程图边框');
+   assert(root().querySelector('.wb-share-pager').textContent.includes('1 / 1'),b.ariaLabel+' 流程图完整单页');
+   fs.writeFileSync(folder+'/mermaid-'+b.ariaLabel+'.png',Buffer.from(await (await fetch(img().src)).arrayBuffer()));
   }
   const previousTheme=img().src;
   diagramThemes[2].click();diagramThemes[3].click();await ready(previousTheme);
   assert(colorPixels(palette[3])>500,'连续切换模板保留最后的图表配色');
-  const diagramEffects=Array.from(root().querySelectorAll('.wb-share-effect'));
-  const beforeDiagramEffect=img().src;
-  diagramEffects[1].click();await ready(beforeDiagramEffect);
-  assert(!root().querySelector('.wb-share-warning:not([hidden])')&&colorPixels('#546e94')>500,'霜玫渐变配色同步应用到流程图边框');
-  fs.writeFileSync(folder+'/mermaid-霜玫.png',Buffer.from(await (await fetch(img().src)).arrayBuffer()));
-  const afterDiagramEffect=img().src;
-  diagramEffects[0].click();await ready(afterDiagramEffect);
   await closeModal(root(),'关闭流程图');await wait(()=>!root(),'流程图关闭');
   const mixed=['# 讨论记录','','~~~mermaid','sequenceDiagram',' 小林->>小雨: 明天开会吗？',' 小雨-->>小林: 好的','~~~','','~~~mermaid','not-a-graph','~~~','','会议结束。'].join('\n');
   editor.setValue(mixed);await wait(()=>editor.getValue()===mixed,'混合图表笔记');
@@ -191,20 +166,22 @@
   await wait(()=>editor.getValue()===essay,'长文编辑');
   editor.setCursor({line:0,ch:0});await command();
   const essayChoices=Array.from(root().querySelectorAll('.wb-share-theme'));
-  const beforeEditorial=img().src;essayChoices[1].click();await ready(beforeEditorial);
   const previous=img().src;
   type(root().querySelector('textarea'),'如何用\n==一页纸的方法==\n读懂一篇论文');
   await ready(previous);
-  assert(img().naturalHeight===2000&&img().naturalWidth===1600,'参考图尺寸');
-  fs.writeFileSync(folder+'/journal.png',Buffer.from(await (await fetch(img().src)).arrayBuffer()));
-  await closeModal(root(),'关闭刊页');await wait(()=>!root(),'刊页关闭');
+  for(const b of essayChoices){
+   const before=img().src;b.click();await ready(before);
+   assert(img().naturalHeight===2000&&img().naturalWidth===1600,b.ariaLabel+' 长文尺寸');
+   fs.writeFileSync(folder+'/essay-'+b.ariaLabel+'.png',Buffer.from(await (await fetch(img().src)).arrayBuffer()));
+  }
+  await closeModal(root(),'关闭长文');await wait(()=>!root(),'长文关闭');
   await editor.setValue(richNote);
   await wait(()=>editor.getValue()===richNote,'结构化笔记');
   editor.setCursor({line:0,ch:0});await command();
   const richOld=img().src;type(root().querySelector('input'),'产品手记');await ready(richOld);
   for(const b of root().querySelectorAll('.wb-share-theme')){
    const before=img().src;b.click();await ready(before);
-   fs.writeFileSync(folder+'/rich-'+b.textContent+'.png',Buffer.from(await (await fetch(img().src)).arrayBuffer()));
+   fs.writeFileSync(folder+'/rich-'+b.ariaLabel+'.png',Buffer.from(await (await fetch(img().src)).arrayBuffer()));
   }
   await closeModal(root(),'关闭结构化笔记');await wait(()=>!root(),'结构化笔记关闭');
   const excerpt='真正让人长大的，不是宏大的计划，而是日复一日==微小的诚实==。';
@@ -215,8 +192,8 @@
   const excerptOld=img().src;type(root().querySelector('input'),'林深 · 随笔手记');await ready(excerptOld);
   for(const b of root().querySelectorAll('.wb-share-theme')){
    const before=img().src;b.click();await ready(before);
-   assert(root().querySelector('.wb-share-pager').textContent.includes('1 / 1'),b.textContent+' 摘录单页');
-   fs.writeFileSync(folder+'/excerpt-'+b.textContent+'.png',Buffer.from(await (await fetch(img().src)).arrayBuffer()));
+   assert(root().querySelector('.wb-share-pager').textContent.includes('1 / 1'),b.ariaLabel+' 摘录单页');
+   fs.writeFileSync(folder+'/excerpt-'+b.ariaLabel+'.png',Buffer.from(await (await fetch(img().src)).arrayBuffer()));
   }
   await closeModal(root(),'关闭摘录');await wait(()=>!root(),'摘录关闭');
   const daily=await qa.plugin.capture.preview('daily');
@@ -228,12 +205,13 @@
   assert(root().querySelector('textarea').value===''&&root().querySelector('.wb-share-pager').textContent.includes('1 / 1'),'单条记录不带日记标题');
   for(const b of root().querySelectorAll('.wb-share-theme')){
    const before=img().src;b.click();await ready(before);
-   fs.writeFileSync(folder+'/short-'+b.textContent+'.png',Buffer.from(await (await fetch(img().src)).arrayBuffer()));
+   fs.writeFileSync(folder+'/short-'+b.ariaLabel+'.png',Buffer.from(await (await fetch(img().src)).arrayBuffer()));
   }
   qa.plugin.setRecordPrivacy(true);await wait(()=>!root(),'隐私模式关闭预览');
   assert(await qa.read(daily.path)===diary,'分享记录未改日记');
   return {passed:qa.results.length,results:qa.results};
  }finally{
+  app.saveLocalStorage(key,preference);
   if(root())await closeModal(root(),'关闭分享');
   qa.plugin.setRecordPrivacy(false);await qa.cleanup();
   leaf.detach();

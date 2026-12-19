@@ -197,7 +197,7 @@ export function paginate(title:string,blocks:Block[],theme:Theme,height:number,m
  const full=WIDTH-margin-theme.right;
  const gutter=76;
  const column=two?(full-gutter)/2:full;
- const displaySize=length<=5?214:length<=10?196:length<=16?139:length<=24?105:length<=36?85:length<=60?74:64;
+ const displaySize=length<=5?214:length<=10?Math.min(192,Math.floor(full/length)):length<=16?139:length<=24?105:length<=36?85:length<=60?74:64;
  const body=aphorism?displaySize:two?(length<360?45:40):short?(length<=32?64:length<=72?56:50):hasTable?42:length<240?48:45;
  const top=theme.top,bottom=height-theme.bottomPad;
  const measureRows=(scale:number)=>{
@@ -205,7 +205,7 @@ export function paginate(title:string,blocks:Block[],theme:Theme,height:number,m
   let section=0,prose=false;
   let prevKind:Block['kind']|undefined;
   const base=Math.round(body*scale*typeScale);
-  const titleSize=Math.round((two?98:short?Math.max(theme.baseTitleSize,92,Math.round(body*1.56)):theme.baseTitleSize)*scale);
+  const titleSize=Math.round((two?98:short?Math.max(theme.baseTitleSize,Math.round(body*1.56)):theme.baseTitleSize)*scale);
   const parts=headline(title);
   const titleFont=(span:Span)=>(span.mark&&theme.titleMarkLight?'400 ':theme.titleWeight+' ')+titleSize+'px '+(span.mark?theme.emphasis:theme.display);
   let titleLines=wrap(parts,full,cached,titleFont);
@@ -320,7 +320,7 @@ export function paginate(title:string,blocks:Block[],theme:Theme,height:number,m
   let y=top;
   if(short&&first){
    const totalHeight=sum(titles)+sum(rows)+gap;
-   y+=Math.max(0,space-totalHeight)*(aphorism?.46:.40);
+   y+=Math.max(0,space-totalHeight)*(aphorism?.48:.46);
   }
   for(const row of titles){row.y=y;page.rows.push(row);y+=row.height;}
   if(gap){page.divider=y+Math.round(gap*.44);y+=gap;}

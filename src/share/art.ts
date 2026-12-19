@@ -1,12 +1,12 @@
-import type { Palette, ShareEffect } from './effects';
+import { apricot, rose, twilight, type Palette } from './effects';
 
 export const sans='"Inter","Segoe UI Variable",-apple-system,"PingFang SC","Noto Sans SC","HarmonyOS Sans SC","Microsoft YaHei UI",sans-serif';
 export const serif='"Georgia","Source Serif 4","Noto Serif SC","Songti SC","Source Han Serif SC","STSong","SimSun",serif';
 export const kai='"Kaiti SC","LXGW WenKai","KaiTi","STKaiti",'+serif;
 export const mono='"Cascadia Code","JetBrains Mono","SF Mono","Menlo","Consolas",monospace';
 
-export type ThemeId='journal'|'editorial'|'nocturne'|'atelier'|'stationery'|'softlight';
-export type ChromeStyle='journal'|'atelier'|'nocturne'|'stationery'|'softlight';
+export type ThemeId=ChromeStyle;
+export type ChromeStyle='journal'|'atelier'|'nocturne'|'stationery'|'softlight'|'twilight';
 export type MarkStyle='underline'|'bar'|'block';
 export type QuoteStyle='bar'|'inset-bar'|'rules';
 
@@ -16,7 +16,6 @@ export type Theme=Palette&{
  chrome:ChromeStyle;
  markStyle:MarkStyle;
  quoteStyle:QuoteStyle;
- headerLabel?:{short:string;long:string};
  face:string;
  display:string;
  emphasis:string;
@@ -39,6 +38,8 @@ export type Theme=Palette&{
  titleMarkLight:boolean;
  boldMark:boolean;
  centerAphorism:boolean;
+ centerTitle?:boolean;
+ centerQuote?:boolean;
  titleMarkAccent:boolean;
  bodyMarkAccent:boolean;
  metaSerif:boolean;
@@ -92,32 +93,19 @@ export const themes:readonly Theme[]=[
   ...journalBase,
   id:'journal',
   name:'精装',
-  headerLabel:{short:'J O U R N A L    ·    E X C E R P T',long:'J O U R N A L    ·    E S S A Y'},
   columns:1,
   margin:144,
   right:144,
   quoteInsetScale:0.74,
-  verticalAphorism:false
- },
- {
-  ...journalBase,
-  id:'editorial',
-  name:'刊页',
-  headerLabel:{short:'J O U R N A L    ·    E X C E R P T',long:'J O U R N A L    ·    F O L I O'},
-  columns:2,
-  margin:132,
-  right:132,
-  quoteInsetScale:0.60,
-  imageRadius:4,
   verticalAphorism:true
  },
  {
   id:'atelier',
   name:'美术馆',
-  paper:'#faf9f6',
+  paper:'#fafafa',
   ink:'#181d22',
   muted:'#576879',
-  accent:'#254f79',
+  accent:'#2149ae',
   quoteInk:'#314f6a',
   codeInk:'#323c36',
   wash:'#eaeef0',
@@ -128,7 +116,7 @@ export const themes:readonly Theme[]=[
   watermark:'rgba(30,32,32,0.33)',
   dark:false,
   texture:'paper',
-  backdrop:{kind:'linear',angle:'vertical',stops:[[0,'#faf9f6'],[1,'#f2f1ed']]},
+  backdrop:{kind:'linear',angle:'vertical',stops:[[0,'#fafafa'],[1,'#ebeff5']]},
   chrome:'atelier',
   markStyle:'bar',
   quoteStyle:'bar',
@@ -138,11 +126,11 @@ export const themes:readonly Theme[]=[
   titleWeight:'800',
   aphorismWeight:'500',
   columns:1,
-  margin:320,
+  margin:246,
   right:116,
   top:222,
   bottomPad:200,
-  baseTitleSize:82,
+  baseTitleSize:106,
   quoteInsetScale:0.74,
   quoteLeadScale:0,
   codeRadius:4,
@@ -178,17 +166,19 @@ export const themes:readonly Theme[]=[
   texture:'paper',
   backdrop:{kind:'linear',angle:'vertical',stops:[[0,'#302820'],[0.5,'#1d1916'],[1,'#12100f']]},
   chrome:'nocturne',
-  markStyle:'block',
+  markStyle:'underline',
   quoteStyle:'rules',
-  face:sans,
+  face:serif,
   display:serif,
-  emphasis:serif,
+  emphasis:kai,
   titleWeight:'600',
   aphorismWeight:'400',
   columns:1,
-  margin:154,
-  right:154,
-  top:205,
+  margin:172,
+  right:172,
+  centerTitle:true,
+  centerQuote:true,
+  top:220,
   bottomPad:214,
   baseTitleSize:92,
   quoteInsetScale:0.74,
@@ -208,83 +198,12 @@ export const themes:readonly Theme[]=[
   aphorismFont:'display'
  },
  {
-  id:'stationery',
-  name:'素笺',
-  paper:'#faf6ed',
-  ink:'#332923',
-  muted:'#766655',
-  accent:'#406451',
-  quoteInk:'#5c4332',
-  codeInk:'#323c36',
-  wash:'#f1ebdf',
-  markBg:'rgba(236,177,95,.36)',
-  codeBg:'#efe8dc',
-  rule:'rgba(105,92,68,.20)',
-  surfaceBorder:'rgba(30,35,32,0.08)',
-  sheetBg:'#faf6ed',
-  watermark:'rgba(30,32,32,0.33)',
-  dark:false,
-  texture:'paper',
-  backdrop:{kind:'linear',angle:'diagonal',stops:[[0,'#ebe3d4'],[1,'#dfd4c2']]},
-  chrome:'stationery',
-  markStyle:'bar',
-  quoteStyle:'inset-bar',
-  face:serif,
-  display:serif,
-  emphasis:kai,
-  titleWeight:'600',
-  aphorismWeight:'400',
-  columns:1,
-  margin:163,
-  right:163,
-  top:234,
-  bottomPad:231,
-  baseTitleSize:92,
-  quoteInsetScale:0.74,
-  quoteLeadScale:0.28,
-  codeRadius:16,
-  imageRadius:16,
-  watermarkOffset:34,
-  dropCap:false,
-  verticalAphorism:false,
-  numberedHeadings:true,
-  titleMarkLight:false,
-  boldMark:false,
-  centerAphorism:true,
-  titleMarkAccent:false,
-  bodyMarkAccent:false,
-  metaSerif:true,
-  aphorismFont:'emphasis'
- },
- {
   id:'softlight',
-  name:'柔光',
-  paper:'#f5f2fa',
-  ink:'#28263c',
-  muted:'#625f77',
-  accent:'#65538c',
-  quoteInk:'#49425f',
-  codeInk:'#39344c',
-  wash:'rgba(255,255,255,.42)',
-  markBg:'rgba(155,130,207,.24)',
-  codeBg:'rgba(255,255,255,.54)',
-  rule:'rgba(86,70,128,.23)',
-  surfaceBorder:'rgba(255,255,255,.76)',
-  watermark:'rgba(40,38,60,.4)',
-  dark:false,
-  frosted:true,
-  texture:'silk',
-  backdrop:{
-   kind:'mesh',
-   base:[[0,'#eeeafa'],[.52,'#fff9ef'],[1,'#e3ddfa']],
-   spots:[
-    {x:.94,y:.18,rx:.44,ry:.82,rotation:.48,color:'#c2b4ef',alpha:.86},
-    {x:.16,y:.68,rx:.48,ry:.8,rotation:.56,color:'#ffffff'},
-    {x:.94,y:.86,rx:.72,ry:.42,rotation:-.72,color:'#f7c9b5',alpha:.82}
-   ]
-  },
+  name:'霜玫',
+  ...rose,
+  centerQuote:true,
   chrome:'softlight',
-  markStyle:'block',
+  markStyle:'bar',
   quoteStyle:'rules',
   face:sans,
   display:serif,
@@ -294,9 +213,9 @@ export const themes:readonly Theme[]=[
   columns:1,
   margin:184,
   right:184,
-  top:244,
+  top:230,
   bottomPad:224,
-  baseTitleSize:98,
+  baseTitleSize:108,
   quoteInsetScale:.78,
   quoteLeadScale:0,
   codeRadius:22,
@@ -312,9 +231,78 @@ export const themes:readonly Theme[]=[
   bodyMarkAccent:false,
   metaSerif:false,
   aphorismFont:'display'
+ },
+ {
+  id:'stationery',
+  name:'杏纱',
+  ...apricot,
+  centerTitle:true,
+  chrome:'stationery',
+  markStyle:'bar',
+  quoteStyle:'inset-bar',
+  face:serif,
+  display:serif,
+  emphasis:kai,
+  titleWeight:'600',
+  aphorismWeight:'400',
+  columns:1,
+  margin:182,
+  right:182,
+  top:228,
+  bottomPad:228,
+  baseTitleSize:92,
+  quoteInsetScale:0.74,
+  quoteLeadScale:0.37,
+  codeRadius:16,
+  imageRadius:16,
+  watermarkOffset:34,
+  dropCap:false,
+  verticalAphorism:false,
+  numberedHeadings:true,
+  titleMarkLight:false,
+  boldMark:false,
+  centerAphorism:true,
+  titleMarkAccent:false,
+  bodyMarkAccent:false,
+  metaSerif:true,
+  aphorismFont:'emphasis'
+ },
+ {
+  id:'twilight',
+  name:'暮霭',
+  ...twilight,
+  chrome:'twilight',
+  markStyle:'underline',
+  quoteStyle:'bar',
+  face:sans,
+  display:serif,
+  emphasis:kai,
+  titleWeight:'500',
+  aphorismWeight:'400',
+  columns:1,
+  margin:156,
+  right:210,
+  top:168,
+  bottomPad:270,
+  baseTitleSize:102,
+  quoteInsetScale:.78,
+  quoteLeadScale:0,
+  codeRadius:14,
+  imageRadius:14,
+  watermarkOffset:38,
+  dropCap:false,
+  verticalAphorism:false,
+  numberedHeadings:false,
+  titleMarkLight:false,
+  boldMark:false,
+  centerAphorism:false,
+  titleMarkAccent:true,
+  bodyMarkAccent:true,
+  metaSerif:false,
+  aphorismFont:'display'
  }
 ];
 
-export function resolveTheme(theme:Theme,effect?:ShareEffect):Theme{
- return effect?.palette?{...theme,...effect.palette}:theme;
+export function preferredTheme(id:unknown):Theme{
+ return themes.find(theme=>theme.id===id)??themes[0];
 }

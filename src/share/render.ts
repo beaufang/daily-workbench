@@ -1,6 +1,8 @@
-import { resolveTheme, sans, serif, type ChromeStyle, type Theme } from './art';
-import { alphaColor, type BackdropSpec, type ShareEffect, type TextureKind } from './effects';
+import { sans, serif, type ChromeStyle, type Theme } from './art';
+import { alphaColor, type BackdropSpec, type TextureKind } from './effects';
 import { WIDTH, type Page, type Row } from './layout';
+
+import { bloom, branch, gallery, goldSun, nightfall, silk, star } from './illustration';
 
 type TextDraw=(value:string,x:number,y:number,font:string,color:string,align?:CanvasTextAlign,max?:number)=>void;
 type ChromeContext={
@@ -22,11 +24,11 @@ type ChromeContext={
  text:TextDraw;
 };
 type ChromeRenderer={
- backdrop:(c:CanvasRenderingContext2D,theme:Theme,height:number)=>void;
+ backdrop:(c:CanvasRenderingContext2D,theme:Theme,height:number,end:number)=>void;
  header:(ctx:ChromeContext)=>void;
  divider:(c:CanvasRenderingContext2D,theme:Theme,y:number,margin:number,full:number)=>void;
- section:(c:CanvasRenderingContext2D,theme:Theme,tag:string,x:number,center:number,indent:number,label:string,text:TextDraw)=>void;
- ornament?:(c:CanvasRenderingContext2D,theme:Theme)=>void;
+ section?:(c:CanvasRenderingContext2D,theme:Theme,tag:string,x:number,center:number,indent:number,label:string,text:TextDraw)=>void;
+ sample:(c:CanvasRenderingContext2D,theme:Theme)=>void;
 };
 
 function rounded(c:CanvasRenderingContext2D,x:number,y:number,w:number,h:number,r:number){
@@ -37,20 +39,6 @@ function rounded(c:CanvasRenderingContext2D,x:number,y:number,w:number,h:number,
 function diamond(c:CanvasRenderingContext2D,x:number,y:number,size:number,color:string){
  c.save();c.translate(x,y);c.rotate(Math.PI/4);
  c.fillStyle=color;c.fillRect(-size/2,-size/2,size,size);c.restore();
-}
-
-function sprig(c:CanvasRenderingContext2D,x:number,y:number,ink:string){
- c.save();c.translate(x,y);c.rotate(-.38);
- c.strokeStyle=ink;c.lineWidth=2.8;c.lineCap='round';
- c.beginPath();c.moveTo(-34,0);c.lineTo(32,0);
- c.moveTo(-6,0);c.quadraticCurveTo(-17,-19,5,-21);c.quadraticCurveTo(11,-7,-6,0);
- c.moveTo(7,0);c.quadraticCurveTo(13,18,28,14);c.quadraticCurveTo(25,1,7,0);
- c.stroke();c.restore();
-}
-
-function sideLabel(c:CanvasRenderingContext2D,theme:Theme,value:string,y:number,label:string,text:TextDraw){
- text(value,116,y,label,theme.accent,'left',130);
- diamond(c,theme.margin-61,y,9,theme.accent);
 }
 
 function drawBackdropSpec(c:CanvasRenderingContext2D,spec:BackdropSpec,width:number,height:number){
@@ -143,265 +131,181 @@ function drawTexture(c:CanvasRenderingContext2D,kind:TextureKind,height:number){
  else if(kind==='silk')drawSilkTexture(c,height);
 }
 
+function seal(c:CanvasRenderingContext2D,x:number,y:number,size:number,color:string){
+ c.save();c.translate(x,y);c.rotate(-.045);
+ rounded(c,-size/2,-size/2,size,size,size*.09);c.fillStyle=color;c.fill();
+ c.strokeStyle='#fff3db';c.lineWidth=size*.025;
+ rounded(c,-size*.43,-size*.43,size*.86,size*.86,size*.05);c.stroke();
+ c.fillStyle='#fff3db';c.font='600 '+size*.66+'px '+serif;
+ c.textBaseline='middle';c.textAlign='center';c.fillText('记',0,0);
+ c.restore();
+}
+
+function rule(c:CanvasRenderingContext2D,x:number,y:number,width:number,color:string,weight=1.5){
+ c.fillStyle=color;c.fillRect(x,y,width,weight);
+}
+
 const chromeRenderers:Record<ChromeStyle,ChromeRenderer>={
  journal:{
   backdrop(c,theme,height){
    const w=WIDTH-theme.margin-theme.right;
-   drawBackdropSpec(c,theme.backdrop,WIDTH,height);
-   drawTexture(c,theme.texture,height);
-   if(theme.frosted){
-    c.fillStyle=theme.rule;c.fillRect(theme.margin,130,w,1.5);c.fillRect(theme.margin,height-146,w,1.5);
-    return;
+   for(const y of [140,height-156]){
+    rule(c,theme.margin,y,w,theme.ink,2.5);
+    rule(c,theme.margin,y+8,w,theme.rule);
    }
-   c.fillStyle=theme.ink;c.fillRect(theme.margin,124,w,3.5);c.fillRect(theme.margin,height-143,w,3);
-   c.fillStyle=theme.rule;c.fillRect(theme.margin,134,w,2);c.fillRect(theme.margin,height-151,w,2);
   },
   header({c,theme,height,margin,full,first,end,roomBelow,short,upright,signature,number,metaFont,label,folio,text}){
-   const eyebrow=theme.headerLabel?(short?theme.headerLabel.short:theme.headerLabel.long):'J O U R N A L';
-   text(eyebrow,margin,92,label,theme.muted);
-   text(short?'摘   录':'随   笔',WIDTH-margin,92,metaFont,theme.accent,'right');
-   if(short&&!upright&&first.y>330){
-    text('“',margin-12,first.y-8,'190px Georgia,serif',alphaColor(theme.accent,0.28));
-    if(roomBelow>95){
-     c.fillStyle=theme.rule;c.fillRect(margin,end+63,104,2);
-     c.strokeStyle=theme.accent;c.lineWidth=2;c.strokeRect(margin+128,end+45,36,36);
-     text('记',margin+146,end+63,'600 26px '+serif,theme.accent,'center');
-    }
+   seal(c,margin+22,94,44,theme.accent);
+   text(short?'摘   录':'随   笔',margin+88,94,metaFont,theme.ink);
+   text('J O U R N A L',WIDTH-margin,94,label,theme.muted,'right');
+   if(short&&!upright&&first.y>340){
+    text('“',margin-10,first.y-12,'180px Georgia,serif',alphaColor(theme.accent,.38));
+    if(roomBelow>100)rule(c,margin,end+64,108,theme.accent,3);
    }
-   if(signature)text(signature,margin,height-97,metaFont,theme.muted,'left',full-280);
-   if(number)text(number,WIDTH-margin,height-97,folio,theme.accent,'right',240);
+   if(signature)text(signature,margin,height-100,metaFont,theme.muted,'left',full-280);
+   if(number)text(number,WIDTH-margin,height-100,folio,theme.accent,'right',240);
   },
   divider(c,theme,y,margin,full){
-   c.fillStyle=theme.rule;c.fillRect(margin,y,full,1.5);
-   diamond(c,WIDTH/2,y+.75,12,theme.accent);
+   rule(c,margin,y,full,theme.rule);
+   diamond(c,WIDTH/2,y,11,theme.accent);
   },
   section(c,theme,num,x,center,indent,label,text){
    text(num,x,center,label,theme.accent,'left',indent*.44);
-   c.fillStyle=theme.accent;c.fillRect(x+indent*.5,center-1,indent*.28,2);
+   rule(c,x+indent*.5,center-1,indent*.28,theme.accent,2);
+  },
+  sample(c,theme){
+   rule(c,116,116,1368,theme.ink,8);rule(c,116,138,1368,theme.rule,5);
+   rule(c,116,696,1368,theme.ink,8);seal(c,1270,500,140,theme.accent);
   }
  },
  atelier:{
-  backdrop(c,theme,height){
-   drawBackdropSpec(c,theme.backdrop,WIDTH,height);
-   drawTexture(c,theme.texture,height);
-   c.fillStyle=theme.rule;c.fillRect(116,156,WIDTH-232,1.5);c.fillRect(116,height-154,WIDTH-232,1.5);
-   c.fillRect(theme.margin-62,156,1.5,height-310);
-   c.fillStyle=theme.accent;c.fillRect(116,101,15,15);
+  backdrop(c,theme,h){
+   gallery(c,92,88,84,theme.accent);
+   rule(c,theme.margin,132,WIDTH-theme.margin-theme.right,theme.ink,3);
+   rule(c,theme.margin,h-155,WIDTH-theme.margin-theme.right,theme.rule);
   },
-  header({c,theme,height,margin,full,first,short,signature,number,metaFont,label,text}){
-   text('M O N O G R A P H',150,109,label,theme.ink);
-   text(number||(short?'摘   录':'随   笔'),WIDTH-116,109,label,theme.accent,'right');
-   if(short)sideLabel(c,theme,'TEXT',first.y+first.height/2,label,text);
-   if(signature){
-    text('NOTE',116,height-106,label,theme.muted);
-    text(signature,margin,height-106,metaFont,theme.ink,'left',full);
-   }
+  header({c,theme,height,margin,full,short,first,signature,number,metaFont,label,text}){
+   if(short)text('“',88,first.y+38,'700 172px '+sans,theme.accent);
+   if(signature)text(signature,margin,height-102,metaFont,theme.ink,'left',full-268);
+   if(number)text(number,WIDTH-theme.right,height-102,label,theme.accent,'right',240);
+   for(let i=0;i<9;i++)rule(c,92+i*9,height-149,3,theme.accent,41);
   },
-  divider(c,theme,y,margin,full){
-   c.fillStyle=theme.accent;c.fillRect(margin,y-2,136,5);
-   c.fillStyle=theme.rule;c.fillRect(margin+136,y,full-136,1.5);
+  divider(c,theme,y,margin){
+   rule(c,margin,y-4,122,theme.accent,8);
   },
   section(c,theme,num,_x,center,_indent,label,text){
-   sideLabel(c,theme,num,center,label,text);
+   text(num,92,center,label,theme.accent);
+   rule(c,137,center,49,theme.accent,3);
   },
-  ornament(c,theme){
-   c.fillStyle=theme.accent;
-   c.fillRect(120,1000,85,48);
+  sample(c,theme){
+   gallery(c,105,118,218,theme.accent);rule(c,389,132,1080,theme.ink,12);
+   rule(c,394,672,345,theme.accent,33);
   }
  },
  nocturne:{
-  backdrop(c,theme,height){
-   const w=WIDTH-theme.margin-theme.right;
-   drawBackdropSpec(c,theme.backdrop,WIDTH,height);
-   drawTexture(c,theme.texture,height);
-   c.strokeStyle=theme.rule;c.lineWidth=1.5;c.strokeRect(70,70,WIDTH-140,height-140);
-   c.fillStyle=theme.accent;
-   for(const x of [70,WIDTH-70])for(const y of [70,height-70]){
-    c.fillRect(x-1,y,2,y===70?30:-30);
-    c.fillRect(x,y-1,x===70?30:-30,2);
+  backdrop(c,theme,h){
+   const gold=theme.accent;
+   for(const sign of [-1,1]){
+    const x=WIDTH/2+sign*116;
+    rule(c,x,129,sign*446,theme.rule);
+    diamond(c,x,129,9,gold);
+    rule(c,x,h-154,sign*446,theme.rule);
    }
-   c.fillStyle=theme.rule;c.fillRect(theme.margin,height-180,w,1.5);
+   goldSun(c,WIDTH/2,129,53,gold);
+   diamond(c,WIDTH/2,h-154,14,gold);
+   for(const dx of [-32,32])diamond(c,WIDTH/2+dx,h-154,6,gold);
   },
-  header({c,theme,height,margin,full,first,end,roomBelow,short,signature,number,metaFont,folio,text}){
-   if(short){
-    text('N O C T U R N E',WIDTH/2,137,folio,theme.accent,'center');
-    for(const sign of [-1,1])diamond(c,WIDTH/2+sign*172,137,9,theme.accent);
-    if(first.y>355){
-     const ray=c.createLinearGradient(0,first.y-156,0,first.y-46);
-     ray.addColorStop(0,alphaColor(theme.accent,0));
-     ray.addColorStop(1,theme.accent);
-     c.fillStyle=ray;c.fillRect(WIDTH/2-1,first.y-156,2,110);
-    }
-    if(roomBelow>100){
-     diamond(c,WIDTH/2,end+66,13,theme.accent);
-     c.fillStyle=theme.rule;
-     for(const offset of [-106,30])c.fillRect(WIDTH/2+offset,end+65,76,2);
-    }
-   }else{
-    text('N O C T U R N E    ·    N O T E S',margin,137,folio,theme.accent);
-   }
-   if(number)text(number,WIDTH-margin,137,folio,theme.muted,'right',228);
-   if(signature)text(signature,short?WIDTH/2:margin,height-135,metaFont,theme.muted,short?'center':'left',full-220);
+  header({theme,height,margin,full,signature,number,metaFont,folio,text}){
+   if(signature)text(signature,WIDTH/2,height-100,metaFont,theme.muted,'center',full-336);
+   if(number)text(number,WIDTH-margin,height-100,folio,theme.accent,'right',160);
   },
-  divider(c,theme,y,margin,full){
-   const divGrad=c.createLinearGradient(margin,0,WIDTH-margin,0);
-   divGrad.addColorStop(0,alphaColor(theme.accent,0.55));
-   divGrad.addColorStop(.35,theme.rule);
-   divGrad.addColorStop(1,alphaColor(theme.accent,0));
-   c.fillStyle=divGrad;c.fillRect(margin,y,full,1.5);
+  divider(c,theme,y){
+   for(const sign of [-1,1])rule(c,WIDTH/2+sign*28,y,sign*154,theme.rule);
+   diamond(c,WIDTH/2,y,10,theme.accent);
   },
   section(c,theme,num,x,center,indent,label,text){
    diamond(c,x+10,center,12,theme.accent);
    text(num,x+26,center,label,theme.accent,'left',indent-32);
+  },
+  sample(c,theme){
+   goldSun(c,800,164,93,theme.accent);
+   rule(c,340,666,920,theme.rule,7);diamond(c,800,666,32,theme.accent);
   }
  },
  softlight:{
-  backdrop(c,theme,height){
-   drawBackdropSpec(c,theme.backdrop,WIDTH,height);
-   drawTexture(c,theme.texture,height);
+  backdrop(c,theme,h){
+   silk(c,h);
+   bloom(c,theme.margin+40,130,43,theme.accent);
   },
-  header({c,theme,height,margin,full,signature,number,metaFont,label,folio,text}){
-   rounded(c,margin,104,216,62,31);
-   c.fillStyle=theme.wash;c.fill();
-   c.lineWidth=1.5;c.strokeStyle=theme.surfaceBorder;c.stroke();
-   c.strokeStyle=theme.accent;c.lineWidth=2.5;
-   c.beginPath();c.arc(margin+43,137,13,Math.PI,2*Math.PI);
-   c.moveTo(margin+23,137);c.lineTo(margin+63,137);
-   c.moveTo(margin+35,145);c.lineTo(margin+51,145);c.stroke();
-   text('L U M E N',margin+82,135,label,theme.accent);
-   if(number)text(number,WIDTH-margin,135,folio,theme.muted,'right',240);
-   if(signature)text(signature,margin,height-132,metaFont,theme.muted,'left',full);
+  header({theme,height,margin,full,signature,number,metaFont,label,text}){
+   text('F L O R A',margin+110,130,label,theme.accent);
+   if(number)text(number,WIDTH-margin,130,label,theme.accent,'right',240);
+   if(signature)text(signature,margin,height-128,metaFont,theme.ink,'left',full);
   },
   divider(c,theme,y,margin){
-   const fade=c.createLinearGradient(margin,0,margin+244,0);
-   fade.addColorStop(0,theme.accent);
-   fade.addColorStop(1,alphaColor(theme.accent,0));
-   c.fillStyle=fade;c.fillRect(margin,y,244,2);
+   const fade=c.createLinearGradient(margin,0,margin+330,0);
+   fade.addColorStop(0,theme.accent);fade.addColorStop(1,alphaColor(theme.accent,0));
+   c.fillStyle=fade;c.fillRect(margin,y,330,2);
   },
-  section(){},
-  ornament(c,theme){
-   rounded(c,theme.margin,145,378,108,54);
-   c.fillStyle=theme.wash;c.fill();
-   c.strokeStyle=theme.surfaceBorder;c.lineWidth=10;c.stroke();
-   c.fillStyle=theme.accent;c.beginPath();c.arc(theme.margin+67,199,22,0,Math.PI*2);c.fill();
-   c.fillRect(theme.margin+128,190,186,18);
+  sample(c,theme){
+   silk(c,800);bloom(c,1270,247,178,theme.accent);
   }
  },
  stationery:{
-  backdrop(c,theme,height){
-   drawBackdropSpec(c,theme.backdrop,WIDTH,height);
-   if(theme.frosted)drawTexture(c,theme.texture,height);
-   const radius=theme.frosted?16:12;
+  backdrop(c,theme,h){
+   const {margin}=theme;
    c.save();
-   c.shadowColor=theme.dark?'rgba(0,0,0,0.34)':'rgba(40,48,60,0.16)';
-   c.shadowBlur=50;
-   c.shadowOffsetY=16;
-   rounded(c,56,56,WIDTH-112,height-112,radius);
-   c.fillStyle=theme.sheetBg??theme.paper;
-   c.fill();
+   c.shadowColor='rgba(119,58,25,.15)';c.shadowBlur=42;c.shadowOffsetY=15;
+   c.fillStyle=theme.sheetBg??theme.paper;c.fillRect(64,58,WIDTH-128,h-116);
    c.restore();
-   if(theme.sheetBorder){
-    c.strokeStyle=theme.sheetBorder;
-    c.lineWidth=1.5;
-    rounded(c,56,56,WIDTH-112,height-112,radius);
-    c.stroke();
-   }
-   if(!theme.frosted){
-    c.save();
-    rounded(c,56,56,WIDTH-112,height-112,radius);
-    c.clip();
-    c.fillStyle=theme.accent;
-    c.fillRect(56,56,WIDTH-112,8);
-    c.restore();
-    c.strokeStyle=theme.rule;c.lineWidth=1.4;c.strokeRect(80,82,WIDTH-160,height-164);
-   }
-   c.fillStyle=theme.rule;
-   for(let x=theme.margin;x<WIDTH-theme.margin;x+=14){
-    c.fillRect(x,182,5,1.5);c.fillRect(x,height-184,5,1.5);
-   }
-   if(!theme.frosted)drawTexture(c,theme.texture,height);
+   c.strokeStyle=theme.sheetBorder??theme.rule;c.lineWidth=2;c.strokeRect(64,58,WIDTH-128,h-116);
+   branch(c,WIDTH-128,h-113,272,3.66,theme.accent);
+   for(let x=margin;x<WIDTH-margin;x+=16)rule(c,x,201,6,theme.rule);
   },
-  header({c,theme,height,margin,full,first,end,roomBelow,short,signature,number,metaFont,folio,text}){
-   text('日 常 手 笺',margin,139,'28px '+serif,theme.accent);
-   if(number){
-    c.strokeStyle=theme.rule;c.lineWidth=2;c.strokeRect(WIDTH-margin-156,115,156,46);
-    text(number,WIDTH-margin-78,139,folio,theme.accent,'center',134);
-   }
-   if(short&&first.y>350)sprig(c,WIDTH/2,first.y-72,theme.accent);
-   else sprig(c,WIDTH-margin-32,height-140,theme.accent);
-   if(signature){
-    const fy=short&&roomBelow>100?end+74:height-139;
-    text((short?'——  ':'')+signature,short?WIDTH-margin:margin,fy,metaFont,theme.muted,short?'right':'left',full-100);
-   }
+  header({theme,height,margin,full,signature,number,metaFont,folio,text}){
+   text('日  常  手  笺',margin,142,'30px '+serif,theme.accent);
+   if(number)text(number,WIDTH-margin,142,folio,theme.accent,'right',216);
+   if(signature)text('—   '+signature,margin,height-159,metaFont,theme.quoteInk,'left',full-270);
   },
-  divider(c,theme,y,margin,full){
-   c.fillStyle=theme.rule;c.fillRect(margin,y,full,1.5);
-   rounded(c,margin,y-1,72,3.5,2);c.fillStyle=theme.accent;c.fill();
+  divider(c,theme,y){
+   branch(c,WIDTH/2-50,y+14,100,-.1,theme.accent);
   },
   section(c,theme,num,x,center,indent,label,text){
-   rounded(c,x,center-20,indent-18,40,20);
-   c.fillStyle=alphaColor(theme.accent,0.12);
-   c.fill();
-   text(num,x+(indent-18)/2,center,label,theme.accent,'center',indent-26);
+   text(num,x,center,label,theme.accent,'left',indent-18);
+   diamond(c,x+indent*.63,center,7,theme.accent);
   },
-  ornament(c,theme){
-   sprig(c,WIDTH-theme.margin-60,1770,theme.accent);
+  sample(c,theme){
+   c.fillStyle=theme.sheetBg??theme.paper;c.fillRect(64,60,1472,680);
+   branch(c,1550,698,510,4.05,theme.accent);
+  }
+ },
+ twilight:{
+  backdrop(c,_theme,h,end){
+   nightfall(c,h,Math.min(h*.42,h-end-15));
+  },
+  header({theme,height,margin,full,signature,number,metaFont,folio,text}){
+   if(number)text(number,WIDTH-152,122,folio,theme.ink,'right',220);
+   if(signature)text(signature,margin,height-100,metaFont,theme.ink,'left',full*.72);
+  },
+  divider(c,theme,y,margin){
+   star(c,margin+12,y,16,theme.accent);rule(c,margin+49,y,264,theme.rule);
+  },
+  sample(c){
+   nightfall(c,800,490);
   }
  }
 };
 
 export function specimen(c:CanvasRenderingContext2D,theme:Theme){
  c.save();
- c.scale(c.canvas.width/WIDTH,c.canvas.height/2000);
- const renderer=chromeRenderers[theme.chrome];
- renderer.backdrop(c,theme,2000);
- const {margin,ink,accent}=theme;
- const w=WIDTH-margin-theme.right;
- c.fillStyle=ink;c.font=theme.titleWeight+' 380px '+theme.display;
- c.fillText('日',margin,735);
- c.fillStyle=accent;c.font='380px '+theme.emphasis;c.fillText('常',margin+400,735);
- c.fillRect(margin,848,w*.3,24);
- c.fillStyle=ink;c.globalAlpha=.48;
- const split=theme.columns===2;
- for(let i=0;i<5;i++){
-  const width=(split?(w-100)/2:w)*(i===4?.68:1);
-  c.fillRect(margin,1000+i*146,width,48);
-  if(split)c.fillRect(WIDTH/2+50,1000+i*146,width,48);
- }
- c.globalAlpha=1;c.fillStyle=accent;
- renderer.ornament?.(c,theme);
- c.restore();
-}
-
-export function effectSwatch(c:CanvasRenderingContext2D,baseTheme:Theme,effect:ShareEffect){
- const resolved=resolveTheme(baseTheme,effect);
- const w=c.canvas.width,h=c.canvas.height;
- c.save();
- drawBackdropSpec(c,resolved.backdrop,w,h);
- const padX=Math.round(w*0.14);
- const pillW=Math.round(w*0.72);
- const pillH=Math.round(h*0.44);
- const pillY=Math.round((h-pillH)/2);
- const radius=Math.round(pillH/2);
- rounded(c,padX,pillY,pillW,pillH,radius);
- c.fillStyle=resolved.frosted?resolved.wash:alphaColor(resolved.paper,0.82);
- c.fill();
- c.strokeStyle=resolved.frosted?resolved.surfaceBorder:resolved.rule;
- c.lineWidth=1.2;
- rounded(c,padX,pillY,pillW,pillH,radius);
- c.stroke();
- const dotR=Math.max(3,Math.round(pillH*0.28));
- const dotX=padX+Math.round(pillH*0.5);
- const midY=pillY+pillH/2;
- c.fillStyle=resolved.accent;
- c.beginPath();
- c.arc(dotX,midY,dotR,0,Math.PI*2);
- c.fill();
- const lineX=dotX+dotR+Math.max(4,Math.round(w*0.06));
- const lineW=Math.max(8,padX+pillW-lineX-Math.round(pillH*0.36));
- c.fillStyle=alphaColor(resolved.ink,0.72);
- rounded(c,lineX,midY-2,lineW,4,2);
- c.fill();
+ c.scale(c.canvas.width/WIDTH,c.canvas.height/800);
+ drawBackdropSpec(c,theme.backdrop,WIDTH,800);
+ chromeRenderers[theme.chrome].sample(c,theme);
+ const center=theme.centerTitle??false;
+ c.textAlign=center?'center':'left';c.textBaseline='middle';
+ c.font=theme.titleWeight+' 218px '+theme.display;
+ c.fillStyle=theme.ink;
+ c.fillText(theme.name,center?800:theme.margin,center?442:402,1100);
  c.restore();
 }
 
@@ -448,21 +352,22 @@ function drawBlockContainers(c:CanvasRenderingContext2D,rows:Row[],theme:Theme){
    c.strokeStyle=theme.surfaceBorder;
    c.lineWidth=1.5;rounded(c,x,top,width,h,r);c.stroke();
   }else{
-   const r=theme.frosted?14:theme.quoteStyle==='inset-bar'?16:0;
+   const r=theme.frosted?18:0;
    rounded(c,x,top,width,h,r);c.fillStyle=theme.wash;c.fill();
    if(theme.frosted){
     const edge=c.createLinearGradient(0,top,0,bottom);
     edge.addColorStop(0,theme.surfaceBorder);
     edge.addColorStop(1,'rgba(255,255,255,0)');
     c.strokeStyle=edge;c.lineWidth=1.5;c.stroke();
-    if(theme.quoteStyle!=='rules'){
+    if(theme.quoteStyle==='inset-bar'){
+     c.textAlign='left';c.font='96px Georgia,serif';c.fillStyle=theme.accent;c.fillText('“',x+14,top+57);
+    }else if(theme.quoteStyle==='bar'){
      rounded(c,x+14,top+16,4,h-32,2);
      c.fillStyle=theme.accent;c.fill();
     }
    }else if(theme.quoteStyle==='rules'){
     c.fillStyle=theme.rule;c.fillRect(x,top,width,1.5);c.fillRect(x,bottom-1.5,width,1.5);
-   }else if(theme.quoteStyle==='inset-bar'){
-    c.fillStyle=theme.accent;c.fillRect(x+22,top+16,4,h-32);
+
    }else{
     c.fillStyle=theme.accent;c.fillRect(x,top,5,h);
    }
@@ -496,7 +401,10 @@ export function drawPage(canvas:HTMLCanvasElement,theme:Theme,height:number,page
  const text:TextDraw=(value,x,y,font,color,align='left',max=full)=>{
   c.fillStyle=color;c.font=font;c.textAlign=align;c.fillText(value,x,y,max);
  };
- renderer.backdrop(c,theme,height);
+ const end=Math.max(...page.rows.map(row=>row.y+row.height));
+ drawBackdropSpec(c,theme.backdrop,WIDTH,height);
+ renderer.backdrop(c,theme,height,end);
+ drawTexture(c,theme.texture,height);
  if(options.watermark!==false)drawWatermark(c,theme,height);
  c.textBaseline='middle';
  const signature=author.trim();
@@ -504,8 +412,6 @@ export function drawPage(canvas:HTMLCanvasElement,theme:Theme,height:number,page
  const metaFont='500 28px '+(theme.metaSerif?serif:sans);
  const label='600 23px '+sans;
  const folio='500 26px '+serif;
- const last=page.rows.at(-1)!;
- const end=last.y+last.height;
  const roomBelow=height-theme.bottomPad-end;
  const short=page.aphorism;
  const vertical=page.vertical&&pages.length===1&&page.rows.flatMap(r=>r.runs);
@@ -578,12 +484,11 @@ export function drawPage(canvas:HTMLCanvasElement,theme:Theme,height:number,page
   const heading=kind==='heading',title=kind==='title',quote=kind==='quote';
   const tag=row.section;
   const center=middle+((row.first?inset:0)-(row.last?inset:0))/2;
-  if(theme.chrome==='atelier'&&row.first&&(title||quote))sideLabel(c,theme,title?'TITLE':'QUOTE',center,label,text);
-  if(tag)renderer.section(c,theme,String(tag).padStart(2,'0'),x,center,indent,label,text);
+  if(tag)renderer.section?.(c,theme,String(tag).padStart(2,'0'),x,center,indent,label,text);
   if(row.bullet)drawBullet(c,row.bullet,x+inset,center,size,theme);
   const capacity=width-indent-2*inset;
   const length=runs.reduce((n,g)=>n+g.width,0);
-  const centered=page.aphorism&&theme.centerAphorism&&!row.bullet&&!indent;
+  const centered=!row.bullet&&!indent&&(page.aphorism&&theme.centerAphorism||title&&theme.centerTitle||quote&&theme.centerQuote);
   let left=x+indent+inset+(centered?(capacity-length)/2:0);
   const spread=!row.last&&!row.bullet&&!title&&!heading&&!page.short&&kind!=='code'&&length>capacity*.88;
   const spaces=spread?runs.filter(g=>/^[\u3000-\u9fff，。！？；：、]/.test(g.text)).length:0;
