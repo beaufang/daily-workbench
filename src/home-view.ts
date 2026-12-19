@@ -349,7 +349,7 @@ export class HomeView extends ItemView {
   this.narrowTab='records';
   if(layout.mode==='tasks'){layout.mode='dual';this.persistLayout();}
  }
- private async revealRecord(row:RecordEntry){
+ async revealRecord(row:RecordEntry){
   this.ensureRecordsVisible();
   try{await this.records.revealRecord(row);}
   catch(error){this.notify(errorText(error),'error');}

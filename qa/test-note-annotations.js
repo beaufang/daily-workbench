@@ -218,6 +218,27 @@
   await wait(()=>cardsBefore()[0]?.textContent.includes('QA第一条文章批注'),'切换为按原文顺序后较前章节批注排在首位');
   assert(cardsBefore()[0]?.textContent.includes('QA第一条文章批注'),'切换为按原文顺序后较前章节批注排在首位');
 
+  const homeView=app.workspace.getLeavesOfType('daily-workbench')[0];
+  await homeView.loadIfDeferred();
+  homeView.view.recordText='不存在的合成筛选词';
+  await homeView.view.render();
+  const highlighted=label=>app.workspace.activeLeaf===homeView&&Array.from(homeView.view.contentEl.querySelectorAll('.wb-record-highlight')).some(el=>el.textContent.includes(label));
+  const sidebarJump=cardsBefore().find(el=>el.textContent.includes('QA第二条侧栏批注')).querySelector('.wb-ann-home');
+  assert(sidebarJump?.getAttribute('aria-label')?.includes('在工作台查看'),'侧栏时间可跳转到工作台');
+  sidebarJump.click();
+  await wait(()=>highlighted('QA第二条侧栏批注'),'从侧栏跳到工作台第二条批注');
+  assert(!homeView.view.recordText&&highlighted('QA第二条侧栏批注'),'调整阻挡目标的筛选并高亮正确记录');
+  app.workspace.setActiveLeaf(noteLeaf,{focus:false});
+  const sourceMark=await wait(()=>Array.from(noteLeaf.view.contentEl.querySelectorAll('.wb-note-ann-mark')).find(el=>el.textContent==='异步状态机'),'回到文章的第一条批注');
+  sourceMark.dispatchEvent(new MouseEvent('mouseover',{bubbles:true}));
+  const jump=await wait(()=>document.querySelector('.wb-ann-popover.is-open .wb-ann-home'),'悬停预览直达工作台');
+  await shot('annotation-to-home');
+  assert(jump.textContent.includes('在工作台查看'),'预览提供工作台入口');
+  jump.click();
+  await wait(()=>highlighted('QA第一条文章批注'),'从预览跳到工作台第一条批注');
+  assert(highlighted('QA第一条文章批注')&&!document.querySelector('.wb-ann-popover.is-open'),'定位到第一条批注并收起预览');
+  app.workspace.setActiveLeaf(noteLeaf,{focus:false});
+  await wait(()=>cardsBefore().length>=2,'回到文章后侧栏批注恢复');
   app.workspace.revealLeaf=async()=>{};
   await wait(()=>noteLeaf.view.contentEl.querySelector('.wb-note-ann-badge'),'文章角标就绪');
   noteLeaf.view.contentEl.querySelector('.wb-note-ann-badge').click();

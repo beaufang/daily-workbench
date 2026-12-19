@@ -234,6 +234,11 @@ const annotationStateField=StateField.define<AnnotationStateValue>({
     const sec=node('span',meta,'wb-ann-popover-heading',ann.heading);
     setTooltip(sec,ann.heading);
    }
+   const home=button(meta,'在工作台查看',()=>{
+    this.close();
+    return this.plugin.revealAnnotationInHome(ann.row);
+   },'wb-ann-home');
+   icon(home,'arrow-up-right');
    if(ann.comment){
     const commentEl=node('div',item,'wb-ann-popover-comment');
     try{

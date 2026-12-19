@@ -350,6 +350,12 @@ export default class HomePlugin extends Plugin implements FeatureHost {
  async jumpToNoteAnnotation(annotation:NoteAnnotation){
   await this.noteAnnotations.jumpToAnnotation(annotation);
  }
+ async revealAnnotationInHome(row:RecordEntry){
+  if(!this.data.allowed(row.path)||!this.records.isDaily(row.path)){new Notice(this.t('errSourceUnavailable'));return;}
+  await this.openHome();
+  const home=await this.agentHome();
+  await home.revealRecord(row);
+ }
  async revealAnnotationInSidebar(notePath:string,recordId:string){
   await this.openRecordSidebar();
   const leaf=this.app.workspace.getLeavesOfType(RECORD_SIDEBAR_VIEW)[0];

@@ -246,8 +246,13 @@ export class RecordSidebarView extends ItemView {
  }
  private paintHistoryCardMeta(card:HTMLElement,row:RecordEntry,editing:boolean,noteAnn?:NoteAnnotation){
   const meta=node('div',card,'wb-sidebar-history-meta');
-  const date=node('span',meta,'wb-sidebar-history-date',row.date+' '+row.time.slice(0,5));
-  setTooltip(date,row.time);
+  const stamp=row.date+' '+row.time.slice(0,5);
+  if(!editing&&noteAnn){
+   const home=button(meta,'',()=>this.plugin.revealAnnotationInHome(row),'wb-sidebar-history-date wb-ann-home');
+   node('span',home,'',stamp);icon(home,'arrow-up-right');
+   home.setAttribute('aria-label','在工作台查看 · '+stamp);
+   setTooltip(home,'在工作台查看 · '+row.time);
+  }else setTooltip(node('span',meta,'wb-sidebar-history-date',stamp),row.time);
   const actions=node('div',meta,'wb-sidebar-history-actions');
   const act=(iconName:string,label:string,run:()=>unknown)=>{
    const btn=button(actions,'',run,'wb-icon-button wb-sidebar-history-act');

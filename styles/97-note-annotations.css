@@ -509,3 +509,15 @@ body .wb-ann-popover button.wb-ann-popover-act:focus-visible {
 .wb-quote-meta { display:flex; align-items:center; gap:8px; font-variant-numeric:tabular-nums; }
 .wb-quote-match { padding:1px 6px; border-radius:4px; color:var(--wb-ann-badge-ink); background:var(--wb-ann-badge-bg); }
 .wb-quote-comment { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+
+body .wb-ann-popover button.wb-ann-home,.home-workbench button.wb-ann-home {
+ display:inline-flex; align-items:center; gap:3px; min-width:0; padding:0; margin:0; height:22px; min-height:22px;
+ color:var(--wb-accent); font-size:11px; font-weight:500; line-height:1.4;
+ background:transparent; border:0; box-shadow:none; cursor:pointer;
+}
+body .wb-ann-popover button.wb-ann-home { margin-left:auto; flex:none; padding:0 5px; border-radius:6px; white-space:nowrap; }
+.wb-ann-home .wb-icon { display:flex; flex:none; }
+.wb-ann-home .wb-icon svg { width:12px; height:12px; }
+.wb-ann-home > span:first-child { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+body .wb-ann-popover button.wb-ann-home:hover,.home-workbench button.wb-ann-home:hover { background:var(--wb-wash); }
+.wb-ann-home:focus-visible { outline:2px solid var(--wb-accent); outline-offset:1px; }
