@@ -14,10 +14,8 @@ export function metadataErrors(manifest, versions, pkg, lock) {
   return errors;
 }
 
-export function checkReadme(markdown) {
+export function checkReadme(markdown, file = 'README.md') {
   const errors = [];
-  let letters = 0;
-  let han = 0;
   let codeDepth = 0;
   const html = new Parser({
     onopentag(tag, attrs) {
@@ -28,21 +26,17 @@ export function checkReadme(markdown) {
       const target = url.trim();
       if (tag === 'a' && /^(#|mailto:|tel:)/i.test(target)) return;
       if (!/^https?:\/\//i.test(target) || !URL.canParse(target)) {
-        errors.push(`README.md: use an absolute URL for <${tag}> (${url})`);
+        errors.push(`${file}: use an absolute URL for <${tag}> (${url})`);
       }
     },
     onclosetag(tag) {
       if (tag === 'code' || tag === 'pre') codeDepth--;
     },
-    ontext(text) {
-      if (codeDepth) return;
-      letters += text.match(/\p{L}/gu)?.length ?? 0;
-      han += text.match(/\p{Script=Han}/gu)?.length ?? 0;
-    },
   });
   html.end(marked.parse(markdown, { async: false }));
-  const warnings = han > letters * 0.2
-    ? ['README.md: Chinese exceeds 20% of prose letters. Consider a separate README.zh-CN.md.']
+  const linked = /\]\([^)\s]*README\.en\.md|^\[[^\]]+\]:\s*\S*README\.en\.md/m.test(markdown);
+  const warnings = file === 'README.md' && !linked
+    ? ['README.md: link README.en.md near the top so the English README stays reachable.']
     : [];
   return { errors, warnings };
 }

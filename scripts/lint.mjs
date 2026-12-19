@@ -1,9 +1,16 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { checkReadme, metadataErrors } from './plugin-metadata.mjs';
 
 const read = name => readFileSync(name, 'utf8');
 const json = name => JSON.parse(read(name));
-const { errors, warnings } = checkReadme(read('README.md'));
+const errors = [];
+const warnings = [];
+for (const file of ['README.md', 'README.en.md']) {
+  if (!existsSync(file)) { errors.push(`${file}: file is missing.`); continue; }
+  const result = checkReadme(read(file), file);
+  errors.push(...result.errors);
+  warnings.push(...result.warnings);
+}
 if (!process.argv.includes('--readme')) {
   errors.push(...metadataErrors(json('manifest.json'), json('versions.json'), json('package.json'), json('package-lock.json')));
   if (!read('node_modules/obsidian/obsidian.d.ts').includes('@since')) {

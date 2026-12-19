@@ -133,12 +133,15 @@ describe('社区插件检查', () => {
     expect((await stylelint.lint({ code: '.a { text-decoration:line-through; } .b { color:red; }' })).results[0].warnings).toEqual([]);
   });
 
-  it('根文档检查引用式链接和 HTML，放行锚点、绝对链接和代码示例', () => {
+  it('根文档检查引用式链接和 HTML，放行锚点、绝对链接和代码示例；中文正文不告警，但根 README 必须链接英文 README', () => {
     const ok = '[top](#top) [docs](https://example.org/doc) `[demo](local)`\n\n~~~\n![a](a.png)\n~~~';
     expect(checkReadme(ok).errors).toEqual([]);
     const bad = '![a](./a.png) [doc][ref] <img src="/b.png">\n\n[ref]: docs/help.md';
     expect(checkReadme(bad).errors).toHaveLength(3);
-    expect(checkReadme('中文说明')).toMatchObject({ errors: [], warnings: [expect.any(String)] });
+    expect(checkReadme('中文说明').warnings).toEqual([expect.stringMatching(/^README\.md: /)]);
+    const linked = '中文正文 [English](https://example.org/beaufang/daily-workbench/blob/main/README.en.md)';
+    expect(checkReadme(linked)).toEqual({ errors: [], warnings: [] });
+    expect(checkReadme(linked.replace(/\]\(.*\)/, ']'), 'README.en.md')).toEqual({ errors: [], warnings: [] });
   });
 
   it('当前版本必须映射到声明的最低版本，并与 npm 版本一致', () => {

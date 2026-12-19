@@ -66,6 +66,11 @@ describe.runIf(process.platform === 'win32')('真实提交钩子', () => {
     expect(f.git(['commit', '-qm', '文档']).status).toBe(0);
     expect(readFileSync(join(f.root, 'lint.txt'), 'utf8')).toBe('--readme');
     expect(existsSync(f.marker)).toBe(false);
+    rmSync(join(f.root, 'lint.txt'));
+    f.put('README.en.md', 'docs'); expect(f.git(['add', 'README.en.md']).status).toBe(0);
+    expect(f.git(['commit', '-qm', '英文文档']).status).toBe(0);
+    expect(readFileSync(join(f.root, 'lint.txt'), 'utf8')).toBe('--readme');
+    expect(existsSync(f.marker)).toBe(false);
   }, 30000);
   it('其他文档提交不运行插件检查', () => {
     const f=fixture(); f.put('docs/help.md','docs'); expect(f.git(['add','docs']).status).toBe(0);

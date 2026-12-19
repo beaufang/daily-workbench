@@ -39,6 +39,7 @@ $script:DefaultIntegratorOnly = @(
   'manifest.json',
   'package.json',
   'README.md',
+  'README.en.md',
   'PRODUCT.md',
   'DESIGN.md',
   'SURFACE.md',

@@ -6,7 +6,7 @@ touched="$(git diff --cached --name-only --diff-filter=ACDMRTUXB -- \
   manifest.json versions.json CHANGELOG.md \
   tsconfig.json vitest.config.ts esbuild.config.mjs eslint.config.mjs stylelint.config.mjs .githooks/commit-msg .githooks/pre-push)"
 if [ -z "$touched" ]; then
-  git diff --cached --quiet -- README.md && exit 0
+  git diff --cached --quiet -- README.md README.en.md && exit 0
   exec node scripts/lint.mjs --readme
 fi
 
