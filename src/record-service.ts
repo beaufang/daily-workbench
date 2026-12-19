@@ -3,7 +3,7 @@ import type { HomeDataService } from './data-service';
 import { IndexedSource } from './indexed-source';
 import { fenceClose, fenceOpen, markdownLines, appendSection, splitRawLines } from './markdown';
 import { SourceError } from './source';
-import { QUOTE_META_COMMENT_PATTERN, formatNoteAnnotationBody, formatQuoteMetaComment, parseQuoteMetaComment, sanitizeQuoteForRecord, type QuoteAnchorMeta } from './note-annotations';
+import { adjustedQuote, prepareNoteSource, type NoteAnnotation, QUOTE_META_COMMENT_PATTERN, formatNoteAnnotationBody, formatQuoteMetaComment, parseQuoteMetaComment, sanitizeQuoteForRecord, type QuoteAnchorMeta } from './note-annotations';
 import type { Target } from './settings';
 
 export interface RecordEntry {path:string;date:string;time:string;heading:string;text:string;line:number;lastLine:number;version:string;ambiguous?:true;starred?:true;distilled?:string[];quoteMeta?:QuoteAnchorMeta}
@@ -310,10 +310,26 @@ export class RecordService {
    return {row,target,text:body,undo};
   });
  }
- async edit(original:RecordEntry,input:{text:string},remember?:(undo:()=>Promise<void>)=>void):Promise<RecordEntry>{return this.run(async()=>{
-  const value=this.validate(input.text);if(!this.inDaily(original.path))throw new SourceError('forbidden');
+ async adjustAnnotation(annotation:NoteAnnotation,source:string,from:number,to:number,remember?:(undo:()=>Promise<void>)=>void){
+  return this.run(async()=>{
+   const {notePath,row}=annotation;
+   if(!this.data.allowed(notePath)||this.inDaily(notePath))throw new SourceError('forbidden');
+   this.data.invalidateContent(notePath);
+   if(await this.data.read(notePath)!==source)throw new RecordError('原文已变化，请重新打开后调整范围。');
+   const next=adjustedQuote(prepareNoteSource(source),annotation,from,to);
+   if(!next)throw new RecordError('无法唯一定位选区，请多选几个字后重试。');
+   const link=annotation.rawLink.split('#')[0];
+   const text=formatNoteAnnotationBody({...next,link,comment:annotation.comment});
+   return this.writeEdit(row,text,next.quoteMeta,remember);
+  });
+ }
+ async edit(original:RecordEntry,input:{text:string},remember?:(undo:()=>Promise<void>)=>void):Promise<RecordEntry>{
+  return this.run(()=>this.writeEdit(original,input.text,original.quoteMeta,remember));
+ }
+ private async writeEdit(original:RecordEntry,text:string,quoteMeta:QuoteAnchorMeta|undefined,remember?:(undo:()=>Promise<void>)=>void):Promise<RecordEntry>{
+  const value=this.validate(text);if(!this.inDaily(original.path))throw new SourceError('forbidden');
   const heading=this.sectionHeading();
-  const full=composeRecordMeta(value,!!original.starred,original.distilled??[],original.quoteMeta);
+  const full=composeRecordMeta(value,!!original.starred,original.distilled??[],quoteMeta);
   const composed=composeRecord(full,original.heading);
   assertRoundTrip(composed,{time:original.time,heading:original.heading,text:full},original,'记录内容无法解析为完整的记录块，请检查是否包含会切断记录的标题或未闭合标记',heading);
   let saved:RecordEntry|undefined;let before='',after='';
@@ -322,7 +338,7 @@ export class RecordService {
    const lines=markdownLines(text);const first=lines[current.line];const last=lines[current.lastLine];
    if(!first||!last)throw new SourceError('conflict');
    const nl=text.includes('\r\n')?'\r\n':'\n';
-   const updatedBody=composeRecordMeta(value,!!current.starred,current.distilled??[],current.quoteMeta);
+   const updatedBody=composeRecordMeta(value,!!current.starred,current.distilled??[],quoteMeta);
    const updated=text.slice(0,first.start+first.text.length)+nl+updatedBody.replace(/\n/g,nl)+nl+text.slice(last.end);
    saved=scanRecords(updated,original.path,original.date,heading).find(row=>row.line===current.line);
    if(!saved)throw new SourceError('conflict');
@@ -332,7 +348,7 @@ export class RecordService {
   this.index.invalidate(original.path);
   remember?.(this.undoWrite(original.path,before,after));
   return saved!;
- });}
+ }
  async setStarred(original:RecordEntry,starred:boolean):Promise<{row:RecordEntry;undo:()=>Promise<void>}>{return this.run(async()=>{
   if(!this.inDaily(original.path))throw new SourceError('forbidden');
   const heading=this.sectionHeading();

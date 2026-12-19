@@ -424,11 +424,11 @@ function pickBestCandidate(projectedText:string,candidates:{from:number;to:numbe
   let score=0;
   if(meta?.pre){
    const before=projectedText.slice(Math.max(0,cand.from-QUOTE_CONTEXT_LEN*2),cand.from);
-   score+=commonSuffixLen(before,meta.pre);
+   score+=commonSuffixLen(before.trimEnd(),meta.pre);
   }
   if(meta?.suf){
    const after=projectedText.slice(cand.to,Math.min(projectedText.length,cand.to+QUOTE_CONTEXT_LEN*2));
-   score+=commonPrefixLen(after,meta.suf);
+   score+=commonPrefixLen(after.trimStart(),meta.suf);
   }
   if(score>bestScore){bestScore=score;best=cand;}
  }
@@ -448,6 +448,23 @@ function buildQuoteMetaForSpan(projectedText:string,projFrom:number,projTo:numbe
  if(suf)meta.suf=suf;
  if(truncated&&endTail)meta.end=endTail;
  return meta.pre||meta.suf||meta.end?meta:undefined;
+}
+
+export function annotationRangeText({source,projected}:PreparedNoteSource){
+ return projected.text.replace(/ /g,(_,index:number)=>source.slice(projected.map[index],projected.endMap[index]).includes('\n')?'\n':' ');
+}
+
+export function adjustedQuote(prepared:PreparedNoteSource,annotation:NoteAnnotation,from:number,to:number){
+ const {source,projected}=prepared;
+ if(from<0||to>projected.text.length||from>=to)return null;
+ const text=annotationRangeText(prepared).slice(from,to);
+ const {quote,truncated,endTail}=sanitizeQuoteForRecord(text);
+ if(!quote)return null;
+ const heading=headingAtOffset(source,projected.map[from]);
+ const quoteMeta=buildQuoteMetaForSpan(projected.text,from,to,truncated,endTail);
+ const hit=locateAnnotationInPrepared(prepared,{...annotation,heading,quote,quoteMeta});
+ if(hit.confidence!=='exact'||hit.projFrom!==from||hit.projTo!==to)return null;
+ return {quote,heading,quoteMeta};
 }
 
 export function extractSelectionContext(source:string,from:number,to:number):{quote:string;heading?:string;quoteMeta?:QuoteAnchorMeta}|null {
@@ -607,7 +624,7 @@ function exactMatchInRange(projectedText:string,quote:string,start:number,end:nu
    const headHits=findAllOccurrences(projectedText,headQuery,start,end);
    const spans:{from:number;to:number}[]=[];
    for(const headAt of headHits){
-    const tailWindowStart=headAt+headQuery.length;
+    const tailWindowStart=headAt+Math.max(1,headQuery.length-tailQuery.length+1);
     const tailWindowEnd=Math.min(end,headAt+headQuery.length+8000);
     const tailHit=findAllOccurrences(projectedText,tailQuery,tailWindowStart,tailWindowEnd)[0];
     if(tailHit!==undefined)spans.push({from:headAt,to:tailHit+tailQuery.length});

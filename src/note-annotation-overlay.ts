@@ -254,6 +254,10 @@ const annotationStateField=StateField.define<AnnotationStateValue>({
     this.close();
     void this.plugin.revealAnnotationInSidebar(ann.notePath,noteRecordId(ann.row));
    },true);
+   addAction(actions,'text-select','调范围',()=>{
+    this.close();
+    this.plugin.adjustAnnotation(ann);
+   });
    addAction(actions,'pencil','编辑',()=>{
     this.close();
     new RecordEditModal(this.plugin,ann.row,()=>this.plugin.refresh(ann.row.path)).open();

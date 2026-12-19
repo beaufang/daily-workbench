@@ -68,27 +68,33 @@ export class LongTermGoals {
  constructor(private readonly data:HomeDataService,private readonly yaml:YamlCodec,private readonly isDaily:(path:string)=>boolean,private readonly checkinHeading=()=>'打卡'){}
  localFolder?:string;
  get folder(){return this.localFolder||this.data.settings.longTermGoalsFolder||DEFAULT_GOAL_FOLDER;}
- async discoverFolders(signal?:AbortSignal):Promise<GoalFolderMatch[]>{
+ async discoverFiles(signal?:AbortSignal){
   const files=await this.data.list();
   const matches:{path:string;archived:boolean}[]=[];
-  const groups=new Map<string,GoalFolderMatch>();
   for(const [index,{path}] of files.entries()){
    if(index&&index%250===0&&typeof window!=='undefined')await new Promise<void>(resolve=>window.setTimeout(resolve,0));
    if(signal?.aborted)return [];
-   const slash=path.lastIndexOf('/');
-   if(slash<1||!path.toLowerCase().endsWith('.md')||!this.data.allowed(path))continue;
+   if(!this.eligible(path))continue;
    const meta=await this.data.metadata(path).catch(()=>undefined);
-   if(meta?.type!==GOAL_TYPE||this.isDaily(path)||signal?.aborted)continue;
+   if(meta?.type!==GOAL_TYPE||signal?.aborted)continue;
    const text=await this.data.read(path).catch(()=>undefined);
    const header=text===undefined?null:this.header(text);
    if(!header)continue;
-   const folder=path.slice(0,slash);
-   if(!groups.has(folder))groups.set(folder,{folder,titles:[],archived:0});
    const status=goalStatus(header.properties.status);
    matches.push({path,archived:status==='completed'||status==='abandoned'});
   }
+  return matches.filter(item=>this.eligible(item.path));
+ }
+ async discoverFolders(signal?:AbortSignal):Promise<GoalFolderMatch[]>{
+  const matches=await this.discoverFiles(signal);
+  const groups=new Map<string,GoalFolderMatch>();
+  for(const {path} of matches){
+   const slash=path.lastIndexOf('/');
+   if(slash<1)continue;
+   const folder=path.slice(0,slash);
+   if(!groups.has(folder))groups.set(folder,{folder,titles:[],archived:0});
+  }
   for(const {path,archived} of matches){
-   if(!this.data.allowed(path)||this.isDaily(path))continue;
    const title=path.slice(path.lastIndexOf('/')+1,-3);
    for(let end=path.lastIndexOf('/');end>0;end=path.lastIndexOf('/',end-1)){
     const group=groups.get(path.slice(0,end));
@@ -100,10 +106,20 @@ export class LongTermGoals {
   return [...groups.values()].filter(group=>group.titles.length)
    .sort((a,b)=>b.titles.length-a.titles.length||a.folder.localeCompare(b.folder,'zh-CN'));
  }
+ private eligible(path:string){
+  return normalizePath(path)===path&&/\.md$/i.test(path)&&this.data.allowed(path)&&!this.isDaily(path);
+ }
  owns(path:string){
   const normalized=normalizePath(path);
-  return !!(normalized&&normalized.startsWith(this.folder+'/')&&/\.md$/i.test(normalized)
-   &&this.data.allowed(normalized)&&!this.isDaily(normalized));
+  return !!(normalized&&(normalized.startsWith(this.folder+'/')||this.data.settings.linkedGoalPaths.includes(normalized))&&this.eligible(normalized));
+ }
+ async validateLink(path:string){
+  if(!this.eligible(path))throw new SourceError('forbidden');
+  this.data.invalidateContent(path);
+  const header=this.header(await this.data.read(path));
+  if(!header||!this.eligible(path))throw Error('这篇笔记已发生变化，请重新查找目标。');
+  const status=goalStatus(header.properties.status);
+  return status==='completed'||status==='abandoned';
  }
  private header(text:string):GoalHeader|null{
   const opener=text.match(/^(\uFEFF?)---[ \t]*(\r?\n)/);
@@ -157,20 +173,23 @@ export class LongTermGoals {
  }
  private async readGoals(pinnedOnly:boolean,strict:boolean):Promise<LongTermGoal[]>{
   const folder=this.folder;
-  if(!this.data.allowed(folder))return [];
+  const linked=this.data.settings.linkedGoalPaths;
   const treeVer=this.data.treeVersion;
   const contentVer=this.data.contentVersion;
   const policyVer=this.data.policyVersion;
-  const dailyKey=this.data.settings.dailySource.folder+'\0'+this.data.settings.dailySource.format+'\0'+folder;
+  const cacheKey=()=>JSON.stringify([this.data.settings.dailySource.folder,this.data.settings.dailySource.format,this.data.settings.linkedGoalPaths]);
+  const dailyKey=cacheKey();
   if(!strict&&this.listCache&&this.listCache.folder===folder&&this.listCache.treeVer===treeVer&&this.listCache.contentVer===contentVer&&this.listCache.policyVer===policyVer&&this.listCache.dailyKey===dailyKey){
    return pinnedOnly?this.listCache.goals.filter(goal=>goal.pinned):[...this.listCache.goals];
   }
-  const files=await this.data.list(folder);
+  const files=this.data.allowed(folder)?await this.data.list(folder):[];
   const allGoals:LongTermGoal[]=[];
-  const seen=new Set<string>();
+  const seen=new Set(files.map(file=>file.path));
+  for(const path of linked)if(this.owns(path)&&!seen.has(path)&&await this.data.stat(path)){
+   files.push({path,folder:false});seen.add(path);
+  }
   for(const file of files){
    if(!this.owns(file.path))continue;
-   seen.add(file.path);
    const preVer=this.data.fileVersion(file.path);
    if(!strict){
     const cached=this.fileCache.get(file.path);
@@ -185,10 +204,9 @@ export class LongTermGoals {
    if(preVer===this.data.fileVersion(file.path))this.fileCache.set(file.path,{version:preVer,goal:parsed});
    if(parsed)allGoals.push(parsed);
   }
-  if(folder!==this.folder)return [];
+  if(folder!==this.folder||dailyKey!==cacheKey())return [];
   for(const key of [...this.fileCache.keys()])if(!seen.has(key))this.fileCache.delete(key);
-  const nextDailyKey=this.data.settings.dailySource.folder+'\0'+this.data.settings.dailySource.format+'\0'+this.folder;
-  if(!strict&&treeVer===this.data.treeVersion&&contentVer===this.data.contentVersion&&policyVer===this.data.policyVersion&&dailyKey===nextDailyKey){
+  if(!strict&&treeVer===this.data.treeVersion&&contentVer===this.data.contentVersion&&policyVer===this.data.policyVersion){
    this.listCache={folder,treeVer,contentVer,policyVer,dailyKey,goals:[...allGoals]};
   }
   return pinnedOnly?allGoals.filter(goal=>goal.pinned):allGoals;
@@ -322,12 +340,15 @@ export class LongTermGoals {
   if(!calendarDay(from)||!calendarDay(to)||from>to)throw new SourceError('conflict');
   return goal.path.slice(0,-3)+' · '+from+' ~ '+to+'.md';
  }
+ private reviewAllowed(goalPath:string,path:string){
+  return this.owns(goalPath)&&(this.owns(path)||(this.eligible(path)&&path.slice(0,path.lastIndexOf('/')+1)===goalPath.slice(0,goalPath.lastIndexOf('/')+1)));
+ }
  reviewTarget(review:GoalReviewSnapshot){
   if(!this.owns(review.path))throw new SourceError('forbidden');
   if(review.noteLink){
    const name=review.noteLink.replace(/\.md$/i,'')+'.md';
    const path=name.includes('/')?name:review.path.slice(0,review.path.lastIndexOf('/')+1)+name;
-   if(!this.owns(path))throw new SourceError('forbidden');
+   if(!this.reviewAllowed(review.path,path))throw new SourceError('forbidden');
    return {kind:'note' as const,path,line:0};
   }
   return {kind:'note' as const,path:review.path,line:review.line};
@@ -336,28 +357,28 @@ export class LongTermGoals {
   if(!review.noteLink)return review;
   const {path}=this.reviewTarget(review);
   const full=parseSeparateReview(await this.data.read(path),path);
-  if(full.from!==review.from||full.to!==review.to||!this.owns(path))throw new SourceError('conflict');
+  if(full.from!==review.from||full.to!==review.to||!this.reviewAllowed(review.path,path))throw new SourceError('conflict');
   return full;
  }
  async createGoalReview(goal:LongTermGoal,from:string,to:string,markdown:string){
   const path=this.reviewPath(goal,from,to);
-  if(!this.owns(goal.path)||!this.owns(path))throw new SourceError('forbidden');
+  if(!this.reviewAllowed(goal.path,path))throw new SourceError('forbidden');
   if(await this.data.stat(path))throw new ReviewNoteExists(path);
   this.data.invalidate(goal.path);
   if(goal.status!=='active'||await this.data.read(goal.path)!==goal.version)throw new SourceError('conflict');
-  if(!this.owns(goal.path)||!this.owns(path))throw new SourceError('forbidden');
+  if(!this.reviewAllowed(goal.path,path))throw new SourceError('forbidden');
   const index=goalReviewIndex(markdown,path);
   const entry=insertGoalReview(goal.version,goal.path,index);
   const review=parseGoalReviews(entry.text,goal.path).at(-1)!;
   if(review.from!==from||review.to!==to||!review.noteLink)throw new SourceError('conflict');
   const content='[['+await this.data.shortestLinkPath(goal.path)+']]\n\n'+markdown.trim()+'\n';
-  if(!this.owns(goal.path)||!this.owns(path))throw new SourceError('forbidden');
+  if(!this.reviewAllowed(goal.path,path))throw new SourceError('forbidden');
   await this.data.create(path,content);
   try{
    await this.changeActive(goal,goal.version,()=>entry.text);
   }catch(error){
    this.data.invalidate(path);
-   if(this.owns(path)&&await this.data.read(path)===content)await this.data.trash(path);
+   if(this.reviewAllowed(goal.path,path)&&await this.data.read(path)===content)await this.data.trash(path);
    throw error;
   }
   return path;

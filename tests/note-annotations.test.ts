@@ -336,3 +336,53 @@ describe('文章批注：日记写回、元数据保活、解析隔离与排序'
   ]);
  });
 });
+
+describe('修改已保存的批注范围',()=>{
+ it('跨小节重选重复文字、更新锚点，保留时间与其他元数据，支持撤销',async()=>{
+  const notePath='Notes/阅读.md',source='## 概念\n最初的观点\n## 应用\n甲方 重点 第一处，乙方 ==重点== 第二处。';
+  const {data,files,records,isDailyPath}=fixture({[notePath]:source});
+  const {row}=await records.annotateNote({notePath,heading:'概念',quote:'最初的观点',comment:'思考\n\n#标签'});
+  const starred=await records.setStarred(row,true);
+  const original=(await records.markDistilled(starred.row,'资料')).row;
+  const before=files[row.path];
+  await data.ensureLinkCandidates();
+  const ann=parseNoteAnnotation(original,data,isDailyPath)!;
+  const from=projectMarkdown(source).text.lastIndexOf('重点');
+  let undo:(()=>Promise<void>)|undefined;
+  const updated=await records.adjustAnnotation(ann,source,from,from+2,fn=>{undo=fn;});
+  expect(updated).toMatchObject({time:row.time,starred:true,distilled:['资料']});
+  const next=parseNoteAnnotation(updated,data,isDailyPath)!;
+  expect(next).toMatchObject({heading:'应用',quote:'重点',comment:ann.comment});
+  expect(locateAnnotationInNote(source,next).from).toBe(source.lastIndexOf('重点'));
+  expect(files[notePath]).toBe(source);
+  await expect(records.adjustAnnotation(ann,source,from,from+2)).rejects.toThrow();
+  await undo!();
+  expect(files[row.path]).toBe(before);
+ });
+ it('扩大到刚刚超过截断上限时仍然定位到完整尾部',async()=>{
+  const source='首句'+'读'.repeat(590)+'一二三四五六七八九十。';
+  const notePath='Notes/长文.md';
+  const {data,records,isDailyPath}=fixture({[notePath]:source});
+  const {row}=await records.annotateNote({notePath,quote:'首句',comment:''});
+  await data.ensureLinkCandidates();
+  const updated=await records.adjustAnnotation(parseNoteAnnotation(row,data,isDailyPath)!,source,0,source.length);
+  expect(updated.quoteMeta?.end).toContain('一二三四五六七八九十。');
+  expect(locateAnnotationInNote(source,parseNoteAnnotation(updated,data,isDailyPath)!).to).toBe(source.length);
+ });
+ it('扩大引文时清除过期指纹，原文变化或选区为空时不写回',async()=>{
+  const notePath='Notes/原文.md',source='在这里重新划定一段足够长且唯一的引文，避免带入原有指纹。';
+  const {data,files,records,isDailyPath}=fixture({[notePath]:source});
+  const {row}=await records.annotateNote({notePath,quote:'这里',quoteMeta:{pre:'在'},comment:''});
+  await data.ensureLinkCandidates();
+  const ann=parseNoteAnnotation(row,data,isDailyPath)!;
+  const original=files[row.path];
+  await expect(records.adjustAnnotation(ann,source,1,1)).rejects.toThrow();
+  files[notePath]+='改动';
+  await expect(records.adjustAnnotation(ann,source,0,source.length)).rejects.toThrow('原文已变化');
+  expect(files[row.path]).toBe(original);
+  files[notePath]=source;
+  const saved=await records.adjustAnnotation(ann,source,0,source.length);
+  expect(saved.quoteMeta).toBeUndefined();
+  expect(saved.text).toContain('> '+source);
+ });
+});

@@ -257,6 +257,7 @@ export class RecordSidebarView extends ItemView {
    return btn;
   };
   if(!editing&&noteAnn){
+   act('text-select','调整批注范围',()=>this.plugin.adjustAnnotation(noteAnn));
    act('locate-fixed','定位原文片段',()=>void this.plugin.jumpToNoteAnnotation(noteAnn));
   }
   if(!editing){

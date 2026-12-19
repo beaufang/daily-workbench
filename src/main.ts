@@ -6,6 +6,7 @@ import { applyViewState, defaultSettings, legacyViewSnapshot, normalizeHistory, 
 import { obsidianStore } from './obsidian-store';
 import { HomeView, HOME_VIEW } from './home-view';
 import { AddModal } from './view/modals/task-add';
+import { AnnotationRangeModal } from './view/modals/annotation-range';
 import { quickCheckin } from './view/modals/goal-checkin';
 import type { FeatureHost } from './feature-api';
 import { openSettings as openSettingsTab } from './feature-api';
@@ -172,6 +173,14 @@ export default class HomePlugin extends Plugin implements FeatureHost {
   await this.openHome();
   (await this.agentHome()).openLongTermGoals();
  }
+ async setGoalLink(path:string,link:boolean){
+  const archived=link&&await this.goals.validateLink(path);
+  if(!link||!this.goals.owns(path)){
+   await this.persistSettings(false,{goalLink:{path,link}});
+   this.refresh();
+  }
+  return archived;
+ }
  async setGoalFolder(path:string,scope:'shared'|'local'='shared'){
   const folder=normalizePath(path);
   if(!folder||!this.data.allowed(folder))throw Error(this.t('errGoalFolderInvalid'));
@@ -274,7 +283,7 @@ export default class HomePlugin extends Plugin implements FeatureHost {
  private persistHistory(){const snapshot=structuredClone(this.settings.history);const write=this.historyWriteTail.catch(()=>{}).then(()=>this.app.vault.adapter.write(this.historyFile(),JSON.stringify(snapshot)));this.historyWriteTail=write;return write;}
  private viewStateFile(){return this.app.vault.configDir+'/plugins/'+this.manifest.id+'/view-state.json';}
  private async readViewState():Promise<unknown>{try{const file=this.viewStateFile();if(!await this.app.vault.adapter.exists(file))return null;return JSON.parse(await this.app.vault.adapter.read(file)) as unknown;}catch{return null;}}
- private persistSettings(cleanupOnly=false,overrides:Partial<Pick<HomeSettings,'theme'|'longTermGoalsFolder'>>={}){
+ private persistSettings(cleanupOnly=false,overrides:Partial<Pick<HomeSettings,'theme'|'longTermGoalsFolder'>>&{goalLink?:{path:string;link:boolean}}={}){
   const write=this.settingsWriteTail.catch(()=>{}).then(async()=>{
    const pending=this.pendingLegacyViews;
    if(cleanupOnly&&pending!=='copied')return;
@@ -282,7 +291,14 @@ export default class HomePlugin extends Plugin implements FeatureHost {
    const data=pending==='copied'?snapshot:{...snapshot,...pending};
    data.theme=overrides.theme??this.settings.theme;
    data.longTermGoalsFolder=overrides.longTermGoalsFolder??this.settings.longTermGoalsFolder;
+   if(overrides.goalLink){
+    const {path,link}=overrides.goalLink;
+    const paths=new Set(this.settings.linkedGoalPaths);
+    if(link)paths.add(path);else paths.delete(path);
+    data.linkedGoalPaths=[...paths];
+   }
    await this.saveData(data);
+   if(overrides.goalLink&&data.linkedGoalPaths)this.settings.linkedGoalPaths=data.linkedGoalPaths;
    if(overrides.theme!==undefined){this.settings.theme=overrides.theme;this.syncTheme();}
    if(overrides.longTermGoalsFolder!==undefined)this.settings.longTermGoalsFolder=overrides.longTermGoalsFolder;
    if(pending==='copied')this.pendingLegacyViews=null;
@@ -321,6 +337,7 @@ export default class HomePlugin extends Plugin implements FeatureHost {
   this.noteAnnotations?.refreshDisplay();
   if(path)this.noteAnnotations?.invalidate(path);
  }
+ adjustAnnotation(annotation:NoteAnnotation){new AnnotationRangeModal(this,annotation).open();}
  async jumpToNoteAnnotation(annotation:NoteAnnotation){
   await this.noteAnnotations.jumpToAnnotation(annotation);
  }

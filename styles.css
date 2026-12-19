@@ -3243,6 +3243,26 @@ body .wb-goal-switch-popup button.wb-tfp-act .wb-icon svg {
  .wb-goal-review-actions { width:100%;justify-content:flex-end; }
  .wb-goal-review-actions button:first-child { margin-inline-end:auto; }
 }
+
+.modal.wb-goal-add { width:min(480px,94vw); }
+.wb-goal-add .wb-review-tabs { display:grid; grid-template-columns:1fr 1fr; }
+.wb-goal-add .wb-review-tab { min-width:0; }
+.wb-goal-destination,.wb-goal-find,.wb-goal-file { display:flex; align-items:center; gap:8px; }
+.wb-goal-destination,.wb-goal-add .wb-hint { color:var(--wb-muted); font-size:12px; line-height:1.6; overflow-wrap:anywhere; }
+.wb-goal-find { margin:16px 0 8px; }
+.wb-goal-add .wb-modal .wb-goal-find input[type=search] { min-width:0; margin:0; }
+.wb-goal-find button.wb-quiet { padding:0; width:32px; flex:none; }
+.wb-goal-files { display:grid; gap:4px; max-height:min(36vh,300px); overflow:auto; margin:0 -3px; padding:3px; }
+.wb-goal-files:empty { display:none; }
+.wb-goal-file { padding:10px 12px; border-radius:9px; cursor:pointer; gap:12px; border:1px solid var(--wb-line-subtle); }
+.wb-goal-file:hover { background:var(--wb-hover); }
+.wb-goal-file.is-selected { border-color:var(--wb-accent); background:var(--wb-wash); }
+.wb-goal-file:focus-within { outline:2px solid var(--wb-accent); outline-offset:1px; }
+.wb-goal-file input { flex:none; margin:0; accent-color:var(--wb-accent); }
+.wb-goal-file-info { display:grid; gap:3px; overflow-wrap:anywhere; }
+.wb-goal-file-info strong { font-size:14px; font-weight:600; }
+.wb-goal-file-info > span,.wb-goal-file-state { font-size:12px; color:var(--wb-muted); }
+.wb-goal-file-state { flex:none; margin-left:auto; }
 body {
  --wb-ann-line:color-mix(in srgb,#4a653c 62%,transparent);
  --wb-ann-hover:color-mix(in srgb,#4a653c 11%,transparent);
@@ -3333,7 +3353,7 @@ button.wb-note-ann-badge:hover {
 .wb-ann-popover {
  position:fixed;
  z-index:var(--layer-popover,60);
- width:320px;
+ width:344px;
  max-width:calc(100vw - 16px);
  padding:0;
  border:1px solid var(--wb-line);
@@ -3449,6 +3469,7 @@ button.wb-note-ann-badge:hover {
 }
 .wb-ann-popover-actions {
  display:flex;
+ flex-wrap:wrap;
  align-items:center;
  gap:4px;
  margin-top:2px;
@@ -3717,6 +3738,25 @@ body .wb-ann-popover button.wb-ann-popover-act:focus-visible {
 @media (prefers-reduced-motion:reduce) {
  body :is(.wb-note-ann-mark,.wb-note-ann-pulse,.wb-ann-popover,.wb-note-ann-badge,.wb-ann-popover-act,.wb-sidebar-quote-ref) { transition:none; animation:none; }
 }
+
+.modal.wb-range-host { width:min(620px,94vw); }
+.wb-range-head,.wb-range-tools,.wb-range-group { display:flex; align-items:center; gap:6px; color:var(--wb-muted); font-size:12px; }
+.wb-range-head { margin:0 0 10px; }
+.wb-range-name { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.wb-range-count { margin-left:auto; flex:none; font-variant-numeric:tabular-nums; color:var(--wb-accent); }
+.wb-range-paper { white-space:pre-wrap; overflow-wrap:anywhere; user-select:text; cursor:text; font-size:15px; line-height:2; padding:14px 18px; border:1px solid var(--wb-field-border); background:var(--wb-paper); border-radius:10px; color:var(--text-muted); max-height:min(40vh,360px); overflow:auto; }
+.wb-range-paper mark { padding:2px 0; color:var(--text-normal); background:color-mix(in srgb,var(--wb-accent) 22%,transparent); border-inline:2px solid var(--wb-accent); border-radius:4px; }
+.wb-range-paper mark:empty { border:0; }
+.wb-range-paper ::selection { color:var(--wb-accent-ink); background:var(--wb-accent); }
+.wb-range-tools { margin-top:12px; gap:10px 20px; flex-wrap:wrap; }
+.wb-range-group { gap:4px; }
+.wb-range-group > span { margin-right:3px; }
+.wb-range-group button { width:30px; padding:0; min-height:28px; height:28px; }
+.wb-range-tools .wb-text-button { margin-left:auto; }
+.wb-range .wb-hint,.wb-range-warning { font-size:12px; color:var(--wb-muted); line-height:1.6; margin:10px 0; }
+.wb-range-warning { color:var(--wb-warn); }
+.wb-range :is(button,.wb-range-paper):focus-visible { outline:2px solid var(--wb-accent); outline-offset:2px; }
+.wb-range.is-record-privacy :is(.wb-range-paper,.wb-range-name):not(:hover) { filter:blur(5px); }
 @media (hover:none),(pointer:coarse) {
  .home-workbench .wb-rec-actions { position:static; width:fit-content; margin:0 0 6px auto; padding:0; border:0; background:transparent; box-shadow:none; opacity:1; pointer-events:auto; }
  .home-workbench .wb-record-text .wb-code-copy { opacity:1; }

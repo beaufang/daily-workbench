@@ -1318,6 +1318,7 @@ export class RecordsPane {
   menu.addItem(item=>item.setTitle('在标签页中深入编辑').setIcon('external-link').onClick(()=>{void this.plugin.openRecordStudio({mode:'continuous',entry:row,text:row.text,attachments:[]},{newTab:true}).catch(error=>new Notice(errorText(error)));}));
   menu.addItem(item=>item.setTitle('批注').setIcon('message-square').onClick(()=>this.annotateFrom(row)));
   if(link)menu.addItem(item=>item.setTitle('跳转到原记录').setIcon('corner-up-left').onClick(()=>{void this.showRecordRow(rows=>annotationSources(link,rows),'原记录已删除，无法跳转。');}));
+  if(noteAnn)menu.addItem(item=>item.setTitle('调整批注范围…').setIcon('text-select').onClick(()=>this.plugin.adjustAnnotation(noteAnn)));
   if(noteAnn)menu.addItem(item=>item.setTitle('定位原文片段').setIcon('locate-fixed').onClick(()=>void this.plugin.jumpToNoteAnnotation(noteAnn)));
   menu.addItem(item=>item.setTitle('在侧边栏编辑').setIcon('panel-right').onClick(()=>{void this.plugin.openRecordEditor(row).catch(error=>new Notice(errorText(error)));}));
   menu.addItem(item=>item.setTitle('转为任务（完整表单）').setIcon('plus').onClick(()=>{void this.promote(row,true);}));

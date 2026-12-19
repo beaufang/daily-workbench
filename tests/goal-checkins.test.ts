@@ -325,3 +325,36 @@ describe('常用目标、数值与周报',()=>{
   expect(stats.buckets.at(-1)?.key).toBe('2026-12');
  });
 });
+
+describe('逐篇关联已有目标',()=>{
+ it('保留当前目录、排除同目录其他文件，重复覆盖只显示一次且跟随改名',async()=>{
+  const {data,goals,files}=fixture();
+  const other='其他/阅读.md';
+  files[other]=header+body;files['其他/绘画.md']=header;
+  expect(await goals.list()).toHaveLength(1);
+  expect(await goals.validateLink(other)).toBe(false);
+  data.settings.linkedGoalPaths=[other];
+  expect((await goals.list()).map(item=>item.path)).toEqual([path,other]);
+  expect(goals.taskFile(other).owns()).toBe(true);
+  expect(goals.owns('其他/绘画.md')).toBe(false);
+  const target=DEFAULT_GOAL_FOLDER+'/改名.md';
+  files[target]=files[other];delete files[other];
+  expect(data.onRename(other,target)).toBe(true);
+  expect(data.settings.linkedGoalPaths).toEqual([target]);
+  expect((await goals.list()).map(item=>item.path).sort()).toEqual([path,target].sort());
+  expect(data.onDelete(target)).toBe(true);
+  expect(data.settings.linkedGoalPaths).toEqual([]);
+ });
+ it('拒绝非目标、越界、日记和被排除的路径，重新核对已变更的文件',async()=>{
+  const {goals,files,data}=fixture('','打卡',p=>p.startsWith('日记/'));
+  files['历史.md']=header.replace('active','completed');
+  expect(await goals.validateLink('历史.md')).toBe(true);
+  files['历史.md']='普通笔记';
+  data.settings.linkedGoalPaths=['禁用/旧.md','日记/今天.md'];
+  data.settings.policy.excludePaths=['禁用'];
+  for(const p of ['历史.md','禁用/旧.md','日记/今天.md','../旧.md']){
+   expect(goals.owns(p)).toBe(false);
+   await expect(goals.validateLink(p)).rejects.toThrow();
+  }
+ });
+});

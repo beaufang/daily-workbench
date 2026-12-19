@@ -30,7 +30,7 @@
       "features": ["tasks"],
       "requires": ["test-workbench-fixture.js"],
       "requiresVisible": true,
-      "minimumAssertions": 12
+      "minimumAssertions": 16
     },
     {
       "file": "test-long-term-goals.js",
@@ -1036,7 +1036,7 @@
       "features": ["records"],
       "requires": ["test-workbench-fixture.js"],
       "requiresVisible": true,
-      "minimumAssertions": 20
+      "minimumAssertions": 25
     },
     {
       "file": "test-record-privacy-studio.js",

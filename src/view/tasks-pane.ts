@@ -254,8 +254,9 @@ export class TasksPane {
   if(this.detail)this.detail.requestClose(apply);else apply();
  }
  private openNewGoalModal(){
-  new GoalNameModal(this.plugin.app,async title=>{
-   this.selectGoal(await this.plugin.goals.create(title),false,'quick-add');
+  new GoalNameModal(this.plugin,(path,archived,created)=>{
+   this.goalFilterText='';
+   this.selectGoal(path,archived,created?'quick-add':'goal-back');
   }).open();
  }
  private async openGoalTabMenu(anchor:HTMLElement,event?:MouseEvent){
@@ -315,7 +316,7 @@ export class TasksPane {
    },chooseFolder).open(),'wb-text-button');
    recover.dataset.wbFocus='goal-recover';recover.setAttribute('aria-haspopup','dialog');
   };
-  if(!this.plugin.data.allowed(folder)){
+  if(!this.plugin.data.allowed(folder)&&!goals.length){
    const empty=node('div',panel,'wb-empty');node('p',empty,'','当前目标目录不可用。');
    const actions=node('div',empty,'wb-empty-actions');
    recoveryButton(actions);
@@ -539,6 +540,16 @@ export class TasksPane {
     items.addItem(item=>item.setTitle('完成目标').setIcon('check').onClick(()=>change('completed')));
     items.addItem(item=>item.setTitle('废弃目标').setIcon('archive').onClick(()=>change('abandoned')));
    }else if(goal.status!=='invalid')items.addItem(item=>item.setTitle('重新开启目标').setIcon('rotate-ccw').onClick(()=>change('active')));
+   if(this.plugin.settings.linkedGoalPaths.includes(goal.path)&&!goal.path.startsWith(this.plugin.goals.folder+'/')){
+    items.addSeparator();
+    items.addItem(item=>item.setTitle('解除关联，保留笔记').setIcon('unlink').onClick(async()=>{
+     try{
+      await this.plugin.setGoalLink(goal.path,false);
+      if(this.goalSelection===goal.path)this.selectGoal(undefined,this.archivedGoals);
+      this.shell.notify('已解除关联，原笔记仍保留');
+     }catch(error){this.shell.notify(errorText(error),'error');}
+    }));
+   }
    showMenuAt(menu,items);
   },'wb-icon-button');
   icon(menu,'ellipsis');

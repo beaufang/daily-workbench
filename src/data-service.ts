@@ -275,6 +275,7 @@ export class HomeDataService {
   return JSON.stringify({
    excludePaths:this.settings.policy.excludePaths,
    history:this.settings.history,
+   linkedGoalPaths:this.settings.linkedGoalPaths,
    recordLinks:this.settings.recordLinks,
    featureSettings:this.settings.featureSettings
   });
@@ -287,6 +288,7 @@ export class HomeDataService {
   this.normalizeSettings();
   const replace=(path:string)=>within(path,old)?next+path.slice(old.length):path;
   this.settings.policy.excludePaths=this.settings.policy.excludePaths.map(replace);
+  this.settings.linkedGoalPaths=[...new Set(this.settings.linkedGoalPaths.map(replace).filter(path=>/\.md$/i.test(path)))];
   for(const h of this.settings.history)h.path=replace(h.path);
   for(const link of this.settings.recordLinks)link.path=replace(link.path);
   this.settings.featureSettings=this.featureTargets(this.settings.featureSettings,replace) as Record<string,unknown>;
@@ -301,6 +303,7 @@ export class HomeDataService {
   this.invalidate(normalized);
   const before=this.settingsFingerprint();
   this.normalizeSettings();
+  this.settings.linkedGoalPaths=this.settings.linkedGoalPaths.filter(x=>!within(x,normalized));
   this.settings.history=this.settings.history.filter(x=>!within(x.path,normalized));
   return this.settingsFingerprint()!==before;
  }
