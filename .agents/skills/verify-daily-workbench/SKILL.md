@@ -5,7 +5,7 @@ description: 在独立合成测试库中驱动真实 Obsidian，验证 daily-wor
 
 # 验证工作台
 
-工程在当前仓库根目录（插件 ID `daily-workbench`）。任务与记录以日记 Markdown 为正本。清单与来源规则保存在共享设置，布局和视图偏好保存在设备本地。验收从真实界面触发，再读回对应正本。
+工程在当前仓库根目录（插件 ID `daily-workbench`）。日常任务和记录写入日记，长期目标的任务、打卡和阶段复盘写入目标笔记，按属性管理的待消化状态写回来源笔记。清单与来源规则保存在共享设置，布局和视图偏好保存在设备本地。验收从真实界面触发，再读回对应正本。
 
 ## 隔离与窗口
 
@@ -13,6 +13,7 @@ description: 在独立合成测试库中驱动真实 Obsidian，验证 daily-wor
 - 所有命令显式传 `-VaultName` 和 `-VaultPath`。`session-lib.ps1` 在写租约或证据前核对绝对路径，解析路径别名并拒绝 Git 检出及其子目录。CLI 包装再核对实际打开的库。
 - 一个测试库只有一个驱动者。套件整批持有租约，单脚本与部署共用同一租约；不要用 `-NoLease` 抢其他驱动者的锁。
 - 测试库保持后台。打开视图用旅程内的 `qaHome()`。运行器注入窗口守卫并记录违规调用。计划含窗口尺寸或悬停旅程时，测试窗口须可见、未最小化。共享夹具需要工作台内容区超过 920px，同时显示记录与任务两栏。窗口调整与清理见 [环境准备与后台窗口](references/operations.md)。
+- 完整套件用中文界面。计划含 `test-workbench-v2.js` 或 `test-long-term-goals.js` 时，测试库须启用支持 `apiV1.queryTasks` 的 Tasks，体检加 `-RequireTasks`。其余计划可省略该参数。运行目标旅程前检查[专用目录与本机设置](features/long-term-goals.md)。
 - 不读、列举、搜索或导出 `Private/`、`*.mdenc` 与凭据文件。测试只能使用合成正文。
 
 ## 执行
@@ -44,7 +45,7 @@ try { npm run check; if ($LASTEXITCODE) { throw 'check failed' }; npm run build;
 finally { Pop-Location }
 & "$plugin/qa/Deploy-Plugin.ps1" -VaultName $vaultName -VaultPath $vault -BuildDirectory $plugin -Track $track
 if ($LASTEXITCODE) { throw 'deploy failed' }
-& "$skill/scripts/doctor.ps1" -VaultName $vaultName -VaultPath $vault -RequireBaseline
+& "$skill/scripts/doctor.ps1" -VaultName $vaultName -VaultPath $vault -RequireBaseline -RequireTasks
 if ($LASTEXITCODE) { throw 'doctor failed' }
 & "$plugin/qa/Run-QaSuite.ps1" -Profile full -VaultName $vaultName -VaultPath $vault -Track $track -OutputDirectory $evidence
 ```
@@ -63,6 +64,16 @@ if ($LASTEXITCODE) { throw 'doctor failed' }
 $single = Join-Path $evidence 'single-fixture'
 New-Item -ItemType Directory -Path $single | Out-Null
 & "$plugin/qa/Run-QaScript.ps1" -Script test-workbench-fixture.js -PreScript instrument-home.js -VaultName $vaultName -VaultPath $vault -Track $track -OutputDirectory $single -StrictBuild
+```
+
+### 工作清单冒烟
+
+刚运行上面的共享夹具后，可在同一构建上单独运行技能内的冒烟脚本。它要求当天合成日记已有「记录」且尚无「工作台」章节。通过添加表单新建任务，勾选后从「已完成」核对同一 ID，最后读回日记确认已恢复。证据目录保留 `smoke-work-task-add.png` 和 `smoke-work-task-done.png`。该脚本不计入 `full`。
+
+```powershell
+$smoke = Join-Path $evidence 'smoke'
+New-Item -ItemType Directory -Path $smoke | Out-Null
+& "$plugin/qa/Run-QaScript.ps1" -Script smoke-work-task.js -ScriptRoot "$skill/scripts" -VaultName $vaultName -VaultPath $vault -Track $track -OutputDirectory $smoke -StrictBuild
 ```
 
 ## 修复循环

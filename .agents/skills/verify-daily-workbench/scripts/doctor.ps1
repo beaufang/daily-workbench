@@ -8,7 +8,8 @@ param(
   [string]$VaultPath,
   [string]$ObsidianCli,
   [int]$EvalTimeoutSeconds = 25,
-  [switch]$RequireBaseline
+  [switch]$RequireBaseline,
+  [switch]$RequireTasks
 )
 $ErrorActionPreference = 'Continue'
 $issues = New-Object System.Collections.Generic.List[string]
@@ -101,7 +102,7 @@ if (-not (Test-Path -LiteralPath $leasePath)) {
 # 3. 窗口 eval 通道 + 插件状态（带超时，避免窗口未就绪时挂起）
 $status = $null
 if ($issues.Count -eq 0) {
-  $evalCode = "code=(()=>{const p=app.plugins.plugins['daily-workbench'];const dn=app.internalPlugins.getPluginById('daily-notes');const o=dn?.instance?.options||{};const folder=o.folder||'';const w=require('@electron/remote').getCurrentWindow();const leaf=app.workspace.getLeavesOfType('daily-workbench')[0];const contentWidth=leaf?.view?.contentEl?.getBoundingClientRect().width||app.workspace.rootSplit?.containerEl?.getBoundingClientRect().width||0;return JSON.stringify({contentWidth,vault:app.vault.getName(),plugin:!!p,version:p?.manifest?.version||'',workbench:!!p?.workbench,dailyEnabled:!!dn?.enabled&&!!folder,folder,format:o.format||'',folderAllowed:p?.data?.allowed?.(folder)??false,windowOnTop:w.isAlwaysOnTop(),windowMinimized:w.isMinimized(),layoutMode:p?.settings?.layout?.mode||''})})()"
+  $evalCode = "code=(()=>{const p=app.plugins.plugins['daily-workbench'];const dn=app.internalPlugins.getPluginById('daily-notes');const o=dn?.instance?.options||{};const folder=o.folder||'';const w=require('@electron/remote').getCurrentWindow();const leaf=app.workspace.getLeavesOfType('daily-workbench')[0];const contentWidth=leaf?.view?.contentEl?.getBoundingClientRect().width||app.workspace.rootSplit?.containerEl?.getBoundingClientRect().width||0;return JSON.stringify({tasksQuery:typeof app.plugins.plugins['obsidian-tasks-plugin']?.apiV1?.queryTasks==='function',contentWidth,vault:app.vault.getName(),plugin:!!p,version:p?.manifest?.version||'',workbench:!!p?.workbench,dailyEnabled:!!dn?.enabled&&!!folder,folder,format:o.format||'',folderAllowed:p?.data?.allowed?.(folder)??false,windowOnTop:w.isAlwaysOnTop(),windowMinimized:w.isMinimized(),layoutMode:p?.settings?.layout?.mode||''})})()"
   $job = Start-Job -ScriptBlock { param($cli, $vault, $code) & $cli "vault=$vault" eval $code | Out-String } -ArgumentList $ObsidianCli, $VaultName, $evalCode
   $finished = Wait-Job $job -Timeout $EvalTimeoutSeconds
   if ($finished) { $evalOut = (Receive-Job $job | Out-String).Trim() } else { Stop-Job $job; $evalOut = '' }
@@ -130,6 +131,10 @@ if ($issues.Count -eq 0) {
             $oks.Add("版本与仓库 manifest.json 一致：$manifestVersion")
           }
         }
+      }
+      if ($RequireTasks) {
+        if ($status.tasksQuery) { $oks.Add('Tasks 查询 API 可用（apiV1.queryTasks）') }
+        else { $issues.Add('计划需要 Tasks 的 apiV1.queryTasks，请在合成库安装并启用支持该接口的 Tasks 插件') }
       }
       if (-not $status.dailyEnabled) { $issues.Add('核心日记未配置（目录为空）：在测试库启用核心日记并填写目录') }
       elseif (-not $status.folderAllowed) { $warns.Add("日记目录 $($status.folder) 不在插件允许路径内（多数旅程脚本会自行设置）") }
