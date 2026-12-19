@@ -66,7 +66,7 @@ export default class HomePlugin extends Plugin implements FeatureHost {
     const active=body.ownerDocument.activeElement as HTMLElement|null;
     if(active?.closest(selector))active.blur();
    }
-   const active=document.activeElement as HTMLElement|null;
+   const active=window.document.activeElement as HTMLElement|null;
    if(active?.closest(selector))active.blur();
   }
   const changed=this.settings.recordPrivacy!==enabled;

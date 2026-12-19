@@ -57,6 +57,51 @@ describe('社区插件检查', () => {
       'obsidianmd/detach-leaves',
       'local/no-nested-detach',
       'local/no-nested-detach',
+      '@typescript-eslint/no-unsafe-call',
+    ]);
+  }, 60000);
+
+  it('社区审查报出的类型感知规则本地同样命中，并按阻断级别生效', async () => {
+    const eslint = new ESLint();
+    const [result] = await eslint.lintText(`
+      declare const push: (span: { text: string }) => void;
+      declare const image: (path: string) => void;
+      declare function layout(): Promise<void>;
+      export function probe(part: ReturnType<typeof JSON.parse>): void {
+        image(part.href);
+        push({ text: part.text });
+        part.items.forEach(() => undefined);
+        layout();
+        window.setTimeout(() => layout(), 1);
+      }
+    `, { filePath: 'src/main.ts' });
+    const family = /no-unsafe-(?:argument|assignment|call|member-access|return)|no-floating-promises|no-misused-promises/;
+    const reported = [...new Set(result.messages.filter(m => family.test(m.ruleId)).map(m => `${m.ruleId}:${m.severity}`))].sort();
+    expect(reported).toEqual([
+      '@typescript-eslint/no-floating-promises:2',
+      '@typescript-eslint/no-misused-promises:1',
+      '@typescript-eslint/no-unsafe-argument:2',
+      '@typescript-eslint/no-unsafe-assignment:2',
+      '@typescript-eslint/no-unsafe-call:2',
+      '@typescript-eslint/no-unsafe-member-access:2',
+      'obsidianmd/no-misused-promises:2',
+    ]);
+  }, 60000);
+
+  it('以官方 recommended 为基线：拼接 innerHTML 被提示，行内关闭 obsidianmd 规则报错', async () => {
+    const eslint = new ESLint();
+    const [html] = await eslint.lintText(`
+      declare const el: HTMLElement;
+      export function probe(): void { el.innerHTML += '<b>x</b>'; }
+    `, { filePath: 'src/main.ts' });
+    expect(html.messages.map(m => m.ruleId)).toContain('@microsoft/sdl/no-inner-html');
+    const [directive] = await eslint.lintText(`
+      // eslint-disable-next-line obsidianmd/prefer-active-doc
+      export function probe(): Element | null { return document.querySelector('.x'); }
+    `, { filePath: 'src/main.ts' });
+    expect(directive.messages.filter(m => m.severity === 2).map(m => m.ruleId)).toEqual([
+      'eslint-comments/require-description',
+      'eslint-comments/no-restricted-disable',
     ]);
   }, 60000);
 

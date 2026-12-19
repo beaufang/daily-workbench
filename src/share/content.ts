@@ -9,9 +9,9 @@ export type Block={runs:Span[];image?:string;bullet?:string}&(
 
 function inline(parts:Token[],push:(span:Span)=>void,image?:(path:string)=>void,style:Omit<Span,'text'>={}){
  for(const part of parts){
-  if(part.type==='image'){if(image)image(part.href);else push({...style,text:part.text});continue;}
+  if(part.type==='image'){const img=part as Tokens.Image;if(image)image(img.href);else push({...style,text:img.text});continue;}
   if(part.type==='br'||part.type==='html'&&/^<br\s*\/?>$/i.test(part.raw)){push({text:'\n'});continue;}
-  if(part.type==='codespan'){push({...style,text:part.text,mono:true});continue;}
+  if(part.type==='codespan'){push({...style,text:(part as Tokens.Codespan).text,mono:true});continue;}
   if('tokens' in part&&part.tokens){
    inline(part.tokens,push,image,{...style,bold:style.bold||part.type==='strong',italic:style.italic||part.type==='em',strike:style.strike||part.type==='del'});
    continue;
@@ -56,8 +56,9 @@ export function shareContent(markdown:string,fallback=''){
  const walk=(tokens:Token[],quote=false,bullet?:string)=>{
   for(const token of tokens){
    if(token.type==='list'){
-    token.items.forEach((item:Tokens.ListItem,i:number)=>{
-     walk(item.tokens,quote,item.task?(item.checked?'☑':'☐'):token.ordered?String(Number(token.start)+i)+'.':'•');
+    const list=token as Tokens.List;
+    list.items.forEach((item:Tokens.ListItem,i:number)=>{
+     walk(item.tokens,quote,item.task?(item.checked?'☑':'☐'):list.ordered?String(Number(list.start)+i)+'.':'•');
     });
     continue;
    }
@@ -73,11 +74,11 @@ export function shareContent(markdown:string,fallback=''){
     continue;
    }
    if(token.type==='hr'){blocks.push({kind:'rule',runs:[]});continue;}
-   if(token.type==='code'&&/^mermaid(?:\s|$)/i.test(token.lang??'')){
-    blocks.push({kind:'mermaid',source:token.text,runs:[]});
-    continue;
+   if(token.type==='code'){
+    const code=token as Tokens.Code;
+    if(/^mermaid(?:\s|$)/i.test(code.lang??'')){blocks.push({kind:'mermaid',source:code.text,runs:[]});continue;}
+    blocks.push({kind:'code',runs:[{text:code.text.replace(/\t/g,'  '),mono:true}]});continue;
    }
-   if(token.type==='code'){blocks.push({kind:'code',runs:[{text:token.text.replace(/\t/g,'  '),mono:true}]});continue;}
    if(!('tokens' in token)||!token.tokens)continue;
    const kind=token.type==='heading'?'heading':quote?'quote':'text';
    let runs:Span[]=[];

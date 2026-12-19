@@ -121,7 +121,8 @@ function formatYamlScalar(value:unknown):string {
  if(value===null)return 'null';
  if(typeof value==='boolean')return value?'true':'false';
  if(typeof value==='number'&&Number.isFinite(value))return String(value);
- const text=String(value);
+ const stringifiable=value as {toString():string};
+ const text=String(stringifiable);
  if(/^[a-zA-Z0-9._-]+$/.test(text)&&!/^(?:true|false|null|yes|no|on|off)$/i.test(text))return text;
  return JSON.stringify(text);
 }

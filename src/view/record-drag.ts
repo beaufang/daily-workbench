@@ -24,7 +24,7 @@ export class RecordDrag {
    plugin.register(()=>{this.docs.delete(doc);doc.querySelectorAll('.wb-record-drop-target').forEach(el=>el.classList.remove('wb-record-drop-target'));});
   };
   if(Platform.isMobile)return;
-  wire(document);plugin.registerEvent(plugin.app.workspace.on('window-open',(_host,win)=>wire(win.document)));
+  wire(window.document);plugin.registerEvent(plugin.app.workspace.on('window-open',(_host,win)=>wire(win.document)));
  }
  start(event:DragEvent,row:RecordEntry){
   const el=event.target as HTMLElement|null;
