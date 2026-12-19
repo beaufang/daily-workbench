@@ -96,6 +96,12 @@
   document.getSelection().setBaseAndExtent(markText,0,markText,5);
   paper.dispatchEvent(new PointerEvent('pointerup',{bubbles:true}));
   assert(selected()==='异步状态机','直接重选原文');
+  action('选整句').click();
+  assert(selected()==='第一句核心原理描述：'+q1+'。','一键扩展为当前整句');
+  action('还原').click();
+  const firstText=paper.querySelector('mark').firstChild;
+  document.getSelection().setBaseAndExtent(firstText,0,firstText,5);
+  paper.dispatchEvent(new PointerEvent('pointerup',{bubbles:true}));
   const win=require('@electron/remote').getCurrentWindow();
   win.webContents.invalidate();await pause(300);
   require('fs').writeFileSync(globalThis.qaCaptureRoot+'/annotation-range.png',(await win.webContents.capturePage()).toPNG());

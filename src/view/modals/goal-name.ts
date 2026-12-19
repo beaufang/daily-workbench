@@ -48,7 +48,7 @@ export class GoalNameModal extends Modal {
     const slash=path.lastIndexOf('/');
     node('strong',info,'',path.slice(slash+1,-3));
     node('span',info,'',slash<0?'库根目录':path.slice(0,slash));
-    node('span',row,'wb-goal-file-state',known?'已在列表':archived?'归档':'进行中');
+    node('span',row,'wb-goal-file-state',known?(archived?'已在归档':'已在列表'):archived?'归档':'进行中');
     radio.addEventListener('change',()=>{
      list.querySelector('.is-selected')?.classList.remove('is-selected');row.classList.add('is-selected');
      selected=path;status.textContent='';submit.disabled=false;

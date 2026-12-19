@@ -1436,7 +1436,8 @@ body .wb-goal-switch-popup button.wb-tfp-act .wb-icon svg {
 .wb-goal-file:hover { background:var(--wb-hover); }
 .wb-goal-file.is-selected { border-color:var(--wb-accent); background:var(--wb-wash); }
 .wb-goal-file:focus-within { outline:2px solid var(--wb-accent); outline-offset:1px; }
-.wb-goal-file input { flex:none; margin:0; accent-color:var(--wb-accent); }
+.wb-goal-add .wb-goal-file input[type=radio] { flex:none; margin:0; appearance:none; width:16px; height:16px; border:1px solid var(--wb-muted); border-radius:50%; background:var(--wb-card); box-shadow:none; cursor:pointer; }
+.wb-goal-add .wb-goal-file input[type=radio]:checked { border:5px solid var(--wb-accent); }
 .wb-goal-file-info { display:grid; gap:3px; overflow-wrap:anywhere; }
 .wb-goal-file-info strong { font-size:14px; font-weight:600; }
 .wb-goal-file-info > span,.wb-goal-file-state { font-size:12px; color:var(--wb-muted); }

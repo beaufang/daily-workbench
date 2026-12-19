@@ -65,6 +65,14 @@ export class AnnotationRangeModal extends Modal {
     controls.push({btn,next,start});
    }
   }
+  const sentences=new Intl.Segmenter(undefined,{granularity:'sentence'}).segment(text);
+  const expand=button(tools,'选整句',()=>{
+   const first=sentences.containing(from),last=sentences.containing(to-1);
+   if(!first||!last)return;
+   from=first.index+first.segment.length-first.segment.trimStart().length;
+   to=last.index+last.segment.trimEnd().length;
+   paint('start');
+  },'wb-text-button');
   const reset=button(tools,'还原',()=>{from=initialFrom;to=initialTo;paint('start');},'wb-text-button');
   node('div',root,'wb-hint','拖选原文可重选范围，箭头可逐字微调。只更新日记中的引文。');
   const status=node('div',root,'wb-form-status');status.setAttribute('role','alert');
@@ -88,7 +96,7 @@ export class AnnotationRangeModal extends Modal {
    status.textContent='';
    before.textContent=text.slice(0,from);mark.textContent=text.slice(from,to);after.textContent=text.slice(to);
    const changed=from!==initialFrom||to!==initialTo;
-   reset.disabled=!changed;
+   reset.disabled=!changed;expand.disabled=to<=from;
    save.disabled=to<=from||(!changed&&hit.confidence==='exact');
    count.textContent=to>from?'已选 '+Array.from(text.slice(from,to)).length+' 字'+(to-from>QUOTE_MAX_LENGTH?' · 日记将截取前段':''):'请拖选原文';
    for(const {btn,start,next} of controls){
@@ -114,7 +122,9 @@ export class AnnotationRangeModal extends Modal {
    to=from+raw.trim().length;
    selection.removeAllRanges();paint();
   };
-  paper.ownerDocument.addEventListener('pointerup',readSelection,{signal:this.controller.signal});
+  const doc=paper.ownerDocument;
+  doc.addEventListener('pointerup',readSelection);
+  this.controller.signal.addEventListener('abort',()=>doc.removeEventListener('pointerup',readSelection),{once:true});
   paper.addEventListener('keyup',readSelection);
   paint('start');
   paper.ownerDocument.defaultView?.requestAnimationFrame(()=>{if(paper.isConnected)paint('start');});
