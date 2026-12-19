@@ -1036,7 +1036,7 @@
       "features": ["records"],
       "requires": ["test-workbench-fixture.js"],
       "requiresVisible": true,
-      "minimumAssertions": 25
+      "minimumAssertions": 45
     },
     {
       "file": "test-record-privacy-studio.js",

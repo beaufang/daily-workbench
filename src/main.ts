@@ -6,7 +6,7 @@ import { applyViewState, defaultSettings, legacyViewSnapshot, normalizeHistory, 
 import { obsidianStore } from './obsidian-store';
 import { HomeView, HOME_VIEW } from './home-view';
 import { AddModal } from './view/modals/task-add';
-import { AnnotationRangeModal } from './view/modals/annotation-range';
+import { AnnotationRangeModal, offerAnnotationUpdate } from './view/modals/annotation-range';
 import { quickCheckin } from './view/modals/goal-checkin';
 import type { FeatureHost } from './feature-api';
 import { openSettings as openSettingsTab } from './feature-api';
@@ -30,7 +30,7 @@ import { recordEditState } from './record-edit-state';
 import { WorkbenchAgentGateway, type WorkbenchAgentApi } from './agent-gateway';
 import { DEFAULT_GOAL_FOLDER, LongTermGoals } from './workbench/long-term-goals';
 import { NoteAnnotationManager } from './note-annotation-overlay';
-import { extractReadingSelectionContext, extractSelectionContext, type NoteAnnotation, type PendingNoteQuote } from './note-annotations';
+import { projectMarkdown, rawRangeToProjected, extractReadingSelectionContext, extractSelectionContext, type NoteAnnotation, type PendingNoteQuote } from './note-annotations';
 import { NoteAnnotateModal, type NoteAnnotateResult } from './view/modals/note-annotate';
 
 const LOCAL_GOAL_FOLDER='daily-workbench:goal-folder';
@@ -139,6 +139,15 @@ export default class HomePlugin extends Plugin implements FeatureHost {
    if(!file||!/\.md$/i.test(file.path)||!this.data.allowed(file.path)||this.workbench.isDaily(file.path))return;
    if(!editor.somethingSelected())return;
    menu.addItem(item=>item.setTitle(this.t('menuAnnotateToWorkbench')).setIcon('message-square').onClick(()=>void this.annotateFromEditor(editor,file)));
+   if(this.noteAnnotations.hasSnapshot()&&!this.noteAnnotations.hasForNote(file.path))return;
+   const path=file.path,source=editor.getValue(),doc=activeDocument;
+   const start=editor.posToOffset(editor.getCursor('from')),end=editor.posToOffset(editor.getCursor('to'));
+   if(!source.slice(start,end).trim())return;
+   menu.addItem(item=>item.setTitle(this.t('menuUpdateAnnotation')).setIcon('text-select').onClick(event=>{
+    const {projFrom:from,projTo:to}=rawRangeToProjected(projectMarkdown(source),start,end);
+    const position='clientX' in event&&event.clientX?{x:event.clientX,y:event.clientY}:undefined;
+    void offerAnnotationUpdate(this,path,source,{from,to},doc,position);
+   }));
   }));
   this.addCommand({id:'annotate-selection',name:this.t('noteAnnotateCommand'),callback:()=>void this.pickActiveNoteSelection()});
   this.addCommand({id:'long-term-goals',name:this.t('cmdLongTermGoals'),callback:()=>void this.openLongTermGoals()});

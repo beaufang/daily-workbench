@@ -6,6 +6,8 @@ import { CaptureService } from '../src/capture-service';
 import { RecordService, parseAnnotationLink, scanRecords } from '../src/record-service';
 import {
  QUOTE_MAX_LENGTH,
+ annotationChoices,
+ prepareNoteSource,
  extractReadingSelectionContext,
  extractSelectionContext,
  formatQuoteMetaComment,
@@ -384,5 +386,20 @@ describe('修改已保存的批注范围',()=>{
   const saved=await records.adjustAnnotation(ann,source,0,source.length);
   expect(saved.quoteMeta).toBeUndefined();
   expect(saved.text).toContain('> '+source);
+ });
+});
+
+describe('用选区更新已有批注',()=>{
+ it('只按与新范围的重叠长度和距离排序，区分同一范围和局部重叠',async()=>{
+  const source='开始阅读。先做笔记，再整理思路。最后复盘。';
+  const notePath='Notes/阅读.md';
+  const {data,records,isDailyPath}=fixture({[notePath]:source});
+  const written=await records.annotateNote({notePath,quote:'开始阅读',comment:'保留'});
+  await data.ensureLinkCandidates();
+  const ann=parseNoteAnnotation(written.row,data,isDailyPath)!;
+  const choices=annotationChoices(prepareNoteSource(source),[ann,{...ann,quote:'整理思路'},{...ann,quote:'先做笔记'},{...ann,quote:'做笔'}],{from:5,to:9});
+  expect(choices.map(item=>item.annotation.quote)).toEqual(['先做笔记','做笔','开始阅读','整理思路']);
+  expect(choices.map(item=>item.unchanged)).toEqual([true,false,false,false]);
+  expect(choices.map(item=>item.overlap)).toEqual([4,2,0,0]);
  });
 });

@@ -111,6 +111,37 @@
   assert(updated.split('QA第一条文章批注').length===2&&updated.includes('[幂等设计](https://example.com) 很关键')&&(await read(notePath))===initialArticle,'批注正文保留且不重复写入，原文不变');
   await wait(()=>noteLeaf.view.contentEl.querySelector('.wb-note-ann-mark')?.textContent==='异步状态机','编辑器下划线跟随选区更新');
 
+  const chooseRange=async target=>{
+   const rect=target.getBoundingClientRect();
+   target.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,view:window,button:2,clientX:rect.left+8,clientY:rect.top+10}));
+   const update=await wait(()=>Array.from(document.querySelectorAll('.menu-item')).find(el=>el.textContent.includes('更新批注范围')&&el.getClientRects().length),'选区右键菜单');
+   update.click();
+   await wait(()=>document.querySelector('.wb-quote-selection'),'打开批注选择菜单');
+   return Array.from(document.querySelectorAll('.wb-quote-choice'));
+  };
+  const shot=async name=>{
+   win.webContents.invalidate();await pause(300);
+   const image=await win.webContents.capturePage();
+   require('fs').writeFileSync(globalThis.qaCaptureRoot+'/'+name+'.png',image.toPNG());
+  };
+  const undoRange=async expected=>{
+   const action=await wait(()=>Array.from(document.querySelectorAll('.notice button')).reverse().find(btn=>btn.textContent==='撤销'&&btn.parentElement.textContent.includes('已调整批注范围')),'原位调整可撤销');
+   action.click();
+   await wait(async()=>(await read(todayPath))===expected,'撤销后恢复原日记');
+  };
+  const mark=()=>noteLeaf.view.contentEl.querySelector('.wb-note-ann-mark');
+  mark().click();
+  assert(!document.querySelector('.wb-range-paper')&&!document.querySelector('.wb-quote-choice'),'点击下划线不进入调整');
+  editor.setSelection(editor.offsetToPos(idx1),editor.offsetToPos(idx1+q1.length));
+  await pause(180);
+  const editorChoices=await chooseRange(mark());
+  assert(editorChoices.length===1&&editorChoices[0].textContent.includes('QA第一条文章批注')&&editorChoices[0].textContent.includes('异步状态机'),'菜单显示原引文和批注内容');
+  assert(document.querySelector('.wb-quote-selection').textContent.includes(q1)&&(await read(todayPath))===updated,'菜单预览新选区，未点选不写入');
+  editorChoices[0].closest('.menu-item').click();
+  await wait(async()=>(await read(todayPath)).includes('> '+q1+'\n'),'原文扩选写入原日记');
+  assert((await read(notePath))===initialArticle,'扩选未改写原文');
+  await undoRange(updated);
+  await wait(()=>mark()?.textContent==='异步状态机','撤销后恢复原下划线');
   const highlightedArticle=initialArticle.replace('幂等性','==幂等性==');
   await app.vault.modify(noteFile,highlightedArticle);
   await wait(()=>noteLeaf.view.editor.getValue()===highlightedArticle,'模拟先批注后加高亮');
@@ -122,6 +153,20 @@
   assert(!!noteLeaf.view.contentEl.querySelector('.markdown-preview-view .wb-note-ann-mark'),'阅读模式渲染虚拟批注下划线');
   assert((await read(notePath))===highlightedArticle,'阅读模式装饰不修改原文件');
 
+  const preview=noteLeaf.view.contentEl.querySelector('.markdown-preview-view');
+  const start=preview.querySelector('.wb-note-ann-mark');
+  const endText=Array.from(preview.querySelectorAll('p')).find(el=>el.textContent.includes('第二句扩展结论')).firstChild;
+  document.getSelection().setBaseAndExtent(start.firstChild,0,endText,7);
+  const readingChoices=await chooseRange(start);
+  assert(readingChoices.length===1&&document.querySelector('.wb-quote-selection').textContent.includes('第二句扩展结论'),'阅读模式菜单预览跨段引文');
+  await shot('selection-reading');
+  readingChoices[0].closest('.menu-item').click();
+  await wait(async()=>(await read(todayPath)).includes('> 第二句扩展结论\n'),'跨段日记写入');
+  const multi=await read(todayPath);
+  assert(multi.includes('> '+q1+'。\n> 扩展思考\n> 第二句扩展结论')&&multi.includes('QA第一条文章批注')&&(await read(notePath))===highlightedArticle,'跨段批注保留评论，跳过高亮语法且原文不变');
+  await wait(()=>Array.from(preview.querySelectorAll('.wb-note-ann-mark')).some(el=>el.textContent==='第二句扩展结论'),'短段落终点正确回显');
+  await undoRange(updated);
+  assert((await read(notePath))===highlightedArticle,'撤销未触碰原文');
   await app.vault.modify(noteFile,initialArticle);
   await noteLeaf.setViewState({type:'markdown',state:{file:notePath,mode:'source'}});
   await wait(()=>noteLeaf.view.editor.getValue()===initialArticle,'恢复初始文章内容');
@@ -148,6 +193,17 @@
   const cardsBefore=()=>Array.from(sideLeaf.view.contentEl.querySelectorAll('[data-wb-ann-card="1"]'));
   assert(cardsBefore()[0].textContent.includes('QA第二条侧栏批注'),'默认按时间倒序展示批注');
 
+  const beforeUpdate=await read(todayPath);
+  noteLeaf.view.editor.setSelection(noteLeaf.view.editor.offsetToPos(idx2+8),noteLeaf.view.editor.offsetToPos(idx2+13));
+  const second=await wait(()=>Array.from(noteLeaf.view.contentEl.querySelectorAll('.wb-note-ann-mark')).find(el=>el.textContent.includes('工作台')),'第二条下划线');
+  const choices=await chooseRange(second);
+  assert(choices.length===2&&choices[0].textContent.includes('QA第二条侧栏批注')&&choices[0].textContent.includes('重叠'),'多个候选时与选区重叠的批注排在前面');
+  await shot('selection-editor');
+  choices[0].closest('.menu-item').click();
+  await wait(async()=>(await read(todayPath)).includes('> '+q2.slice(8,13)+'\n'),'缩短第二条批注');
+  assert((await read(todayPath)).includes('> 异步状态机\n')&&(await read(notePath))===initialArticle,'只修改所选批注');
+  await undoRange(beforeUpdate);
+  await wait(()=>cardsBefore().some(el=>el.textContent.includes(q2)),'撤销后侧栏引文恢复');
   const sortBtn=sideLeaf.view.contentEl.querySelector('.wb-sidebar-history-sort');
   assert(!!sortBtn&&sortBtn.getBoundingClientRect().height<=26,'存在紧凑尺寸的原文顺序切换按钮');
   const firstCard=cardsBefore()[0];

@@ -1,7 +1,58 @@
-import { Modal, Notice, setTooltip } from 'obsidian';
+import { Menu, Modal, Notice, setTooltip } from 'obsidian';
 import type HomePlugin from '../../main';
-import { annotationRangeText, locateAnnotationInPrepared, prepareNoteSource, QUOTE_MAX_LENGTH, type NoteAnnotation } from '../../note-annotations';
+import { annotationChoices, type AnnotationSelection, annotationRangeText, locateAnnotationInPrepared, prepareNoteSource, QUOTE_MAX_LENGTH, type NoteAnnotation } from '../../note-annotations';
 import { button, errorText, icon, node } from '../dom';
+
+async function saveAnnotationRange(plugin:HomePlugin,annotation:NoteAnnotation,source:string,range:AnnotationSelection,doc:Document){
+ let undo:(()=>Promise<void>)|undefined;
+ await plugin.records.adjustAnnotation(annotation,source,range.from,range.to,action=>{undo=action;});
+ const refresh=()=>plugin.refresh(annotation.row.path);
+ refresh();
+ const message=doc.defaultView!.createFragment();
+ const line=message.createSpan({text:'已调整批注范围　'});
+ button(line,'撤销',async()=>{notice.hide();await undo?.();refresh();});
+ const notice=new Notice(message,6500);
+}
+
+export async function offerAnnotationUpdate(plugin:HomePlugin,path:string,snapshot:string,selection:AnnotationSelection,doc:Document,position?:{x:number;y:number}){
+ try{
+  await plugin.noteAnnotations.ensureLoaded();
+  const annotations=plugin.noteAnnotations.forNote(path);
+  if(!annotations.length){new Notice('这篇文章还没有可更新的批注。');return;}
+  const source=await plugin.data.read(path);
+  if(snapshot.replace(/\r\n/g,'\n')!==source.replace(/\r\n/g,'\n')){new Notice('原文已变化，请重新选择。');return;}
+  const prepared=prepareNoteSource(source);
+  const {text}=prepared.projected;
+  let {from,to}=selection;
+  while(from<to&&/\s/.test(text[from]))from++;
+  while(to>from&&/\s/.test(text[to-1]))to--;
+  if(from>=to){new Notice(plugin.t('noteAnnotateNoSelection'));return;}
+  const choices=annotationChoices(prepared,annotations,{from,to});
+  const menu=new Menu().setUseNativeMenu(false);
+  const win=doc.defaultView!;
+  const head=win.createFragment();
+  const info=head.createDiv('wb-quote-selection');
+  node('strong',info,'','用所选文字更新哪条批注？');
+  const selected=text.slice(from,to);
+  node('span',info,'',selected.length>60?selected.slice(0,32)+'…'+selected.slice(-24):selected);
+  menu.addItem(item=>item.setTitle(head).setIsLabel(true));
+  menu.addSeparator();
+  for(const {annotation,overlap,unchanged} of choices){
+   const fragment=win.createFragment();
+   const row=fragment.createDiv('wb-quote-choice');
+   const meta=node('div',row,'wb-quote-meta');
+   if(overlap)node('span',meta,'wb-quote-match',unchanged?'当前范围':'与选区重叠');
+   node('span',meta,'',annotation.row.date+' '+annotation.row.time);
+   node('strong',row,'',annotation.quote.replace(/\s+/g,' '));
+   if(annotation.comment)node('span',row,'wb-quote-comment',plugin.recordPrivacy?'批注内容已隐藏':annotation.comment.replace(/\s+/g,' '));
+   menu.addItem(item=>item.setTitle(fragment).setDisabled(unchanged).onClick(async()=>{
+    try{await saveAnnotationRange(plugin,annotation,source,{from,to},doc);}
+    catch(error){new Notice(errorText(error));}
+   }));
+  }
+  menu.showAtPosition(position??{x:Math.max(6,win.innerWidth/2-165),y:win.innerHeight/3},doc);
+ }catch(error){new Notice(errorText(error));}
+}
 
 export class AnnotationRangeModal extends Modal {
  private readonly controller=new AbortController();
@@ -81,15 +132,8 @@ export class AnnotationRangeModal extends Modal {
   const save=button(actions,'保存范围',async()=>{
    root.inert=true;
    try{
-    let undo:(()=>Promise<void>)|undefined;
-    await this.plugin.records.adjustAnnotation(this.annotation,source,from,to,action=>{undo=action;});
+    await saveAnnotationRange(this.plugin,this.annotation,source,{from,to},root.ownerDocument);
     this.close();
-    const refresh=()=>this.plugin.refresh(this.annotation.row.path);
-    refresh();
-    const message=root.ownerDocument.defaultView!.createFragment();
-    const line=message.createSpan({text:'已调整批注范围　'});
-    button(line,'撤销',async()=>{notice.hide();await undo?.();refresh();});
-    const notice=new Notice(message,6500);
    }catch(error){root.inert=false;status.textContent=errorText(error);}
   },'wb-primary');
   const paint=(focus?:'start'|'end')=>{

@@ -1,6 +1,6 @@
 import { StateEffect, StateField, type Extension } from '@codemirror/state';
 import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from '@codemirror/view';
-import { Component, MarkdownRenderer, MarkdownView, Notice, Platform, TFile, editorInfoField, setIcon, setTooltip, type MarkdownPostProcessorContext } from 'obsidian';
+import { Component, Menu, MarkdownRenderer, MarkdownView, Notice, Platform, TFile, editorInfoField, setIcon, setTooltip, type MarkdownPostProcessorContext } from 'obsidian';
 import type HomePlugin from './main';
 import {
  locateAnnotationInNote,
@@ -8,6 +8,8 @@ import {
  normalizeQueryText,
  parseNoteAnnotation,
  prepareNoteSource,
+ rawRangeToProjected,
+ type PreparedNoteSource,
  type LocatedAnnotation,
  type NoteAnnotation,
 } from './note-annotations';
@@ -15,6 +17,7 @@ import { demoteEmbeds } from './record-render';
 import type { RecordEntry } from './record-service';
 import { hardenRendered } from './render-safe';
 import { button, errorText, icon, isNodeTarget, node } from './view/dom';
+import { offerAnnotationUpdate } from './view/modals/annotation-range';
 import { RecordEditModal } from './view/modals/record-edit';
 
 const PULSE_MS=1600;
@@ -299,6 +302,12 @@ const annotationStateField=StateField.define<AnnotationStateValue>({
  }
 }
 
+interface ReadingIndex {
+ prepared:PreparedNoteSource;
+ lines:number[];
+ hits:LocatedAnnotation[];
+}
+
 interface EditorHostHandle {
  path():string|undefined;
  refresh():void;
@@ -312,6 +321,8 @@ export class NoteAnnotationManager {
  private dirty=true;
  private revision=0;
  private readonly editors=new Set<EditorHostHandle>();
+ private readonly contexts=new WeakMap<HTMLElement,MarkdownPostProcessorContext>();
+ private cachedReading?:{path:string;version:number;annotations:NoteAnnotation[];value:Promise<ReadingIndex>};
  private readonly readingContexts=new Set<{el:HTMLElement;path:string}>();
  private readonly readingSigs=new WeakMap<HTMLElement,{sig:string;len:number;hadMarks:boolean}>();
  private readonly popover:NoteAnnotationPopover;
@@ -319,6 +330,26 @@ export class NoteAnnotationManager {
 
  constructor(readonly plugin:HomePlugin){
   this.popover=new NoteAnnotationPopover(plugin,this);
+  const wire=(doc:Document)=>plugin.registerDomEvent(doc,'contextmenu',event=>{
+   if(!isNodeTarget(event.target)||!event.target.instanceOf(HTMLElement))return;
+   const preview=event.target.closest<HTMLElement>('.markdown-preview-view');
+   if(!preview||event.target.closest('a,button,input,textarea'))return;
+   const selected=doc.getSelection();
+   if(!selected?.rangeCount||selected.isCollapsed||!selected.toString().trim())return;
+   const range=selected.getRangeAt(0);
+   if(!preview.contains(range.commonAncestorContainer))return;
+   const view=plugin.app.workspace.getActiveViewOfType(MarkdownView);
+   if(!view?.file||view.getMode()!=='preview'||!view.contentEl.contains(preview)||!this.hasForNote(view.file.path))return;
+   const path=view.file.path,source=view.getViewData(),snapshot=range.cloneRange();
+   const menu=Menu.forEvent(event);
+   menu.addItem(item=>item.setTitle(plugin.t('menuUpdateAnnotation')).setIcon('text-select').onClick(()=>{
+    const selection=this.readingSelection(path,source,preview,snapshot);
+    if(!selection){new Notice('无法定位所选文字，请重新选择或在编辑模式下调整。');return;}
+    void offerAnnotationUpdate(plugin,path,source,selection,doc,{x:event.clientX,y:event.clientY});
+   }));
+  },true);
+  wire(window.document);
+  plugin.registerEvent(plugin.app.workspace.on('window-open',(_host,win)=>wire(win.document)));
  }
 
  hasSnapshot():boolean {return this.loaded;}
@@ -550,6 +581,7 @@ export class NoteAnnotationManager {
   if(this.disposed)return;
   const path=ctx.sourcePath;
   if(!path||!this.plugin.data.allowed(path)||this.plugin.workbench.isDaily(path))return;
+  this.contexts.set(el,ctx);
   this.trackReadingContext(el,path);
   if(!this.loaded){
    void this.ensureLoaded().then(()=>{
@@ -591,10 +623,62 @@ export class NoteAnnotationManager {
   }
  }
 
+ private sectionOffset(el:HTMLElement,text:string,index:Pick<ReadingIndex,'prepared'|'lines'>){
+  if(!text)return;
+  const info=this.contexts.get(el)?.getSectionInfo(el);
+  const {projected}=index.prepared;
+  const raw=info?index.lines[info.lineStart]??0:0;
+  const min=rawRangeToProjected(projected,raw,raw).projFrom;
+  const start=projected.text.indexOf(text,min);
+  const limit=info?index.lines[info.lineEnd+1]??index.prepared.source.length:index.prepared.source.length;
+  if(start>=0&&projected.map[start]<limit&&(info||projected.text.indexOf(text,start+1)<0))return start;
+ }
+ private readingSelection(path:string,source:string,viewport:HTMLElement,range:Range){
+  const prepared=prepareNoteSource(source);
+  const lines=[0,...Array.from(source.matchAll(/\n/g),match=>match.index+1)];
+  let from=Infinity,to=-1;
+  for(const entry of this.readingContexts){
+   const {el}=entry;
+   if(entry.path!==path||!viewport.contains(el)||!range.intersectsNode(el))continue;
+   const {text,spans}=this.collectNormalizedSegments(el);
+   const offset=this.sectionOffset(el,text,{prepared,lines});
+   if(offset===undefined)continue;
+   for(const span of spans){
+    if(!range.intersectsNode(span.node))continue;
+    const left=span.node===range.startContainer?Math.max(span.rawStart,range.startOffset):span.rawStart;
+    const right=span.node===range.endContainer?Math.min(span.rawEnd,range.endOffset):span.rawEnd;
+    if(left>=right)continue;
+    from=Math.min(from,offset+span.normStart+left-span.rawStart);
+    to=Math.max(to,offset+Math.min(span.normEnd,span.normStart+right-span.rawStart));
+   }
+  }
+  const compact=(value:string)=>value.replace(/\s+/g,'');
+  if(from<to&&compact(prepared.projected.text.slice(from,to))===compact(range.toString()))return {from,to};
+ }
  private applyReadingDecorations(el:HTMLElement,path:string){
-  const enabled=this.plugin.settings.noteAnnotationDecorations;
-  const annotations=enabled?this.forNote(path):[];
-  const sig=annotations.map(ann=>noteRecordId(ann.row)+':'+ann.quote+'|'+(ann.quoteMeta?.end??'')).join('\u0000');
+  const annotations=this.plugin.settings.noteAnnotationDecorations?this.forNote(path):[];
+  if(!annotations.length){
+   this.paintReading(el,path,[]);
+   return;
+  }
+  const version=this.plugin.data.fileVersion(path);
+  const cached=this.cachedReading;
+  if(!cached||cached.path!==path||cached.version!==version||cached.annotations!==annotations){
+   const value=this.plugin.data.read(path).then(source=>{
+    const prepared=prepareNoteSource(source);
+    const lines=[0];
+    for(const match of source.matchAll(/\n/g))lines.push(match.index+1);
+    return {prepared,lines,hits:annotations.map(ann=>locateAnnotationInPrepared(prepared,ann))};
+   });
+   this.cachedReading={path,version,annotations,value};
+  }
+  void this.cachedReading!.value.then(index=>{
+   if(this.disposed||!this.plugin.settings.noteAnnotationDecorations||this.forNote(path)!==annotations||version!==this.plugin.data.fileVersion(path))return;
+   this.paintReading(el,path,annotations,index);
+  }).catch(()=>{if(this.cachedReading?.annotations===annotations)this.cachedReading=undefined;});
+ }
+ private paintReading(el:HTMLElement,path:string,annotations:NoteAnnotation[],index?:ReadingIndex){
+  const sig=annotations.length?this.plugin.data.fileVersion(path)+'|'+this.revision+'|'+path:'';
   const len=el.textContent?.length??0;
   const prev=this.readingSigs.get(el);
   if(prev&&prev.sig===sig&&prev.len===len&&(!prev.hadMarks||!!el.querySelector('.wb-note-ann-mark'))){
@@ -611,7 +695,14 @@ export class NoteAnnotationManager {
    return;
   }
   const matches:{id:string;start:number;end:number}[]=[];
-  for(const ann of annotations){
+  const start=index?this.sectionOffset(el,initial.text,index):undefined;
+  if(start!==undefined&&index){
+   const end=start+initial.text.length;
+   for(const hit of index.hits){
+    if(hit.projFrom===undefined||hit.projTo===undefined||hit.projFrom>=end||hit.projTo<=start)continue;
+    matches.push({id:noteRecordId(hit.annotation.row),start:Math.max(hit.projFrom-start,0),end:Math.min(hit.projTo,end)-start});
+   }
+  }else for(const ann of annotations){
    const queries=this.candidateReadingQueries(ann.quote,ann.quoteMeta?.end);
    let hit:{start:number;end:number}|undefined;
    for(const query of queries){

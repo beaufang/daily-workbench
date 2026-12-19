@@ -362,7 +362,7 @@ export function prepareNoteSource(source:string):PreparedNoteSource {
  return {source,projected:projectMarkdown(source)};
 }
 
-function rawRangeToProjected(projected:ProjectedMarkdown,rawFrom:number,rawTo:number):{projFrom:number;projTo:number} {
+export function rawRangeToProjected(projected:ProjectedMarkdown,rawFrom:number,rawTo:number):{projFrom:number;projTo:number} {
  const {map,endMap}=projected;
  if(!map.length)return {projFrom:0,projTo:0};
  let lo=0,hi=map.length;
@@ -452,6 +452,20 @@ function buildQuoteMetaForSpan(projectedText:string,projFrom:number,projTo:numbe
 
 export function annotationRangeText({source,projected}:PreparedNoteSource){
  return projected.text.replace(/ /g,(_,index:number)=>source.slice(projected.map[index],projected.endMap[index]).includes('\n')?'\n':' ');
+}
+
+export interface AnnotationSelection {from:number;to:number}
+
+export function annotationChoices(prepared:PreparedNoteSource,annotations:NoteAnnotation[],selection:AnnotationSelection){
+ return annotations.map(annotation=>{
+  const hit=locateAnnotationInPrepared(prepared,annotation);
+  const from=hit.projFrom,to=hit.projTo;
+  const found=from!==undefined&&to!==undefined;
+  const overlap=found?Math.max(0,Math.min(to,selection.to)-Math.max(from,selection.from)):0;
+  const distance=found?Math.max(0,from-selection.to,selection.from-to):Infinity;
+  const unchanged=hit.confidence==='exact'&&from===selection.from&&to===selection.to;
+  return {annotation,overlap,distance,unchanged};
+ }).sort((a,b)=>b.overlap-a.overlap||a.distance-b.distance);
 }
 
 export function adjustedQuote(prepared:PreparedNoteSource,annotation:NoteAnnotation,from:number,to:number){
