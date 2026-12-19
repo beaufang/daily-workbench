@@ -1,7 +1,7 @@
 {
   "id": "daily-workbench",
   "name": "Daily Workbench",
-  "version": "0.78.0",
+  "version": "0.78.1",
   "minAppVersion": "1.8.7",
   "description": "Capture notes, turn them into linked tasks, and review your week directly in your daily notes.",
   "author": "beaufang",
