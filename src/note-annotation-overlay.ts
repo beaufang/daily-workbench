@@ -160,7 +160,11 @@ const annotationStateField=StateField.define<AnnotationStateValue>({
  visible(){return !!this.card&&this.card.classList.contains('is-open');}
  toggle(anchor:HTMLElement,notePath:string,ids:string[]){
   const key=notePath+'|'+ids.join('\n');
-  if(this.visible()&&this.activeKey===key){this.close();return;}
+  if(this.visible()&&this.activeKey===key){
+   if(Platform.isMobile)this.close();
+   else this.cancelHide();
+   return;
+  }
   this.cancelHide();
   this.cancelShow();
   void this.show(anchor,notePath,ids);
@@ -229,7 +233,7 @@ const annotationStateField=StateField.define<AnnotationStateValue>({
    const item=node('div',itemsHost,'wb-ann-popover-item');
    const meta=node('div',item,'wb-ann-popover-meta');
    if(matched.length===1)icon(meta,'message-square');
-   node('span',meta,'wb-ann-popover-time',ann.row.date+' '+ann.row.time.slice(0,5));
+   node('span',meta,'wb-ann-popover-time',ann.row.date+' '+(matched.length>1?ann.row.time:ann.row.time.slice(0,5)));
    if(ann.heading){
     const sec=node('span',meta,'wb-ann-popover-heading',ann.heading);
     setTooltip(sec,ann.heading);

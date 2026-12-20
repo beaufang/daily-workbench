@@ -130,8 +130,8 @@
    await wait(async()=>(await read(todayPath))===expected,'撤销后恢复原日记');
   };
   const mark=()=>noteLeaf.view.contentEl.querySelector('.wb-note-ann-mark');
-  const hover=async(el,reading=false)=>{
-   el.dispatchEvent(new MouseEvent(reading?'mouseenter':'mouseover',{bubbles:!reading}));
+  const hover=async el=>{
+   el.dispatchEvent(new MouseEvent('mouseover',{bubbles:true}));
    return wait(()=>document.querySelector('.wb-ann-popover.is-open'),'批注预览卡');
   };
   const findButton=(el,label)=>Array.from(el.querySelectorAll('button')).find(b=>b.textContent===label);
@@ -163,6 +163,9 @@
   const dialog=await wait(deleting,'确认删除对话框');
   assert(dialog.textContent.includes('异步状态机')&&dialog.textContent.includes('QA第一条')&&dialog.textContent.includes('原文章'),'删除前核对引文、想法和删除影响');
   await shot('annotation-delete');
+  p.setRecordPrivacy(true);
+  try{assert(!dialog.textContent.includes('异步状态机')&&!dialog.textContent.includes('QA第一条')&&dialog.textContent.includes('已隐藏'),'隐私模式下确认框隐藏引文和想法');}
+  finally{p.setRecordPrivacy(false);}
   findButton(dialog,'取消').click();
   assert((await read(todayPath))===updated&&!deleting(),'取消删除没有写入');
   (await hover(mark())).querySelector('.wb-ann-delete').click();
@@ -246,6 +249,16 @@
   assert((await read(todayPath)).includes('> 异步状态机\n')&&(await read(notePath))===initialArticle,'只修改所选批注');
   await undoRange(beforeUpdate);
   await wait(()=>cardsBefore().some(el=>el.textContent.includes(q2)),'撤销后侧栏引文恢复');
+  const secondCard=cardsBefore().find(el=>el.textContent.includes('QA第二条侧栏批注'));
+  secondCard.querySelector('[aria-label="编辑批注"]').click();
+  const sideEdit=await wait(()=>sideLeaf.view.contentEl.querySelector('.wb-record-editor [aria-label="批注内容"]'),'侧栏原位编辑想法');
+  assert(sideEdit.textContent==='QA第二条侧栏批注','侧栏编辑不混入引文和来源');
+  typeInto(sideEdit,'QA侧栏修改想法');
+  sideEdit.closest('.wb-record-editor').querySelector('[data-wb-focus="record-save"]').click();
+  await wait(async()=>(await read(todayPath)).includes('QA侧栏修改想法'),'侧栏保存修改');
+  assert((await read(todayPath)).includes('> '+q2),'侧栏保存保留完整引文');
+  await undoChange('已更新批注',beforeUpdate);
+  await wait(()=>cardsBefore().some(card=>card.textContent.includes('QA第二条侧栏批注')),'侧栏撤销恢复正文');
   const sortBtn=sideLeaf.view.contentEl.querySelector('.wb-sidebar-history-sort');
   assert(!!sortBtn&&sortBtn.getBoundingClientRect().height<=26,'存在紧凑尺寸的原文顺序切换按钮');
   const firstCard=cardsBefore()[0];
@@ -299,7 +312,20 @@
   const homeRecord=await wait(()=>Array.from(home.view.contentEl.querySelectorAll('.wb-record')).find(el=>el.textContent.includes('QA第一条文章批注')),'工作台记录流显示文章批注');
   assert(!!homeRecord.querySelector('.wb-record-noteref')&&!homeRecord.textContent.includes('原记录已删除'),'工作台记录显示文章来源徽章且不误报原记录已删除');
 
-  homeRecord.querySelector('.wb-record-noteref').click();
+  const beforeHomeDelete=await read(todayPath);
+  homeRecord.querySelector('.wb-record-menu').click();
+  const removeItem=await wait(()=>Array.from(document.querySelectorAll('.menu-item')).find(item=>item.textContent.trim()==='删除批注'),'工作台批注删除入口');
+  removeItem.click();
+  const homeDialog=await wait(deleting,'工作台核对删除内容');
+  assert(homeDialog.textContent.includes('QA第一条文章批注')&&!homeDialog.textContent.includes('QA第二条侧栏批注'),'工作台确认框只展示当前批注');
+  findButton(homeDialog,'确认删除').click();
+  await wait(async()=>!deleting()&&!(await read(todayPath)).includes('QA第一条文章批注'),'工作台删除批注');
+  const restore=await wait(()=>home.view.containerEl.querySelector('.wb-toast-undo'),'工作台删除后可撤销');
+  restore.click();
+  await wait(async()=>(await read(todayPath))===beforeHomeDelete,'工作台撤销恢复正本');
+  assert((await read(notePath))===initialArticle,'工作台删除和撤销不改原文章');
+  const restoredRow=await wait(()=>Array.from(home.view.contentEl.querySelectorAll('.wb-record')).find(el=>el.textContent.includes('QA第一条文章批注')&&el.querySelector('.wb-record-noteref')),'工作台恢复批注');
+  restoredRow.querySelector('.wb-record-noteref').click();
   await wait(()=>app.workspace.getActiveFile()?.path===notePath,'点击工作台文章来源徽章跳回原文');
   assert(app.workspace.getActiveFile()?.path===notePath,'工作台文章来源徽章成功跳回原文');
 
@@ -322,7 +348,8 @@
   await wait(()=>!document.querySelector('.wb-note-annotate-modal'),'高亮批注保存后关闭弹窗');
   assert((await read(notePath))===initialArticle,'高亮联动批注后原文章仍零改动');
 
-  document.querySelector('.modal-close-button')?.click();
+  document.querySelector('.wb-record-review').closest('.modal-container').querySelector('.modal-close-button,.modal-header-button').click();
+  await wait(()=>!document.querySelector('.wb-record-review'),'回顾弹窗关闭后再检查原文');
   app.workspace.setActiveLeaf(noteLeaf,{focus:true});
   p.settings.noteAnnotationDecorations=false;
   await p.save();
@@ -365,8 +392,21 @@
   await wait(()=>cardsBefore().some(card=>card.textContent.includes('同段第二条想法')),'同段第二条写入');
   const groupedDaily=await read(todayPath);
   await noteLeaf.setViewState({type:'markdown',state:{file:notePath,mode:'preview'}});
-  const grouped=await wait(()=>Array.from(noteLeaf.view.contentEl.querySelectorAll('.markdown-preview-view .wb-note-ann-badge')).find(b=>b.textContent==='2'),'同一段两条批注显示合并角标');
-  const pop=await hover(grouped,true);
+  const groupBadge=()=>Array.from(noteLeaf.view.contentEl.querySelectorAll('.markdown-preview-view .wb-note-ann-badge')).find(b=>b.textContent==='2'&&b.getClientRects().length);
+  let grouped;
+  const pop=await wait(()=>{
+   const current=groupBadge();
+   if(!current)return;
+   if(current!==grouped){
+    grouped=current;
+    current.dispatchEvent(new MouseEvent('mouseenter'));
+    return;
+   }
+   const card=document.querySelector('.wb-ann-popover.is-open');
+   return card?.querySelectorAll('.wb-ann-popover-item').length===2?card:null;
+  },'同一段两条批注的角标和预览卡');
+  grouped.click();
+  assert(pop.classList.contains('is-open'),'点击已悬停的合并角标仍可选择批注');
   const entries=Array.from(pop.querySelectorAll('.wb-ann-popover-item'));
   assert(entries.length===2&&entries.every(item=>item.querySelector('.wb-ann-delete')),'同段多条可分别删除');
   await shot('annotation-group');
