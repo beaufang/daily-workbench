@@ -68,7 +68,7 @@ export class NavigationMenu {
    this.close(false);
   };
   const cancel=(e:KeyboardEvent)=>{
-   if(e.key!=='Escape'||e.isComposing)return;
+   if(e.key!=='Escape'||e.isComposing||!isNodeTarget(e.target)||!panel.contains(e.target))return;
    e.stopPropagation();e.preventDefault();
    const input=panel.querySelector('input');
    if(this.draft){this.draft=undefined;this.draw(panel);return;}
@@ -117,6 +117,7 @@ export class NavigationMenu {
    input.placeholder=this.text('搜索功能，试试「打卡」','Search features…');
    input.setAttribute('aria-label',this.text('搜索功能','Search features'));
    input.autocomplete='off';input.enterKeyHint='search';
+   if(this.phone)input.addEventListener('focus',()=>box.classList.add('is-searching'));
    clear=button(field,'',()=>{if(input){input.value='';list();input.focus();}},'wb-nav-clear');
    icon(clear,'x');clear.setAttribute('aria-label',this.text('清空搜索','Clear search'));
   }
@@ -173,7 +174,7 @@ export class NavigationMenu {
   input?.addEventListener('input',list);
   input?.addEventListener('keydown',e=>{
    if(e.isComposing||!this.choices.length)return;
-   if(e.key==='Enter'&&this.selected>=0){e.preventDefault();this.choices[this.selected]?.click();}
+   if(e.key==='Enter'&&this.selected>=0){e.preventDefault();e.stopPropagation();this.choices[this.selected]?.click();}
    if(e.key==='ArrowDown'||e.key==='ArrowUp'){
     e.preventDefault();
     const count=this.choices.length;

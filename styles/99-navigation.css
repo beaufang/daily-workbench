@@ -46,7 +46,7 @@
 .is-sheet .wb-nav-head { padding-top:0; margin-top:-4px; }
 .is-sheet .wb-nav-head strong { font-size:17px; }
 .home-workbench .is-sheet .wb-nav-head button,.home-workbench .is-sheet .wb-nav-clear { min-height:44px; min-width:44px; font-size:13px; }
-.is-sheet .wb-nav-menu:has(.wb-nav-search:focus) { height:100%; }
+.is-sheet .wb-nav-menu.is-searching { height:100%; }
 .is-sheet .wb-nav-field { height:46px; margin-top:5px; padding-right:0; }
 .home-workbench .is-sheet .wb-nav-search { font-size:16px; }
 .is-sheet .wb-nav-search::placeholder { font-size:14px; }

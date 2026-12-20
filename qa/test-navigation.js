@@ -16,9 +16,10 @@
   win.webContents.invalidate();await new Promise(resolve=>setTimeout(resolve,340));await win.webContents.capturePage();
   win.webContents.invalidate();await new Promise(resolve=>setTimeout(resolve,300));
   const rect=root.getBoundingClientRect();
-  assert(rect.bottom<=innerHeight+1&&q('.wb-nav-menu').getBoundingClientRect().bottom<=innerHeight+1,name+' 完整位于窗口内');
+  const visible=q('.wb-nav-menu')||q('.wb-narrow-switch');
+  assert(rect.bottom<=innerHeight+1&&visible.getBoundingClientRect().bottom<=innerHeight+1,name+' 完整位于窗口内');
   const image=await win.webContents.capturePage({x:Math.floor(rect.x),y:Math.floor(rect.y),width:Math.ceil(rect.width),height:Math.ceil(rect.height)});
-  assert(!image.isEmpty()&&q('.wb-nav-menu').scrollWidth<=q('.wb-nav-menu').clientWidth+1,name+' 可见且无横向溢出');
+  assert(!image.isEmpty()&&visible.scrollWidth<=visible.clientWidth+1,name+' 可见且无横向溢出');
   require('fs').writeFileSync(globalThis.qaCaptureRoot+'/'+name+'.png',image.toPNG());
  };
  const press=selector=>click(()=>q(selector),selector);
@@ -73,6 +74,7 @@
   await shot('navigation-phone-edit');
   await press('.wb-nav-done');
   await wait(()=>control('nav-studio')&&!control('nav-weekly'),'底栏常用项更新');
+  await shot('navigation-phone-bar');
   assert(q('.wb-narrow-switch').getBoundingClientRect().bottom<=innerHeight+1,'手机底栏位于窗口内');
   await act('nav-goals');await wait(()=>q('.wb-nav-back')&&control('long-term-goals')?.getAttribute('aria-selected')==='true','底栏打开目标');
   await press('.wb-nav-back');
@@ -81,6 +83,10 @@
   await act('navigation');
   type(search(),'打卡');
   assert(q('.wb-nav-hits [data-nav="checkin"]'),'手机搜索快速打卡');
+  const hit=q('.wb-nav-hits [data-nav="checkin"]');
+  const y=hit.getBoundingClientRect().top;
+  hit.focus();
+  assert(Math.abs(y-hit.getBoundingClientRect().top)<1,'搜索框失焦后结果位置稳定');
   await press('.wb-nav-close');
   assert((await read(today))===before,'导航不改写日记');
  }catch(error){return {error:error.message,stack:error.stack,results};}
