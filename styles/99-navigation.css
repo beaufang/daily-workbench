@@ -34,7 +34,7 @@
 .wb-nav-hits { display:grid; gap:2px; padding-top:6px; }
 .wb-nav-empty { text-align:center; margin:25px 0; color:var(--wb-muted); }
 .wb-nav-recent { margin:9px 4px 0; color:var(--wb-muted); font-size:11px; }
-.home-workbench .wb-nav-recent .wb-nav-item { font-size:12px; min-height:32px; justify-content:center; gap:4px; background:var(--wb-soft); padding:4px 6px; flex:1; }
+.home-workbench .wb-nav-recent .wb-nav-item { max-width:38%; font-size:12px; min-height:32px; justify-content:center; gap:4px; background:var(--wb-soft); padding:4px 6px; flex:1; }
 .home-workbench .wb-nav-recent .wb-nav-item.is-selected { color:var(--wb-accent); background:var(--wb-wash); }
 .wb-nav-recent .wb-nav-item > .wb-icon:first-child { background:none; color:inherit; width:14px; height:14px; }
 .wb-nav-recent .wb-icon svg { width:14px; height:14px; }
@@ -46,6 +46,7 @@
 .is-sheet .wb-nav-head { padding-top:0; margin-top:-4px; }
 .is-sheet .wb-nav-head strong { font-size:17px; }
 .home-workbench .is-sheet .wb-nav-head button,.home-workbench .is-sheet .wb-nav-clear { min-height:44px; min-width:44px; font-size:13px; }
+.is-sheet .wb-nav-menu:has(.wb-nav-search:focus) { height:100%; }
 .is-sheet .wb-nav-field { height:46px; margin-top:5px; padding-right:0; }
 .home-workbench .is-sheet .wb-nav-search { font-size:16px; }
 .is-sheet .wb-nav-search::placeholder { font-size:14px; }

@@ -1,4 +1,4 @@
-import { ItemView, Platform, setTooltip, type ViewStateResult, type WorkspaceLeaf } from 'obsidian';
+import { ItemView, Platform, Scope, setTooltip, type ViewStateResult, type WorkspaceLeaf } from 'obsidian';
 import type HomePlugin from './main';
 import type { RecordRange } from './settings';
 import type { BoardGroup, Priority } from './task-view-settings';
@@ -70,6 +70,13 @@ export class HomeView extends ItemView {
  private narrow=false;private narrowTab:'records'|'tasks'='records';private resizeObserver?:ResizeObserver;
  constructor(leaf:WorkspaceLeaf,readonly plugin:HomePlugin){
   super(leaf);
+  this.scope=new Scope(this.app.scope);
+  this.scope.register(['Mod'],'k',event=>{
+   const target=event.target as HTMLElement|null;
+   if(event.isComposing||this.hasOpenPopover()||target?.isContentEditable||target?.closest?.('input,textarea,select,[role="textbox"],.wb-detail-editor'))return;
+   if(target!==this.contentEl.ownerDocument.body&&!this.contentEl.contains(target))return;
+   event.preventDefault();event.stopPropagation();this.openNavigation();return false;
+  });
   this.featureMenu=new NavigationMenu(plugin,this.contentEl,id=>this.navigate(id),()=>{
    for(const item of this.app.workspace.getLeavesOfType(HOME_VIEW)){
     if(item.view instanceof HomeView)void item.view.render(['shell','top']);
@@ -237,9 +244,6 @@ export class HomeView extends ItemView {
   this.renders.open();this.records.restoreRecordView();
   const live=node('div',this.containerEl,'wb-live');live.setAttribute('role','status');live.setAttribute('aria-live','polite');live.setAttribute('aria-atomic','true');this.liveEl=live;
   this.contentEl.addEventListener('keydown',this.viewKeys,true);
-  this.registerDomEvent(this.contentEl.ownerDocument,'keydown',event=>{
-   if(event.target===this.contentEl.ownerDocument.body&&event.key.toLowerCase()==='k'&&this.app.workspace.getActiveViewOfType(HomeView)===this)this.viewKeys(event);
-  });
   this.contentEl.addEventListener('compositionstart',this.onCompositionStart,true);
   this.contentEl.addEventListener('compositionend',this.onCompositionEnd,true);
   this.watchWidth();this.registerInterval(window.setInterval(()=>this.checkDay(),DAY_CHECK_MS));
@@ -319,9 +323,6 @@ export class HomeView extends ItemView {
   const target=event.target as HTMLElement|null;
   if(target?.closest('.wb-detail-editor'))return;
   const editing=!!target&&(target.instanceOf(HTMLInputElement)||target.instanceOf(HTMLTextAreaElement)||target.isContentEditable);
-  if(!editing&&!event.isComposing&&!event.altKey&&!event.shiftKey&&(event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='k'){
-   event.preventDefault();event.stopPropagation();this.featureMenu.toggle();return;
-  }
   if(!editing&&!event.isComposing&&event.altKey&&!event.ctrlKey&&!event.metaKey&&(event.key==='['||event.key===']')){
    if(this.tasks.stepGoal(event.key==='['?-1:1)){event.preventDefault();return;}
   }

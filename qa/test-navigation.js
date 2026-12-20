@@ -16,6 +16,7 @@
   win.webContents.invalidate();await new Promise(resolve=>setTimeout(resolve,340));await win.webContents.capturePage();
   win.webContents.invalidate();await new Promise(resolve=>setTimeout(resolve,300));
   const rect=root.getBoundingClientRect();
+  assert(rect.bottom<=innerHeight+1&&q('.wb-nav-menu').getBoundingClientRect().bottom<=innerHeight+1,name+' 完整位于窗口内');
   const image=await win.webContents.capturePage({x:Math.floor(rect.x),y:Math.floor(rect.y),width:Math.ceil(rect.width),height:Math.ceil(rect.height)});
   assert(!image.isEmpty()&&q('.wb-nav-menu').scrollWidth<=q('.wb-nav-menu').clientWidth+1,name+' 可见且无横向溢出');
   require('fs').writeFileSync(globalThis.qaCaptureRoot+'/'+name+'.png',image.toPNG());
@@ -41,7 +42,7 @@
   assert(search(),'输入法确认不启动功能');
   key(search(),'Escape');assert(search()?.value==='','先清除搜索词');
   key(search(),'Escape');assert(!search(),'再次退出');
-  key(control('navigation'),'k',{ctrlKey:true});
+  key(control('navigation'),'k',{ctrlKey:true,code:'KeyK'});
   await wait(search,'快捷键打开导航');
   type(search(),'看板');key(search(),'Enter');
   await wait(()=>q('.wb-kanban-wrap')&&q('.wb-nav-back'),'回车启动看板');
@@ -60,7 +61,7 @@
   theme(false);await shot('navigation-desktop');
   await press('.wb-nav-close');
   holder.classList.add('is-phone','is-mobile');
-  root.style.width='380px';root.style.maxWidth='100%';root.style.flex='none';
+  root.style.width='380px';root.style.height='670px';root.style.maxHeight='85%';root.style.maxWidth='100%';root.style.flex='none';
   await wait(()=>control('narrow-records')&&q('.wb-narrow-switch .wb-nav-trigger'),'手机底栏');
   await act('narrow-records');await wait(()=>q('.wb-capture .wb-record-input'),'手机记录');
   assert(root.querySelectorAll('.wb-narrow-switch button').length===5,'底栏保留记录、任务、两个常用项与功能');
@@ -72,6 +73,7 @@
   await shot('navigation-phone-edit');
   await press('.wb-nav-done');
   await wait(()=>control('nav-studio')&&!control('nav-weekly'),'底栏常用项更新');
+  assert(q('.wb-narrow-switch').getBoundingClientRect().bottom<=innerHeight+1,'手机底栏位于窗口内');
   await act('nav-goals');await wait(()=>q('.wb-nav-back')&&control('long-term-goals')?.getAttribute('aria-selected')==='true','底栏打开目标');
   await press('.wb-nav-back');
   await wait(()=>q('.wb-capture .wb-record-input')?.textContent.includes('保留这段文字'),'返回手机记录并保留草稿');
