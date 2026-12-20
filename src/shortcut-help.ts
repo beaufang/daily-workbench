@@ -5,6 +5,7 @@ interface ShortcutGroup {id:string;title:string;rows:ShortcutRow[]}
 
 export const SHORTCUT_GROUPS:ShortcutGroup[]=[
  {id:'global',title:'全局',rows:[
+  {chords:[['Ctrl / Cmd','K']],action:'搜索工作台功能（编辑文字时保留插入链接）'},
   {chords:[['Alt','P']],action:'瞬间切换记录隐私模式（仅遮蔽记录区域，任务保持清晰）'},
   {chords:[['Ctrl / Cmd','Z']],action:'撤销最近一次工作台写回操作'},
   {chords:[['/']],action:'聚焦当前栏的搜索框'},
@@ -63,6 +64,7 @@ export const SHORTCUT_GROUPS:ShortcutGroup[]=[
 
 const SHORTCUT_GROUPS_EN:ShortcutGroup[]=[
  {id:'global',title:'Global',rows:[
+  {chords:[['Ctrl / Cmd','K']],action:'Search Workbench features outside text editors'},
   {chords:[['Alt','P']],action:'Toggle record privacy mode (blurs logs while keeping tasks clear)'},
   {chords:[['Ctrl / Cmd','Z']],action:'Undo the most recent Workbench writeback'},
   {chords:[['/']],action:'Focus search input in the current pane'},

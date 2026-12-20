@@ -19,6 +19,9 @@ import { coreDailyConfig } from './features/capture';
 import { openSettings as openObsidianSettings } from './feature-api';
 import { readLists, visibleLists } from './workbench/lists';
 import type { AgentTaskDraft } from './agent-gateway';
+import { NavigationMenu } from './view/navigation-menu';
+import type { NavId } from './navigation';
+import { quickCheckin } from './view/modals/goal-checkin';
 import { DailyPicker } from './view/daily-picker';
 import { ViewSession, type UndoDeletion, type UndoEntry } from './view/session';
 import { RecordsPane, recordErrorText } from './view/records-pane';
@@ -54,6 +57,7 @@ export class HomeView extends ItemView {
  private shellRecCol?:HTMLElement;private shellTaskCol?:HTMLElement;private shellHandle?:HTMLElement;
  private lastRecordDate?:string;private relatedItems?:RecordEntry[];private relatedTasksSnap?:WorkbenchSnapshot;private relatedToday?:string;
  private viewId=crypto.randomUUID();
+ private readonly featureMenu:NavigationMenu;
  private readonly dailyPicker=new DailyPicker();
  private searchTimer?:number;private lastSearch:Partial<Record<'tasks'|'records',string>>={};private composing=0;private composingEl?:EventTarget|null;private searchHold=false;
  private readonly session=new ViewSession();
@@ -66,6 +70,11 @@ export class HomeView extends ItemView {
  private narrow=false;private narrowTab:'records'|'tasks'='records';private resizeObserver?:ResizeObserver;
  constructor(leaf:WorkspaceLeaf,readonly plugin:HomePlugin){
   super(leaf);
+  this.featureMenu=new NavigationMenu(plugin,this.contentEl,id=>this.navigate(id),()=>{
+   for(const item of this.app.workspace.getLeavesOfType(HOME_VIEW)){
+    if(item.view instanceof HomeView)void item.view.render(['shell','top']);
+   }
+  });
   this.session.setAnnouncer(message=>this.announce(message));
   this.session.attachMessage((text,tone)=>this.paintToast(text,tone));
   this.tasks=new TasksPane(plugin,this.session,{
@@ -228,6 +237,9 @@ export class HomeView extends ItemView {
   this.renders.open();this.records.restoreRecordView();
   const live=node('div',this.containerEl,'wb-live');live.setAttribute('role','status');live.setAttribute('aria-live','polite');live.setAttribute('aria-atomic','true');this.liveEl=live;
   this.contentEl.addEventListener('keydown',this.viewKeys,true);
+  this.registerDomEvent(this.contentEl.ownerDocument,'keydown',event=>{
+   if(event.target===this.contentEl.ownerDocument.body&&event.key.toLowerCase()==='k'&&this.app.workspace.getActiveViewOfType(HomeView)===this)this.viewKeys(event);
+  });
   this.contentEl.addEventListener('compositionstart',this.onCompositionStart,true);
   this.contentEl.addEventListener('compositionend',this.onCompositionEnd,true);
   this.watchWidth();this.registerInterval(window.setInterval(()=>this.checkDay(),DAY_CHECK_MS));
@@ -275,6 +287,7 @@ export class HomeView extends ItemView {
   if(btn)syncPrivacyButton(btn,enabled,this.plugin);
  }
  async onClose(){
+  this.featureMenu.close(false);
   this.dailyReview?.close();
   this.taskTriage?.close();
   this.agentTasks?.close();
@@ -302,10 +315,13 @@ export class HomeView extends ItemView {
    this.plugin.setRecordPrivacy(!this.plugin.recordPrivacy);
    return;
   }
-  if(this.hasOpenPopover())return;
+  if(this.featureMenu.isOpen||this.hasOpenPopover())return;
   const target=event.target as HTMLElement|null;
   if(target?.closest('.wb-detail-editor'))return;
   const editing=!!target&&(target.instanceOf(HTMLInputElement)||target.instanceOf(HTMLTextAreaElement)||target.isContentEditable);
+  if(!editing&&!event.isComposing&&!event.altKey&&!event.shiftKey&&(event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='k'){
+   event.preventDefault();event.stopPropagation();this.featureMenu.toggle();return;
+  }
   if(!editing&&!event.isComposing&&event.altKey&&!event.ctrlKey&&!event.metaKey&&(event.key==='['||event.key===']')){
    if(this.tasks.stepGoal(event.key==='['?-1:1)){event.preventDefault();return;}
   }
@@ -642,12 +658,40 @@ export class HomeView extends ItemView {
   });
   this.resizeObserver.observe(this.contentEl);
  }
+ openNavigation(){if(!this.featureMenu.isOpen)this.featureMenu.toggle();}
+ private navigate(id:NavId){
+  switch(id){
+   case 'daily':case 'weekly':return this.openDailyReview(id);
+   case 'checkin':return quickCheckin(this.plugin);
+   case 'triage':return this.openTaskTriage();
+   case 'settings':return this.plugin.openSettings();
+   case 'studio':return this.plugin.openRecordStudio();
+   case 'vault':case 'history':case 'random':case 'highlights':
+    return this.records.openReview(id,()=>this.ensureRecordsVisible());
+   case 'goals':case 'board':{
+    const mode=this.ensureLayout().mode,tab=this.narrowTab;
+    const rec=this.shellRecCol?.scrollTop??0,task=this.shellTaskCol?.scrollTop??0;
+    const fromRecords=this.narrow?tab==='records':mode==='records';
+    this.tasks.navigate(id,fromRecords,()=>{
+     this.ensureTasksVisible();
+     void this.render(['shell','top','tasks']);
+    },async()=>{
+     this.narrowTab=tab;this.ensureLayout().mode=mode;this.persistLayout();
+     await this.render(['shell','top','tasks']);
+     if(this.shellRecCol)this.shellRecCol.scrollTop=rec;
+     if(this.shellTaskCol)this.shellTaskCol.scrollTop=task;
+    });
+   }
+  }
+ }
  private renderNarrowSwitch(page:HTMLElement){
   const bar=node('nav',page,'wb-narrow-switch');bar.setAttribute('aria-label',this.plugin.t('narrowSwitchAria'));
   for(const [id,label] of [['records',this.plugin.t('modeRecords')],['tasks',this.plugin.t('modeTasks')]] as const){
    const b=button(bar,label,()=>{if(this.narrowTab===id)return;this.narrowTab=id;void this.render(['shell','top']);},'wb-narrow-tab'+(this.narrowTab===id?' is-active':''));
+   if(this.featureMenu.phone)b.prepend(icon(b,id==='records'?'pen-line':'list-checks'));
    b.setAttribute('aria-pressed',String(this.narrowTab===id));b.dataset.wbFocus='narrow-'+id;
   }
+  if(this.featureMenu.phone)this.featureMenu.renderControls(bar);
  }
  private renderTop(top:HTMLElement,now:Date,today:string,records:RecordSnapshot|undefined,snapshot:WorkbenchSnapshot|undefined,layout:WorkbenchLayout){
   const t=(key:Parameters<HomePlugin['t']>[0])=>this.plugin.t(key);
@@ -694,6 +738,7 @@ export class HomeView extends ItemView {
   }
 
   const right=node('div',top,'wb-top-right');
+  if(!this.featureMenu.phone)this.featureMenu.renderControls(right);
   const review=button(right,'',()=>this.openDailyReview('daily'),'wb-icon-button wb-top-review');
   icon(review,'list-checks');review.setAttribute('aria-label',t('dailyReview'));if(!Platform.isMobile)review.setAttribute('aria-description',t('topReviewDesc').replace('{label}',t('weeklyReview')));review.dataset.wbFocus='daily-review';
   review.addEventListener('contextmenu',event=>{event.preventDefault();this.openDailyReview('weekly');});

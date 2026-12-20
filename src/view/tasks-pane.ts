@@ -194,6 +194,35 @@ export class TasksPane {
   rows.sort((a,b)=>(archived?(b.closedOn??'').localeCompare(a.closedOn??''):Number(b.pinned)-Number(a.pinned))||a.title.localeCompare(b.title,'zh-CN'));
   return rows;
  }
+ private navReturn?:{label:string;back:()=>void};
+ navigate(destination:'board'|'goals',fromRecords:boolean,show:()=>void,restore:()=>Promise<void>){
+  if(this.session.batchBusy||this.session.quickAdding||this.session.busy.size)return;
+  const apply=()=>{
+   const goals=this.goalsOpen,goal=this.goalSelection,archived=this.archivedGoals,display=this.dailyDisplay;
+   const scope=this.taskScope;
+   const unchanged=destination==='goals'?goals:!goals&&display==='board';
+   const back=()=>{
+    this.navReturn=undefined;
+    this.dailyDisplay=display;
+    if(goals)this.selectGoal(goal,archived);
+    else this.taskScope=scope;
+    void restore();
+   };
+   if(!this.navReturn&&(fromRecords||!unchanged)){
+    const label=fromRecords?'记录':goals?'目标':display==='board'?'看板':scope.scope==='smart'&&scope.smart==='focus'?'今日聚焦':scope.scope==='smart'&&scope.smart==='due'?'排期':'任务';
+    this.navReturn={label:this.plugin.resolvedLocale()==='zh'?'返回'+label:'Back',back};
+   }
+   if(!unchanged){
+    if(destination==='goals')this.openGoals();
+    else{
+     if(goals)this.leaveGoals();
+     this.dropSelection();this.dailyDisplay='board';
+    }
+   }
+   show();
+  };
+  if(this.detail)this.detail.requestClose(apply);else apply();
+ }
  openGoals(preferList=false){
   if(!preferList&&this.goalsOpen&&this.goalSelection){
    this.resumeLastGoal=false;
@@ -694,12 +723,14 @@ export class TasksPane {
    board:activeSmart.length
   };
   const choose=(value:SmartKind,list=goalMode?this.taskScope.list||'':selectedList)=>{
+   this.navReturn=undefined;
    if(value==='board'){this.viewDisplay='board';if(scopeTab==='due'&&this.shell.getBoardGroup()!=='due')this.shell.setBoardGroup('due');this.changeScope(this.taskScope,'smart-board');return;}
    if(this.viewDisplay==='board'&&value==='due'&&this.shell.getBoardGroup()!=='due')this.shell.setBoardGroup('due');
    this.changeScope(value==='all'&&list?{scope:'list',list}:{scope:'smart',smart:value,...(list?{list}:{})},'smart-'+value);
   };
   const setDisplay=(next:'list'|'board')=>{
    if((next==='board')===isBoard)return;
+   this.navReturn=undefined;
    this.viewDisplay=next;
    if(!goalMode&&next==='list'&&this.taskScope.scope==='smart'&&this.taskScope.smart==='board'){
     this.changeScope(selectedList?{scope:'list',list:selectedList}:{scope:'smart',smart:'all'},'display-list');
@@ -709,6 +740,14 @@ export class TasksPane {
    this.dropSelection();this.session.pendingFocus=next==='board'?'smart-board':'display-list';void this.shell.render();
   };
 
+  const origin=this.navReturn;
+  if(origin){
+   const back=button(panel,'',()=>{
+    if(this.session.batchBusy||this.session.quickAdding||this.session.busy.size)return;
+    if(this.detail)this.detail.requestClose(origin.back);else origin.back();
+   },'wb-nav-back');
+   icon(back,'arrow-left');node('span',back,'',origin.label);
+  }
   const head=node('div',panel,'wb-task-head');
   const nav=node('div',head,'wb-task-nav');
   const tabs=node('div',nav,'wb-task-tabs');tabs.setAttribute('role','tablist');tabs.setAttribute('aria-label','任务范围');

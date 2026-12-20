@@ -9,6 +9,14 @@
       "minimumAssertions": 4
     },
     {
+      "file": "test-navigation.js",
+      "kind": "journey",
+      "features": ["layout"],
+      "requires": ["test-workbench-fixture.js"],
+      "requiresVisible": true,
+      "minimumAssertions": 16
+    },
+    {
       "file": "test-goal-reviews.js",
       "kind": "journey",
       "features": ["tasks"],

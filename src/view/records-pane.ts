@@ -23,7 +23,7 @@ import { NoteAnnotateModal } from './modals/note-annotate';
 import { RecordEditModal } from './modals/record-edit';
 import { RecordComposeModal } from './modals/record-compose';
 import { RecordDistillModal } from './modals/record-distill';
-import { RecordReviewModal } from './modals/record-review';
+import { RecordReviewModal, type RecordReviewMode } from './modals/record-review';
 import { AgentRecordReviewModal } from './modals/agent-drafts';
 import { recordDraftState } from '../record-draft';
 import type { TaskDraft } from './modals/task-add';
@@ -280,7 +280,7 @@ export class RecordsPane {
   this.rememberRecordView();
   void this.shell.render();
  }
- openReview(mode:'history'|'random'|'highlights'='random'){
+ openReview(mode:RecordReviewMode='random',showRecords?:()=>void){
   if(this.review){this.review.showMode(mode);return;}
   this.topicsPopover.close(false);
   const modalUndos:UndoEntry[]=[];
@@ -309,6 +309,7 @@ export class RecordsPane {
     return ok;
    },
    stageVaultNote:async note=>{
+    showRecords?.();
     const link=await this.plugin.data.shortestLinkPath(note.path).catch(()=>note.name);
     await this.appendCapture('[['+link+']]：');
    },
@@ -320,7 +321,7 @@ export class RecordsPane {
     try{await entry.run();this.session.flash('已撤销');this.session.announce('已撤销');}
     finally{await this.shell.render();}
    },
-   reveal:row=>void this.revealRecord(row),
+   reveal:row=>{showRecords?.();void this.revealRecord(row);},
    closed:()=>{
     modalUndos.length=0;
     this.review=undefined;

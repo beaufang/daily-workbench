@@ -155,6 +155,12 @@ export default class HomePlugin extends Plugin implements FeatureHost {
   this.addCommand({id:'open-record-sidebar',name:this.t('cmdOpenRecordSidebar'),callback:()=>void this.openRecordSidebar()});
   this.addCommand({id:'open-record-studio',name:this.t('recordStudioOpen'),callback:()=>void this.openRecordStudio()});
   this.addCommand({id:'toggle-record-privacy',name:this.t('cmdToggleRecordPrivacy'),callback:()=>{this.setRecordPrivacy(!this.recordPrivacy);new Notice(this.t(this.recordPrivacy?'recordPrivacyEnabled':'recordPrivacyDisabled'));}});
+  this.addCommand({id:'open-navigation',name:this.resolvedLocale()==='zh'?'搜索工作台功能':'Search Workbench features',callback:async()=>{
+   const current=this.app.workspace.getActiveViewOfType(HomeView);
+   if(current){current.openNavigation();return;}
+   await this.openHome();
+   (await this.agentHome()).openNavigation();
+  }});
   this.addCommand({id:'open-home',name:this.t('cmdOpenHome'),callback:()=>void this.openHome()});
   this.addCommand({id:'add-task',name:this.t('cmdAddTask'),callback:()=>void this.addTaskFromCommand()});
   this.addCommand({id:'task-search',name:this.t('cmdTaskSearch'),callback:()=>void this.focusTask('search')});
