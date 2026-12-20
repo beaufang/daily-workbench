@@ -88,13 +88,7 @@ export class GoalPanel {
   },controls);
  }
  private openBackdate(goal:LongTermGoal,today:string,controls?:HTMLElement,options?:{requireMetric?:boolean;initialDate?:string;quick?:boolean}){
-  const title=options?.initialDate?this.t('goalBackdateDay').replace('{date}',options.initialDate):undefined;
-  new GoalFormModal(this.plugin).checkin(today,input=>this.add(goal,controls,input,!!options?.quick),{
-   metric:goal.metric,
-   requireMetric:options?.requireMetric,
-   initialDate:options?.initialDate,
-   title
-  });
+  new GoalFormModal(this.plugin).checkin(goal,today,input=>this.add(goal,controls,input,!!options?.quick),options);
  }
  private undoToday(goal:LongTermGoal,today:string,controls?:HTMLElement){
   const entries=goal.checkins.filter(item=>item.date===today);

@@ -17,6 +17,13 @@
       "minimumAssertions": 25
     },
     {
+      "file": "test-goal-checkin-date.js",
+      "kind": "journey",
+      "features": ["tasks"],
+      "requires": ["test-workbench-fixture.js"],
+      "minimumAssertions": 16
+    },
+    {
       "file": "test-goal-metrics.js",
       "kind": "journey",
       "features": ["tasks"],

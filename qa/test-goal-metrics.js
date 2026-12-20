@@ -144,7 +144,7 @@
   await wait(async()=>!editor()&&(await read(listening)).includes('[时长:: 25 分钟] 听写'),'反馈条改值');
   const emptyPast=dateShift(today,-3);
   await act('goal-day-'+emptyPast);
-  await wait(()=>form()?.querySelector('input[type="date"]')?.value===emptyPast,'空白韵律格直达补打弹窗');
+  await wait(()=>form()?.querySelector('.wb-checkin-date')?.value===emptyPast,'空白韵律格直达补打弹窗');
   type(form().querySelector('.wb-goal-value'),'12');type(form().querySelectorAll('input')[2],'补记跟读');await submit();
   await wait(async()=>!form()&&(await read(listening)).includes('- '+emptyPast+' [时长:: 12 分钟] 补记跟读'),'补打写入数值与短注');
   assert((await read(diary))===before,'补打不写入日记');

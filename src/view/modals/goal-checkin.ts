@@ -1,10 +1,11 @@
 import { FuzzySuggestModal, Modal, Notice } from 'obsidian';
 import { calendarDay } from '../../calendar';
 import type HomePlugin from '../../main';
-import { calendarDate, calendarShiftParts } from '../../capture-service';
+import { shiftDate } from '../../record-calendar';
+import { checkinDatePicker } from './goal-checkin-date';
 import { currentCheckin, parseGoalValue, validMetric, type GoalCheckinInput, type GoalMetric } from '../../workbench/goal-checkins';
 import type { LongTermGoal } from '../../workbench/long-term-goals';
-import { button, errorText, node } from '../dom';
+import { button, errorText, icon, node } from '../dom';
 
 export function canCheckin(goal:LongTermGoal){
  return goal.status==='active'&&goal.checkinEnabled;
@@ -45,16 +46,18 @@ export class GoalFormModal extends Modal {
  private busy=false;
  constructor(private readonly plugin:HomePlugin){super(plugin.app);}
  close(){if(!this.busy)super.close();}
- private form(title:string,confirm:string,fields:(form:HTMLFormElement)=>()=>Promise<boolean|void>){
+ private form(title:string,confirm:string,fields:(form:HTMLFormElement,actions:HTMLElement,submit:HTMLButtonElement)=>()=>Promise<boolean|void>){
   this.modalEl.classList.add('wb-modal-host');
   this.titleEl.textContent=title;
   this.contentEl.classList.add('wb-modal');
   const form=node('form',this.contentEl);
-  const save=fields(form);
   const status=node('p',form,'wb-form-status');status.setAttribute('role','status');
   const actions=node('div',form,'wb-modal-actions');
   const cancel=button(actions,this.plugin.t('goalCancel'),()=>this.close());
   const submit=node('button',actions,'wb-primary',confirm);submit.type='submit';
+  const save=fields(form,actions,submit);
+  form.append(status,actions);
+  form.addEventListener('input',()=>{status.textContent='';});
   form.addEventListener('submit',event=>{
    event.preventDefault();
    if(this.busy||submit.disabled)return;
@@ -103,29 +106,34 @@ export class GoalFormModal extends Modal {
    };
   });
  }
- checkin(today:string,save:(entry:GoalCheckinInput)=>Promise<boolean|void>,options?:{metric?:GoalMetric;requireMetric?:boolean;initialDate?:string;title?:string}){
+ checkin(goal:LongTermGoal,today:string,save:(entry:GoalCheckinInput)=>Promise<boolean|void>,options?:{requireMetric?:boolean;initialDate?:string}){
   const t=this.plugin.t.bind(this.plugin);
-  const metric=options?.metric;
+  const metric=goal.metric;
   const requireMetric=!!(options?.requireMetric&&metric);
-  const yesterday=calendarDate(calendarShiftParts(this.plugin.capture.environment.now(),-1));
-  const title=options?.title??t(requireMetric?'goalWithValue':'goalBackdate');
-  this.form(title,t('goalCheck'),form=>{
-   const date=node('input',node('label',form,'wb-field',t('goalDate')));
-   date.type='date';date.required=true;date.max=today;
-   date.value=options?.initialDate??(requireMetric?today:yesterday);
+  const initial=options?.initialDate??(requireMetric?today:shiftDate(today,-1));
+  const expanded=!options?.initialDate&&!requireMetric;
+  this.modalEl.classList.add('wb-checkin-modal');
+  this.titleEl.classList.add('wb-modal-title');
+  this.form(t(requireMetric?'goalCheck':'goalBackdateTitle'),t('goalCheck'),(form,actions,submit)=>{
+   this.titleEl.prepend(icon(this.titleEl,'calendar-check'));
+   node('span',this.titleEl,'wb-checkin-goal',goal.title);
+   const date=checkinDatePicker(this.plugin,form,goal,today,initial,expanded,actions,submit);
+   const fields=node('div',form,'wb-checkin-fields');
    const amountLabel=metric?metric.name+' · '+metric.unit+(requireMetric?'':' ('+t('goalOptional')+')'):'';
-   const amount=metric?goalValueInput(node('label',form,'wb-field',amountLabel),metric):undefined;
-   const note=node('input',node('label',form,'wb-field',t('goalComment')));
-   note.type='text';
+   const amount=metric?goalValueInput(node('label',fields,'wb-field',amountLabel),metric):undefined;
+   if(amount)amount.placeholder=metric?.unit??'';
+   const note=node('input',node('label',fields,'wb-field',t('goalComment')),'wb-checkin-note');
+   note.type='text';note.placeholder=t('goalNotePlaceholder');
    return async()=>{
-    if(!calendarDay(date.value)||date.value>today)throw Error(t('goalInvalidDate'));
+    const selected=date();
+    if(!calendarDay(selected)||selected>today)throw Error(t('goalInvalidDate'));
     const rawAmount=amount?.value.trim()??'';
     const value=parseGoalValue(rawAmount);
-    if(requireMetric&&!value)throw Error(t('goalInvalidValue'));
-    if(!requireMetric&&rawAmount&&!value)throw Error(t('goalInvalidValue'));
-    const input=date.value===today?currentCheckin(this.plugin.capture.environment.now()):{date:date.value};
-    return save({...input,note:note.value,metric:metric&&value?{...metric,value}:undefined});
+    if((rawAmount||requireMetric)&&!value){amount?.focus();throw Error(t('goalInvalidValue'));}
+    const now=currentCheckin(this.plugin.capture.environment.now());
+    return save({...(selected===now.date?now:{date:selected}),note:note.value,metric:metric&&value?{...metric,value}:undefined});
    };
   });
+  if(!expanded)this.contentEl.querySelector<HTMLInputElement>('.wb-goal-value,.wb-checkin-note')?.focus();
  }
 }

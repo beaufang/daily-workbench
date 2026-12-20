@@ -1443,3 +1443,46 @@ body .wb-goal-switch-popup button.wb-tfp-act .wb-icon svg {
 .wb-goal-file-info strong { font-size:14px; font-weight:600; }
 .wb-goal-file-info > span,.wb-goal-file-state { font-size:12px; color:var(--wb-muted); }
 .wb-goal-file-state { flex:none; margin-left:auto; }
+
+.modal.wb-checkin-modal { width:min(398px,calc(100vw - 24px)); padding:20px; background:var(--wb-card); color:var(--wb-ink); }
+.wb-checkin-modal .modal-title { display:flex; gap:8px; align-items:center; padding-right:24px; white-space:nowrap; }
+.wb-checkin-modal .modal-title .wb-icon { color:var(--wb-accent); }
+.wb-checkin-modal .modal-title svg { width:19px; height:19px; }
+.wb-checkin-goal { overflow:hidden; text-overflow:ellipsis; font-size:13px; color:var(--wb-muted); font-weight:450; border-left:1px solid var(--wb-grip); padding-left:10px; margin-left:2px; }
+.wb-checkin-modal .wb-modal { padding:0; background:transparent; }
+.wb-checkin-modal form { padding:3px; }
+.wb-checkin-dates { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+.wb-checkin-shortcuts { display:flex; flex:1 1 162px; padding:3px; background:var(--wb-soft); border-radius:9px; }
+.wb-checkin-shortcuts button { flex:1; height:30px; min-height:30px; border:0; padding:0 6px; white-space:nowrap; color:var(--wb-muted); border-radius:6px; }
+.wb-checkin-shortcuts button[aria-pressed=true] { background:var(--wb-card); color:var(--wb-accent); font-weight:600; box-shadow:var(--wb-shadow-sm); }
+.wb-checkin-manual { display:flex; align-items:center; position:relative; flex:1 1 144px; }
+.wb-checkin-modal .wb-checkin-manual input.wb-checkin-date { margin:0; padding:0 36px 0 12px; font-variant-numeric:tabular-nums; min-width:0; }
+.wb-checkin-modal .wb-checkin-manual input[aria-invalid=true]:not(:focus) { border-color:var(--wb-alert); }
+.wb-checkin-manual button,.wb-checkin-month button { padding:0; width:31px; height:30px; min-height:30px; border:0; color:var(--wb-muted); }
+.wb-checkin-manual button { position:absolute; right:3px; }
+.wb-checkin-manual button[aria-expanded=true] { color:var(--wb-accent); background:var(--wb-wash); }
+.wb-checkin-calendar { margin-top:12px; padding:8px 10px 10px; border-radius:var(--wb-r-card); border:1px solid var(--wb-line); }
+.wb-checkin-month { display:flex; align-items:center; gap:3px; padding:0 0 6px 6px; }
+.wb-checkin-month strong { margin-right:auto; font-size:14px; font-weight:600; }
+.wb-checkin-legend { display:flex; align-items:center; gap:5px; margin-right:6px; color:var(--wb-muted); font-size:11px; }
+.wb-checkin-legend::before,.wb-checkin-day.has-checkin::after { content:""; border-radius:50%; width:4px; height:4px; background:var(--wb-accent); }
+.wb-checkin-calendar .wb-calendar-grid { gap:3px; }
+.wb-checkin-modal button.wb-checkin-day { position:relative; padding:0 0 3px; min-width:0; height:33px; border-color:transparent; font-variant-numeric:tabular-nums; color:var(--wb-ink); }
+.wb-checkin-day.has-checkin::after { position:absolute; bottom:3px; }
+.wb-checkin-modal button.wb-checkin-day.is-outside { color:var(--wb-faint); }
+.wb-checkin-modal button.wb-checkin-day[aria-current=date] { border-color:var(--wb-accent); color:var(--wb-accent); font-weight:600; }
+.wb-checkin-modal button.wb-checkin-day[aria-pressed=true] { color:var(--wb-accent-ink); background:var(--wb-accent); font-weight:650; }
+.wb-checkin-modal button.wb-checkin-day[aria-pressed=true]:hover:not(:disabled) { background:var(--wb-accent-hover); }
+.wb-checkin-day[aria-pressed=true]::after { background:currentColor; }
+.wb-checkin-modal button:focus-visible { outline:2px solid var(--wb-accent); outline-offset:1px; }
+.wb-checkin-fields { display:flex; flex-wrap:wrap; gap:10px; margin-top:15px; }
+.wb-checkin-fields .wb-field { flex:2 1 140px; min-width:0; margin:0; font-size:12px; color:var(--wb-muted); overflow-wrap:anywhere; align-self:end; }
+.wb-checkin-fields .wb-field:first-child:not(:only-child) { flex:1 1 120px; }
+.wb-checkin-modal .wb-modal-actions { margin-top:16px; gap:8px; }
+.wb-checkin-summary { font-size:12px; margin-right:auto; color:var(--wb-muted); }
+.wb-checkin-modal .wb-modal-actions button { padding:0 14px; height:34px; }
+.wb-checkin-modal .wb-modal-actions button:not(.wb-primary) { color:var(--wb-muted); border-color:transparent; }
+@media (max-width:380px) {
+ .modal.wb-checkin-modal { padding:14px; }
+ .wb-checkin-summary { flex-basis:100%; }
+}
