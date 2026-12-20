@@ -61,7 +61,8 @@ export function checkinDatePicker(plugin:HomePlugin,form:HTMLFormElement,goal:Lo
   const count=date?counts.get(date):0;
   input.setAttribute('aria-invalid',String(!date));
   for(const chip of chips)chip.setAttribute('aria-pressed',String(date===chip.dataset.date));
-  summary.textContent=date?weekday.format(Date.parse(date))+(count?' · '+(locale==='zh'?t('goalAdded')+' ':'')+checkinCount(plugin,count):''):'';
+  const detail=count?(locale==='zh'?t('goalAdded')+' ':'')+checkinCount(plugin,count):t('goalNotLogged');
+  summary.textContent=date?weekday.format(Date.parse(date))+' · '+detail:'';
   submit.textContent=t(count?'goalAgain':date&&date<today?'goalBackdateConfirm':'goalCheck');
   if(!panel.hidden)browse(date?.slice(0,7)??month);
  }
@@ -74,6 +75,7 @@ export function checkinDatePicker(plugin:HomePlugin,form:HTMLFormElement,goal:Lo
   grid.replaceChildren();
   for(const label of locale==='zh'?'一二三四五六日':['Mo','Tu','We','Th','Fr','Sa','Su'])node('span',grid,'wb-calendar-weekday',label);
   const cells=calendarGrid(+month.slice(0,4),+month.slice(5));
+  while(cells.at(-7)?.outside)cells.splice(-7);
   for(const cell of cells){
    const day=cell.date;
    const count=counts.get(day);

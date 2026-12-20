@@ -21,7 +21,7 @@
       "kind": "journey",
       "features": ["tasks"],
       "requires": ["test-workbench-fixture.js"],
-      "minimumAssertions": 16
+      "minimumAssertions": 23
     },
     {
       "file": "test-goal-metrics.js",

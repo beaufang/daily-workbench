@@ -19,6 +19,8 @@
  const day=date=>'.wb-checkin-day[data-date="'+date+'"]';
  const shot=async name=>{
   win.webContents.invalidate();await new Promise(resolve=>setTimeout(resolve,350));
+  await win.webContents.capturePage();
+  win.webContents.invalidate();await new Promise(resolve=>setTimeout(resolve,350));
   const rect=modal().getBoundingClientRect();
   const image=await win.webContents.capturePage({x:Math.floor(rect.x)-12,y:Math.floor(rect.y)-12,width:Math.ceil(rect.width)+24,height:Math.ceil(rect.height)+24});
   assert(!image.isEmpty()&&modal().scrollWidth<=modal().clientWidth+1,name+' 可见且无横向溢出');
@@ -38,6 +40,8 @@
   assert(modal().textContent.includes('晨间阅读')&&!find('.wb-checkin-calendar').hidden,'显示目标和展开的月历');
   assert(find(day(yesterday)).getAttribute('aria-pressed')==='true'&&find(day(yesterday)).classList.contains('has-checkin'),'选中昨天并标记已打卡');
   assert(find('.wb-checkin-summary').textContent.includes('2 次')&&find('[type=submit]').textContent==='再记一次','提示已有两条记录');
+  const days=Array.from(modal().querySelectorAll('.wb-checkin-day'));
+  assert(days.slice(-7).some(el=>el.dataset.date.startsWith(yesterday.slice(0,7))),'月历末行包含本月日期');
   theme(true);await shot('checkin-dark');
   type(find('.wb-checkin-note'),'读完第三章');
   await press('.wb-checkin-shortcuts [data-date="'+before+'"]');
@@ -76,6 +80,22 @@
   await press('.wb-modal-actions button[type=button]');
   await wait(()=>!modal(),'取消');
   assert(!(await read(path)).includes('读完第三章')&&(await read(path)).split('- '+yesterday).length===3,'取消不追加记录');
+  await act('goal-menu');await menu('设置指标…');
+  const fields=await wait(()=>document.querySelector('.wb-modal form')?.querySelectorAll('input'),'指标表单');
+  type(fields[0],'时长');type(fields[1],'分钟');
+  await click(()=>document.querySelector('.wb-modal form [type=submit]'),'保存指标');
+  await wait(async()=>!document.querySelector('.wb-modal form')&&(await read(path)).includes('unit: 分钟'),'指标落盘');
+  await act('goal-checkin-more');await menu('带数值打卡…');
+  await wait(()=>find('.wb-goal-value'),'带数值打卡');
+  assert(find('.wb-checkin-calendar').hidden&&selected()===today,'带数值打卡默认今天');
+  type(find('.wb-goal-value'),'0');await press('[type=submit]');
+  await wait(()=>find('.wb-form-status')?.textContent.includes('大于 0'),'数值拒绝零');
+  type(find('.wb-goal-value'),'20');type(find('.wb-checkin-note'),'晨读');
+  await press('.wb-checkin-shortcuts [data-date="'+before+'"]');
+  await shot('checkin-metric');
+  await press('[type=submit]');
+  await wait(async()=>!modal()&&(await read(path)).includes('- '+before+' [时长:: 20 分钟] 晨读'),'数值短注和所选日期落盘');
+  assert((await read(dailyPath(today)))===daily,'带数值打卡只写目标笔记');
  }catch(error){return {error:error.message,stack:error.stack,results};}
  finally{
   modal()?.querySelector('.modal-close-button')?.click();
