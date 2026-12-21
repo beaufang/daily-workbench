@@ -151,7 +151,21 @@
    check('窄屏不横向溢出',body().scrollWidth<=body().clientWidth+1,body().scrollWidth+'/'+body().clientWidth);
    check('窄屏独立优先级仍可见',!!control('priority-'+id+'-highest')?.getClientRects().length);
    theme(false);await shot('narrow-light');
-  }else await shot('after-interaction');
+  }else{
+   await shot('after-interaction');
+   if(scenario==='quick-actions'){
+    view.contentEl.style.width='320px';await pause(250);await view.render();await stable();
+    const target=id+'-highest';
+    click(control('step-add-entry-'+target));
+    await wait(()=>!!control('step-add-'+target),'窄屏添加子任务');await stable();
+    const input=control('step-add-'+target);set(input,'整理下一步计划');input.focus();
+    const field=input.getBoundingClientRect(),save=control('step-save-'+target).getBoundingClientRect();
+    check('窄屏子任务输入框独占一行，操作按钮在下方',field.width>180&&save.top>=field.bottom&&body().getBoundingClientRect().width<=320);
+    check('窄屏取消按钮完整可见',control('step-cancel-'+target).getBoundingClientRect().right<=body().getBoundingClientRect().right);
+    await shot('inline-child-narrow');
+    click(control('step-cancel-'+target));await wait(()=>!control('step-add-'+target),'窄屏收起');
+   }
+  }
   report.passed=report.checks.length;report.results=report.checks.map(item=>item.label);return report;
  }finally{
   closeMenus();closeModals();theme(dark);

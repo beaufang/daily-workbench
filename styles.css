@@ -1010,13 +1010,18 @@ body .wb-topics-popup button.wb-topics-save:disabled { opacity:.5; cursor:defaul
  .wb-sidebar-field { padding:8px; }
  .wb-sidebar-status { flex-basis:100%; }
 }
-.wb-step-add { display:flex; flex-direction:column; gap:4px; margin:4px 0 0 28px; padding:4px 0; flex:1 0 100%; min-width:0; }
+.wb-step-add { display:flex; flex-direction:column; gap:4px; margin:4px 0 0 28px; padding:4px 0; flex:1 1 100%; min-width:0; }
 .wb-step-add-bar { display:flex; align-items:center; gap:8px; min-width:0; }
 .wb-step-input { flex:1; min-width:0; height:30px; padding:0 10px; background:var(--wb-card); border:1px solid var(--wb-accent); border-radius:8px; font-family:inherit; font-size:13px; color:var(--wb-ink); }
 .wb-step-input:focus { box-shadow:0 0 0 2px color-mix(in srgb,var(--wb-accent) 16%,transparent); outline:none; }
 .wb-step-input:disabled { opacity:.45; }
 .wb-step-add-bar button { flex:none; white-space:nowrap; }
 .home-workbench .wb-step-add-bar .wb-primary { padding:4px 10px; height:30px; }
+@container pane (max-width:425px) {
+ .wb-step-add { margin-left:0; }
+ .wb-step-add-bar { flex-wrap:wrap; justify-content:flex-end; gap:4px; }
+ .wb-step-input { flex:1 1 100%; box-sizing:border-box; }
+}
 .wb-list-move { display:inline-flex; }
 .wb-list-move button { height:22px; min-height:22px; padding:0 7px; margin-right:6px; font-size:11px; border:1px solid var(--background-modifier-border); border-radius:6px; background:transparent; color:var(--text-muted); cursor:pointer; }
 .wb-list-move button:hover:not(:disabled) { color:var(--text-accent); }
