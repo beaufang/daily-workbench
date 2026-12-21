@@ -1842,17 +1842,34 @@ export class TasksPane {
   this.taskRender?.register(()=>suggest.dispose());
   attachTaskFormatKeys(this.plugin.app,input);
   attachLinkTitlePaste(input);
-  node('span',bar,'wb-step-kbd','Enter 添加 · Esc 收起');
+  const close=()=>{
+   if(this.session.busy.has(row.id))return;
+   suggest.dismiss();this.session.stepAdd=undefined;this.session.rowError=undefined;
+   this.session.pendingFocus='title-'+row.id;void this.shell.render();
+  };
+  const submit=(keepOpen:boolean)=>{
+   if(!input.value.trim()){close();return;}
+   suggest.dismiss();
+   const pending=this.submitStepAdd(row,input,keepOpen);
+   sync();void pending.finally(sync);
+  };
+  const save=button(bar,'添加',()=>submit(false),'wb-primary');
+  save.dataset.wbFocus='step-save-'+row.id;setTooltip(save,'添加并收起（Enter）');
+  const more=button(bar,'添加并继续',()=>submit(true),'wb-text-button');
+  more.dataset.wbFocus='step-more-'+row.id;setTooltip(more,'添加并继续输入（Shift+Enter）');
+  const cancel=button(bar,'',close,'wb-icon-button');icon(cancel,'x');
+  cancel.dataset.wbFocus='step-cancel-'+row.id;cancel.setAttribute('aria-label','取消添加子任务（Esc）');
+  const sync=()=>{save.disabled=more.disabled=input.disabled||!input.value.trim();cancel.disabled=input.disabled;};
+  input.addEventListener('input',sync);sync();
   this.quickPreview(wrap,input,today,()=>this.quickValues(input.value,now,today,{list:row.list},undefined,false),undefined,row);
   input.addEventListener('keydown',event=>{
    if(event.isComposing)return;
-   if(event.key==='Enter'){if(suggest.justSelected())return;suggest.dismiss();event.preventDefault();void this.submitStepAdd(row,input);}
-   else if(event.key==='Escape'){event.preventDefault();suggest.dismiss();this.session.stepAdd=undefined;this.session.pendingFocus='step-add-entry-'+row.id;void this.shell.render();}
+   if(event.key==='Enter'){if(suggest.justSelected())return;event.preventDefault();submit(event.shiftKey);}
+   else if(event.key==='Escape'){event.preventDefault();close();}
   });
  }
- async submitStepAdd(row:WorkbenchRecord,input:HTMLInputElement){
+ private async submitStepAdd(row:WorkbenchRecord,input:HTMLInputElement,keepOpen:boolean){
   const raw=input.value.trim();
-  if(!raw){this.session.stepAdd=undefined;this.session.pendingFocus='step-add-entry-'+row.id;await this.shell.render();return;}
   if(this.session.busy.has(row.id))return;
   const now=this.plugin.workbench.capture.environment.now();
   const today=calendarDate(localCalendar(now));
@@ -1862,10 +1879,12 @@ export class TasksPane {
   try{
    const change=await this.sourceFor(row).addSubtask(row,{title,due,priority,focused,pinned,state,recurrence});
    this.highlightAdded(change.id);
-   this.afterRowChange(row,'已添加子任务：'+title,change.undo,'step-add-'+row.id);
+   const active=this.session.stepAdd===row.id;
+   if(active&&!keepOpen)this.session.stepAdd=undefined;
+   this.afterRowChange(row,'已添加子任务：'+title,change.undo,active?(keepOpen?'step-add-':'title-')+row.id:this.session.pendingFocus);
   }
   catch(error){this.failRow(row.id,error);this.session.busy.delete(row.id);input.disabled=false;if(input.isConnected)input.focus();return;}
-  this.session.busy.delete(row.id);this.session.pendingFocus='step-add-'+row.id;await this.shell.render();
+  this.session.busy.delete(row.id);await this.shell.render();
  }
  private quickValues(raw:string,now:Date,today:string,defaults:QuickDefaults,selected?:{due:string;priority:Priority;parentId?:string},allowList=true){
   const lists=!allowList||this.goalsOpen?[]:visibleLists(readLists(this.plugin.settings)).map(list=>list.name);

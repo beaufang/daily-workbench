@@ -94,6 +94,13 @@
   assert(root().querySelector('.wb-item[data-wb-id="qa-overdue"]'),'今日聚焦包含已逾期任务');
   assert(root().querySelector('.wb-item[data-wb-id="qa-goal"]'),'今日聚焦包含手动关注任务');
 
+  const focusChild=()=>root().querySelector('.wb-item[data-wb-id="qa-step-2"]');
+  assert(focusChild()&&!control('focus-qa-step-2')&&!control('title-qa-step-1'),'关注父任务带出未完成子任务，不额外加星或显示已完成项');
+  control('smart-board').click();
+  await wait(()=>root().querySelector('.wb-kcard[data-wb-id="qa-step-2"]'),'聚焦看板显示子任务');
+  assert(root().querySelectorAll('.wb-kcard[data-wb-id="qa-step-2"]').length===1,'聚焦看板中子任务只出现一次');
+  control('display-list').click();
+  await wait(focusChild,'返回聚焦列表');
   const starredRow=()=>root().querySelector('.wb-item[data-wb-id="qa-goal"]');
   const starredTask=(await p.workbench.snapshot()).byId.get('qa-goal');
   const readStarredLine=async()=>(await app.vault.adapter.read(starredTask.path)).split(/\r?\n/).find(line=>line.includes('<!-- wb:id=qa-goal -->'));
@@ -119,9 +126,11 @@
   qaWindow.webContents.sendInputEvent({type:'mouseUp',button:'left',clickCount:1,...point});
   qaWindow.webContents.sendInputEvent({type:'mouseMove',x:8,y:8});
   await wait(()=>!starredRow()&&view.containerEl.querySelector('.wb-toast')?.textContent.includes('已取消关注'),'点星标后任务移出今日聚焦');
+  assert(!focusChild(),'取消关注后仅随父任务显示的子任务也移出聚焦');
   assert(await readStarredLine()===originalStarredLine.replace(' <!-- wb:focus -->',''),'取消关注只移除日记任务行的聚焦标记');
   view.containerEl.querySelector('.wb-toast-undo').click();
   await wait(()=>control('focus-qa-goal'),'撤销后任务及星标回到今日聚焦');
+  await wait(focusChild,'撤销后未完成子任务恢复显示');
   assert(await readStarredLine()===originalStarredLine,'撤销恢复日记任务行原文');
 
   assert(root().querySelector('.wb-quick-input'),'智能快速添加栏可见');

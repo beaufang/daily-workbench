@@ -108,7 +108,7 @@
   }else if(scenario==='quick-actions'){
     click(row('highest').querySelector('.wb-source-button'));await wait(()=>menuItems().some(item=>item.querySelector('.menu-item-title')?.textContent.trim()==='层级与移动…'),'行菜单');mouseClick(menuItems().find(item=>item.querySelector('.menu-item-title')?.textContent.trim()==='层级与移动…'));await pick('添加子任务');
    await wait(()=>!!control('step-add-'+id+'-highest'),'inline child');
-   const childInput=control('step-add-'+id+'-highest');set(childInput,prefix+' 新子任务');key(childInput,'Enter');
+   const childInput=control('step-add-'+id+'-highest');set(childInput,prefix+' 新子任务');await shot('inline-child');key(childInput,'Enter');
    await wait(async()=>(await raw()).includes(prefix+' 新子任务')||!!view.rowError,'child write');
    await stable();check('行菜单添加子任务写回日记',(await raw()).includes(prefix+' 新子任务'),view.rowError?.text||'');
    const before=await raw();click(control('filters-toggle'));await pick('批量选择任务');await wait(()=>!!control('select-'+id+'-normal'),'selection');

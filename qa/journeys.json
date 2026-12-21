@@ -174,7 +174,7 @@
       "requires": [
         "test-workbench-fixture.js"
       ],
-      "minimumAssertions": 17
+      "minimumAssertions": 22
     },
     {
       "file": "test-input-links.js",
@@ -979,7 +979,7 @@
         "test-workbench-fixture.js"
       ],
       "requiresVisible": true,
-      "minimumAssertions": 32
+      "minimumAssertions": 34
     },
     {
       "file": "capture-workbench-v2.js",

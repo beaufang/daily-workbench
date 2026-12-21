@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { ancestorTrail, queryRecords, smartRows, splitStates, subtreeDue } from '../src/workbench/query';
+import { ancestorTrail, dailyTaskSummary, queryRecords, smartRows, splitStates, subtreeDue } from '../src/workbench/query';
 import { emptyQuery, emptyTaskView, normalizeTaskViews, TASK_PAGE } from '../src/task-view-settings';
 import type { WorkbenchRecord } from '../src/workbench/parse';
 
@@ -112,6 +112,35 @@ describe('面包屑取祖先名（D7）',()=>{
 
 describe('今日聚焦与进行中筛选',()=>{
  const today='2026-10-16';
+ it('关注父任务后，未单独关注的子任务和孙任务也在今日聚焦中显示',()=>{
+  const {goal}=tree();
+  goal.focused=true;
+  expect(ids(smartRows([goal],'focus',today))).toEqual(['goal','mid','leaf']);
+ });
+ it('随父任务显示不改变独立星标和收口范围，取消关注后保留自身命中的任务',()=>{
+  const {goal,mid,leaf}=tree();
+  goal.focused=true;leaf.due=today;
+  expect(ids(smartRows([goal],'focus',today))).toEqual(['goal','mid','leaf']);
+  expect(mid.focused).toBeFalsy();
+  expect(ids(dailyTaskSummary([goal],today).focus)).toEqual(['goal','leaf']);
+  goal.focused=false;goal.state='doing';
+  expect(ids(smartRows([goal],'focus',today))).toEqual(['goal','leaf']);
+  goal.state='pending';goal.due=today;
+  expect(ids(smartRows([goal],'focus',today))).toEqual(['goal','leaf']);
+  goal.due='';mid.focused=true;leaf.due='';
+  expect(ids(smartRows([goal],'focus',today))).toEqual(['mid','leaf']);
+ });
+ it('暂停、完成、取消的任务不随父任务显示，已结束的关注任务不带入后代',()=>{
+  const {goal,mid,leaf}=tree();
+  goal.focused=true;
+  for(const state of ['done','abandoned','paused'] as const){
+   mid.state=state;leaf.state=state;
+   expect(ids(smartRows([goal],'focus',today))).toEqual(['goal']);
+   goal.state=state;mid.state='pending';leaf.state='pending';
+   expect(splitStates(smartRows([goal],'focus',today)).active).toEqual([]);
+   goal.state='pending';
+  }
+ });
  it('今日聚焦自动包含手动关注、进行中、今天到期与已逾期未完成任务',()=>{
   const items=[
    row({id:'star',title:'星标',focused:true}),

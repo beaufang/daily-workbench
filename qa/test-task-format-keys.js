@@ -48,6 +48,24 @@
   press(child,'Enter');await wait(async()=>(await read()).includes('QA *内联子任务*'),'行内子任务写回');
   assert((await read()).includes('  - [ ] QA *内联子任务*'),'格式化的子任务保留日记层级');
 
+  const step=()=>get('step-add-'+root.id);
+  await wait(()=>get('step-add-entry-'+root.id)&&!step(),'Enter 添加后自动收起');
+  assert(!step(),'单条添加无需额外按 Esc');
+  get('step-add-entry-'+root.id).click();
+  set(await wait(step,'再次添加子任务'),'QA 连续录入');press(step(),'Enter',{shiftKey:true});
+  await wait(()=>step()&&!step().value&&document.activeElement===step(),'连续添加后保留输入焦点');
+  assert((await read()).includes('  - [ ] QA 连续录入'),'Shift+Enter 写回后可继续添加');
+  set(step(),'QA 点击连加');get('step-more-'+root.id).click();
+  await wait(()=>step()&&!step().value&&document.activeElement===step(),'点击添加并继续后保留输入焦点');
+  assert((await read()).includes('  - [ ] QA 点击连加'),'点击添加并继续写回子任务');
+  set(step(),'QA 最后一条');get('step-save-'+root.id).click();
+  await wait(()=>!step()&&get('step-add-entry-'+root.id),'点击添加后收起');
+  assert((await read()).includes('  - [ ] QA 最后一条'),'点击添加保存最后一条');
+  get('step-add-entry-'+root.id).click();
+  set(await wait(step,'点击取消前的输入'),'QA 未提交');get('step-cancel-'+root.id).click();
+  await wait(()=>!step(),'点击取消后收起');
+  assert(!(await read()).includes('QA 未提交'),'点击取消不会写回草稿');
+
   app.commands.executeCommandById('daily-workbench:add-task');await wait(form,'新增任务表单');
   const title=field('名称'),steps=field('子任务（可选）'),note=field('备注');
   set(title,'');press(title,'k',mod);

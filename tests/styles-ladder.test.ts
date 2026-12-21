@@ -9,7 +9,6 @@ const RADIUS_LADDER = [2, 4, 6, 8, 9, 10];
 const FONT_EXCEPTIONS: Array<{ selector: string; value: string }> = [
   { selector: '.wb-kbd-hint', value: '10.5px' },
   { selector: '.wb-capture-status', value: '10.5px' },
-  { selector: '.wb-step-kbd', value: '10.5px' },
   { selector: '.wb-record-input :is(.wb-md-syntax,.wb-md-todo,.wb-md-done):not(.wb-md-reveal)', value: '0px' },
   { selector: '.wb-echo', value: '11.5px' },
 ];
