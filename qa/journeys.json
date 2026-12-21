@@ -979,7 +979,7 @@
         "test-workbench-fixture.js"
       ],
       "requiresVisible": true,
-      "minimumAssertions": 34
+      "minimumAssertions": 38
     },
     {
       "file": "capture-workbench-v2.js",

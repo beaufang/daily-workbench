@@ -8,7 +8,7 @@ import { normalizeTag } from '../markdown-tokens';
 import { hardenRendered, inlinePreview, markHits } from '../render-safe';
 import { readLists, visibleLists } from '../workbench/lists';
 import { dueDisplay, priorities, shortDate } from '../workbench/metadata';
-import { ancestorTrail, dailyTaskSummary, queryRecords, smartRows, splitCompleted, splitStates, subtreeDue, taskHasTag, viewKey, weekStartOf, type SmartKind, type TaskScope } from '../workbench/query';
+import { ancestorTrail, dailyTaskSummary, focusBoardRows, queryRecords, smartRows, splitCompleted, splitStates, subtreeDue, taskHasTag, topLevelRows, viewKey, weekStartOf, type SmartKind, type TaskScope } from '../workbench/query';
 import { BOARD_GROUPS, emptyQuery, emptyTaskView, TASK_PAGE, type BoardGroup, type CompletedRange, type Priority, type TaskFilterState, type TaskViewState, type WorkbenchQuery } from '../task-view-settings';
 import { BOARD_GROUP_LABELS } from '../workbench/layout';
 import { GOAL_TASK_SECTION, subtreeProgress, unresolvedDescendants, type WorkbenchRecord, type WorkbenchSnapshot } from '../workbench/parse';
@@ -658,7 +658,8 @@ export class TasksPane {
   const scopeTab:SmartKind=kind==='today'||kind==='overdue'?'due':kind==='board'?'all':kind;
   const activeOnly=kind==='today'||kind==='overdue';
   if(activeOnly&&view.state!=='active'&&view.state!=='doing'){view.state='active';view.limit=TASK_PAGE;if(view.query.sort==='completed')view.query.sort='source';this.dropSelection();this.rememberView(key,view);}
-  const flat=kind!=='all'||(scope.scope==='smart'&&view.state!=='active');layout.dataset.wbTaskView=isBoard?'board':kind;
+  const flat=scope.scope==='smart'&&(view.state!=='active'||(kind!=='all'&&kind!=='focus'));
+  layout.dataset.wbTaskView=isBoard?'board':kind;
   const all=snapshot?.items||[];const scoped=selectedList?all.filter(row=>row.list===selectedList):all;
   const isActiveRow=(row:WorkbenchRecord)=>row.problem||(row.state!=='done'&&row.state!=='abandoned'&&row.state!=='paused');
   const activeByList=new Map<string,number>();
@@ -685,7 +686,7 @@ export class TasksPane {
   const allFlat=smartRows(scoped,'all',today);
   const allStates=splitStates(allFlat);
   const focusStates=splitStates(smartRows(scoped,'focus',today));
-  const scopeStates=splitStates(kind==='all'?scoped:smartRows(scoped,kind,today));
+  const scopeStates=kind==='focus'?focusStates:splitStates(kind==='all'?scoped:smartRows(scoped,kind,today));
   let activeTreeRows=scopeStates.active;
   if(kind==='all'&&scope.scope==='smart'){
    const included=new Set<string>();
@@ -702,7 +703,7 @@ export class TasksPane {
    if(extras.length)activeTreeRows=[...activeTreeRows,...extras];
   }
   const split=kind==='all'&&scope.scope==='smart'?{...allStates,active:activeTreeRows}:scopeStates;
-  const sourceRows=split[view.state];
+  const sourceRows=kind==='focus'&&!flat?topLevelRows(split.active):split[view.state];
   const query=kind==='due'&&view.query.sort==='source'?{...view.query,sort:'due' as const}:view.query;
   const visibleRows=queryRecords(sourceRows,query,today,row=>this.searchText(row),(row,tag)=>
    flat?taskHasTag(row,tag):[...walk(row)].some(node=>node.depth<=3&&taskHasTag(node,tag)),!flat);
@@ -972,8 +973,9 @@ export class TasksPane {
    const activeSlice=this.session.daySlice;
    const sliceRows=activeSlice?[...this.rowIndex.values()].filter(r=>r.depth<=3&&!r.problem&&((r.state==='done'&&r.completed===activeSlice)||taskOriginDate(r)===activeSlice)):undefined;
    const activeShown=sliceRows??shown;
+   const rowView={smart:!!sliceRows||scope.scope==='smart',flat:!!sliceRows||flat,query:view.query.text};
    if(this.createdReceipt){
-    const receipt=this.createdReceipt;const visible=activeShown.some(row=>row.id===receipt.id||(!flat&&descendants(row).some(child=>child.id===receipt.id)));
+    const receipt=this.createdReceipt;const visible=activeShown.some(row=>row.id===receipt.id||(!rowView.flat&&descendants(row).some(child=>child.id===receipt.id)));
     if(!visible){const echo=node('div',list,'wb-create-receipt');node('span',echo,'','已添加到「'+(this.activeGoal?.title??receipt.list)+'」，当前筛选未显示这项任务。');button(echo,'查看任务',()=>this.showCreated(receipt.id,receipt.list),'wb-text-button');button(echo,'关闭',()=>this.receiptFlash.clear(),'wb-text-button');}
    }
    if(sliceRows){
@@ -982,7 +984,7 @@ export class TasksPane {
      node('p',empty,'',activeSlice+' 当日没有创建或完成的任务。');
      button(empty,this.plugin.t('daySliceExit'),()=>{this.session.daySlice=undefined;void this.shell.render();},'wb-text-button');
     }else{
-     for(const row of sliceRows){await this.renderRow(list,row,component,today,true,view.query.text);if(!current()||this.taskRender!==component)return;}
+     for(const row of sliceRows){await this.renderRow(list,row,component,today,rowView);if(!current()||this.taskRender!==component)return;}
     }
    }else if(!visibleRows.length){
     const empty=node('div',list,'wb-empty');icon(empty,view.state==='done'?'check':view.state==='paused'?'pause':kind==='focus'?'star':'leaf');
@@ -1014,7 +1016,7 @@ export class TasksPane {
       group=label;
      }
     }
-    await this.renderRow(list,row,component,today,scope.scope==='smart',view.query.text);if(!current()||this.taskRender!==component)return;
+    await this.renderRow(list,row,component,today,rowView);if(!current()||this.taskRender!==component)return;
    }
    if(!sliceRows&&listed.length>shown.length){
     const more=button(list,'',()=>{view.limit=shown.length+TASK_PAGE;this.rememberView(key,view);this.session.pendingFocus=listed.length>view.limit?'tasks-more':'title-'+listed[Math.min(view.limit,listed.length)-1].id;void this.shell.render();},'wb-load-more');
@@ -1026,7 +1028,7 @@ export class TasksPane {
     if(visibleRows.length!==sourceRows.length)node('span',footerInfo,'wb-state-summary','筛选后 '+visibleRows.length+' / '+sourceRows.length);
     node('span',footerInfo,'wb-list-count',listed.length?(flat?'共 '+listed.length+' 项':listed.length+' 项根任务'):'');
    }
-   if(done?.undated.length){const legacy=node('details',panel,'wb-legacy wb-done-undated');node('summary',legacy,'','完成日期未知 · '+done.undated.length);let ready=false;legacy.addEventListener('toggle',()=>{if(!legacy.open||ready)return;ready=true;node('p',legacy,'wb-hint','这些任务早于完成日期记录，不补造日期，仍可在这里找到。');for(const row of done.undated)void this.renderRow(legacy,row,component,today,scope.scope==='smart',view.query.text);});}
+   if(done?.undated.length){const legacy=node('details',panel,'wb-legacy wb-done-undated');node('summary',legacy,'','完成日期未知 · '+done.undated.length);let ready=false;legacy.addEventListener('toggle',()=>{if(!legacy.open||ready)return;ready=true;node('p',legacy,'wb-hint','这些任务早于完成日期记录，不补造日期，仍可在这里找到。');for(const row of done.undated)void this.renderRow(legacy,row,component,today,rowView);});}
    if(!goalMode&&kind==='all'&&view.state==='active'&&this.plugin.settings.vaultTasks.enabled&&!activeSlice){
     this.renderVaultTasks(panel,current,component);
    }
@@ -1200,8 +1202,7 @@ export class TasksPane {
   wideBtn.dataset.wbFocus='board-wide';
 
   const baseSource=group==='list'?all:scoped;
-  const boardScope:SmartKind=scopeTab==='focus'?'focus':'board';
-  const flatNodes=smartRows(baseSource,boardScope,today);
+  const flatNodes=scopeTab==='focus'?focusBoardRows(baseSource,today):smartRows(baseSource,'board',today);
   const filtered=queryRecords(flatNodes,view.query,today,row=>this.searchText(row));
   const columns:BoardColumn[]=[];
   const defaultList=selectedList||lists[0]?.name||'工作';
@@ -1562,10 +1563,9 @@ export class TasksPane {
   }
   const info=button(hoverActs,'',()=>this.rowMenu(info,row,{locked}),'wb-row-act-btn '+menuClass);icon(info,'ellipsis');info.tabIndex=-1;info.setAttribute('aria-label','更多操作：'+name);info.disabled=locked;info.dataset.wbFocus='source-'+row.id;
  }
- async renderRow(list:HTMLElement,row:WorkbenchRecord,component:Component,today:string,smart=false,query=''){
+ private async renderRow(list:HTMLElement,row:WorkbenchRecord,component:Component,today:string,{smart,flat,query}:{smart:boolean;flat:boolean;query:string}){
   if(this.taskRender!==component)return;
   const selectable=!!this.session.selecting&&!row.problem;
-  const flat=smart&&(this.goalsOpen?this.taskView(this.scopeKey).state!=='active':this.taskScope.scope==='smart'&&(this.taskScope.smart!=='all'||this.taskView(this.scopeKey).state!=='active'));
   const needle=query.trim().toLocaleLowerCase();
   const stateCls=(row.state==='done'?' is-done':'')+(row.state==='doing'?' is-doing':'')+(row.state==='abandoned'?' is-abandoned':'')+(row.state==='paused'?' is-paused':'')+(row.pinned?' is-pinned':'');
   const section=node('article',list,'wb-item'+stateCls+(selectable&&this.session.selecting!.has(row.id)?' is-selected':'')+(this.justAddedId===row.id?' is-just-added':''));

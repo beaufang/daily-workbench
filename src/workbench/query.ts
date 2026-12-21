@@ -13,22 +13,27 @@ export function subtreeDue(node:WorkbenchRecord,kind:'today'|'overdue',today:str
  return scopedDescendants(node).filter(child=>dueNode(child,kind,today));
 }
 const matchesFocus=(row:WorkbenchRecord,today:string)=>row.focused||(isOpen(row)&&(row.state==='doing'||(!!row.due&&row.due<=today)));
+export function focusBoardRows(items:WorkbenchRecord[],today:string){
+ const visible:WorkbenchRecord[]=[];
+ const visit=(row:WorkbenchRecord,fromParent:boolean)=>{
+  if(row.depth>3)return;
+  const showChildren=fromParent||!!row.focused&&isOpen(row);
+  if(matchesFocus(row,today)||(fromParent&&isOpen(row)))visible.push(row);
+  for(const child of row.children)visit(child,showChildren);
+ };
+ for(const root of items)visit(root,false);
+ return visible;
+}
 export function smartRows(items:WorkbenchRecord[],kind:SmartKind,today:string):WorkbenchRecord[] {
- if(kind==='focus'){
-  const visible:WorkbenchRecord[]=[];
-  const visit=(row:WorkbenchRecord,fromParent:boolean)=>{
-   if(row.depth>3)return;
-   const showChildren=fromParent||!!row.focused&&isOpen(row);
-   if(matchesFocus(row,today)||(fromParent&&isOpen(row)))visible.push(row);
-   for(const child of row.children)visit(child,showChildren);
-  };
-  for(const root of items)visit(root,false);
-  return visible;
- }
  const nodes=items.flatMap(item=>[item,...scopedDescendants(item)]);
  if(kind==='all'||kind==='board')return nodes;
+ if(kind==='focus')return nodes.filter(row=>matchesFocus(row,today));
  if(kind==='due')return nodes.filter(row=>!!row.due).sort((a,b)=>a.due.localeCompare(b.due)||sourceOrder(a,b));
  return nodes.filter(row=>dueNode(row,kind,today));
+}
+export function topLevelRows(rows:WorkbenchRecord[]){
+ const nested=new Set(rows.flatMap(scopedDescendants));
+ return rows.filter(row=>!nested.has(row));
 }
 export function dailyTaskSummary(items:WorkbenchRecord[],today:string){
  const nodes=smartRows(items,'all',today).filter(row=>!row.problem);
