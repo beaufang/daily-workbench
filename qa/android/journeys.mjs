@@ -59,8 +59,16 @@ async function share({d,check,output}){
   return editor.getSelection()==='Only'&&buttons.length===1&&buttons[0].getBoundingClientRect().height>=40;
  }),'编辑状态下有选区且分享整篇按钮唯一可见');
  await d.screenshot('article');
- await d.tap('.wb-share-article');
+ const position=await d.evaluate(()=>{
+  const el=document.querySelector('.wb-share-article');
+  const header=el.closest('.workspace-leaf-content').querySelector('.view-header');
+  const safeTop=parseFloat(getComputedStyle(document.body).getPropertyValue('--safe-area-inset-top'));
+  return {top:el.getBoundingClientRect().top,header:header?.getBoundingClientRect().bottom??0,safeTop};
+ });
+ check(position.top>=Math.max(position.header,position.safeTop)-1,'分享整篇按钮位于状态栏及文章标题栏下方');
+ const point=await d.tap('.wb-share-article');
  await d.wait('PNG preview',()=>document.querySelector('.wb-share-preview')?.naturalWidth===1600);
+ check(await d.evaluate(()=>!!document.querySelector('.wb-share')?.getClientRects().length),'Android 系统点按 ('+point.x+', '+point.y+') 打开整篇预览');
  const info=await d.evaluate(()=>{
   const root=document.querySelector('.wb-share'),img=root.querySelector('.wb-share-preview');
   const canvas=document.createElement('canvas');

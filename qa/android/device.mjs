@@ -49,11 +49,11 @@ export function device(serial,name,output,errors){
    el.scrollIntoView({block:'center',behavior:'instant'});
    const {left,top,width,height}=el.getBoundingClientRect();
    const x=left+width/2,y=top+height/2;
-   if(el.contains(document.elementFromPoint(x,y)))return {x,y};
+   if(el.contains(document.elementFromPoint(x,y)))return {x:Math.round(x*devicePixelRatio),y:Math.round(y*devicePixelRatio)};
   },selector,text);
   foreground();
-  await client.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});
-  await client.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+  shell('input','tap',String(x),String(y));
+  return {selector,x,y};
  }
  async function nativeTap(packageName,title,button){
   const point=await until('Android: '+button,()=>{

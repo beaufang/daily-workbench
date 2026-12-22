@@ -63,5 +63,5 @@ export async function connect(port,errors){
   return result.value;
  }
  try{await send('Runtime.enable');}catch(error){ws.close();throw error;}
- return {evaluate,send,close:()=>ws.close()};
+ return {evaluate,close:()=>ws.close()};
 }

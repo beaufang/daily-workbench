@@ -17,7 +17,7 @@ npm run build
 | Profile | 覆盖 |
 | --- | --- |
 | smoke（默认） | 启动插件、打开工作台、检查底栏和记录框 |
-| share | 创建带本地图片的文章，选中文本，触摸分享整篇，验证 PNG 特征色、尺寸、落盘内容及原文 |
+| share | 创建带本地图片的文章，选中文本，检查分享按钮避开状态栏和标题栏，通过 Android 点按分享整篇，验证 PNG 特征色、尺寸、落盘内容及原文 |
 | navigation | 检查宿主导航与工作台的点击区域，触摸打开和关闭功能菜单 |
 | full | 依次执行 smoke、navigation、share，共用一次启动 |
 
@@ -31,6 +31,6 @@ Android QA 单独持租约。运行器移除本次 ADB 转发，关闭并删除�
 
 ## 扩展用例
 
-在 [journeys.mjs](journeys.mjs) 增加异步函数并加入 `journeys`，在入口的 `ValidateSet` 添加同名选项。每个用例可独立启动，自己准备数据和打开目标页，不依赖上一项。用 `d.evaluate` 读取 WebView 状态或创建夹具，`d.wait` 等待可观察结果，`d.tap` 发送触摸，`d.nativeTap` 处理 Android 系统控件。用 `check` 断言用户可见行为，`d.screenshot` 保存证据。用例失败时立即终止，缺少断言也会失败。
+在 [journeys.mjs](journeys.mjs) 增加异步函数并加入 `journeys`，在入口的 `ValidateSet` 添加同名选项。每个用例可独立启动，自己准备数据和打开目标页，不依赖上一项。用 `d.evaluate` 读取 WebView 状态或创建夹具，`d.wait` 等待可观察结果，`d.tap` 定位 WebView 控件并换算成屏幕像素，通过 ADB 向 Android 发送系统点按，`d.nativeTap` 处理 Android 系统控件。用 `check` 断言用户可见行为，`d.screenshot` 保存证据。用例失败时立即终止，缺少断言也会失败。
 
 APK 首次引导和插件部署在 [setup.mjs](setup.mjs)，ADB 与 UI Automator 在 [device.mjs](device.mjs)，WebView 调试协议在 [cdp.mjs](cdp.mjs)。这些能力仅由宿主机测试脚本使用，不打包进插件。
