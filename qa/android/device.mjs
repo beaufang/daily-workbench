@@ -18,7 +18,7 @@ export function device(serial,name,output,errors){
   client?.close();client=undefined;
   if(port){adb('forward','--remove','tcp:'+port);port=undefined;}
  }
- async function attach(){
+ async function attach(ready){
   verify();
   const socket=await until('WebView debug socket',()=>{
    let pid;
@@ -27,7 +27,7 @@ export function device(serial,name,output,errors){
    if(pid&&shell('cat','/proc/net/unix').includes('@'+socket))return socket;
   },60000);
   port=adb('forward','tcp:0','localabstract:'+socket);
-  client=await connect(port,errors);
+  client=await connect(port,errors,ready);
  }
  const evaluate=(...args)=>client.evaluate(...args);
  const wait=(label,fn,...args)=>until(label,()=>evaluate(fn,...args));

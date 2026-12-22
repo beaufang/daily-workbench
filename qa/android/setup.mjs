@@ -8,7 +8,7 @@ const pluginDir=base+'/.obsidian/plugins/daily-workbench';
 const picker='com.google.android.documentsui';
 
 export async function createVault(d){
- await d.attach();
+ await d.attach(()=>Array.from(document.querySelectorAll('button')).some(b=>b.textContent==='Create a vault'));
  const click=async label=>{
   await until(label,()=>d.evaluate(text=>Array.from(document.querySelectorAll('button')).some(b=>b.textContent===text),label),90000);
   await d.evaluate(text=>Array.from(document.querySelectorAll('button')).find(b=>b.textContent===text).click(),label);
@@ -60,7 +60,7 @@ export async function deploy(d,output){
  d.adb('push',config,base+'/.obsidian/');
  verifyBuild(d,build);
  d.shell('am','start','-n','md.obsidian/.MainActivity');
- await d.attach();
+ await d.attach(()=>!!window.app?.vault?.adapter?.basePath||Array.from(document.querySelectorAll('button')).some(b=>b.textContent==='Open vault'));
  const prompt=await until('open test vault',()=>d.evaluate(path=>{
   if(window.app?.vault?.adapter?.basePath===path)return 'opening';
   if(document.body?.innerText.includes(path)&&Array.from(document.querySelectorAll('button')).some(b=>b.textContent==='Open vault'))return 'confirm';

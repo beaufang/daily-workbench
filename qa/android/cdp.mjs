@@ -18,14 +18,36 @@ export function visiblePage(tab){
  }catch{return false;}
 }
 
-export async function connect(port,errors){
+export async function connect(port,errors,ready){
  const base='127.0.0.1:'+port;
- const target=await until('Obsidian WebView',async()=>{
-  try{
-   const tabs=await (await fetch('http://'+base+'/json/list',{signal:AbortSignal.timeout(2000)})).json();
-   return tabs.find(visiblePage);
-  }catch{return null;}
- },60000);
+ let client,current;
+ try{
+  return await until('interactive Obsidian WebView',async()=>{
+   let target;
+   try{
+    const tabs=await (await fetch('http://'+base+'/json/list',{signal:AbortSignal.timeout(2000)})).json();
+    target=tabs.find(visiblePage);
+   }catch{return;}
+   if(!target)return;
+   try{
+    if(!client||current!==target.id||!client.connected()){
+     client?.close();
+     current=target.id;
+     client=await openClient(base,target,errors);
+    }
+    if(await client.evaluate(ready)){
+     await client.enable();
+     return client;
+    }
+   }catch(error){
+    if(!/WebView (disconnected|connection)|execution context|Cannot find context/i.test(error.message))throw error;
+    client?.close();client=undefined;
+   }
+  },90000);
+ }catch(error){client?.close();throw error;}
+}
+
+async function openClient(base,target,errors){
  const url=new URL(target.webSocketDebuggerUrl);
  const ws=new WebSocket('ws://'+base+url.pathname);
  await new Promise((resolve,reject)=>{
@@ -46,6 +68,7 @@ export async function connect(port,errors){
  ws.onclose=()=>{for(const finish of pending.values())finish(Error('WebView disconnected'));};
  function send(method,params={}){
   return new Promise((resolve,reject)=>{
+   if(ws.readyState!==WebSocket.OPEN)throw Error('WebView disconnected');
    const id=++counter;
    const timer=setTimeout(()=>finish(Error('Timeout: '+method)),20000);
    function finish(error,value){
@@ -62,6 +85,5 @@ export async function connect(port,errors){
   if(exceptionDetails)throw Error(exceptionDetails.exception?.description??exceptionDetails.text);
   return result.value;
  }
- try{await send('Runtime.enable');}catch(error){ws.close();throw error;}
- return {evaluate,close:()=>ws.close()};
+ return {evaluate,enable:()=>send('Runtime.enable'),connected:()=>ws.readyState===WebSocket.OPEN,close:()=>ws.close()};
 }
