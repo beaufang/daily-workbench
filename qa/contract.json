@@ -12,6 +12,8 @@
     "wb-nav-back",
     "wb-share",
     "wb-share-preview",
+    "wb-share-article",
+    "wb-share-load",
     "wb-share-zoom",
     "wb-share-detail",
     "wb-share-theme",

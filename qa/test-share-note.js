@@ -97,6 +97,28 @@
   await capture('narrow');checkGrid();
   assert(root().scrollWidth<=root().clientWidth+1,'窄窗不横溢');
   await closeModal(root(),'关闭选区');await wait(()=>!root(),'选区关闭');
+  assert(!leaf.view.containerEl.querySelector('.wb-share-article'),'桌面文章不增加手机按钮');
+  const remote='# 整篇文章\n\n![](https://images.example.invalid/photo?width=300)\n\n选中的文字';
+  const mobileFile=await app.vault.create('QA-mobile-share-'+Date.now()+'.md',remote);
+  const mobile=app.workspace.getLeaf('tab');
+  try{
+   await mobile.openFile(mobileFile,{active:false,state:{mode:'source'}});
+   const holder=mobile.view.containerEl;
+   holder.classList.add('is-phone','is-mobile');
+   app.workspace.setActiveLeaf(mobile,{focus:false});
+   await wait(()=>mobile.view.editor?.getValue()===remote,'手机文章就绪');
+   mobile.view.editor.setSelection({line:4,ch:0},{line:4,ch:5});
+   const articleButton=await wait(()=>holder.querySelector('.wb-share-article'),'手机分享整篇');
+   assert(articleButton.getBoundingClientRect().height>=40&&holder.querySelectorAll('.wb-share-article').length===1,'手机文章只有一个直接分享按钮');
+   articleButton.click();await ready('');
+   assert(root().querySelector('textarea').value==='整篇文章','手机整篇分享忽略选区');
+   assert(root().querySelector('.wb-share-load')?.textContent.includes('加载外链图片'),'含无扩展名的图床链接时先让用户选择是否加载');
+   await capture('mobile-share');
+   await closeModal(root(),'关闭手机分享');await wait(()=>!root(),'手机分享关闭');
+  }finally{
+   app.workspace.setActiveLeaf(leaf,{focus:false});
+   mobile.detach();await app.vault.delete(mobileFile);
+  }
   editor.setCursor({line:0,ch:0});
   await command();
   assert(root().querySelector('.wb-share-theme[aria-pressed=true]').ariaLabel==='霜玫','重新打开沿用上次样式');

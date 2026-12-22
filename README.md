@@ -17,7 +17,7 @@ Daily Workbench 把每天的记录和跨天的任务放在同一个窗口里：�
 - **记录和任务不分家。** 任何一条记录都能一键变成任务，任务下方永远留着指回原始记录的链接。
 - **数据就是普通 Markdown。** 日记、任务、批注和目标都保存在你的文件里。换设备、换工具或停用插件，内容不丢。截止日期、优先级和重复规则沿用 Tasks 的写法，Tasks 插件可以直接查询。
 - **一条链路走完一天一周。** 记录 → 任务 → 长期目标 → 今日收口 → 本周复盘 → 分享成图，都在同一个工作台里完成。
-- **本地优先。** 没有账号、遥测和第三方后端。唯一的网络请求是为粘贴的网页链接补全标题，细节见[网络与数据](#网络与数据)。
+- **本地优先。** 没有账号、遥测和第三方后端。联网功能包括粘贴链接时补全标题和主动加载分享图中的外链图片，细节见[网络与数据](#网络与数据)。
 
 ## 功能清单
 
@@ -69,6 +69,7 @@ Daily Workbench 把每天的记录和跨天的任务放在同一个窗口里：�
 - **六款样式。** 精装、美术馆、墨夜、霜玫、杏纱、暮霭。精装可以把中文短句竖排。
 - **排版可控。** 4:5、3:4、1:1 三种比例，紧凑、标准、大字三档字号，标题和署名都可以改。
 - **内容完整。** 标题、引用、清单、代码和表格都能排进图里。长文自动分页，表格续页重复表头，Mermaid 图表在本地渲染。
+- **手机分享整篇。** 点正文上方的「分享整篇为图片」。预览中可点「加载外链图片」，把网页或图床图片排进分享图。
 - **导出方式齐全。** 保存到附件、复制、下载单页，或调起系统分享。
 
 ### 自动化与集成
@@ -227,9 +228,9 @@ node scripts/migrate-vault-config.mjs --vault "<库路径>"
 
 记录、任务、复盘和图片分享都在本地完成，没有账号、遥测和第三方后端。
 
-- **网络请求只有一处。** 粘贴单独的网页链接时，输入框会在后台请求该网址以补全网页标题，不阻塞输入。请求前会跳过本地、内网、带账号密码或含敏感参数的链接；目标网站会看到这次访问。在记录框中，可以通过「设置 → 常规 → 粘贴链接时自动获取网页标题」关闭；任务输入框目前不受此开关控制。任何输入框都可以用 `Ctrl + Shift + V`（Mac 为 `Cmd + Shift + V`）粘贴纯文本，跳过标题获取。
+- **链接标题。** 粘贴单独的网页链接时，输入框会在后台请求该网址以补全网页标题，不阻塞输入。请求前会跳过本地、内网、带账号密码或含敏感参数的链接；目标网站会看到这次访问。在记录框中，可以通过「设置 → 常规 → 粘贴链接时自动获取网页标题」关闭；任务输入框目前不受此开关控制。任何输入框都可以用 `Ctrl + Shift + V`（Mac 为 `Cmd + Shift + V`）粘贴纯文本，跳过标题获取。
 - **剪贴板只在你操作时使用。** 粘贴图片或链接，以及复制代码块、引用、今日小结、周报和分享图。
-- **分享图不联网。** 不会下载外链图片，也不会展开嵌入的笔记。
+- **分享图默认离线。** 点「加载外链图片」后，Obsidian 会请求本次分享中的公开 HTTP(S) 图片。图片网站会看到请求。插件跳过本地、内网、含账号密码或敏感参数的地址，不展开嵌入的笔记。需要代理时，请先让当前设备上的 Obsidian 能访问图片网站，再点「重试」。
 - **隐私模式只是遮罩。** 记录原文件不会被加密或修改。
 - **安装与更新。** 通过 BRAT 安装和检查更新时需要访问 GitHub。
 
@@ -257,7 +258,7 @@ Daily Workbench is a workbench for Obsidian daily notes. Capture quick thoughts,
 - **Tasks:** convert any record into a task with a source backlink; three levels of subtasks, five states, a schedule view, a Kanban board, recurring tasks, and Tasks-compatible dates and priorities.
 - **Goals and reviews:** goal notes with check-ins, metrics, and periodic plans; a daily wrap-up and a weekly review with one-click note synthesis and a Markdown weekly report.
 - **Share:** export records and notes as 1600 px PNG images in six styles, with tables and Mermaid diagrams rendered locally.
-- **Local-first:** no accounts, no telemetry, no backend. The only network request is a page-title lookup when you paste a URL into an input box. The clipboard is used only for your own copy and paste actions.
+- **Local-first:** no accounts, no telemetry, no backend. Network access covers pasted URL titles and remote images you choose to load for sharing. The clipboard is used only for your own copy and paste actions.
 
 The interface is Chinese-first. English currently covers the top bar, core actions, the settings page, and the shortcut panel. Read the [full English README](https://github.com/beaufang/daily-workbench/blob/main/README.en.md).
 

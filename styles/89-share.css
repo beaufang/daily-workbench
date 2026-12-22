@@ -1,3 +1,7 @@
+.workspace-leaf-content button.wb-share-article { display:flex; flex:none; align-self:flex-end; align-items:center; gap:6px; margin-inline:12px; min-height:44px; color:var(--text-accent); background:transparent; box-shadow:none; font-size:var(--font-ui-small); }
+.wb-share-article .wb-icon { display:flex; }
+.wb-share-remote { display:flex; gap:10px; align-items:center; padding:8px 10px; background:var(--background-secondary); border-radius:8px; font-size:var(--font-ui-small); line-height:1.5; }
+.wb-share-remote button.wb-share-load { flex:none; min-height:40px; padding-inline:10px; color:var(--text-accent); }
 .modal.wb-share-modal { width:min(980px,96vw); max-width:96vw; max-height:94dvh; padding:20px 24px; }
 .modal-content.wb-share { display:grid; grid-template-columns:minmax(0,1.4fr) minmax(300px,1fr); gap:0 24px; overflow:auto; padding:2px; }
 .wb-share-stage { position:relative; grid-row:1 / 3; min-width:0; display:flex; flex-direction:column; justify-content:center; align-items:center; gap:12px; border-radius:10px; padding:40px 26px; background:var(--background-secondary); }

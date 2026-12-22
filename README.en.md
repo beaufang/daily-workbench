@@ -19,7 +19,7 @@ Daily Workbench brings daily records and cross-day tasks into a single window: w
 - **Notes and tasks stay together.** Any record becomes a task in one click, and the task keeps a link back to the record it came from.
 - **Your data is plain Markdown.** Records, tasks, annotations, and goals live in your own files, so nothing is lost when you change devices or tools, or disable the plugin. Due dates, priorities, and recurrence rules use Tasks syntax, and the Tasks plugin can query them directly.
 - **One chain from thought to review.** Record → task → long-term goal → daily wrap-up → weekly review → shareable image, all in one workbench.
-- **Local-first.** No accounts, telemetry, or third-party backend. The only network request is a page-title lookup for URLs you paste. See [Network & Privacy](#network-clipboard-and-privacy).
+- **Local-first.** No accounts, telemetry, or third-party backend. Network access covers pasted URL titles and remote images you choose to load for sharing. See [Network & Privacy](#network-clipboard-and-privacy).
 
 ## Features
 
@@ -71,6 +71,7 @@ Daily Workbench brings daily records and cross-day tasks into a single window: w
 - **Six styles.** 精装, 美术馆, 墨夜, 霜玫, 杏纱, 暮霭. Style names are shown in Chinese. 精装 can set short Chinese lines vertically.
 - **Controllable layout.** 4:5, 3:4, and 1:1 ratios; three font sizes; an editable title and byline.
 - **Full content.** Headings, quotes, lists, code, and tables are laid out in the image. Long text is paginated, tables repeat their header, and Mermaid diagrams are rendered locally.
+- **Share the entire note on mobile.** Tap the button above the note, even with text selected. You can load remote images in the preview.
 - **Several exports.** Save to attachments, copy, download a page, or share through the system share sheet.
 
 ### Automation and integration
@@ -229,9 +230,9 @@ After you check the preview, pause the plugin's writes to its settings, keep the
 
 Records, tasks, reviews, and image sharing all run locally. There are no accounts, telemetry, or third-party backend servers.
 
-- **One kind of network request.** When you paste a standalone web URL into an input box, Daily Workbench requests that URL in the background to read the page title. This does not block your input. Local, internal, credential-bearing, and sensitive-parameter URLs are skipped. The target website sees the request. In the record composer you can turn this off in **Settings → General → Auto-fetch page title when pasting URLs**. Task inputs are not controlled by that setting. In any input box, `Ctrl + Shift + V` (`Cmd + Shift + V` on Mac) pastes plain text and skips the lookup.
+- **Page titles.** When you paste a standalone web URL into an input box, Daily Workbench requests that URL in the background to read the page title. This does not block your input. Local, internal, credential-bearing, and sensitive-parameter URLs are skipped. The target website sees the request. In the record composer you can turn this off in **Settings → General → Auto-fetch page title when pasting URLs**. Task inputs are not controlled by that setting. In any input box, `Ctrl + Shift + V` (`Cmd + Shift + V` on Mac) pastes plain text and skips the lookup.
 - **Clipboard:** used only when you act — pasting images or links, and copying code blocks, quotes, daily summaries, weekly reports, and share images.
-- **Share images stay offline.** External images are not downloaded, and embedded notes are not expanded.
+- **Share previews start offline.** When you choose to load remote images, Obsidian requests public HTTP(S) images in the shared content. Image hosts see these requests. The plugin skips local and internal addresses, credentials, and sensitive query parameters. Embedded notes stay collapsed. If a site needs a proxy, enable it for Obsidian on the device and retry.
 - **Privacy mode is a visual shield.** Record files are not encrypted or modified.
 - **Install and updates:** BRAT needs access to GitHub.
 

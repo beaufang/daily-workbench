@@ -2,6 +2,7 @@ import { MarkdownView, Modal, Notice, Platform, TFile } from 'obsidian';
 import type HomePlugin from '../../main';
 import { preferredTheme, themes } from '../../share/art';
 import { shareContent } from '../../share/content';
+import { externalImages, imageByteLimit, loadExternalImages } from '../../share/images';
 import { renderDiagrams } from '../../share/diagram';
 import { paginate, formats, WIDTH } from '../../share/layout';
 import { drawPage, png, specimen } from '../../share/render';
@@ -12,6 +13,27 @@ const styleKey='daily-workbench:share-style';
 export function registerShare(plugin:HomePlugin){
  const {workspace}=plugin.app;
  const valid=(file:TFile)=>file.extension.toLowerCase()==='md'&&plugin.data.allowed(file.path);
+ let articleButton:HTMLButtonElement|undefined;
+ const syncArticleButton=()=>{
+  const view=workspace.getActiveViewOfType(MarkdownView);
+  const visible=view?.file&&valid(view.file)&&(Platform.isMobile||view.containerEl.closest('.is-mobile'));
+  if(visible&&articleButton?.parentElement===view.containerEl)return;
+  articleButton?.remove();articleButton=undefined;
+  if(!view||!visible)return;
+  const label=plugin.t('shareArticle');
+  articleButton=button(view.containerEl,'',()=>{
+   const file=view.file;
+   if(file&&valid(file))openShare(plugin,file.path,view.getViewData(),file.basename);
+  },'wb-share-article');
+  icon(articleButton,'image');
+  node('span',articleButton,'',label);
+  articleButton.ariaLabel=label;
+  view.contentEl.before(articleButton);
+ };
+ plugin.register(()=>articleButton?.remove());
+ workspace.onLayoutReady(syncArticleButton);
+ plugin.registerEvent(workspace.on('file-open',syncArticleButton));
+ plugin.registerEvent(workspace.on('active-leaf-change',syncArticleButton));
  function editorShare(file:TFile,text:string,selection:string){
   openShare(plugin,file.path,selection||text,selection?'':file.basename);
  }
@@ -76,32 +98,37 @@ class ShareModal extends Modal{
   this.images.clear();this.contentEl.empty();
  }
  private async load(){
-  const doc=this.contentEl.ownerDocument;
   const links=new Set(this.source.blocks.flatMap(b=>b.image?[b.image]:[]));
-  let pixels=0;
+  const external=externalImages(links);
+  const pixelBudget=12_000_000/Math.max(1,links.size);
+  const decode=async(link:string,bytes:ArrayBuffer)=>{
+   const win=this.contentEl.ownerDocument.defaultView!;
+   const url=URL.createObjectURL(new Blob([bytes]));
+   try{
+    const img=win.createEl('img');img.src=url;await img.decode();
+    if(this.closed)return;
+    const w=img.naturalWidth,h=img.naturalHeight;
+    const scale=Math.min(1,1396/w,1500/h,Math.sqrt(pixelBudget/(w*h)));
+    const canvas=win.createEl('canvas');
+    canvas.width=Math.max(1,Math.round(w*scale));canvas.height=Math.max(1,Math.round(h*scale));
+    canvas.getContext('2d')!.drawImage(img,0,0,canvas.width,canvas.height);
+    this.images.set(link,canvas);
+   }finally{URL.revokeObjectURL(url);}
+  };
   for(const link of links){
    if(this.closed)return;
-   if(pixels>=12_000_000||!/\.(png|jpe?g|gif|webp|avif|bmp)$/i.test(link)||/[:\\]|^\/\//.test(link))continue;
+   if(!/\.(png|jpe?g|gif|webp|avif|bmp)$/i.test(link)||/[:\\]|^\/\//.test(link))continue;
    try{
     const decoded=decodeURIComponent(link);
     if(!this.plugin.data.allowed(decoded.replace(/^\.\//,'')))continue;
     const target=this.app.metadataCache.getFirstLinkpathDest(decoded,this.path);
-    if(!target||!this.plugin.data.allowed(target.path)||target.stat.size>20_000_000)continue;
-    const url=URL.createObjectURL(new Blob([await this.app.vault.readBinary(target)]));
-    try{
-     const img=doc.defaultView!.createEl('img');img.src=url;await img.decode();
-     if(this.closed)return;
-     const scale=Math.min(1,1396/img.naturalWidth,1500/img.naturalHeight);
-     const canvas=doc.defaultView!.createEl('canvas');
-     canvas.width=Math.max(1,Math.round(img.naturalWidth*scale));canvas.height=Math.max(1,Math.round(img.naturalHeight*scale));
-     canvas.getContext('2d')!.drawImage(img,0,0,canvas.width,canvas.height);
-     this.images.set(link,canvas);pixels+=canvas.width*canvas.height;
-    }finally{URL.revokeObjectURL(url);}
+    if(!target||!this.plugin.data.allowed(target.path)||target.stat.size>imageByteLimit)continue;
+    await decode(link,await this.app.vault.readBinary(target));
    }catch{continue;}
   }
-  if(!this.closed)await this.build(links.size-this.images.size);
+  if(!this.closed)await this.build(links.size-external.length-this.images.size,external,decode);
  }
- private build(skipped:number){
+ private build(skipped:number,external:string[],decode:(link:string,bytes:ArrayBuffer)=>Promise<void>){
   const root=this.contentEl,doc=root.ownerDocument;
   root.empty();
   const stage=node('div',root,'wb-share-stage');
@@ -141,6 +168,25 @@ class ShareModal extends Modal{
    node('div',panel,'wb-share-label',label);
    return node('div',panel,'wb-share-options');
   };
+  const remote=node('div',panel,'wb-share-remote');
+  remote.hidden=!external.length;
+  const hint=node('span',remote,'',external.length+' 张外链图片未加载。加载会访问图片所在网站。');
+  hint.setAttribute('role','status');
+  const load=button(remote,'加载外链图片',async()=>{
+   if(this.busy)return;
+   this.busy=true;controls();
+   hint.textContent='正在加载外链图片…';
+   try{
+    const missing=()=>external.filter(link=>!this.images.has(link));
+    await loadExternalImages(missing(),decode,()=>this.closed);
+    if(this.closed)return;
+    const failed=missing().length;
+    remote.hidden=!failed;
+    hint.textContent=failed+' 张外链图片未加载，请检查网络、代理或图片权限。';
+    load.textContent='重试';
+    await layout();
+   }finally{this.busy=false;controls();}
+  },'wb-share-load');
   const presets=group('图片样式');
   presets.classList.add('wb-share-themes');
   const choices=themes.map(option=>{
@@ -179,7 +225,7 @@ class ShareModal extends Modal{
   const author=field('署名','','可选');
   author.maxLength=30;
   const paint=(target:HTMLCanvasElement,i:number)=>drawPage(target,theme,height,pages,i,author.value);
-  if(skipped)node('div',panel,'wb-share-warning',skipped+' 个嵌入未显示（外链、受限、过大或格式不支持）');
+  if(skipped)node('div',panel,'wb-share-warning',skipped+' 个嵌入未显示（受限、过大或格式不支持）');
   const exportPage=(out:HTMLCanvasElement,i:number,previewFile:File)=>{
    if(i===index)return previewFile;
    paint(out,i);
@@ -259,7 +305,7 @@ class ShareModal extends Modal{
   download.hidden=Platform.isMobile;
   copy.hidden=!nav.clipboard?.write||typeof ClipboardItem==='undefined';
   const controls=()=>{
-   for(const b of [...choices,...ratios,...sizeButtons,title,author])b.disabled=this.busy;
+   for(const b of [...choices,...ratios,...sizeButtons,title,author,load])b.disabled=this.busy;
    prev.disabled=this.busy||!file||!index;next.disabled=this.busy||!file||index+1>=pages.length;
    for(const b of [share,shareAll,save,copy,download,zoom])b.disabled=this.busy||!file;
    if(file||!this.url){
