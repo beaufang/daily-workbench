@@ -23,11 +23,24 @@ interface InputSnapshot {text:string;selection:RecordSelection}
 export function recordSelection(el:HTMLDivElement):RecordSelection|null {
  const selection=el.ownerDocument.getSelection();if(!selection?.anchorNode||!selection.focusNode||!el.contains(selection.anchorNode)||!el.contains(selection.focusNode))return null;
  const offset=(node:Node,end:number)=>{const range=el.ownerDocument.createRange();range.selectNodeContents(el);range.setEnd(node,end);return range.toString().length;};
- return {anchor:offset(selection.anchorNode,selection.anchorOffset),head:offset(selection.focusNode,selection.focusOffset)};
+ const anchor=offset(selection.anchorNode,selection.anchorOffset);
+ return {anchor,head:selection.isCollapsed?anchor:offset(selection.focusNode,selection.focusOffset)};
 }
 export function restoreRecordSelection(el:HTMLDivElement,position:RecordSelection){
- const locate=(offset:number):[Node,number]=>{const walker=el.ownerDocument.createTreeWalker(el,NodeFilter.SHOW_TEXT);let node:Node|null;let last:Node=el;while((node=walker.nextNode())){last=node;const length=node.textContent?.length||0;if(offset<=length)return [node,offset];offset-=length;}return [last,last===el?el.childNodes.length:last.textContent?.length||0];};
- const [anchor,a]=locate(position.anchor);const [head,h]=locate(position.head);el.ownerDocument.getSelection()?.setBaseAndExtent(anchor,a,head,h);
+ const locate=(offset:number):[Node,number]=>{
+  const walker=el.ownerDocument.createTreeWalker(el,NodeFilter.SHOW_TEXT);
+  let node:Node|null,last:Node=el;
+  while((node=walker.nextNode())){
+   last=node;
+   const text=node.textContent??'';
+   if(offset<text.length||(offset===text.length&&!text.endsWith('\n')))return [node,offset];
+   offset-=text.length;
+  }
+  return [last,last===el?el.childNodes.length:last.textContent?.length||0];
+ };
+ const anchor=locate(position.anchor);
+ const head=position.head===position.anchor?anchor:locate(position.head);
+ el.ownerDocument.getSelection()?.setBaseAndExtent(...anchor,...head);
 }
 
 export class RecordInput extends AbstractInputSuggest<RecordSuggestion> {

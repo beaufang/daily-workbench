@@ -24,9 +24,101 @@
   assert(getComputedStyle(syntax()).fontSize==='0px'&&compact.querySelector('.wb-md-link')?.textContent==='别名','隐藏非编辑标记并显示双链别名');
   caret(compact,3);await wait(()=>getComputedStyle(syntax()).fontSize!=='0px','光标进入显示语法');
   caret(compact,sample.length);await wait(()=>getComputedStyle(syntax()).fontSize==='0px','离开后恢复预览');
+  const frame=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+  const selection=document.getSelection();
+  const offset=(node,pos)=>{
+   const range=document.createRange();
+   range.selectNodeContents(compact);
+   range.setEnd(node,pos);
+   return range.toString().length;
+  };
+  const visibleAt=pos=>{
+   if(document.activeElement!==compact||!selection.isCollapsed||!compact.contains(selection.focusNode))return false;
+   const rect=selection.getRangeAt(0).getBoundingClientRect(),box=compact.getBoundingClientRect();
+   return offset(selection.focusNode,selection.focusOffset)===pos&&rect.height>0&&rect.top>=box.top&&rect.bottom<=box.bottom;
+  };
+  for(const text of ['**粗**','前**粗**后','**粗**==亮==','***嵌***','[[笔记|名]]','[网](url)','~~删~~','`码`','#### 标题','- [ ] 项','- [x] 项']){
+   input(compact,text,0);
+   await frame();
+   const missing=[];
+   for(const direction of ['forward','backward']){
+    for(let i=0;i<=text.length;i++){
+     if(i){selection.modify('move',direction,'character');await frame();}
+     const pos=direction==='forward'?i:text.length-i;
+     if(!visibleAt(pos))missing.push(direction+' '+pos);
+    }
+   }
+   assert(!missing.length&&compact.textContent===text,'逐字往返光标可见且位置正确 '+text+(missing.length?' '+missing.join(','):''));
+  }
+  input(compact,'**甲**\n**乙**',6);
+  await frame();
+  assert(visibleAt(6),'重绘后下一行的加粗起点具有可见光标');
+  compact.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true}));
+  const target=selection.focusNode;
+  document.execCommand('insertText',false,'新');
+  await frame();
+  assert(target.isConnected&&compact.textContent==='**甲**\n新**乙**','中文组合输入期间保留正在编辑的节点');
+  compact.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true,data:'新'}));
+  await frame();
+  assert(visibleAt(7)&&home.view.getState().capture.text==='**甲**\n新**乙**','组合结束后恢复预览与草稿，不移动光标');
+  input(compact,'**甲**',5);
+  await frame();
+  press(compact,'Enter',{shiftKey:true});
+  await frame();
+  document.execCommand('insertText',false,'乙');
+  await frame();
+  assert(compact.textContent==='**甲**\n乙'&&visibleAt(7),'加粗末尾换行后继续输入普通文字');
+  const bold='**重点**';
+  input(compact,bold);
+  await frame();
+  compact.blur();
+  await frame();
+  assert(getComputedStyle(syntax()).fontSize==='0px','失焦时收起边界标记');
+  compact.focus();
+  await frame();
+  assert(visibleAt(bold.length),'重新聚焦后光标仍在加粗末尾');
+  const paste=new DataTransfer();
+  paste.setData('text/plain','后');
+  compact.dispatchEvent(new ClipboardEvent('paste',{clipboardData:paste,bubbles:true,cancelable:true}));
+  await frame();
+  assert(compact.textContent===bold+'后'&&visibleAt(bold.length+1)&&getComputedStyle(syntax()).fontSize==='0px','在加粗末尾粘贴，后续文字保持普通样式');
+  document.execCommand('delete');
+  await frame();
+  assert(compact.textContent===bold&&visibleAt(bold.length),'删除尾字后回到加粗边界');
+  caret(compact,0,bold.length);
+  await frame();
+  assert(selection.toString()===bold&&getComputedStyle(syntax()).fontSize!=='0px','正向选区完整保留 Markdown 标记');
+  const adjacent='🎈**重点**==亮==';
+  input(compact,adjacent,8,2);
+  await frame();
+  assert(selection.toString()==='**重点**'&&offset(selection.anchorNode,selection.anchorOffset)===8&&getComputedStyle(compact.querySelector('.wb-md-syntax:last-child')).fontSize==='0px','反向选中整段加粗保留方向，相邻高亮标记仍收起');
+  caret(compact,8);
+  await frame();
+  compact.dispatchEvent(new InputEvent('beforeinput',{inputType:'insertText',data:'间',bubbles:true,cancelable:true}));
+  document.execCommand('insertText',false,'间');
+  await frame();
+  assert(compact.textContent==='🎈**重点**间==亮=='&&visibleAt(9),'相邻标记之间输入不进入任一格式');
+  press(compact,'z',{ctrlKey:true});
+  await frame();
+  assert(compact.textContent===adjacent&&visibleAt(8),'撤销后光标回到两个标记之间');
+  press(compact,'z',{ctrlKey:true,shiftKey:true});
+  await frame();
+  assert(compact.textContent==='🎈**重点**间==亮=='&&visibleAt(9),'重做后光标留在新增文字之后');
+  const longLink='[网址](https://example.org/'+ 'a'.repeat(1600)+')';
+  input(compact,longLink+' 后');
+  await frame();
+  caret(compact,longLink.length-1);
+  await frame();
+  assert(visibleAt(longLink.length-1),'长链接展开换行后光标仍在输入框可见范围内');
+  caret(compact,0);
+  await frame();
+  assert(visibleAt(0),'回到长链接开头时光标仍可见');
+  caret(compact,longLink.length+2);
+  await frame();
+  assert(visibleAt(longLink.length+2)&&getComputedStyle(syntax()).fontSize==='0px','长链接恢复预览后光标保持可见');
   input(compact,'**重点**');await wait(()=>compact.querySelector('.wb-md-strong'),'完成加粗渲染');
   document.execCommand('insertText',false,'继续');
-  assert(compact.textContent==='**重点**继续','隐藏标记后可继续输入');
+  assert(compact.textContent==='**重点**继续','结束标记后可继续输入');
   caret(compact,3);await wait(()=>getComputedStyle(syntax()).fontSize!=='0px','格式内部显示源码');
   document.execCommand('insertText',false,'新');
   assert(compact.textContent==='**重新点**继续','格式内部输入不动前后文');

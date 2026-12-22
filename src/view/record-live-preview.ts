@@ -51,11 +51,28 @@ export class RecordLivePreview {
     this.dirty=false;
     this.paint(selection);
    }
+   const caret=selection&&selection.anchor===selection.head;
+   let needsScroll=false;
    for(const {el,start,end} of this.markers){
-    const reveal=!!selection&&Math.min(selection.anchor,selection.head)<end&&Math.max(selection.anchor,selection.head)>start;
-    el.classList.toggle('wb-md-reveal',reveal);
+    const reveal=!!selection&&(caret
+     ?selection.head>=start&&selection.head<=end
+     :Math.min(selection.anchor,selection.head)<end&&Math.max(selection.anchor,selection.head)>start);
+    const shown=el.classList.contains('wb-md-reveal');
+    if(reveal||shown)needsScroll=true;
+    if(reveal!==shown)el.classList.toggle('wb-md-reveal',reveal);
    }
+   if(caret&&needsScroll)this.keepCaretVisible();
   });
+ }
+ private keepCaretVisible(){
+  const selection=this.el.ownerDocument.getSelection();
+  if(!selection?.rangeCount||!selection.isCollapsed||!this.el.contains(selection.focusNode))return;
+  const rect=selection.getRangeAt(0).getBoundingClientRect();
+  if(!rect.height)return;
+  const top=this.el.getBoundingClientRect().top+this.el.clientTop;
+  const bottom=top+this.el.clientHeight;
+  if(rect.top<top)this.el.scrollTop+=Math.floor(rect.top-top);
+  else if(rect.bottom>bottom)this.el.scrollTop+=Math.ceil(rect.bottom-bottom);
  }
  private paint(selection:TextSelection|null){
   const el=this.el,text=el.textContent??'';
