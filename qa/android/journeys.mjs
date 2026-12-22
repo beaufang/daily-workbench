@@ -2,21 +2,22 @@ import {join} from 'node:path';
 import {readFileSync} from 'node:fs';
 import {base} from './setup.mjs';
 
-async function smoke({d,check}){
+async function openWorkbench(d,check){
  check(await d.evaluate(()=>app.commands.executeCommandById('daily-workbench:open-home')),'工作台命令可用');
- await d.wait('mobile navigation',()=>!!document.querySelector('.wb-narrow-switch .wb-nav-trigger'));
+ await d.wait('mobile navigation',()=>app.workspace.activeLeaf?.view.getViewType()==='daily-workbench'&&!!document.querySelector('.wb-narrow-switch .wb-nav-trigger')?.getClientRects().length);
+}
+
+async function smoke({d,check}){
+ await openWorkbench(d,check);
  check(await d.evaluate(()=>{
   const rect=document.querySelector('.wb-narrow-switch').getBoundingClientRect();
   return rect.height>0&&rect.bottom<=innerHeight+1&&rect.right<=innerWidth+1;
  }),'底栏位于手机视口内');
- await d.screenshot('home');
  check(await d.evaluate(()=>!!document.querySelector('.wb-capture .wb-record-input')),'记录输入框已挂载');
 }
 
 async function navigation({d,check}){
- await d.evaluate(()=>app.commands.executeCommandById('daily-workbench:open-home'));
- await d.wait('home tab',()=>!!document.querySelector('.wb-narrow-switch .wb-nav-trigger')?.getClientRects().length);
- await d.screenshot('navigation');
+ if(!await d.evaluate(()=>app.workspace.activeLeaf?.view.getViewType()==='daily-workbench'))await openWorkbench(d,check);
  const covered=await d.evaluate(()=>{
   const buttons=[...document.querySelectorAll('.wb-narrow-switch button')];
   return buttons.filter(btn=>{
@@ -27,6 +28,7 @@ async function navigation({d,check}){
  check(!covered.length,'底栏按钮中心无宿主遮挡'+(covered.length?'，被遮挡 '+covered.join(', '):''));
  await d.tap('[data-wb-focus="narrow-tasks"]');
  await d.wait('tasks',()=>document.querySelector('[data-wb-focus="narrow-tasks"]')?.getAttribute('aria-pressed')==='true');
+ await d.screenshot('tasks');
  await d.tap('[data-wb-focus="narrow-records"]');
  await d.wait('records',()=>document.querySelector('[data-wb-focus="narrow-records"]')?.getAttribute('aria-pressed')==='true');
  check(await d.evaluate(()=>!!document.querySelector('.wb-capture .wb-record-input')),'触摸切换任务和记录');
@@ -37,6 +39,7 @@ async function navigation({d,check}){
  await d.tap('.wb-nav-close');
  await d.wait('close tools',()=>!document.querySelector('.wb-nav-menu'));
  check(await d.evaluate(()=>!document.querySelector('.wb-page').inert),'关闭菜单后恢复工作台交互');
+ await d.screenshot('navigation');
 }
 
 async function share({d,check,output}){
