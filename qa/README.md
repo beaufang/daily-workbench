@@ -1,5 +1,7 @@
 # 工作台桌面验收
 
+Android 端使用独立的 [模拟器验收入口](android/README.md)，无需桌面 Obsidian 或桌面测试库。
+
 执行入口是 [verify-daily-workbench](../.agents/skills/verify-daily-workbench/SKILL.md)。先 check、build、部署到独立合成库、doctor，再跑套件。在独立源码仓库开发，在合成测试库验收。一个测试库只有一个驱动者，窗口保持后台。
 
 ## 运行

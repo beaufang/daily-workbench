@@ -5,6 +5,8 @@ description: 在独立合成测试库中驱动真实 Obsidian，验证 daily-wor
 
 # 验证工作台
 
+仅做 Android 验收时使用 [Android 模拟器验收](../../../qa/android/README.md) 和 `qa/Run-AndroidSuite.ps1`。下文的桌面轨道库、CLI 及窗口要求仅用于桌面验收。
+
 工程在当前仓库根目录（插件 ID `daily-workbench`）。日常任务和记录写入日记，长期目标的任务、打卡和阶段复盘写入目标笔记，按属性管理的待消化状态写回来源笔记。清单与来源规则保存在共享设置，布局和视图偏好保存在设备本地。验收从真实界面触发，再读回对应正本。
 
 ## 隔离与窗口
