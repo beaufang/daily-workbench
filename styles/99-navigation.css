@@ -63,6 +63,8 @@
 .is-phone .home-workbench .wb-narrow-switch .wb-icon svg { width:20px; height:20px; }
 .is-phone .home-workbench .wb-narrow-switch button:is(.is-active,[aria-expanded=true]) { color:var(--wb-accent); background:var(--wb-wash); }
 .is-phone .home-workbench .wb-nav-back { min-height:44px; }
+.is-android.is-phone:is(.is-floating-nav,.auto-full-screen):not(.is-hidden-nav) .home-workbench nav.wb-narrow-switch { margin-bottom:max(0px,var(--view-bottom-spacing,0px)); }
+.is-android.is-phone:is(.is-floating-nav,.auto-full-screen):not(.is-hidden-nav) .home-workbench .is-sheet .wb-nav-menu { padding-bottom:max(env(safe-area-inset-bottom,0px),var(--view-bottom-spacing,0px)); }
 @container wb (max-width:1080px) {
  .wb-top-right { gap:3px; }
  .home-workbench .wb-nav-pin { padding-inline:5px; }
