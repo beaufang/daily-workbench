@@ -119,7 +119,7 @@ export class RecordTopicsPopover {
   this.paintFoot();
   popup.showPopover();
   this.bind(anchor,popup);
-  search.focus({preventScroll:true});
+  if(!anchor.closest('.is-phone'))search.focus({preventScroll:true});
  }
 
  private bind(anchor:HTMLElement,popup:HTMLElement){
@@ -163,7 +163,7 @@ export class RecordTopicsPopover {
    if(isNodeTarget(event.target)&&popup.contains(event.target))return;
    this.close(false);
   };
-  const resize=()=>this.close(false);
+  const resize=anchor.closest('.is-phone')?position:()=>this.close(false);
   const observer=new ResizeObserver(position);
   observer.observe(popup);
   doc.addEventListener('keydown',keydown,true);

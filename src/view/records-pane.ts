@@ -38,6 +38,8 @@ import { saveRecordFiles } from './record-files';
 import { FEEDBACK_MS, FlashText, type FlashTone } from './flash';
 
 interface RecordsShell {
+ phone():boolean;
+ renderDaily(host:HTMLElement,now:Date,today:string,records:RecordSnapshot|undefined):void;
  contentEl:HTMLElement;
  render():Promise<void>;
  scheduleSearchRender():void;
@@ -256,12 +258,14 @@ export class RecordsPane {
      const [saved]=scanRecords('## '+heading+'\n'+composeRecord(content,'00:00')+'\n',target.path,'',heading);
      if(saved){this.createdRecord={target,text:saved.text};this.receiptFlash.set('created');}
     }
+   if(this.shell.phone())this.captureExpanded=false;
    this.clearCaptureTimer();this.captureText='';this.captureAttachments=[];if(this.captureInput)this.captureInput.value='';this.clearSaveLayout();this.plugin.app.workspace.requestSaveLayout();this.captureError='';this.captureMessage='已记录';
    const undoWrite=draft.undo;const writtenPath=target?.path;
    this.rememberRecordUndo(undoWrite?async()=>{await undoWrite();if(writtenPath)this.plugin.records.markDirty(writtenPath);}:undefined,'已写入今日日记');
   }else{this.clearCaptureTimer();this.captureMessage='';this.captureError=draft.error instanceof RecordTimeError?draft.error.message+'，输入已保留。':draft.error?.code==='conflict'?'正本或目标已变化，输入已保留。':'写入或配置不可用，输入已保留。';}
   this.session.announce(this.captureError||this.captureMessage);
-  await this.shell.render();this.captureRoot().querySelector<HTMLElement>('[data-wb-focus="capture-input"]')?.focus();
+  await this.shell.render();
+  if(!ok||!this.shell.phone()||this.composeModal)this.captureRoot().querySelector<HTMLElement>('[data-wb-focus="capture-input"]')?.focus();
  }
  grow(input:HTMLElement){const max=240;input.classList.add('wb-auto-grow','wb-auto-measure');const height=Math.min(Math.max(62,(input.scrollHeight||0)+2),max);input.classList.remove('wb-auto-measure');input.classList.toggle('is-overflow',(input.scrollHeight||0)+2>max);input.setCssProps({'--wb-auto-h':height+'px'});}
  private syncCaptureSubmit(){
@@ -408,17 +412,33 @@ export class RecordsPane {
  findRecordById(id:string):RecordEntry|undefined{
   return this.recordShown.find(row=>recordId(row)===id)??this.recordCache?.items.find(row=>recordId(row)===id);
  }
+ focusSearch(){
+  const search=this.shell.contentEl.querySelector<HTMLInputElement>('.wb-record-search');
+  if(!search||search.closest('[inert]'))return false;
+  this.closeCalendar();this.topicsPopover.close(false);
+  search.parentElement?.classList.add('is-open');
+  search.focus();search.select();search.scrollIntoView({block:'nearest'});
+  return true;
+ }
  async renderRecords(page:HTMLElement,records:RecordSnapshot|undefined,today:string,now:Date,draft:CaptureDraft,current:()=>boolean){
   if(!current())return;
   this.pruneRecordMarkup();
   const allRecords=(records?.items??[]).filter(record=>this.plugin.data.allowed(record.path));
   if(this.recordNote&&!this.plugin.data.allowed(this.recordNote))this.recordNote=undefined;
   const column=node('section',page,'wb-records-col');
-  this.renderCapture(column,draft);
+  const phone=this.shell.phone();
+  const compose=phone?node('div',column,'wb-phone-compose'):column;
+  this.renderCapture(compose,draft);
+  if(phone)this.shell.renderDaily(compose,now,today,records);
   const tools=node('div',column,'wb-record-tools');
   const searchBox=node('div',tools,'wb-search-box');
   icon(searchBox,'search');
   const search=node('input',searchBox,'wb-search wb-record-search');search.type='search';search.placeholder='搜索记录、标签或双链…';search.setAttribute('aria-label','搜索记录');search.value=this.recordText;search.dataset.wbFocus='records-search';
+  if(phone){
+   searchBox.classList.toggle('is-open',!!this.recordText||this.session.pendingFocus==='records-search');
+   search.enterKeyHint='search';
+   search.addEventListener('blur',()=>{if(!this.recordText)searchBox.classList.remove('is-open');});
+  }
   const clearSearch=button(searchBox,'',()=>{this.recordText='';this.recordLimit=RECORD_PAGE;this.rememberRecordView();this.session.pendingFocus='records-search';void this.shell.render();},'wb-search-clear');icon(clearSearch,'x');clearSearch.hidden=!this.recordText;clearSearch.setAttribute('aria-label','清除搜索');
   search.addEventListener('input',()=>{this.recordText=search.value;clearSearch.hidden=!search.value;this.recordLimit=RECORD_PAGE;this.rememberRecordView();this.shell.scheduleSearchRender();});
   search.addEventListener('keydown',event=>{if(event.key!=='Escape'||event.isComposing)return;event.preventDefault();if(this.recordText){this.recordText='';clearSearch.hidden=true;this.recordLimit=RECORD_PAGE;this.rememberRecordView();void this.shell.render();}else search.blur();});
@@ -437,18 +457,20 @@ export class RecordsPane {
   icon(review,'history');node('span',review,'wb-review-btn-label','回顾');
   review.dataset.wbFocus='records-review';review.setAttribute('aria-haspopup','dialog');review.setAttribute('aria-label','回顾');
   const linkActive=!!this.recordLink;
-  const linkBtn=button(tools,'',()=>{
-   this.recordLink=this.recordLink?undefined:'web';
-   this.session.pendingFocus='records-link';
-   this.refreshTopics();
-  },'wb-pill-trigger wb-icon-button wb-record-link-filter'+(linkActive?' is-filtered':''));
-  icon(linkBtn,'link');
-  const linkTip=this.recordLink?this.linkFilterLabel(this.recordLink)+'（点击取消）':this.plugin.t('recordLinkToggle');
-  linkBtn.setAttribute('aria-label',linkTip);setTooltip(linkBtn,linkTip);
-  linkBtn.setAttribute('aria-pressed',String(linkActive));linkBtn.dataset.wbFocus='records-link';
-  const topicsActive=this.recordTags.length>0||!!this.recordNote||this.recordStarred;
+  if(!phone){
+   const linkBtn=button(tools,'',()=>{
+    this.recordLink=this.recordLink?undefined:'web';
+    this.session.pendingFocus='records-link';
+    this.refreshTopics();
+   },'wb-pill-trigger wb-icon-button wb-record-link-filter'+(linkActive?' is-filtered':''));
+   icon(linkBtn,'link');
+   const linkTip=this.recordLink?this.linkFilterLabel(this.recordLink)+'（点击取消）':this.plugin.t('recordLinkToggle');
+   linkBtn.setAttribute('aria-label',linkTip);setTooltip(linkBtn,linkTip);
+   linkBtn.setAttribute('aria-pressed',String(linkActive));linkBtn.dataset.wbFocus='records-link';
+  }
+  const topicsActive=this.recordTags.length>0||!!this.recordNote||this.recordStarred||(phone&&linkActive);
   const topics=button(tools,'',()=>void this.openTopics(topics,allRecords),'wb-pill-trigger wb-icon-button wb-record-topics'+(topicsActive?' is-filtered':''));
-  icon(topics,'hash');topics.setAttribute('aria-label','主题标签与常用筛选器');
+  icon(topics,phone?'sliders-horizontal':'hash');topics.setAttribute('aria-label',phone?'筛选标签、笔记、星标或链接':'主题标签与常用筛选器');
   topics.setAttribute('aria-haspopup','dialog');topics.setAttribute('aria-expanded',String(this.topicsPopover.open));topics.dataset.wbFocus='records-topics';
   const selectActive=!!this.session.recordSelecting;
   const selectBtn=button(tools,'',()=>{
@@ -478,7 +500,7 @@ export class RecordsPane {
     menu.addSeparator();
     menu.addItem(item=>item.setTitle(this.plugin.t('recordLinkClear')).setIcon('x').onClick(()=>{
      this.recordLink=undefined;
-     this.session.pendingFocus='records-link';
+     this.session.pendingFocus=phone?'records-topics':'records-link';
      this.refreshTopics();
     }));
     showMenuAt(switchBtn,menu);
@@ -491,7 +513,7 @@ export class RecordsPane {
    switchBtn.setAttribute('aria-label','切换链接筛选类型：'+this.linkFilterLabel(currentLink));
    const clearLink=button(group,'',()=>{
     this.recordLink=undefined;
-    this.session.pendingFocus='records-link';
+    this.session.pendingFocus=phone?'records-topics':'records-link';
     this.refreshTopics();
    },'wb-filter-chip wb-filter-chip-clear');
    icon(clearLink,'x');
@@ -905,11 +927,11 @@ export class RecordsPane {
  }
  private renderCapture(list:HTMLElement,draft:CaptureDraft){
   const capture=node('div',list,'wb-capture');
-  capture.classList.toggle('is-focused',this.captureExpanded);
+  capture.classList.toggle('is-focused',this.captureExpanded||(this.shell.phone()&&!!(this.captureText||this.captureError)));
   const body=node('div',capture,'wb-capture-body');
   const field=node('div',body,'wb-capture-field');
   if(!this.captureInput){
-   this.captureInput=new RecordInput(this.plugin.app,this.plugin.data,field,{label:'快速记录',placeholder:'此刻，想记点什么？（支持 #标签、[[双链、@快捷）',value:this.captureText,onChange:text=>{this.captureText=text;this.captureError='';this.captureMessage='';this.clearCaptureTimer();this.syncCaptureSubmit();this.scheduleSaveLayout();},onSubmit:()=>this.captureRoot().querySelector<HTMLButtonElement>('[data-wb-focus="capture-submit"]')?.click(),onPasteFiles:files=>this.savePastedFiles(files),onUndoWrite:()=>void this.runRecordUndo()});
+   this.captureInput=new RecordInput(this.plugin.app,this.plugin.data,field,{label:'快速记录',placeholder:this.shell.phone()?(this.plugin.resolvedLocale()==='zh'?'记点什么…':'Write a note…'):'此刻，想记点什么？（支持 #标签、[[双链、@快捷）',value:this.captureText,onChange:text=>{this.captureText=text;this.captureError='';this.captureMessage='';this.clearCaptureTimer();this.syncCaptureSubmit();this.scheduleSaveLayout();},onSubmit:()=>this.captureRoot().querySelector<HTMLButtonElement>('[data-wb-focus="capture-submit"]')?.click(),onPasteFiles:files=>this.savePastedFiles(files),onUndoWrite:()=>void this.runRecordUndo()});
    this.captureInput.restoreAttachments(this.captureAttachments);
    const input=this.captureInput.inputEl;
    input.addEventListener('focus',()=>{this.captureExpanded=true;this.syncCaptureExpanded();});
@@ -923,6 +945,14 @@ export class RecordsPane {
   tool('hash','插入 #标签',()=>this.captureInput?.insertSnippet('#'));
   tool('link','插入 [[双链]]',()=>this.captureInput?.insertSnippet('[['));
   tool('at-sign','插入 @快捷双链',()=>this.captureInput?.insertSnippet('@'));
+  if(this.shell.phone()){
+   const picker=node('input',toolGroup);picker.type='file';picker.multiple=true;picker.hidden=true;
+   picker.addEventListener('change',()=>{
+    const files=Array.from(picker.files??[]);picker.value='';
+    if(files.length)this.captureInput?.receiveFiles(files);
+   });
+   tool('paperclip','添加附件',()=>picker.click());
+  }
   const expand=button(toolGroup,'',()=>void this.expandCapture(),'wb-icon-button wb-capture-tool wb-capture-expand');expand.dataset.wbFocus='capture-expand';expand.setAttribute('aria-haspopup','dialog');expand.addEventListener('mousedown',event=>event.preventDefault());syncExpandButton(expand,!!this.composeModal);
   const studio=button(toolGroup,'',()=>void this.openCaptureInStudio(this.captureInput?.selection),'wb-icon-button wb-capture-tool wb-capture-studio');icon(studio,'external-link');studio.dataset.wbFocus='capture-studio';studio.setAttribute('aria-label',this.plugin.t('recordStudioOpen'));setTooltip(studio,this.plugin.t('recordStudioOpen'));studio.addEventListener('mousedown',event=>event.preventDefault());
 
@@ -991,11 +1021,13 @@ export class RecordsPane {
   const actions=node('div',body,'wb-rec-actions');
   const act=(iconName:string,label:string,run:()=>unknown,extra='')=>{const b=button(actions,'',run,'wb-rec-act-btn'+(extra?' '+extra:''));icon(b,iconName);b.tabIndex=-1;b.setAttribute('aria-label',label);return b;};
   act('star',row.starred?this.plugin.t('unstar'):this.plugin.t('starAdd'),()=>void this.toggleRecordStar(row),row.starred?'is-starred':'');
-  act('sparkles',this.plugin.t('distill'),()=>this.distillRecords([row]));
-  act('pencil','原位编辑（或双击正文）',()=>this.editInline(article,row));
-  act('message-square','添加批注',()=>this.annotateFrom(row));
-  const promoteBtn=act('list-todo',this.plugin.t('recordQuickPromote'),()=>this.promote(row));
-  promoteBtn.setAttribute('aria-description',this.plugin.t('recordQuickPromoteTip'));
+  if(!this.shell.phone()){
+   act('sparkles',this.plugin.t('distill'),()=>this.distillRecords([row]));
+   act('pencil','原位编辑（或双击正文）',()=>this.editInline(article,row));
+   act('message-square','添加批注',()=>this.annotateFrom(row));
+   const promoteBtn=act('list-todo',this.plugin.t('recordQuickPromote'),()=>this.promote(row));
+   promoteBtn.setAttribute('aria-description',this.plugin.t('recordQuickPromoteTip'));
+  }
   const menu=act('ellipsis','记录操作：'+firstLine,()=>this.recordMenu(menu,row,article,meta.annotationLinks.get(recordKey(row)),meta.noteAnnotations.get(recordKey(row))),'wb-record-menu');
   menu.dataset.wbFocus=recordPartKey(row,'menu');
 
@@ -1324,6 +1356,7 @@ export class RecordsPane {
   if(noteAnn)menu.addItem(item=>item.setTitle('调整批注范围…').setIcon('text-select').onClick(()=>this.plugin.adjustAnnotation(noteAnn)));
   if(noteAnn)menu.addItem(item=>item.setTitle('定位原文片段').setIcon('locate-fixed').onClick(()=>void this.plugin.jumpToNoteAnnotation(noteAnn)));
   menu.addItem(item=>item.setTitle('在侧边栏编辑').setIcon('panel-right').onClick(()=>{void this.plugin.openRecordEditor(row).catch(error=>new Notice(errorText(error)));}));
+  if(this.shell.phone())menu.addItem(item=>item.setTitle(this.plugin.t('recordQuickPromote')).setIcon('list-todo').onClick(()=>{void this.promote(row);}));
   menu.addItem(item=>item.setTitle('转为任务（完整表单）').setIcon('plus').onClick(()=>{void this.promote(row,true);}));
   menu.addSeparator();
   menu.addItem(item=>item.setTitle('复制文本').setIcon('copy').onClick(async()=>{if(await copyText(row.text))this.sayFeedback('已复制');else this.sayFeedback('复制失败','error');}));

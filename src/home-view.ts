@@ -115,7 +115,9 @@ export class HomeView extends ItemView {
    notifyUndo:(text,undo)=>{this.session.undoAction={label:this.plugin.t('goalUndo'),run:undo};this.session.flash(text,'ok',undefined,true);}
   });
   this.records=new RecordsPane(plugin,this.session,{
-   contentEl:this.contentEl,render:()=>this.renderRecordsTrigger(),scheduleSearchRender:()=>this.scheduleSearchRender('records'),
+   contentEl:this.contentEl,phone:()=>this.featureMenu.phone,
+   renderDaily:(host,now,today,records)=>this.renderDateGroup(host,now,today,records),
+   render:()=>this.renderRecordsTrigger(),scheduleSearchRender:()=>this.scheduleSearchRender('records'),
    rowArrow:(event,controls)=>this.rowArrow(event,controls),openTagSearch:tag=>this.openTagSearch(tag),
    addTask:draft=>this.addTask(draft),promoteToTask:input=>this.promoteToTask(input),
    rescheduleTaskById:(id,due)=>this.rescheduleTaskById(id,due),
@@ -352,6 +354,7 @@ export class HomeView extends ItemView {
    const box=col.querySelector<HTMLElement>('.wb-task-search-box');
    if(box&&!box.classList.contains('is-open')){box.querySelector<HTMLButtonElement>('.wb-search-toggle')?.click();return true;}
   }
+  if(this.featureMenu.phone&&col.classList.contains('wb-col-records'))return this.records.focusSearch();
   const search=col.querySelector<HTMLInputElement>('input[type="search"]');
   if(!search||search.closest('[inert]')||!search.getClientRects().length)return false;
   search.focus();search.select();return true;
@@ -448,7 +451,7 @@ export class HomeView extends ItemView {
   if(showTasks&&(mount||!this.shellTaskCol?.isConnected||this.activeRecordDate()!==this.lastRecordDate))dirty.add('tasks');
   const paintTop=dirty.has('top')||dirty.has('shell');
   let renderRecordsNow=showRecords&&dirty.has('records');
-  if(paintTop)this.dailyPicker.close(false);
+  if(paintTop||(renderRecordsNow&&this.featureMenu.phone))this.dailyPicker.close(false);
   let snapshot=this.tasks.snapshotCache;let error='';
   let records=this.records.recordCache;let recordError=this.records.recordError;
   const draft=this.records.captureDraft();
@@ -526,7 +529,7 @@ export class HomeView extends ItemView {
    this.shellOnboarding!.replaceChildren();this.renderOnboarding(this.shellOnboarding!,records,snapshot,error);
   }
   if(dirty.has('shell')){
-   this.shellNarrow!.replaceChildren();if(this.narrow)this.renderNarrowSwitch(this.shellNarrow!);
+   this.shellNarrow!.replaceChildren();if(this.narrow&&!this.featureMenu.phone)this.renderNarrowSwitch(this.shellNarrow!);
   }
   if(showRecords){
    this.shellRecCol??=node('div',studio,'wb-col wb-col-records');
@@ -689,24 +692,48 @@ export class HomeView extends ItemView {
   const bar=node('nav',page,'wb-narrow-switch');bar.setAttribute('aria-label',this.plugin.t('narrowSwitchAria'));
   for(const [id,label] of [['records',this.plugin.t('modeRecords')],['tasks',this.plugin.t('modeTasks')]] as const){
    const b=button(bar,label,()=>{if(this.narrowTab===id)return;this.narrowTab=id;void this.render(['shell','top']);},'wb-narrow-tab'+(this.narrowTab===id?' is-active':''));
-   if(this.featureMenu.phone)b.prepend(icon(b,id==='records'?'pen-line':'list-checks'));
    b.setAttribute('aria-pressed',String(this.narrowTab===id));b.dataset.wbFocus='narrow-'+id;
   }
-  if(this.featureMenu.phone)this.featureMenu.renderControls(bar);
+  return bar;
  }
- private renderTop(top:HTMLElement,now:Date,today:string,records:RecordSnapshot|undefined,snapshot:WorkbenchSnapshot|undefined,layout:WorkbenchLayout){
+ private renderPrivacy(right:HTMLElement){
+  const privacyBtn=button(right,'',()=>this.plugin.setRecordPrivacy(!this.plugin.recordPrivacy),'wb-icon-button wb-top-privacy wb-privacy-toggle');
+  privacyBtn.dataset.wbFocus='record-privacy';
+  privacyBtn.addEventListener('mousedown',event=>event.preventDefault());
+  syncPrivacyButton(privacyBtn,this.plugin.recordPrivacy,this.plugin);
+ }
+ private renderDateGroup(left:HTMLElement,now:Date,today:string,records:RecordSnapshot|undefined){
   const t=(key:Parameters<HomePlugin['t']>[0])=>this.plugin.t(key);
   const dateText=formatTopDate(now,this.plugin.resolvedLocale());
-  const left=node('div',top,'wb-top-left');
   const dateGroup=node('div',left,'wb-date-group');
   const daily=button(dateGroup,'',()=>this.plugin.openDaily(),'wb-today-btn');
-  icon(daily,'calendar-days');node('span',daily,'wb-today-label',dateText);
+  icon(daily,'calendar-days');node('span',daily,'wb-today-label',this.featureMenu.phone?(this.plugin.resolvedLocale()==='zh'?'今日日记':'Today'):dateText);
   daily.dataset.wbFocus='daily';setTooltip(daily,t('topDailyTooltip').replace('{date}',dateText));
   const dailyMore=node('button',dateGroup,'wb-icon-button wb-daily-more');dailyMore.type='button';dailyMore.dataset.wbFocus='daily-more';dailyMore.setAttribute('aria-haspopup','dialog');dailyMore.setAttribute('aria-expanded','false');dailyMore.setAttribute('aria-label',t('topDailyPickerLabel'));icon(dailyMore,'chevron-down');
   const noteDates=new Set<string>(records?.dates??(records?.items??[]).map(item=>item.date));
   dailyMore.addEventListener('click',()=>{
    this.dailyPicker.toggle({host:this.shellPage!,anchor:dailyMore,today,noteDates,onPick:date=>this.plugin.openDaily(date)});
   });
+ }
+ private renderTop(top:HTMLElement,now:Date,today:string,records:RecordSnapshot|undefined,snapshot:WorkbenchSnapshot|undefined,layout:WorkbenchLayout){
+  const t=(key:Parameters<HomePlugin['t']>[0])=>this.plugin.t(key);
+  if(this.narrow&&this.featureMenu.phone){
+   const bar=this.renderNarrowSwitch(top);
+   this.featureMenu.renderPins(bar);
+   const recordsActive=this.narrowTab==='records';
+   const action=button(bar,'',()=>{
+    if(recordsActive)this.records.focusSearch();
+    else this.plugin.actions.get('capture')?.action();
+   },'wb-icon-button wb-phone-action');
+   icon(action,recordsActive?'search':'pencil');
+   action.dataset.wbFocus=recordsActive?'records-search-toggle':'capture';
+   action.setAttribute('aria-label',recordsActive?(this.plugin.resolvedLocale()==='zh'?'搜索记录':'Search records'):t('quickCapture'));
+   this.renderPrivacy(bar);
+   this.featureMenu.renderTrigger(bar);
+   return;
+  }
+  const left=node('div',top,'wb-top-left');
+  this.renderDateGroup(left,now,today,records);
 
   const todayRecs=(records?.items??[]).filter(item=>item.date===today&&this.plugin.data.allowed(item.path)).length;
   const summary=dailyTaskSummary(snapshot?.items??[],today);
@@ -739,7 +766,7 @@ export class HomeView extends ItemView {
   }
 
   const right=node('div',top,'wb-top-right');
-  if(!this.featureMenu.phone)this.featureMenu.renderControls(right);
+  this.featureMenu.renderPins(right);this.featureMenu.renderTrigger(right);
   const review=button(right,'',()=>this.openDailyReview('daily'),'wb-icon-button wb-top-review');
   icon(review,'list-checks');review.setAttribute('aria-label',t('dailyReview'));if(!Platform.isMobile)review.setAttribute('aria-description',t('topReviewDesc').replace('{label}',t('weeklyReview')));review.dataset.wbFocus='daily-review';
   review.addEventListener('contextmenu',event=>{event.preventDefault();this.openDailyReview('weekly');});
@@ -749,10 +776,7 @@ export class HomeView extends ItemView {
    icon(recall,'pencil');node('span',recall,'wb-label-text',t('quickCapture'));
    recall.setAttribute('aria-label',t('quickCapture'));recall.dataset.wbFocus='capture';
   }
-  const privacyBtn=button(right,'',()=>this.plugin.setRecordPrivacy(!this.plugin.recordPrivacy),'wb-icon-button wb-top-privacy wb-privacy-toggle');
-  privacyBtn.dataset.wbFocus='record-privacy';
-  privacyBtn.addEventListener('mousedown',event=>event.preventDefault());
-  syncPrivacyButton(privacyBtn,this.plugin.recordPrivacy,this.plugin);
+  this.renderPrivacy(right);
   const shortcutsBtn=button(right,'',()=>this.openShortcuts(),'wb-icon-button wb-top-shortcuts');
   icon(shortcutsBtn,'keyboard');shortcutsBtn.setAttribute('aria-label',t('topShortcutsLabel'));shortcutsBtn.dataset.wbFocus='shortcuts';
   const settings=button(right,'',()=>this.plugin.openSettings(),'wb-icon-button wb-top-settings');
@@ -772,12 +796,20 @@ export class HomeView extends ItemView {
   const dailyUsable=!!daily&&(!daily.folder.path||this.plugin.data.allowed(daily.folder.path))&&(!daily.template||this.plugin.data.allowed(daily.template.path));
   const emptyVault=(records?.items.length??0)===0&&(snapshot?.items.length??0)===0;
   if(dailyUsable&&!error&&!emptyVault)return;
+  const compact=this.featureMenu.phone&&dailyUsable&&!error;
   const card=node('section',page,'wb-onboarding');
   card.setAttribute('aria-label',this.plugin.t('onboardingTitle'));
   const head=node('div',card,'wb-onboarding-head');
   const titleWrap=node('div',head,'wb-onboarding-title-wrap');
   icon(titleWrap,'sparkles');
-  node('strong',titleWrap,'',this.plugin.t('onboardingTitle'));
+  if(compact){
+   const expand=button(titleWrap,this.plugin.t('onboardingTitle'),()=>{
+    const collapsed=card.classList.toggle('is-compact');
+    expand.setAttribute('aria-expanded',String(!collapsed));
+   },'wb-text-button');
+   icon(expand,'chevron-down');expand.setAttribute('aria-expanded','false');
+   card.classList.add('is-compact');
+  }else node('strong',titleWrap,'',this.plugin.t('onboardingTitle'));
   node('span',titleWrap,'wb-hint',this.plugin.t('onboardingLead'));
   const dismiss=button(head,this.plugin.t('onboardingDismiss'),()=>{
    this.plugin.settings.onboardingDismissed=true;

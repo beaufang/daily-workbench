@@ -16,16 +16,18 @@ export class NavigationMenu {
  get phone(){return Platform.isPhone||!!this.root.closest('.is-phone');}
  get isOpen(){return !!this.panel;}
 
- renderControls(host:HTMLElement){
-  for(const id of this.prefs.pins){
+ renderPins(host:HTMLElement){
+  const pins=this.prefs.pins;
+  for(const id of this.phone?pins.slice(0,1):pins){
    const item=navItem(id);
    const pin=button(host,'',()=>this.launch(item),'wb-nav-pin');
    pin.dataset.wbFocus='nav-'+id;
-   icon(pin,item.icon);
-   if(this.phone)node('span',pin,'',item[this.locale]);
-   else setTooltip(pin,item[this.locale]);
+   if(this.phone)node('span',pin,'',id==='goals'?this.text('目标','Goals'):item[this.locale]);
+   else{icon(pin,item.icon);setTooltip(pin,item[this.locale]);}
    pin.setAttribute('aria-label',item[this.locale]);
   }
+ }
+ renderTrigger(host:HTMLElement){
   const trigger=button(host,'',()=>this.toggle(),'wb-nav-trigger');
   trigger.dataset.wbFocus='navigation';
   trigger.setAttribute('aria-haspopup','dialog');
@@ -129,7 +131,7 @@ export class NavigationMenu {
    const prefs=this.prefs;
    if(hint&&this.draft){
     const names=this.draft.map(id=>navItem(id)[this.locale]).join(' · ');
-    hint.textContent=(this.phone?this.text('固定到底栏','Bottom bar'):this.text('固定到顶栏','Top bar'))+' '+this.draft.length+'/'+PIN_LIMIT+'　'+names;
+    hint.textContent=(this.phone?this.text('首项固定到顶栏','First on top bar'):this.text('固定到顶栏','Top bar'))+' '+this.draft.length+'/'+PIN_LIMIT+'　'+names;
    }
    const add=(host:HTMLElement,item:NavItem,recent=false)=>{
     const chosen=(this.draft??prefs.pins).includes(item.id);
@@ -157,6 +159,11 @@ export class NavigationMenu {
     if(rows.length)this.select(0);
     else node('p',hits,'wb-nav-empty',this.text('没有找到功能，换个关键词试试。','No matching features.'));
     body.scrollTop=0;return;
+   }
+   if(this.phone&&!this.draft&&prefs.pins.length){
+    const favorites=node('div',body,'wb-nav-recent');
+    node('span',favorites,'',this.text('常用','Favorites'));
+    for(const id of prefs.pins)add(favorites,navItem(id),true);
    }
    if(!this.draft&&prefs.recent.length){
     const recent=node('div',body,'wb-nav-recent');

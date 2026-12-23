@@ -11,8 +11,9 @@ async function smoke({d,check}){
  await openWorkbench(d,check);
  check(await d.evaluate(()=>{
   const rect=document.querySelector('.wb-narrow-switch').getBoundingClientRect();
-  return rect.height>0&&rect.bottom<=innerHeight+1&&rect.right<=innerWidth+1;
- }),'底栏位于手机视口内');
+  const studio=document.querySelector('.wb-studio').getBoundingClientRect();
+  return rect.height>=44&&rect.bottom<=studio.top+1&&rect.right<=innerWidth+1&&rect.left>=0;
+ }),'导航位于内容区上方且没有横向溢出');
  check(await d.evaluate(()=>!!document.querySelector('.wb-capture .wb-record-input')),'记录输入框已挂载');
 }
 
@@ -25,7 +26,7 @@ async function navigation({d,check}){
    return !btn.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
   }).map(btn=>btn.textContent);
  });
- check(!covered.length,'底栏按钮中心无宿主遮挡'+(covered.length?'，被遮挡 '+covered.join(', '):''));
+ check(!covered.length,'顶栏按钮中心无宿主遮挡'+(covered.length?'，被遮挡 '+covered.join(', '):''));
  await d.tap('[data-wb-focus="narrow-tasks"]');
  await d.wait('tasks',()=>document.querySelector('[data-wb-focus="narrow-tasks"]')?.getAttribute('aria-pressed')==='true');
  await d.screenshot('tasks');
@@ -40,6 +41,47 @@ async function navigation({d,check}){
  await d.wait('close tools',()=>!document.querySelector('.wb-nav-menu'));
  check(await d.evaluate(()=>!document.querySelector('.wb-page').inert),'关闭菜单后恢复工作台交互');
  await d.screenshot('navigation');
+ check(await d.evaluate(()=>!document.querySelector('.wb-capture-bar').getClientRects().length&&!document.querySelector('.wb-record-search').getClientRects().length),'浏览时折叠输入工具和搜索框');
+ await d.tap('[data-wb-focus="capture-input"]');
+ await d.wait('compose',()=>document.activeElement?.matches('.wb-capture-input')&&document.querySelector('.wb-capture-bar')?.getClientRects().length);
+ const note='今天沿着河岸跑了五公里，过了桥以后风小了。下次试试反方向跑。 #跑步';
+ await d.evaluate(text=>{
+  const input=document.querySelector('.wb-capture-input');
+  input.textContent=text;
+  input.dispatchEvent(new InputEvent('input',{bubbles:true}));
+ },note);
+ await d.wait('can save',()=>!document.querySelector('[data-wb-focus="capture-submit"]')?.disabled);
+ await d.screenshot('compose');
+ await d.tap('[data-wb-focus="narrow-tasks"]');
+ await d.wait('away',()=>!document.querySelector('.wb-capture-input'));
+ await d.tap('[data-wb-focus="narrow-records"]');
+ await d.wait('draft restored',text=>document.querySelector('.wb-capture-input')?.textContent===text,note);
+ check(await d.evaluate(()=>document.querySelector('.wb-capture-bar').getClientRects().length>0),'切换页签保留草稿和提交入口');
+ await d.tap('[data-wb-focus="capture-submit"]');
+ await d.wait('record saved',()=>document.querySelector('.wb-record .wb-record-text')?.textContent.includes('沿着河岸'));
+ check(await d.evaluate(()=>!document.querySelector('.wb-capture-bar').getClientRects().length&&!document.activeElement?.matches('.wb-capture-input')),'保存后收起输入工具且不抢焦点');
+ check(await d.evaluate(()=>document.querySelectorAll('.wb-record .wb-rec-act-btn').length===2&&!!document.querySelector('.wb-record-menu')),'单条记录只保留星标和更多操作');
+ check(await d.evaluate(()=>{
+  const time=document.querySelector('.wb-record-time').getBoundingClientRect();
+  const star=document.querySelector('.wb-rec-act-btn').getBoundingClientRect();
+  return time.right<star.left&&star.left>innerWidth/2&&star.height>=44;
+ }),'星标与时间分开，按钮位于记录右侧');
+ await d.screenshot('records');
+ await d.tap('[data-wb-focus="records-search-toggle"]');
+ await d.wait('search input',()=>document.activeElement?.matches('.wb-record-search'));
+ check(await d.evaluate(()=>document.querySelector('.wb-record-search').getBoundingClientRect().width>innerWidth*.75),'搜索展开为整行');
+ await d.screenshot('search');
+ await d.tap('[data-wb-focus="records-topics"]');
+ await d.wait('filters',()=>document.querySelector('.wb-topics-popup')?.getClientRects().length);
+ check(await d.evaluate(()=>!document.querySelector('.wb-record-search').getClientRects().length&&!document.activeElement?.matches('.wb-topics-search')),'空搜索离开后收起且筛选不主动弹键盘');
+ await d.screenshot('filters');
+ await d.tap('[data-wb-focus="records-topics"]');
+ await d.wait('close filters',()=>!document.querySelector('.wb-topics-popup'));
+ await d.tap('.wb-record-menu');
+ await d.wait('record menu',()=>document.querySelector('.menu')?.getClientRects().length);
+ await d.screenshot('record-menu');
+ d.shell('input','keyevent','KEYCODE_BACK');
+ await d.wait('close menu',()=>!document.querySelector('.menu'));
 }
 
 async function share({d,check,output}){

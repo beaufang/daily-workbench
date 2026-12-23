@@ -196,7 +196,7 @@ export class RecordInput extends AbstractInputSuggest<RecordSuggestion> {
  mount(container:HTMLElement){container.appendChild(this.inputEl);container.appendChild(this.attachmentBar);this.bindWindowKeys();this.preview?.bind();}
  restoreFocus(){if(this.savedSelection){restoreRecordSelection(this.inputEl,this.savedSelection);this.inputEl.focus({preventScroll:true});this.savedSelection=undefined;}}
  destroy(){this.inactive=true;this.preview?.destroy();this.suggestCache=undefined;this.finishComposition();this.dismiss();this.boundWin?.removeEventListener('keydown',this.onWinKey,true);this.boundWin=undefined;for(const cleanup of this.cleanups)cleanup();this.inputEl.remove();this.attachmentBar.remove();}
- private receiveFiles(files:File[]){
+ receiveFiles(files:File[]){
   const handler=this.options.onPasteFiles;if(!handler||this.inactive||this.disabled)return;
   void handler(files).then(text=>{if(!text||this.inactive||this.disabled)return;this.insert(text);for(const embed of text.split('\n')){const match=/^!\[\[(.+)\]\]$/.exec(embed.trim());if(match&&!this.attachments.includes(match[1]))this.attachments.push(match[1]);}this.syncAttachments();}).catch(error=>new Notice(errorText(error)));
  }
