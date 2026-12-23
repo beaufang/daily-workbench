@@ -224,7 +224,8 @@
   }
   await closeModal(root(),'关闭摘录');await wait(()=>!root(),'摘录关闭');
   const daily=await qa.plugin.capture.preview('daily');
-  const diary='## 记录\n### 08:00:00\n今早沿湖慢跑。\n### 08:10:00\n另一条不应出现的记录。\n';
+  const comment='《湖边手记》—— 清晨\n1. 跑到木桥时，天刚亮，桥下的水很静，可以看清对岸的树影。沿着北岸多走了一段，发现一条从没留意过的小路。\n2. 经过湿地时听到了几种不同的鸟叫。停下来听了两分钟，才发现有一只就藏在身边的芦苇里。\n3. 下次带上望远镜，早点出门，看看晨雾散去之前的湖面。';
+  const diary='## 记录\n### 08:00:00\n今早沿湖慢跑。\n### 08:10:00\n另一条不应出现的记录。\n### 08:20:00\n[['+daily.path.slice(0,-3)+'#08:00:00|批注]]\n'+comment+'\n';
   await qa.write(daily.path,diary);
   const home=await qa.home(),entries=qa.definitions(home);
   await click(()=>entries.record('今早沿湖慢跑')?.querySelector('.wb-record-menu'),'记录操作');
@@ -233,6 +234,15 @@
   for(const b of root().querySelectorAll('.wb-share-theme')){
    const before=img().src;b.click();await ready(before);
    fs.writeFileSync(folder+'/short-'+b.ariaLabel+'.png',Buffer.from(await (await fetch(img().src)).arrayBuffer()));
+  }
+  await closeModal(root(),'关闭记录');await wait(()=>!root(),'记录关闭');
+  await click(()=>entries.record('跑到木桥时')?.querySelector('.wb-record-menu'),'批注操作');
+  await qa.menu(qa.plugin.t('shareImage'));await ready('');
+  assert(root().querySelector('textarea').value==='','批注不从书名或分隔符自动提取标题');
+  for(const b of root().querySelectorAll('.wb-share-theme')){
+   const before=img().src;b.click();await ready(before);
+   assert(root().querySelector('.wb-share-pager').textContent.includes('1 / 1'),b.ariaLabel+' 批注单页');
+   fs.writeFileSync(folder+'/annotation-'+b.ariaLabel+'.png',Buffer.from(await (await fetch(img().src)).arrayBuffer()));
   }
   qa.plugin.setRecordPrivacy(true);await wait(()=>!root(),'隐私模式关闭预览');
   assert(await qa.read(daily.path)===diary,'分享记录未改日记');

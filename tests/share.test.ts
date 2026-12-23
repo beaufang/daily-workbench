@@ -8,7 +8,7 @@ const fontMeasure=(font:string)=>Number(font.match(/(\d+)px/)![1]);
 
 describe('分享图片',()=>{
  it('清理属性和批注元数据，保留双链显示名、任务、重点和本地图片',()=>{
-  const {title,blocks}=shareContent('---\nsecret: hidden\n---\n# 有风的日子\n\n<!-- wb:star -->\n%%注释%%\n[[目录/书|读书]]与**旅行**，==明天== ^block\n\n> 海边\n\n- [x] 完成\n\n![[照片.png|200]]','文件');
+  const {title,blocks}=shareContent('---\nsecret: hidden\n---\n# 有风的日子\n\n<!-- wb:star -->\n%%注释%%\n[[目录/书|读书]]与**旅行**，==明天== ^block\n\n> 海边\n\n- [x] 完成\n\n![[照片.png|200]]',{title:'文件'});
   expect(title).toBe('有风的日子');
   expect(blocks.map(b=>b.kind)).toEqual(['text','quote','text','image']);
   expect(blocks[0].runs.map(r=>r.text).join('')).toBe('读书与旅行，明天');
@@ -16,6 +16,41 @@ describe('分享图片',()=>{
   expect(blocks[0].runs.find(r=>r.mark)?.text).toBe('明天');
   expect(blocks[2].bullet).toBe('☑');
   expect(blocks[3].image).toBe('照片.png');
+ });
+ it('记录批注仅去掉首行关联，保留正文、列表和用户自己的链接，不猜标题',()=>{
+  const link='[[日记#09:00:00|批注]]';
+  const body='《海岸观察》—— 潮汐\n1. 退潮时的石滩\n2. 回看[[笔记|昨天的记录]]';
+  const {title,blocks,annotation}=shareContent(link+'\r\n'+body,{annotation:'record'});
+  expect(annotation).toBe(true);
+  expect(title).toBe('');
+  expect(blocks.map(b=>b.runs.map(r=>r.text).join(''))).toEqual(['《海岸观察》—— 潮汐','退潮时的石滩','回看昨天的记录']);
+  expect(blocks.map(b=>b.bullet)).toEqual([undefined,'1.','2.']);
+  expect(shareContent(link,{annotation:'record'}).blocks).toEqual([]);
+  expect(shareContent(link+'\n# 标题\n\n> 引文',{annotation:'record'})).toMatchObject({title:'标题',blocks:[{kind:'quote'}]});
+  expect(shareContent(link+'\n'+body).blocks[0].runs[0].text).toBe('批注');
+ });
+ it('文章批注保留出处和引文，短批注不套用摘录排版',()=>{
+  const source=shareContent('[[书架/海岸观察#夏天]]\n> 潮声\n\n**清晨**',{annotation:'note'});
+  expect(source.blocks.map(b=>b.kind)).toEqual(['text','quote','text']);
+  expect(source.blocks[0].runs[0].text).toBe('海岸观察#夏天');
+  expect(source.blocks[2].runs[0].bold).toBe(true);
+  const {blocks,annotation}=shareContent('[[日记#09:00|批注]]\n> 潮声',{annotation:'record'});
+  const [page]=paginate('',blocks,themes[0],2000,fontMeasure,new Map(),{annotation});
+  expect(page).toMatchObject({annotation:true,aphorism:false,vertical:false,rows:[{kind:'quote'}]});
+ });
+ it('批注空间充足时放大正文，六种样式分页均保留全文且不下沉首字',()=>{
+  const body='沿着岸边走，观察潮水退去的方向。'.repeat(8);
+  const {blocks,annotation}=shareContent('[[日记#09:00|批注]]\n'+body,{annotation:'record'});
+  const [page]=paginate('',blocks,themes[0],2000,fontMeasure,new Map(),{annotation});
+  expect(page.rows[0].size).toBeGreaterThan(paginate('',blocks,themes[0],2000,fontMeasure,new Map())[0].rows[0].size);
+  for(const theme of themes)for(const {height} of formats){
+   const pages=paginate('',Array(6).fill(blocks[0]),theme,height,fontMeasure,new Map(),{annotation});
+   expect(pages.length).toBeGreaterThan(1);
+   expect(pages.every(p=>p.annotation)).toBe(true);
+   const rows=pages.flatMap(p=>p.rows);
+   expect(rows.every(r=>!r.drop&&r.y+r.height<=height-theme.bottomPad)).toBe(true);
+   expect(rows.flatMap(r=>r.runs.map(g=>g.text)).join('')).toBe(body.repeat(6));
+  }
  });
  it('保留三列表格的空单元格、强调、双链和对齐，长表续页重复表头',()=>{
   const data='| **观察系统** | [[书\\|边界]] | ==思考== |\n| | 行为 | 结构 |';
@@ -81,7 +116,7 @@ describe('分享图片',()=>{
   const image={width:500,height:2400} as HTMLCanvasElement;
   const diagrams=new Map([['flowchart TD\n A --> B',image]]);
   for(const theme of themes)for(const {height} of formats){
-   const pages=paginate('图表',blocks,theme,height,fontMeasure,new Map(),1,diagrams);
+   const pages=paginate('图表',blocks,theme,height,fontMeasure,new Map(),{diagrams});
    const rows=pages.flatMap(p=>p.rows);
    expect(pages.every(page=>!page.columns)).toBe(true);
    expect(rows.filter(row=>row.image===image)).toHaveLength(2);
@@ -94,7 +129,7 @@ describe('分享图片',()=>{
   const {blocks}=shareContent(['说明',diagram,'下图',diagram,'结尾'].join('\n\n'));
   const diagrams=new Map([['flowchart TD\nA --> B',{width:400,height:1800} as HTMLCanvasElement]]);
   for(const theme of themes){
-   const pages=paginate('标题',blocks,theme,1600,fontMeasure,new Map(),1,diagrams);
+   const pages=paginate('标题',blocks,theme,1600,fontMeasure,new Map(),{diagrams});
    expect(pages).toHaveLength(2);
    for(const page of pages){
     expect(page.rows.find(row=>row.image)!.height).toBeGreaterThan(780);
@@ -175,7 +210,7 @@ describe('分享图片',()=>{
   const text='很多时候我们打开笔记，只想留一块属于自己的安静空间。'.repeat(30);
   const {blocks}=shareContent('# 日记\n\n## 记下此刻\n\n'+text);
   for(const theme of themes)for(const {height} of formats)for(const scale of [.88,1,1.16]){
-   const pages=paginate('',blocks,theme,height,fontMeasure,new Map(),scale);
+   const pages=paginate('',blocks,theme,height,fontMeasure,new Map(),{typeScale:scale});
    const rows=pages.flatMap(p=>p.rows);
    expect(rows.flatMap(row=>row.runs.map(g=>g.text)).join('')).toBe('记下此刻'+text);
    expect(rows.every(r=>r.x+r.width<=1600-theme.right&&r.y+r.height<=height-theme.bottomPad)).toBe(true);
@@ -204,11 +239,11 @@ describe('分享图片',()=>{
    arc:noop,roundRect:noop,fill:noop,stroke:noop,save:noop,restore:noop,translate:noop,rotate:noop,scale:noop,clip:noop,drawImage:noop,
    fillText:(value:string)=>{texts.push(value);}
   });
-  const run=(theme:typeof themes[number],watermark?:boolean)=>{
+  const run=(theme:typeof themes[number],watermark?:boolean,annotation=false)=>{
    const texts:string[]=[];
    const ctx=makeCtx(texts);
    const canvas={width:0,height:0,getContext:()=>ctx} as unknown as HTMLCanvasElement;
-   const pages=paginate('',blocks,theme,2000,fontMeasure,new Map());
+   const pages=paginate('',blocks,theme,2000,fontMeasure,new Map(),{annotation});
    drawPage(canvas,theme,2000,pages,0,'',watermark===undefined?{}:{watermark});
    return texts;
   };
@@ -218,6 +253,8 @@ describe('分享图片',()=>{
    specimen(thumbnail as unknown as CanvasRenderingContext2D,theme);
    expect(run(theme)).toContain(WATERMARK_TEXT);
    expect(run(theme,false)).not.toContain(WATERMARK_TEXT);
+   expect(run(theme,true,true)).toContain('批   注');
+   expect(run(theme)).not.toContain('批   注');
   }
  });
  it('六款图片样式按固定顺序展示，未知样式回退精装',()=>{

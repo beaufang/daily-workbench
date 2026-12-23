@@ -1,7 +1,7 @@
 import { MarkdownView, Modal, Notice, Platform, TFile } from 'obsidian';
 import type HomePlugin from '../../main';
 import { preferredTheme, themes } from '../../share/art';
-import { shareContent } from '../../share/content';
+import { shareContent, type ShareOptions } from '../../share/content';
 import { externalImages, imageByteLimit, loadExternalImages } from '../../share/images';
 import { renderDiagrams } from '../../share/diagram';
 import { paginate, formats, WIDTH } from '../../share/layout';
@@ -23,7 +23,7 @@ export function registerShare(plugin:HomePlugin){
   const label=plugin.t('shareArticle');
   articleButton=button(view.containerEl,'',()=>{
    const file=view.file;
-   if(file&&valid(file))openShare(plugin,file.path,view.getViewData(),file.basename);
+   if(file&&valid(file))openShare(plugin,file.path,view.getViewData(),{title:file.basename});
   },'wb-share-article');
   icon(articleButton,'image');
   node('span',articleButton,'',label);
@@ -35,14 +35,14 @@ export function registerShare(plugin:HomePlugin){
  plugin.registerEvent(workspace.on('file-open',syncArticleButton));
  plugin.registerEvent(workspace.on('active-leaf-change',syncArticleButton));
  function editorShare(file:TFile,text:string,selection:string){
-  openShare(plugin,file.path,selection||text,selection?'':file.basename);
+  openShare(plugin,file.path,selection||text,{title:selection?'':file.basename});
  }
  plugin.addCommand({id:'share-note-image',name:plugin.t('shareImage'),checkCallback:checking=>{
   const view=workspace.getActiveViewOfType(MarkdownView);
   if(!view?.file||!valid(view.file))return false;
   if(!checking){
    if(view.getMode()==='source')editorShare(view.file,view.editor.getValue(),view.editor.getSelection());
-   else openShare(plugin,view.file.path,view.getViewData(),view.file.basename);
+   else openShare(plugin,view.file.path,view.getViewData(),{title:view.file.basename});
   }
   return true;
  }});
@@ -59,16 +59,16 @@ export function registerShare(plugin:HomePlugin){
    const view=workspace.getActiveViewOfType(MarkdownView);
    try{
     const text=view?.file===file?view.getViewData():await plugin.data.read(file.path);
-    openShare(plugin,file.path,text,file.basename);
+    openShare(plugin,file.path,text,{title:file.basename});
    }catch{new Notice('笔记读取失败，请检查来源');}
   }));
  }));
 }
 
-export function openShare(plugin:HomePlugin,path:string,text:string,title=''){
+export function openShare(plugin:HomePlugin,path:string,text:string,options?:ShareOptions){
  if(!plugin.data.allowed(path))return;
  if(plugin.recordPrivacy&&plugin.workbench.isDaily(path)){new Notice('请先关闭记录隐私模式');return;}
- new ShareModal(plugin,path,shareContent(text,title)).open();
+ new ShareModal(plugin,path,shareContent(text,options)).open();
 }
 
 class ShareModal extends Modal{
@@ -355,7 +355,7 @@ class ShareModal extends Modal{
    warning.textContent=failed?failed+' 张 Mermaid 图未能绘制，已改为显示源码。':'';
    pages=paginate(title.value,this.source.blocks,active,height,(font,text)=>{
     brush.font=font;return brush.measureText(text).width;
-   },this.images,typeScale,diagrams);
+   },this.images,{typeScale,diagrams,annotation:this.source.annotation});
    index=0;refresh();
   };
   return layout();

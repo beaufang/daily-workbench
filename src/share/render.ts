@@ -14,6 +14,7 @@ type ChromeContext={
  end:number;
  roomBelow:number;
  short:boolean;
+ annotationLabel:string;
  upright:boolean;
  signature:string;
  number:string;
@@ -153,9 +154,9 @@ const chromeRenderers:Record<ChromeStyle,ChromeRenderer>={
     rule(c,theme.margin,y+8,w,theme.rule);
    }
   },
-  header({c,theme,height,margin,full,first,end,roomBelow,short,upright,signature,number,metaFont,label,folio,text}){
+  header({c,theme,height,margin,full,annotationLabel,first,end,roomBelow,short,upright,signature,number,metaFont,label,folio,text}){
    seal(c,margin+22,94,44,theme.accent);
-   text(short?'摘   录':'随   笔',margin+88,94,metaFont,theme.ink);
+   text(annotationLabel||(short?'摘   录':'随   笔'),margin+88,94,metaFont,theme.ink);
    text('J O U R N A L',WIDTH-margin,94,label,theme.muted,'right');
    if(short&&!upright&&first.y>340){
     text('“',margin-10,first.y-12,'180px Georgia,serif',alphaColor(theme.accent,.38));
@@ -183,7 +184,8 @@ const chromeRenderers:Record<ChromeStyle,ChromeRenderer>={
    rule(c,theme.margin,132,WIDTH-theme.margin-theme.right,theme.ink,3);
    rule(c,theme.margin,h-155,WIDTH-theme.margin-theme.right,theme.rule);
   },
-  header({c,theme,height,margin,full,short,first,signature,number,metaFont,label,text}){
+  header({c,theme,height,margin,full,annotationLabel,short,first,signature,number,metaFont,label,text}){
+   if(annotationLabel)text(annotationLabel,margin,88,metaFont,theme.ink);
    if(short)text('“',88,first.y+38,'700 172px '+sans,theme.accent);
    if(signature)text(signature,margin,height-102,metaFont,theme.ink,'left',full-268);
    if(number)text(number,WIDTH-theme.right,height-102,label,theme.accent,'right',240);
@@ -214,7 +216,8 @@ const chromeRenderers:Record<ChromeStyle,ChromeRenderer>={
    diamond(c,WIDTH/2,h-154,14,gold);
    for(const dx of [-32,32])diamond(c,WIDTH/2+dx,h-154,6,gold);
   },
-  header({theme,height,margin,full,signature,number,metaFont,folio,text}){
+  header({theme,height,margin,full,annotationLabel,signature,number,metaFont,folio,text}){
+   if(annotationLabel)text(annotationLabel,margin,129,metaFont,theme.accent);
    if(signature)text(signature,WIDTH/2,height-100,metaFont,theme.muted,'center',full-336);
    if(number)text(number,WIDTH-margin,height-100,folio,theme.accent,'right',160);
   },
@@ -236,8 +239,8 @@ const chromeRenderers:Record<ChromeStyle,ChromeRenderer>={
    silk(c,h);
    bloom(c,theme.margin+40,130,43,theme.accent);
   },
-  header({theme,height,margin,full,signature,number,metaFont,label,text}){
-   text('F L O R A',margin+110,130,label,theme.accent);
+  header({theme,height,margin,full,annotationLabel,signature,number,metaFont,label,text}){
+   text(annotationLabel||'F L O R A',margin+110,130,annotationLabel?metaFont:label,theme.accent);
    if(number)text(number,WIDTH-margin,130,label,theme.accent,'right',240);
    if(signature)text(signature,margin,height-128,metaFont,theme.ink,'left',full);
   },
@@ -261,8 +264,8 @@ const chromeRenderers:Record<ChromeStyle,ChromeRenderer>={
    branch(c,WIDTH-128,h-113,272,3.66,theme.accent);
    for(let x=margin;x<WIDTH-margin;x+=16)rule(c,x,201,6,theme.rule);
   },
-  header({theme,height,margin,full,signature,number,metaFont,folio,text}){
-   text('日  常  手  笺',margin,142,'30px '+serif,theme.accent);
+  header({theme,height,margin,full,annotationLabel,signature,number,metaFont,folio,text}){
+   text(annotationLabel||'日  常  手  笺',margin,142,'30px '+serif,theme.accent);
    if(number)text(number,WIDTH-margin,142,folio,theme.accent,'right',216);
    if(signature)text('—   '+signature,margin,height-159,metaFont,theme.quoteInk,'left',full-270);
   },
@@ -282,7 +285,8 @@ const chromeRenderers:Record<ChromeStyle,ChromeRenderer>={
   backdrop(c,_theme,h,end){
    nightfall(c,h,Math.min(h*.42,h-end-15));
   },
-  header({theme,height,margin,full,signature,number,metaFont,folio,text}){
+  header({theme,height,margin,full,annotationLabel,signature,number,metaFont,folio,text}){
+   if(annotationLabel)text(annotationLabel,margin,122,metaFont,theme.ink);
    if(number)text(number,WIDTH-152,122,folio,theme.ink,'right',220);
    if(signature)text(signature,margin,height-100,metaFont,theme.ink,'left',full*.72);
   },
@@ -414,7 +418,8 @@ export function drawPage(canvas:HTMLCanvasElement,theme:Theme,height:number,page
  const short=page.aphorism;
  const vertical=page.vertical&&pages.length===1&&page.rows.flatMap(r=>r.runs);
  const upright=!!(vertical&&vertical.length>0&&vertical.length<=18&&vertical.every(g=>/^[\u3400-\u9fff，。！？、；：]$/.test(g.text)));
- renderer.header({c,theme,height,margin,full,first,end,roomBelow,short,upright,signature,number,metaFont,label,folio,text});
+ const annotationLabel=page.annotation?'批   注':'';
+ renderer.header({c,theme,height,margin,full,annotationLabel,first,end,roomBelow,short,upright,signature,number,metaFont,label,folio,text});
  if(upright&&vertical){
   const glyphs=vertical;
   const columns=glyphs.length<=9?1:2;

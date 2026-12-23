@@ -47,7 +47,9 @@ function stripDiagramComments(text:string){
  }).join('\n');
 }
 
-export function shareContent(markdown:string,fallback=''){
+export type ShareOptions={title?:string;annotation?:'record'|'note'};
+
+export function shareContent(markdown:string,{title:fallback='',annotation}:ShareOptions={}){
  const blocks:Block[]=[];
  const clean=stripDiagramComments(markdown.replace(/\r\n?/g,'\n')
   .replace(/^\uFEFF?---[ \t]*\n(?:.*\n)*?(?:---|\.\.\.)[ \t]*(?:\n|$)/,''))
@@ -91,7 +93,7 @@ export function shareContent(markdown:string,fallback=''){
    flush();
   }
  };
- walk(marked.lexer(clean));
+ walk(marked.lexer(annotation==='record'?clean.replace(/^[^\n]*(?:\n|$)/,''):clean));
  const title=blocks[0]?.kind==='heading'?blocks.shift()!.runs.map(r=>r.mark?'=='+r.text+'==':r.text).join(''):fallback;
- return {title,blocks};
+ return {title,blocks,annotation:!!annotation};
 }

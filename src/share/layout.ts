@@ -11,7 +11,7 @@ export type Row={
  kind:Block['kind']|'title';height:number;gap:number;runs:Glyph[];bullet?:string;indent:number;image?:HTMLCanvasElement;
  x:number;y:number;width:number;size:number;section?:number;drop?:number;dropSize?:number;inset:number;last:boolean;first:boolean;
 };
-export type Page={rows:Row[];divider?:number;columns?:{top:number;bottom:number};short:boolean;aphorism:boolean;vertical:boolean};
+export type Page={rows:Row[];annotation:boolean;divider?:number;columns?:{top:number;bottom:number};short:boolean;aphorism:boolean;vertical:boolean};
 type Measure=(font:string,text:string)=>number;
 const closing=/^[，。？！、；：）》】”’…,.!?;:%)]/;
 const opening=/[（《【“‘(]$/;
@@ -174,7 +174,9 @@ function columnEnd(rows:Row[],start:number,limit:number){
  return {end:i,used};
 }
 
-export function paginate(title:string,blocks:Block[],theme:Theme,height:number,measure:Measure,images:Map<string,HTMLCanvasElement>,typeScale=1,diagrams:ReadonlyMap<string,HTMLCanvasElement>=new Map()){
+type LayoutOptions={typeScale?:number;diagrams?:ReadonlyMap<string,HTMLCanvasElement>;annotation?:boolean};
+
+export function paginate(title:string,blocks:Block[],theme:Theme,height:number,measure:Measure,images:Map<string,HTMLCanvasElement>,{typeScale=1,diagrams=new Map<string,HTMLCanvasElement>(),annotation=false}:LayoutOptions={}){
  const widths=new Map<string,number>();
  const cached:Measure=(font,text)=>{
   const key=font+'|'+text;
@@ -189,7 +191,7 @@ export function paginate(title:string,blocks:Block[],theme:Theme,height:number,m
  const hasDiagram=visible.some(b=>b.kind==='mermaid');
  const fullWidth=hasTable||hasDiagram;
  const short=!fullWidth&&length<=115&&visible.length<=5&&!visible.some(b=>b.kind==='image'||b.kind==='code');
- const aphorism=short&&!title.trim()&&visible.length===1&&!visible[0].bullet&&
+ const aphorism=!annotation&&short&&!title.trim()&&visible.length===1&&!visible[0].bullet&&
   (visible[0].kind==='text'||visible[0].kind==='quote');
  const two=!fullWidth&&theme.columns===2&&!short&&length+visible.length*12>=270;
  const vertical=aphorism&&theme.verticalAphorism&&!visible[0].runs.some(r=>r.text.includes('\n'));
@@ -251,7 +253,7 @@ export function paginate(title:string,blocks:Block[],theme:Theme,height:number,m
     continue;
    }
    const opening=kind==='text'&&!bullet;
-   const lead=opening&&theme.dropCap&&!short&&!prose&&/^[\u3400-\u9fff]/.test(block.runs[0]?.text)&&
+   const lead=opening&&!annotation&&theme.dropCap&&!short&&!prose&&/^[\u3400-\u9fff]/.test(block.runs[0]?.text)&&
     !block.runs[0].mono&&!block.runs[0].strike;
    if(opening)prose=true;
    const dropSize=lead?Math.round(base*(two?2.4:2.12)):0;
@@ -268,7 +270,7 @@ export function paginate(title:string,blocks:Block[],theme:Theme,height:number,m
    const blockGap=heading?Math.round(base*.86):
     prevKind==='heading'?Math.round(base*.42):
     quote||prevKind==='quote'?Math.round(base*.88):
-    bullet?Math.round(base*.34):Math.round(base*.74);
+    bullet?Math.round(base*(annotation?.55:.34)):Math.round(base*.74);
    lines.forEach((runs,i)=>{
     const first=i===0,last=i===lines.length-1;
     const tag=first&&heading&&!short?section:undefined;
@@ -286,7 +288,15 @@ export function paginate(title:string,blocks:Block[],theme:Theme,height:number,m
  let {headings,rows}=measureRows(1);
  const space=bottom-top;
  const sum=(lines:Row[])=>lines.reduce((n,r,i)=>n+r.height+(i?r.gap:0),0);
- if(short){
+ if(annotation&&!short&&!two&&!fullWidth&&length<=240&&typeScale===1&&sum(headings)+sum(rows)<=space){
+  for(const scale of [1.12,1.06]){
+   const larger=measureRows(scale);
+   if(sum(larger.headings)+sum(larger.rows)+(larger.headings.length?84:0)<=space){
+    ({headings,rows}=larger);
+    break;
+   }
+  }
+ }else if(short){
   for(const scale of [.88,.76,.65,.54,.43]){
    if(sum(headings)+sum(rows)+84<=space)break;
    ({headings,rows}=measureRows(scale));
@@ -313,7 +323,7 @@ export function paginate(title:string,blocks:Block[],theme:Theme,height:number,m
  }
  let cursor=0;
  do{
-  const page:Page={rows:[],short,aphorism,vertical};
+  const page:Page={rows:[],annotation,short,aphorism,vertical};
   const first=!pages.length;
   const titles=first?headings:[];
   const gap=titles.length&&rows.length?(short?78:84):0;
@@ -375,7 +385,7 @@ export function paginate(title:string,blocks:Block[],theme:Theme,height:number,m
   }
   if(page.columns)page.columns.bottom=deepest;
   if(!short&&!titles.length&&deepest<bottom-120){
-   const shift=Math.floor((bottom-deepest)*.36);
+   const shift=Math.floor((bottom-deepest)*(annotation?.46:.36));
    for(const row of page.rows)row.y+=shift;
    if(page.columns){page.columns.top+=shift;page.columns.bottom+=shift;}
   }
