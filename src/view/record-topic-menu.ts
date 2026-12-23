@@ -159,11 +159,11 @@ export class RecordTopicsPopover {
    if(!target||current?.contains(target)||popup.contains(target))return;
    this.close(false);
   };
+  const resize=anchor.closest('.is-phone')?position:()=>this.close(false);
   const scroll=(event:Event)=>{
    if(isNodeTarget(event.target)&&popup.contains(event.target))return;
-   this.close(false);
+   resize();
   };
-  const resize=anchor.closest('.is-phone')?position:()=>this.close(false);
   const observer=new ResizeObserver(position);
   observer.observe(popup);
   doc.addEventListener('keydown',keydown,true);

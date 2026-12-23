@@ -75,6 +75,7 @@ async function navigation({d,check}){
  await d.wait('filters',()=>document.querySelector('.wb-topics-popup')?.getClientRects().length);
  check(await d.evaluate(()=>!document.querySelector('.wb-record-search').getClientRects().length&&!document.activeElement?.matches('.wb-topics-search')),'空搜索离开后收起且筛选不主动弹键盘');
  await d.screenshot('filters');
+ check(await d.evaluate(()=>!!document.querySelector('.wb-topics-popup .wb-topic-chip')?.getClientRects().length),'键盘收起后筛选选项保持可用');
  await d.tap('[data-wb-focus="records-topics"]');
  await d.wait('close filters',()=>!document.querySelector('.wb-topics-popup'));
  await d.tap('.wb-record-menu');

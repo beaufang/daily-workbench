@@ -646,19 +646,24 @@ export class HomeView extends ItemView {
   this.scheduleLayoutSave();
  }
  private watchWidth(){
-  if(Platform.isPhone||this.contentEl.clientWidth>0){
-   this.narrow=Platform.isPhone||this.contentEl.clientWidth<=NARROW_WIDTH;
+  let phone=this.featureMenu.phone;
+  if(phone||this.contentEl.clientWidth>0){
+   this.narrow=phone||this.contentEl.clientWidth<=NARROW_WIDTH;
    const mode=this.ensureLayout().mode;
    if(this.narrow&&(mode==='records'||mode==='tasks'))this.narrowTab=mode;
   }
   if(typeof ResizeObserver==='undefined')return;
   this.resizeObserver=new ResizeObserver(entries=>{
    const width=entries[0]?.contentRect.width??this.contentEl.clientWidth;if(width<=0)return;
-   const narrow=Platform.isPhone||width<=NARROW_WIDTH;if(narrow===this.narrow)return;
+   const nextPhone=this.featureMenu.phone;
+   const narrow=nextPhone||width<=NARROW_WIDTH;
+   const phoneChanged=phone!==nextPhone;
+   if(narrow===this.narrow&&!phoneChanged)return;
+   phone=nextPhone;
    this.narrow=narrow;
    const mode=this.ensureLayout().mode;
    if(narrow&&(mode==='records'||mode==='tasks'))this.narrowTab=mode;
-   void this.render(['shell','top']);
+   void this.render(phoneChanged?['shell','top','records']:['shell','top']);
   });
   this.resizeObserver.observe(this.contentEl);
  }

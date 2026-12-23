@@ -66,6 +66,7 @@
   await wait(()=>control('narrow-records')&&q('.wb-narrow-switch .wb-nav-trigger'),'手机顶栏');
   await act('narrow-records');await wait(()=>q('.wb-capture .wb-record-input'),'手机记录');
   assert(q('.wb-top .wb-narrow-switch')&&control('nav-goals')&&!control('nav-weekly')&&control('record-privacy'),'顶栏保留首个常用项和隐私开关');
+  assert(q('.wb-record .wb-rec-act-btn')&&q('.wb-record').querySelectorAll('.wb-rec-act-btn').length===2,'切为手机布局时同步精简记录操作');
   await act('navigation');theme(true);
   assert(document.activeElement!==search()&&q('.wb-page').inert,'手机展开不聚焦输入框且阻隔背景');
   assert(q('.wb-nav-grid button').getBoundingClientRect().height>=44,'手机触摸目标高度至少 44 像素');
