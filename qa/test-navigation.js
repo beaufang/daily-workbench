@@ -67,6 +67,43 @@
   await act('narrow-records');await wait(()=>q('.wb-capture .wb-record-input'),'手机记录');
   assert(q('.wb-top .wb-narrow-switch')&&control('nav-goals')&&!control('nav-weekly')&&control('record-privacy'),'顶栏保留首个常用项和隐私开关');
   assert(q('.wb-record .wb-rec-act-btn')&&q('.wb-record').querySelectorAll('.wb-rec-act-btn').length===2,'切为手机布局时同步精简记录操作');
+  {
+   const imeVars=['--safe-area-inset-bottom','--keyboard-height','--view-bottom-spacing','--mobile-toolbar-height'];
+   const prevVars=imeVars.map(k=>[k,holder.style.getPropertyValue(k),holder.style.getPropertyPriority(k)]);
+   const prevFloating=holder.classList.contains('is-floating-nav');
+   const prevNative=holder.classList.contains('has-native-chrome');
+   const prevHeight=root.style.height;
+   try{
+    q('.wb-capture .wb-record-input').focus();
+    await wait(()=>q('.wb-capture').classList.contains('is-focused'),'手机记录输入聚焦');
+    holder.classList.add('is-floating-nav');
+    holder.style.setProperty('--safe-area-inset-bottom','24px');
+    holder.style.setProperty('--keyboard-height','0px');
+    holder.style.setProperty('--view-bottom-spacing','72px');
+    assert(parseFloat(getComputedStyle(q('.wb-page')).paddingBottom)>=71,'手机未弹出键盘时保留悬浮导航底部空间');
+    root.style.height='410px';
+    holder.style.setProperty('--safe-area-inset-bottom','280px');
+    holder.style.setProperty('--keyboard-height','280px');
+    holder.style.setProperty('--view-bottom-spacing','48px');
+    assert(parseFloat(getComputedStyle(q('.wb-page')).paddingBottom)<=1,'手机悬浮导航弹出键盘时不重复扣减安全区');
+    assert(q('.wb-capture').getBoundingClientRect().bottom<=q('.wb-studio').getBoundingClientRect().bottom+1,'手机悬浮导航弹出键盘时记录框完整可见');
+    assert(control('capture-submit').getBoundingClientRect().bottom<=q('.wb-studio').getBoundingClientRect().bottom+1,'手机悬浮导航弹出键盘时提交按钮完整可见');
+    holder.classList.remove('is-floating-nav');
+    holder.classList.add('has-native-chrome');
+    holder.style.setProperty('--mobile-toolbar-height','48px');
+    holder.style.setProperty('--view-bottom-spacing','48px');
+    holder.style.setProperty('--safe-area-inset-bottom','280px');
+    holder.style.setProperty('--keyboard-height','280px');
+    assert(parseFloat(getComputedStyle(q('.wb-page')).paddingBottom)<=1,'手机原生导航栏弹出键盘时不重复扣减安全区');
+    assert(control('capture-submit').getBoundingClientRect().bottom<=q('.wb-studio').getBoundingClientRect().bottom+1,'手机原生导航栏弹出键盘时提交按钮完整可见');
+   }finally{
+    if(document.activeElement===q('.wb-capture .wb-record-input'))document.activeElement.blur();
+    root.style.height=prevHeight;
+    holder.classList.toggle('is-floating-nav',prevFloating);
+    holder.classList.toggle('has-native-chrome',prevNative);
+    for(const [k,v,p] of prevVars){if(v)holder.style.setProperty(k,v,p);else holder.style.removeProperty(k);}
+   }
+  }
   await act('navigation');theme(true);
   assert(document.activeElement!==search()&&q('.wb-page').inert,'手机展开不聚焦输入框且阻隔背景');
   assert(q('.wb-nav-grid button').getBoundingClientRect().height>=44,'手机触摸目标高度至少 44 像素');

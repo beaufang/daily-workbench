@@ -40,7 +40,7 @@
 .wb-nav-recent .wb-icon svg { width:14px; height:14px; }
 .wb-nav-foot { padding:9px 17px; color:var(--wb-faint); background:var(--wb-paper); border-top:1px solid var(--wb-line); font-size:11px; }
 .wb-nav-layer.is-sheet { background:rgba(8,14,6,.48); padding:10px 0 0; align-items:flex-end; pointer-events:auto; }
-.is-sheet .wb-nav-menu { width:100%; border-radius:var(--wb-r-lg) var(--wb-r-lg) 0 0; padding-bottom:env(safe-area-inset-bottom,0px); }
+.is-sheet .wb-nav-menu { width:100%; border-radius:var(--wb-r-lg) var(--wb-r-lg) 0 0; padding-bottom:max(0px,calc(env(safe-area-inset-bottom,0px) - var(--keyboard-height,0px))); }
 .wb-nav-grip { display:grid; place-items:center; height:24px; flex:none; touch-action:none; }
 .wb-nav-grip::after { content:""; width:35px; height:4px; border-radius:4px; background:var(--wb-grip); }
 .is-sheet .wb-nav-head { padding-top:0; margin-top:-4px; }

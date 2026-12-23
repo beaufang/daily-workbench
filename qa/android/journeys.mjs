@@ -51,6 +51,36 @@ async function navigation({d,check}){
   input.dispatchEvent(new InputEvent('input',{bubbles:true}));
  },note);
  await d.wait('can save',()=>!document.querySelector('[data-wb-focus="capture-submit"]')?.disabled);
+ await d.wait('keyboard settled',()=>!document.body.classList.contains('keyboard-animating'));
+ const ime=await d.evaluate(()=>{
+  const studio=document.querySelector('.wb-studio').getBoundingClientRect();
+  const capture=document.querySelector('.wb-capture').getBoundingClientRect();
+  const bar=document.querySelector('.wb-capture-bar').getBoundingClientRect();
+  const submit=document.querySelector('[data-wb-focus="capture-submit"]').getBoundingClientRect();
+  const pagePad=parseFloat(getComputedStyle(document.querySelector('.wb-page')).paddingBottom)||0;
+  const kb=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--keyboard-height'))||0;
+  const safe=parseFloat(getComputedStyle(document.body).getPropertyValue('--safe-area-inset-bottom'))||0;
+  return {kb,safe,pagePad,studioBottom:studio.bottom,captureBottom:capture.bottom,barBottom:bar.bottom,submitBottom:submit.bottom};
+ });
+ check(ime.captureBottom<=ime.studioBottom+1&&ime.barBottom<=ime.studioBottom+1&&ime.submitBottom<=ime.studioBottom+1&&(ime.kb<=0||ime.pagePad<=1),'弹出输入法时记录输入框与提交栏完整可见且无底部冗余留白（kb='+ime.kb+', safe='+ime.safe+', pad='+ime.pagePad+'）');
+ const edgeIme=await d.evaluate(()=>{
+  const el=document.documentElement;
+  const vars=['--safe-area-inset-bottom','--keyboard-height'];
+  const prev=vars.map(k=>[k,el.style.getPropertyValue(k),el.style.getPropertyPriority(k)]);
+  try{
+   el.style.setProperty('--safe-area-inset-bottom','280px');
+   el.style.setProperty('--keyboard-height','280px');
+   const studio=document.querySelector('.wb-studio').getBoundingClientRect();
+   const capture=document.querySelector('.wb-capture').getBoundingClientRect();
+   const bar=document.querySelector('.wb-capture-bar').getBoundingClientRect();
+   const submit=document.querySelector('[data-wb-focus="capture-submit"]').getBoundingClientRect();
+   const pagePad=parseFloat(getComputedStyle(document.querySelector('.wb-page')).paddingBottom)||0;
+   return {pagePad,studioBottom:studio.bottom,captureBottom:capture.bottom,barBottom:bar.bottom,submitBottom:submit.bottom};
+  }finally{
+   for(const [k,v,p] of prev){if(v)el.style.setProperty(k,v,p);else el.style.removeProperty(k);}
+  }
+ });
+ check(edgeIme.pagePad<=1&&edgeIme.captureBottom<=edgeIme.studioBottom+1&&edgeIme.barBottom<=edgeIme.studioBottom+1&&edgeIme.submitBottom<=edgeIme.studioBottom+1,'Android 安全区包含键盘高度时不重复扣减工作台底部空间');
  await d.screenshot('compose');
  await d.tap('[data-wb-focus="narrow-tasks"]');
  await d.wait('away',()=>!document.querySelector('.wb-capture-input'));

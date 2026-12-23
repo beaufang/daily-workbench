@@ -66,14 +66,15 @@ body.is-mobile .wb-ann-popover button.wb-ann-popover-act { height:auto; min-heig
 .is-mobile .wb-settings .wb-settings-tab { padding:10px 12px; }
 
 .is-phone .daily-workbench {
- --wb-phone-bottom:max(env(safe-area-inset-bottom,0px),var(--safe-area-inset-bottom,0px));
+ --wb-safe-bottom:max(0px,calc(max(env(safe-area-inset-bottom,0px),var(--safe-area-inset-bottom,0px)) - var(--keyboard-height,0px)));
+ --wb-phone-bottom:var(--wb-safe-bottom);
  font-family:var(--font-interface,system-ui);
 }
 .is-phone:is(.is-floating-nav,.auto-full-screen):not(.is-hidden-nav) .daily-workbench {
- --wb-phone-bottom:max(env(safe-area-inset-bottom,0px),var(--safe-area-inset-bottom,0px),var(--view-bottom-spacing,0px));
+ --wb-phone-bottom:max(var(--wb-safe-bottom),calc(var(--view-bottom-spacing,0px) - var(--keyboard-height,0px)));
 }
 .is-phone.has-native-chrome:not(.is-hidden-nav) .daily-workbench {
- --wb-phone-bottom:max(var(--safe-area-inset-bottom,0px),var(--view-bottom-spacing,0px),var(--mobile-toolbar-height,0px));
+ --wb-phone-bottom:max(var(--wb-safe-bottom),calc(var(--view-bottom-spacing,0px) - var(--keyboard-height,0px)),calc(var(--mobile-toolbar-height,0px) - var(--keyboard-height,0px)));
 }
 .is-phone.has-native-chrome .workspace-leaf-content > .view-content.daily-workbench:first-child {
  padding-top:var(--native-header-inset,0px);
@@ -89,7 +90,8 @@ body.is-mobile .wb-ann-popover button.wb-ann-popover-act { height:auto; min-heig
 .is-phone .home-workbench .wb-col-tasks.is-has-detail { padding:0; }
 .is-phone .home-workbench .wb-task-layout.wb-has-detail .wb-task-detail { width:100%; border-left:0; }
 .is-phone .home-workbench .wb-insp-foot { padding:10px 14px; }
-.is-phone .wb-toast-wrap { bottom:calc(12px + max(var(--view-bottom-spacing,72px),var(--mobile-toolbar-height,0px),var(--safe-area-inset-bottom,0px),env(safe-area-inset-bottom,0px))); }
+.is-phone .wb-toast-wrap { bottom:calc(12px + max(var(--keyboard-height,0px),var(--mobile-toolbar-height,0px),var(--safe-area-inset-bottom,0px),env(safe-area-inset-bottom,0px))); }
+.is-phone:is(.is-floating-nav,.auto-full-screen,.has-native-chrome):not(.is-hidden-nav) .wb-toast-wrap { bottom:calc(12px + max(var(--keyboard-height,0px),var(--view-bottom-spacing,0px),var(--mobile-toolbar-height,0px),var(--safe-area-inset-bottom,0px),env(safe-area-inset-bottom,0px))); }
 .is-phone .wb-modal .wb-field-grid { grid-template-columns:1fr; gap:12px; }
 .is-phone .wb-longform-dest { display:none; }
 
