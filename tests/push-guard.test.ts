@@ -1,13 +1,53 @@
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 // @ts-expect-error
-import { githubRepository, releaseConflicts, releaseTags } from '../scripts/push-guard.mjs';
+import { checkMainPush, githubRepository, releaseConflicts, releaseTags } from '../scripts/push-guard.mjs';
+// @ts-expect-error
+import { checkStable, releaseMode } from '../scripts/release-policy.mjs';
 
 const zero = '0'.repeat(40);
 const newTag = (tag: string, sha = 'aaaa') => `refs/tags/${tag} ${sha} refs/tags/${tag} ${zero}`;
+
+describe('社区与 BRAT 发版隔离', () => {
+  const manifest = Buffer.from('{"id":"daily-workbench","version":"0.94.0"}');
+  const digest = 'sha256:' + createHash('sha256').update(manifest).digest('hex');
+  const assets = ['main.js', 'styles.css', 'manifest.json'].map(name => ({ name, state: 'uploaded', size: 10, digest }));
+  const release = { tag_name: '0.94.0', draft: false, prerelease: false, assets };
+  const verify = (result: unknown) => checkStable(manifest, 'owner/repo', () => result);
+
+  it('main 只接受附件完整且清单一致的同名正式版', () => {
+    expect(() => verify(release)).not.toThrow();
+    for (const bad of [null, { prerelease: true }, { draft: true }, { tag_name: 'v0.94.0' },
+      { assets: assets.slice(1) }, { assets: assets.map(a => ({ ...a, digest: 'wrong' })) }]) {
+      expect(() => verify(bad && { ...release, ...bad })).toThrow();
+    }
+  });
+
+  it('手动发布和转正只认 beta，main 只能检查，正式标签必须匹配', () => {
+    const manual = (ref: string, flag: string) => releaseMode('workflow_dispatch', ref, '0.94.0', flag);
+    expect(manual('refs/heads/beta', 'true')).toBe('beta');
+    expect(manual('refs/heads/beta', 'false')).toBe('promote');
+    for (const ref of ['refs/heads/main', 'refs/heads/dev', 'refs/tags/0.94.0']) {
+      for (const flag of ['true', 'false']) expect(() => manual(ref, flag)).toThrow();
+    }
+    expect(releaseMode('push', 'refs/heads/main', '0.94.0')).toBe('check');
+    expect(releaseMode('push', 'refs/tags/0.94.0', '0.94.0')).toBe('stable');
+    expect(() => releaseMode('push', 'refs/tags/0.93.0', '0.94.0')).toThrow();
+  });
+
+  it('按远端目标分支和待推提交读取清单，拦截 beta 直接推到 main', () => {
+    const sha = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+    const push = (to: string, previous: string) => checkMainPush(`refs/heads/beta ${sha} refs/heads/${to} ${previous}`,
+      'https://github.com/owner/repo', (content: Buffer) => { throw Error(JSON.parse(content.toString()).id); });
+    expect(() => push('main', zero)).toThrow('daily-workbench');
+    expect(() => push('main', sha)).not.toThrow();
+    expect(() => push('beta', zero)).not.toThrow();
+  });
+});
 
 describe('发版 tag 推送预检', () => {
   it('只挑出远端尚不存在的纯 SemVer tag', () => {
@@ -67,7 +107,7 @@ describe('预检命令行', () => {
   });
 
   it('普通分支推送不查询 Release，直接放行', () => {
-    const result = run(`refs/heads/main aaaa refs/heads/main ${zero}`);
+    const result = run(`refs/heads/beta aaaa refs/heads/beta ${zero}`);
     expect(result.status).toBe(0);
     expect(result.stdout + result.stderr).toBe('');
   });

@@ -4,7 +4,13 @@ set -eu
 if command -v node >/dev/null 2>&1; then
   exec node scripts/push-guard.mjs "$@"
 fi
-if grep -Eq '^refs/tags/[0-9]+\.[0-9]+\.[0-9]+ +[0-9a-f]+ +refs/tags/[^ ]+ +0+$'; then
-  echo "[pre-push] 缺少 node，发版 tag 推送已阻止；安装 Node 后重试，或用 git push --no-verify 跳过预检。" >&2
-  exit 1
-fi
+while read -r local_ref sha destination previous; do
+  if [ "$destination" = refs/heads/main ] && [ "$local_ref" != "(delete)" ] && ! git diff --quiet "$previous" "$sha" -- manifest.json; then
+    echo "[pre-push] 缺少 node，无法核对 main 的 manifest.json 和正式版，请安装 Node 后重试。" >&2
+    exit 1
+  fi
+  if echo "$destination $previous" | grep -Eq '^refs/tags/[0-9]+\.[0-9]+\.[0-9]+ 0+$'; then
+    echo "[pre-push] 缺少 node，发版 tag 推送已阻止，请安装 Node 后重试。" >&2
+    exit 1
+  fi
+done

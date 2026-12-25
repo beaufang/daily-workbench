@@ -1,11 +1,23 @@
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { checkStable } from './release-policy.mjs';
+
+export function checkMainPush(push, remote, verify = checkStable) {
+  const repository = githubRepository(remote);
+  if (!repository) return;
+  for (const line of push.split(/\r?\n/)) {
+    const [, sha, destination, previous] = line.trim().split(/\s+/);
+    if (destination !== 'refs/heads/main' || /^0+$/.test(sha)) continue;
+    if (!/^0+$/.test(previous) && spawnSync('git', ['diff', '--quiet', previous, sha, '--', 'manifest.json'], { windowsHide: true }).status === 0) continue;
+    verify(execFileSync('git', ['show', `${sha}:manifest.json`], { windowsHide: true }), repository);
+  }
+}
 
 export function releaseTags(push) {
-  return push.split(/\r?\n/).map(line => line.trim().split(/\s+/)).flatMap(([local, sha, , remote]) => {
-    const match = /^refs\/tags\/(\d+\.\d+\.\d+)$/.exec(local || '');
+  return push.split(/\r?\n/).map(line => line.trim().split(/\s+/)).flatMap(([, sha, destination, remote]) => {
+    const match = /^refs\/tags\/(\d+\.\d+\.\d+)$/.exec(destination || '');
     return match && sha && !/^0+$/.test(sha) && /^0+$/.test(remote || '') ? [match[1]] : [];
   });
 }
@@ -39,11 +51,18 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     }
     return result.stdout.trim() ? 'exists' : 'none';
   };
-  const { exists, unknown } = releaseConflicts(readFileSync(0, 'utf8'), process.argv[3] || '', lookup);
+  const push = readFileSync(0, 'utf8');
+  const remote = process.argv[3] || '';
+  try {
+    checkMainPush(push, remote);
+  } catch (error) {
+    console.error(`[pre-push] main 的 manifest.json 必须匹配已发布的正式版。体验版请推送到 beta，转正后再合入 main。\n${error.message}`);
+    process.exitCode = 1;
+  }
+  const { exists, unknown } = releaseConflicts(push, remote, lookup);
   if (exists.length) {
     console.error(`[pre-push] 已阻止推送 tag ${exists.join('、')}：GitHub 上已存在同名 Release。`);
-    console.error('该 Release 会在构建产物上传前公开，Obsidian 社区审查会把缺少 main.js、manifest.json 记为 Error。');
-    console.error(`请先删除该 Release 再推送：gh release delete ${exists[0]} --yes，或在 GitHub Releases 页面删除草稿。`);
+    console.error('禁止覆盖已发布版本。转正请在 beta 上运行发版工作流，继续开发请递增版本号。');
   }
   if (unknown.length) {
     console.error(`[pre-push] 已阻止推送 tag ${unknown.join('、')}：无法确认 GitHub 上是否已有同名 Release。`);

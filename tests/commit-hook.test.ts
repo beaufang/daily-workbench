@@ -108,10 +108,15 @@ describe.runIf(process.platform === 'win32')('真实推送钩子', () => {
     expect(result.status).not.toBe(0);
     expect(remoteHas(f, `refs/heads/${f.branch}`)).toBe(false);
   }, 30000);
-  it('缺少 Node 时只拦截发版 tag，分支推送照常', () => {
+  it('缺少 Node 时拦截发版 tag 和 main 清单变更，允许推送 beta', () => {
     const f = pushFixture();
+    f.put('manifest.json', '{"version":"0.75.1"}');
+    expect(f.git(['add', 'manifest.json']).status).toBe(0);
+    expect(f.git(['-c', 'core.hooksPath=', 'commit', '-qm', 'beta']).status).toBe(0);
     expect(f.git(['tag', '0.75.1']).status).toBe(0);
-    expect(f.git(['push', '-q', 'origin', f.branch], gitOnly).status).toBe(0);
+    expect(f.git(['push', '-q', 'origin', 'HEAD:refs/heads/beta'], gitOnly).status).toBe(0);
+    expect(f.git(['push', '-q', 'origin', 'HEAD:refs/heads/main'], gitOnly).stderr).toContain('缺少 node');
+    expect(remoteHas(f, 'refs/heads/main')).toBe(false);
     const blocked = f.git(['push', '-q', 'origin', '0.75.1'], gitOnly);
     expect(blocked.status).not.toBe(0);
     expect(blocked.stderr).toContain('缺少 node');
