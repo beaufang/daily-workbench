@@ -641,7 +641,6 @@ export class TasksPane {
  unmount(){
   this.closeFilterPopup(false);
   this.boardDragId=undefined;this.taskDragId=undefined;this.goalFilterComposing=false;
-  this.focusImmersive=false;this.pendingFocusSwitch=undefined;
   this.clearGoalFilterTimer();this.clearFocusTick();
   this.detailObserver?.disconnect();this.detailObserver=undefined;this.clearDetailScope();this.batch=undefined;
   this.renderAbort?.abort();this.renderAbort=undefined;
