@@ -107,6 +107,7 @@
    if (plugin && plugin.settings) {
     plugin.settings.projectGoalTasks = true;
     plugin.settings.focusChime = false;
+    plugin.settings.protocolEnabled = true;
    }
    if (plugin && plugin.focus && typeof plugin.focus.clear === 'function') plugin.focus.clear();
    try { app.saveLocalStorage('daily-workbench:focus-session', null); } catch {}

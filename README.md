@@ -182,7 +182,7 @@ Daily Workbench 在 Obsidian 里把**随手记录、无污染阅读批注、任�
 ### 统一导航、自动化与细节体验
 - **统一「功能」菜单 & `Ctrl / Cmd + K`**：搜索直达任意功能，每台设备可单独固定 2 个常用入口。
 - **记录隐私模式 (`Alt + P`)**：模糊记录内容，任务与长期目标照常可见；`Private/`、`.mdenc` 与敏感凭据始终屏蔽。
-- **外部采集与 Agent 协同**：支持手机快捷指令/脚本按[外部采集规范](https://github.com/beaufang/daily-workbench/blob/main/EXTERNAL-CAPTURE.md)追加日记，提供受控 [Agent 草稿接口](https://github.com/beaufang/daily-workbench/blob/main/AGENT-API.md)。
+- **外部采集与 Agent 协同**：支持官方 `obsidian://daily-workbench` URI 协议（iOS 快捷指令、Raycast / uTools 与浏览器 Bookmarklet 直写记录、任务、打卡与文章批注）及离线直写规范（见[外部采集规范](https://github.com/beaufang/daily-workbench/blob/main/EXTERNAL-CAPTURE.md)），并提供受控 [Agent 草稿接口](https://github.com/beaufang/daily-workbench/blob/main/AGENT-API.md)。
 
 </details>
 

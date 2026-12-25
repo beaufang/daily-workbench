@@ -172,6 +172,7 @@ export interface HomeSettings {
  longTermGoalsFolder:string;
  projectGoalTasks:boolean;
  focusChime:boolean;
+ protocolEnabled:boolean;
  linkedGoalPaths:string[];
  lastGoalPath?:string;
  navigation?:NavigationPrefs;
@@ -188,7 +189,7 @@ export function defaultSettings():HomeSettings {return {
  reviewFrontmatter:defaultReviewFrontmatter(),
  staleDays:14,
  vaultTasks:{enabled:false,folders:[]},
- longTermGoalsFolder:'',projectGoalTasks:true,focusChime:false,linkedGoalPaths:[],
+ longTermGoalsFolder:'',projectGoalTasks:true,focusChime:false,protocolEnabled:true,linkedGoalPaths:[],
  sidebarLinkActive:true,
  noteAnnotationDecorations:true,
  autoFetchLinkTitle:true,
@@ -227,6 +228,7 @@ export function restoreSettings(raw:Partial<HomeSettings>|null):HomeSettings {
  value.longTermGoalsFolder=typeof raw.longTermGoalsFolder==='string'?normalizePath(raw.longTermGoalsFolder)??'':'';
  value.projectGoalTasks=raw.projectGoalTasks!==false;
  value.focusChime=raw.focusChime===true;
+ value.protocolEnabled=raw.protocolEnabled!==false;
  value.lastGoalPath=typeof raw.lastGoalPath==='string'?normalizePath(raw.lastGoalPath)??undefined:undefined;
  value.sidebarLinkActive=raw.sidebarLinkActive!==false;
  value.noteAnnotationDecorations=raw.noteAnnotationDecorations!==false;

@@ -222,6 +222,12 @@ export function renderHomeSettings(el:HTMLElement,p:HomePlugin,redisplay:()=>voi
      void editor.commit(()=>{const before=p.settings.focusChime;p.settings.focusChime=value;return()=>{p.settings.focusChime=before;};},undefined,'focus-chime');
     });
    });
+   new Setting(common).setName(p.t('settingsProtocolEnabled')).setDesc(p.t('settingsProtocolEnabledDesc')).addToggle(x=>{
+    settingsKey(x.toggleEl,'protocol-enabled',p.t('settingsProtocolEnabled'));
+    x.setValue(p.settings.protocolEnabled).onChange(value=>{
+     void editor.commit(()=>{const before=p.settings.protocolEnabled;p.settings.protocolEnabled=value;return()=>{p.settings.protocolEnabled=before;};},undefined,'protocol-enabled');
+    });
+   });
 
    section(parent,p.t('settingsSecDaily'));
    const dailyGroup=rows(parent);

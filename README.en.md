@@ -122,7 +122,7 @@ Illustrate capture → annotate → task → review for chapter two. [[Writing a
 - **Tasks:** one-click / drag conversion with source backlinks, `#list !high @tomorrow >parent *` quick syntax, three-level task trees, five states, recurring tasks, single-slot focus timer, progress logging, stale-task triage, Kanban board, and optional vault-wide checkbox aggregation.
 - **Long-term goals:** dedicated goal notes, pinned quick check-in bar, calendar backfill, metric trends (week / month / 90 days), weekly/monthly plans, and evidence-backed stage reviews.
 - **Reviews & Share as Image:** daily wrap-up, weekly review with one-click note synthesis, and six local 1600 px PNG share styles with table & Mermaid rendering.
-- **Navigation, Privacy & Integration:** unified `Ctrl / Cmd + K` Features menu with per-device pinned shortcuts, `Alt + P` record privacy blur, `Private/` & `.mdenc` exclusion, [external capture spec](https://github.com/beaufang/daily-workbench/blob/main/EXTERNAL-CAPTURE.md), and [Agent draft API](https://github.com/beaufang/daily-workbench/blob/main/AGENT-API.md).
+- **Navigation, Privacy & Integration:** unified `Ctrl / Cmd + K` Features menu with per-device pinned shortcuts, `Alt + P` record privacy blur, `Private/` & `.mdenc` exclusion, official `obsidian://daily-workbench` URI protocol (Shortcuts, Raycast / uTools, browser bookmarklet — see [external capture spec](https://github.com/beaufang/daily-workbench/blob/main/EXTERNAL-CAPTURE.md)), and [Agent draft API](https://github.com/beaufang/daily-workbench/blob/main/AGENT-API.md).
 
 </details>
 

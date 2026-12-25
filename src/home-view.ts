@@ -461,6 +461,11 @@ export class HomeView extends ItemView {
   return this.plugin.workbench.isDaily(path)||this.plugin.goals.owns(path);
  }
  openLongTermGoals(){this.ensureTasksVisible();this.tasks.openGoals();void this.render(['shell','top','tasks']);}
+ async openProtocolView(view:'dual'|'records'|'tasks',date?:string){
+  this.setMode(view);
+  if(date)this.records.selectDate(date);
+  await this.render(['shell','top','records','tasks']);
+ }
  renameGoal(from:string,to:string){this.tasks.renameGoal(from,to);}
  private async renderOnce(current:()=>boolean){
   if(!current())return;
@@ -622,7 +627,7 @@ export class HomeView extends ItemView {
    if(matched?.instanceOf(HTMLTextAreaElement)&&!matched.closest('.wb-detail-editor'))this.records.grow(matched);
   }
   const focused=root.ownerDocument.activeElement;
-  if(renderRecordsNow&&(focused===root.ownerDocument.body||this.shellRecCol?.contains(focused)))this.records.restoreInputFocus();
+  if(renderRecordsNow&&!this.plugin.recordPrivacy&&(focused===root.ownerDocument.body||this.shellRecCol?.contains(focused)))this.records.restoreInputFocus();
   const pending=this.session.pendingFocus;this.session.pendingFocus=undefined;
   if(pending){
    const target=Array.from(root.querySelectorAll<HTMLElement>('[data-wb-focus]')).find(el=>el.dataset.wbFocus===pending);

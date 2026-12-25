@@ -740,6 +740,15 @@ export class RecordsPane {
   this.recordLimit=RECORD_PAGE;
   this.rememberRecordView();
  }
+ selectDate(date:string){
+  this.recordRange='day';
+  this.recordDate=date;
+  this.recordLimit=RECORD_PAGE;
+  this.railState.calendarMonth=date.slice(0,7);
+  this.railState.calendarYear=+date.slice(0,4);
+  this.closeCalendar();
+  this.rememberRecordView();
+ }
  private jumpToDate(date:string,fromRail=false){
   const same=this.recordRange==='day'&&this.recordDate===date;
   this.recordRange=same?'all':'day';this.recordDate=same?undefined:date;this.recordLimit=RECORD_PAGE;

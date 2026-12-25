@@ -1,5 +1,5 @@
 import { registerShare } from './view/modals/share-note';
-import { MarkdownView, Platform, Plugin, PluginSettingTab, Notice, TFile, TFolder, getLanguage, moment, parseYaml, stringifyYaml, type App, type Editor, type SettingDefinitionItem } from 'obsidian';
+import { MarkdownView, Platform, Plugin, PluginSettingTab, Notice, TFile, TFolder, getLanguage, moment, parseYaml, stringifyYaml, type App, type Editor, type ObsidianProtocolData, type SettingDefinitionItem } from 'obsidian';
 import { HomeDataService } from './data-service';
 import { normalizePath } from './source';
 import { applyViewState, defaultSettings, legacyViewSnapshot, normalizeHistory, restoreSettings, sharedSettingsSnapshot, viewStateSnapshot, type HomeSettings, type LegacyViewSnapshot, type OpenHistory, type Target, type WorkbenchTheme } from './settings';
@@ -35,6 +35,7 @@ import { FocusStatusBar, playSoftChime } from './view/focus-status';
 import { NoteAnnotationManager } from './note-annotation-overlay';
 import { projectMarkdown, rawRangeToProjected, extractReadingSelectionContext, extractSelectionContext, type NoteAnnotation, type PendingNoteQuote } from './note-annotations';
 import { NoteAnnotateModal, type NoteAnnotateResult } from './view/modals/note-annotate';
+import { PROTOCOL_ACTION, ProtocolDispatcher, type ProtocolResult } from './protocol';
 
 const LOCAL_GOAL_FOLDER='daily-workbench:goal-folder';
 const FOLLOW_OBSIDIAN_THEME='wb-follow-obsidian';
@@ -49,6 +50,7 @@ export default class HomePlugin extends Plugin implements FeatureHost {
  private focusStatusBar?:FocusStatusBar;
  agentApi!:WorkbenchAgentApi;
  noteAnnotations!:NoteAnnotationManager;
+ protocol!:ProtocolDispatcher;
  actions=new Map<string,{label:string;action:()=>unknown}>();
  private dailyAction?:(date?:string)=>Promise<void>;
  private settingsWriteTail:Promise<void>=Promise.resolve();
@@ -145,6 +147,33 @@ export default class HomePlugin extends Plugin implements FeatureHost {
   });
   this.agentApi=agentGateway.api;
   this.register(()=>agentGateway.dispose());
+  this.protocol=new ProtocolDispatcher({
+   enabled:()=>this.settings.protocolEnabled,
+   now:()=>this.capture.environment.now(),
+   defaultList:()=>visibleLists(readLists(this.settings))[0]?.name||readLists(this.settings)[0]?.name||'工作',
+   data:this.data,
+   capture:this.capture,
+   records:this.records,
+   workbench:this.workbench,
+   goals:this.goals,
+   goalTasks:path=>this.goalTasks(path),
+   openView:async(view,date)=>{
+    if(view==='studio'){await this.openRecordStudio();return;}
+    if(view==='goals'){await this.openLongTermGoals();return;}
+    if(view==='review'){await this.openRecordReview('random');return;}
+    if(view==='daily'||view==='weekly'){await this.openDailyReview(view);return;}
+    await this.openHome();
+    await (await this.agentHome()).openProtocolView(view,date);
+   },
+   afterWrite:async(op,path,silent)=>{
+    this.refresh(path);
+    if(silent)return;
+    if(op==='checkin')await this.openLongTermGoals();
+    else await this.openHome();
+   },
+   notify:message=>{new Notice(message);},
+  });
+  this.registerObsidianProtocolHandler(PROTOCOL_ACTION,params=>{void this.handleProtocol(params);});
   registerShare(this);
   registerFeatures(this);this.registerView(HOME_VIEW,leaf=>new HomeView(leaf,this));
   this.registerView(RECORD_SIDEBAR_VIEW,leaf=>new RecordSidebarView(leaf,this));
@@ -272,6 +301,7 @@ export default class HomePlugin extends Plugin implements FeatureHost {
   if(next)await this.revealFocusedTask();
  }
  async openHome(){let leaf=this.app.workspace.getLeavesOfType(HOME_VIEW)[0];if(!leaf){leaf=this.app.workspace.getLeaf('tab');await leaf.setViewState({type:HOME_VIEW,active:true});}await this.app.workspace.revealLeaf(leaf);}
+ handleProtocol(params:ObsidianProtocolData):Promise<ProtocolResult>{return this.protocol.handle(params);}
  async openLongTermGoals(){
   await this.openHome();
   (await this.agentHome()).openLongTermGoals();

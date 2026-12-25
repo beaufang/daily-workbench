@@ -145,3 +145,11 @@ it('专注倒计时提示音开关默认关闭并归属共享设置',()=>{
  expect(sharedSettingsSnapshot(settings).focusChime).toBe(true);
  expect(viewStateSnapshot(settings)).not.toHaveProperty('focusChime');
 });
+it('URI 协议外部写入总开关默认开启并归属共享设置',()=>{
+ expect(defaultSettings().protocolEnabled).toBe(true);
+ expect(restoreSettings({}).protocolEnabled).toBe(true);
+ expect(restoreSettings({protocolEnabled:false}).protocolEnabled).toBe(false);
+ const settings=restoreSettings({protocolEnabled:false});
+ expect(sharedSettingsSnapshot(settings).protocolEnabled).toBe(false);
+ expect(viewStateSnapshot(settings)).not.toHaveProperty('protocolEnabled');
+});

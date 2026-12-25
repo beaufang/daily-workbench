@@ -1093,6 +1093,14 @@
       "minimumAssertions": 18
     },
     {
+      "file": "test-protocol-uri.js",
+      "kind": "journey",
+      "features": ["records", "tasks", "settings"],
+      "requires": ["test-workbench-fixture.js"],
+      "requiresVisible": true,
+      "minimumAssertions": 22
+    },
+    {
       "file": "capture-evolution.js",
       "kind": "capture",
       "features": ["visual"],

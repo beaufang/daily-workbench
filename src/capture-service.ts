@@ -129,7 +129,11 @@ export class CaptureService {
  constructor(readonly data:HomeDataService,readonly environment:CaptureEnvironment){}
  sections(){return this.data.settings.sections;}
  async preview(mode:CaptureMode):Promise<Target>{
-  const parts=localCalendar(this.environment.now());
+  return this.previewAt(mode);
+ }
+ async previewAt(mode:CaptureMode,date?:string):Promise<Target>{
+  const parts=date!==undefined?calendarPartsFor(date,this.environment.now()):localCalendar(this.environment.now());
+  if(!parts)throw new SourceError('missing');
   const config=dailyConfig(this.data,this);if(!config.format)throw new SourceError('missing');
   const name=this.environment.format(parts,config.format);const path=normalizePath(config.root?config.root+'/'+name+'.md':name+'.md');if(!path||!this.data.allowed(path))throw new SourceError('forbidden');
   const headings=this.sections();
@@ -181,16 +185,21 @@ export class CaptureService {
   await this.ensureDaily(path,undefined,parts);return {kind:'note',path};
  }
  async writeDaily(transform:(text:string)=>string,expected?:Target,expectedContents?:string|null):Promise<Target&{undo:()=>Promise<void>}>{
-  const target=await this.preview('daily');if(expected&&expected.path!==target.path)throw new SourceError('conflict');
-  return {kind:'note',path:target.path,undo:await this.commit(target.path,transform,expectedContents)};
+  return this.writeDailyAt(undefined,transform,expected,expectedContents);
  }
- private async commit(path:string,transform:(text:string)=>string,expected?:string|null):Promise<()=>Promise<void>>{
+ async writeDailyAt(date:string|undefined,transform:(text:string)=>string,expected?:Target,expectedContents?:string|null):Promise<Target&{undo:()=>Promise<void>}>{
+  const parts=date!==undefined?calendarPartsFor(date,this.environment.now()):localCalendar(this.environment.now());
+  if(!parts)throw new SourceError('missing');
+  const target=await this.previewAt('daily',date);if(expected&&expected.path!==target.path)throw new SourceError('conflict');
+  return {kind:'note',path:target.path,undo:await this.commit(target.path,transform,expectedContents,parts)};
+ }
+ private async commit(path:string,transform:(text:string)=>string,expected?:string|null,parts=localCalendar(this.environment.now())):Promise<()=>Promise<void>>{
   let before='',after='';
   const apply=(text:string,existing:boolean)=>{
    if(expected!==undefined&&(expected===null?existing:!existing||text!==expected))throw new SourceError('conflict');
    before=text;after=transform(text);return after;
   };
-  if(!(await this.ensureDaily(path,text=>apply(text,false))))await this.data.process(path,text=>apply(text,true));
+  if(!(await this.ensureDaily(path,text=>apply(text,false),parts)))await this.data.process(path,text=>apply(text,true));
   let restored=false;
   return async()=>{
    if(restored)throw new SourceError('conflict');
