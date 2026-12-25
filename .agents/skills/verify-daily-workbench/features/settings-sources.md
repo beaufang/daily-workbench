@@ -7,6 +7,7 @@
 - 「常规」显示当前日记目录、日期格式与模板，提供手动目录、格式和记录／任务章节名。日记来源按手动配置、核心日记、Periodic Notes 的顺序解析。手动目录留空时继续解析后两者，已启用的核心日记或 Periodic Notes 目录为空表示库根目录。合成套件仍用 `Daily/Workbench`。
 - 「工作台主题」即时保存到共享设置。默认「跟随 Obsidian」沿用宿主配色与字体，也可选「工作台内置」。
 - 启动行为即时保存。进行中任务上限提示默认 3，允许 0–99 的整数，0 关闭提示。常规页也可配置静置分拣提醒、沉淀默认目录和来源链接，以及库内其他笔记任务的开关与目录。
+- 「常规」可设置[分享默认署名](share-note.md)、周期复盘章节和周记、月记、年记路径。目标任务投影默认开启，专注倒计时结束提示音默认关闭。外部写入开关见下文。
 - 工作台已本地化的中英文案沿用 Obsidian 的界面语言。常规页无独立语言选项。
 - 「回顾笔记目录」限定随机笔记高亮。待消化笔记仅在关闭属性管理时沿用该目录，开启后按[状态属性](evolution.md#回顾和执行)筛选。附件位置随 Obsidian 原生设置。 `test-record-attachments.js` 从记录框和闪记核对指定目录、相对日记目录和库根目录。
 - 「常规」可选择[长期目标目录](long-term-goals.md)。「文章内显示批注下划线」和「粘贴链接时自动获取网页标题」默认开启。关闭前者后，文章装饰消失，日记批注保留。
@@ -15,6 +16,12 @@
 - 「排除目录」点击「应用」写入，或用「还原输入」丢弃草稿。只统计已生效的排除项。固定访问边界在应用策略前生效。
 - 「帮助」显示任务标记图例和记录、任务快捷键。浅深主题的设置强调色见 [交互反馈](interaction-feedback.md)。
 - 保存期间禁用操作，失败恢复上次生效值并保留可重试输入。重绘恢复焦点、选区与滚动。
+
+## 外部采集
+
+`obsidian://daily-workbench` 默认允许写入。`test-protocol-uri.js` 要求 `Notes/长期目标` 下没有 `协议演练目标.md` 和 `协议归档目标.md`。旅程从常规页关闭外部写入，核对 `record` 和 `task` 返回 `disabled`、日记不变且 `open` 仍可用。
+
+重新开启后，用 `record` 补录指定日期，用 `task` 写入日常清单或进行中目标，用 `checkin` 打卡，用 `annotate` 写入日记并核对原文未改。检查归档目标拒绝写入、越界请求无副作用、并发写入不丢条目。旅程直接调用插件的 `handleProtocol`，系统能否从外部应用唤起 Obsidian 需另验。
 
 ## 持久化
 
@@ -27,4 +34,4 @@
 - `test-theme-task-list.js` 核对内置配色、跟随宿主的浅深切换、设置和浮层颜色、重载恢复。
 - `capture-settings.js` 在当前主题下保存常规、记录双链、排除目录与帮助截图，覆盖宽、窄及浅、深色。Obsidian 的设置页可能在独立窗口，见 [界面契约](../references/ui-contract.md)。
 
-实现入口在 `src/settings-view.ts`、`src/record-link-settings.ts`、`src/data-service.ts` 与 `src/main.ts`。
+实现入口在 `src/settings-view.ts`、`src/record-link-settings.ts`、`src/data-service.ts`、`src/protocol.ts` 与 `src/main.ts`。

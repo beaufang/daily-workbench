@@ -6,11 +6,11 @@ QA 使用 PowerShell 7.3 或以上版本，通过 `pwsh -NoProfile -File <脚本
 
 `qa/track-lib.ps1` 是本机路径解析入口。CLI 按 `OBSIDIAN_CLI`、常见安装位置、PATH 探测；测试库从本机轨道注册表解析。工作台登记默认位于源码仓库上级的 `.wb-tree/daily-workbench/tracks.json`。已有 `.wb-tree/obsidian-home/tracks.json` 的机器沿用旧登记，避免丢失在用工作树。不要从主库复制正文或配置。
 
-从仓库根用 `qa/Attach-QaVault.ps1 -Name codex-home-qa` 准备合成库。用 `-Path` 指定库外目录，或用 `-ExistingDir` 登记已经建立的合成库。完整套件和两条 Tasks 联查旅程需要 `obsidian-tasks-plugin`。新库用 `-TasksPluginPath` 指定 Tasks 的独立构建产物目录。登记后用 `qa/New-Track.ps1 -Slug <轨道名> -QaVault codex-home-qa` 创建带合成库的轨道，并在该工作树运行 [验收步骤](../SKILL.md#执行)。
+从仓库根用 `qa/Attach-QaVault.ps1 -Name codex-home-qa` 准备合成库。用 `-Path` 指定库外目录，或用 `-ExistingDir` 登记已经建立的合成库。完整套件和[执行说明](../SKILL.md#隔离与窗口)列出的 Tasks 联查旅程需要 `obsidian-tasks-plugin`。新库用 `-TasksPluginPath` 指定 Tasks 的独立构建产物目录。登记后用 `qa/New-Track.ps1 -Slug <轨道名> -QaVault codex-home-qa` 创建带合成库的轨道，并在该工作树运行 [验收步骤](../SKILL.md#执行)。
 
 构建需要 `package.json` 指定的 Node 版本；首次或依赖改变后运行 `npm ci`。若 npm 10 在 0.74.0 报 `Missing: esbuild@0.28.2 from lock file`，可用 `npm ci --legacy-peer-deps` 安装现有锁定依赖，保留锁文件并重新运行检查和构建。`npm run build` 先类型检查，再拼接样式和打包。部署复制 `main.js`、`manifest.json`、`styles.css` 到测试库并重载插件。若合成库仍启用旧 ID `obsidian-home`，部署会先停用旧插件。
 
-Obsidian 必须运行且测试库窗口已经打开。若 CLI 返回 `Command "eval" not found`，窗口尚未就绪。打开测试库窗口会显示它；仅在当前任务已授权开窗时使用官方 IPC，从任一现有窗口执行：
+Obsidian 必须运行且测试库窗口已经打开。若部署重载失败且体检同时报告工作台与 Tasks 未启用，先用 `qa/Invoke-QaObsidian.ps1 -VaultName $vaultName -VaultPath $vault -Command plugins:restrict` 检查合成库是否处于受限模式。确认库名、路径与插件来源后，对独立合成库运行 `qa/Attach-QaVault.ps1 -Name $vaultName -ExistingDir $vault -SkipDeploy`，等待重载，再从当前轨道部署并体检。若 CLI 返回 `Command "eval" not found`，窗口尚未就绪。打开测试库窗口会显示它；仅在当前任务已授权开窗时使用官方 IPC，从任一现有窗口执行：
 
 ```powershell
 # 只用于开窗；后续驱动始终使用带 VaultName/VaultPath 的包装。
@@ -31,7 +31,7 @@ CLI 的 `version` 与 `eval` 是应用级内建命令：`version` 返回应用�
 窗口最小化时 DOM 事件、日记写回和 `capturePage()` 可运行。运行器在会话内关闭后台节流并在收尾恢复原值。以下行为需要单独处理：
 
 - `setSize` 和合成鼠标悬停需要可见、未最小化的测试窗。`requiresVisible` 在套件开跑前检查窗口状态。保持测试窗可见且在后台。
-- 共享夹具等待两栏同时出现。`doctor.ps1 -RequireBaseline` 检查双栏模式及工作台内容区是否超过 920px（工作台尚未打开时看中央工作区）。尺寸不足时拉宽合成测试窗，或在核对库名和绝对路径后，用 `session-lib.ps1` 的 `Invoke-QaEval` 调整该测试窗的 `getCurrentWindow().setSize(1480, 当前高度)`。侧栏也会占用宽度。调整后重新体检，保留首次失败和复跑的两份证据。
+- 共享夹具等待两栏同时出现。`doctor.ps1 -RequireBaseline` 检查双栏模式及工作台内容区是否超过 920px（工作台尚未打开时看中央工作区）。尺寸不足时拉宽合成测试窗，或在核对库名和绝对路径后，用 `session-lib.ps1` 的 `Invoke-QaEval` 调整该测试窗的 `getCurrentWindow().setSize(1480, 当前高度)`。`test-growth-flywheel.js` 会先打开批注侧栏再点「双栏」。若报 `Timeout: 切换到双栏视图`，重新体检，确认展开侧栏后的内容区仍超过 920px。必要时收起左侧栏或继续加宽测试窗。调整后重新体检，保留首次失败和复跑的两份证据。
 - `:focus-within` / `:focus-visible` 需要系统焦点。后台验收核对 DOM 焦点位置与 CSSOM 规则，不能假称验证了失焦窗口的伪类效果。确需系统焦点截图时，只有用户明确授权后才加 `-Foreground`。
 - Obsidian 1.14 设置页是独立窗口，`openSettings()` 会显示它。这属于被测产品行为。模态查询要同时考虑 `app.setting.popout?.win.document`。
 - 多窗口下宿主菜单可能挂到最后激活的文档。运行器会重锚 `activeWindow/activeDocument`；不要为此提前台。
@@ -42,6 +42,7 @@ CLI 的 `version` 与 `eval` 是应用级内建命令：`version` 返回应用�
 - 路径不符：停止驱动，检查库注册与 `-VaultPath`。不要移除守卫或把主库填成期望路径。
 - 租约占用：等待当前驱动者结束。`-Force` 只用于确认失去文件锁的旧元数据；它不能抢占仍持锁的进程。不要删除 `.qa-session.lock`，锁文件存在不等于占用。
 - 构建漂移：结束当前验收批次，固定新提交后重新 build、部署、doctor 和验收。运行器同时核对源码内容与三件套哈希，结束时再次核对；旧批次的部分通过不能拼接为新构建的证据。
+- 若原始 `.result.txt` 在 `=>` 前出现 `[error]`（如 `EPERM scandir`），即使后面有断言结果也不能算通过。保留原始输出，核对报错目录、清理阶段和残留夹具，重新体检后再单跑该旅程。
 - 归零、脚本或收尾失败时，查看 `.session.json` 的阶段和 `.failure.json`。若收尾写 `.access.json` 报目录不存在，先为单脚本新建库外证据目录。失败后重新体检，确认渲染进程内的脚本已结束并恢复到已知状态，再重跑。
 - 若残留脚本占住 `vault.process` 写锁，插件重载不能释放宿主写锁。仅重载测试库窗口的渲染进程（`getCurrentWindow().webContents.reload()`），再部署、doctor；不要调用会影响其他窗口的 `app:reload`。
 - 只有 app/eval 帧的历史调试错误：先确认主库窗口仍在，再仅关闭并重开测试库窗口，部署、doctor 后重跑。不终止任何 Obsidian 进程。

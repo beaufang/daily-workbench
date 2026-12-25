@@ -6,18 +6,18 @@
 
 | 功能 | 用户入口 | 代表性旅程 |
 | --- | --- | --- |
-| [清单与任务](lists-and-tasks.md) | 任务范围页签、列表／看板切换与清单菜单 | `test-workbench-v2.js`、`test-task-format-keys.js`、`test-knowledge-flow.js` |
-| [长期目标、打卡与复盘](long-term-goals.md) | 「目标」页签、找回已有目标、快捷打卡、记一笔、写复盘 | `test-long-term-goals.js`、`test-goal-recovery.js`、`test-goal-metrics.js`、`test-goal-reviews.js` |
-| [记录、批注与关联任务](records-tasks.md) | 记录框、时间流、闪记、侧栏、写作页、文章选区与记录下方的任务 | `test-record-longform.js`、`test-record-editing.js`、`test-record-format.js`、`test-record-sidebar.js`、`test-record-annotation.js`、`test-record-privacy-studio.js`、`test-note-annotations.js`、`test-record-ux-frontmatter.js` |
-| [分享为图片](share-note.md) | 记录行菜单、编辑器选区、文件菜单或命令面板 | `test-share-note.js` |
-| [日常闭环、待消化笔记与 Agent 草稿](evolution.md) | 记录转任务、详情记进展、今日脉搏与收口、本周复盘、主题浮层、回顾与 `agentApi` | `test-evolution-daily.js`、`test-evolution-topics.js`、`test-evolution-gateway.js`、`test-knowledge-flow.js`、`test-note-highlights.js`、`test-record-ux-frontmatter.js` |
-| [工作区布局](split-layout.md) | 顶栏「双栏」「记录」「任务」，双栏分隔条与窄窗页签 | `test-workbench-v2.js`、`test-view-state-split.js` |
-| [设置与来源](settings-sources.md) | 工作台齿轮或 Obsidian 的插件设置 | `test-settings-ux.js`、`test-view-state-split.js`、`test-persistence-split.js`、`test-theme-task-list.js` |
+| [清单与任务](lists-and-tasks.md) | 清单菜单、列表／看板、计划与截止日期、专注计时 | `test-workbench-v2.js`、`test-task-format-keys.js`、`test-task-scheduled.js`、`test-focus-timer.js`、`test-knowledge-flow.js` |
+| [长期目标、打卡与复盘](long-term-goals.md) | 「目标」页签、找回已有目标、日常视图中的目标任务、快捷打卡与补打、记一笔、写复盘 | `test-long-term-goals.js`、`test-goal-recovery.js`、`test-goal-metrics.js`、`test-goal-reviews.js`、`test-goal-projection.js`、`test-goal-checkin-date.js` |
+| [记录、批注与关联任务](records-tasks.md) | 记录框、时间流、闪记、侧栏、写作页、文章选区、批注汇总与记录下方的任务 | `test-record-longform.js`、`test-record-editing.js`、`test-record-format.js`、`test-record-sidebar.js`、`test-record-annotation.js`、`test-record-privacy-studio.js`、`test-note-annotations.js`、`test-reading-loop.js`、`test-record-ux-frontmatter.js` |
+| [分享为图片](share-note.md) | 笔记与选区、记录与合集、批注图、复盘与目标战报 | `test-share-note.js`、`test-growth-flywheel.js` |
+| [日常闭环、待消化笔记与 Agent 草稿](evolution.md) | 首日引导、记录转任务、进展、今日收口、周期复盘、回顾与 `agentApi` | `test-growth-flywheel.js`、`test-evolution-daily.js`、`test-period-review.js`、`test-evolution-topics.js`、`test-evolution-gateway.js`、`test-knowledge-flow.js`、`test-note-highlights.js`、`test-record-ux-frontmatter.js` |
+| [工作区布局与导航](split-layout.md) | 顶栏功能搜索、固定入口、分隔条与窄窗页签 | `test-navigation.js`、`test-workbench-v2.js`、`test-view-state-split.js` |
+| [设置、来源与外部采集](settings-sources.md) | 工作台齿轮、插件设置与 `obsidian://daily-workbench` 外部采集 | `test-protocol-uri.js`、`test-settings-ux.js`、`test-view-state-split.js`、`test-persistence-split.js`、`test-theme-task-list.js` |
 | [交互反馈与快捷键](interaction-feedback.md) | 工作台中的操作、`?` 或命令「查看工作台快捷键」 | `test-workbench-v2.js`、`test-workbench-tooltips.js`、`capture-settings.js` |
 
 `test-workbench-fixture.js` 是现役旅程的共享前置。它重建合成日记，核对双栏与任务索引。`full` 选择所有 `journey`，`visual` 选择带视觉标记的 `capture`。需要精确核对时用 `-Scripts`，套件会补齐依赖。
 
-日记、目标笔记、来源笔记、设置和视图偏好各自按功能页核对。`instrument-home.js` 提供访问证据，禁止访问与全库枚举计数须为 0。
+日记、目标笔记、来源笔记、周期笔记、设置和视图偏好各自按功能页核对。`instrument-home.js` 提供访问证据，禁止访问与全库枚举计数须为 0。
 
 ## 历史归档
 
