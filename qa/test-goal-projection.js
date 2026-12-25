@@ -13,7 +13,7 @@
  const {root,q,control,row}=definitions(view);
  const pulseNum=kind=>control('pulse-'+kind)?.querySelector('.wb-pulse-num')?.textContent?.trim();
  const parsePulse=()=>{const [d,t]=(pulseNum('completed')||'0/0').split('/').map(Number);return {d,t};};
- const findByTitle=text=>[...root().querySelectorAll('.wb-item-title,.wb-subtask-title')].find(el=>el.textContent.trim()===text);
+ const findByTitle=text=>[...root.querySelectorAll('.wb-item-title,.wb-subtask-title')].find(el=>el.textContent.trim()===text);
  const rowByTitle=text=>findByTitle(text)?.closest('[data-wb-id]');
  try{
   if(app.vault.getAbstractFileByPath(goalPath))throw Error('投影测试目标已存在');
@@ -108,7 +108,7 @@
   await wait(async()=>(await read(goalPath)).includes('- [x] QA 快添投影任务'),'勾选直接写回目标笔记');
   assert(!(await read(target.path)).includes('QA 快添投影任务'),'勾选后原日记无副本');
   await wait(()=>pulseNum('completed')===`${basePulse.d+1}/${basePulse.t+2}`,'完成后今日脉搏分子同步加一');
-  await click(()=>q('.wb-toast-undo'),'点击撤销勾选');
+  await click(()=>view.containerEl.querySelector('.wb-toast-undo'),'点击撤销勾选');
   await wait(async()=>(await read(goalPath)).includes('- [ ] QA 快添投影任务'),'撤销恢复目标笔记');
 
   await click(()=>control('title-qa-proj-due'),'打开投影任务详情');
@@ -126,14 +126,14 @@
   await wait(()=>row('qa-proj-due'),'投影任务仍在聚焦');
   const goalSnapshotBefore=await read(goalPath);
   await click(()=>control('daily-review'),'打开今日收口');
-  const review=await wait(()=>document.querySelector('.wb-daily-review'),'今日收口弹窗就绪');
+  const review=await wait(()=>document.querySelector('.wb-daily-review')?.querySelector('[data-wb-focus="review-copy"]')?.closest('.wb-daily-review'),'今日收口弹窗就绪');
   assert(review.textContent.includes('QA 目标到期任务')&&!!review.querySelector('[data-wb-focus="review-goal-badge-qa-proj-due"]'),'今日收口包含目标任务并显示目标徽章');
   await click(()=>review.querySelector('[data-wb-focus="review-tomorrow-qa-proj-due"]'),'收口顺延投影任务至明天');
   await wait(async()=>(await read(goalPath)).includes('⏳ '+tomorrow+' 📅 '+today),'收口顺延精确写回目标笔记并保留原截止日');
   assert((await read(goalPath)).includes('⏳ '+tomorrow+' 📅 '+today),'目标笔记正本保留真实截止日并写入明天计划日');
   assert(await read(target.path)===beforeDaily,'收口顺延不改动原日记');
   await click(()=>review.querySelector('[data-wb-focus="review-undo"]'),'收口撤销顺延');
-  await wait(async()=>await read(goalPath)===goalSnapshotBefore,'收口撤销恢复目标笔记');
+  await wait(async()=>review.getAttribute('aria-busy')!=='true'&&await read(goalPath)===goalSnapshotBefore,'收口撤销恢复目标笔记');
   await closeModal(review,'关闭今日收口');
   await wait(()=>!document.querySelector('.wb-daily-review'),'收口弹窗已关闭');
 
