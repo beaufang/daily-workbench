@@ -87,9 +87,10 @@
   p.openSettings();
   const settingRoot=await wait(()=>app.setting.activeTab?.containerEl?.querySelector('.wb-settings-tabs')&&app.setting.activeTab.containerEl,'打开工作台设置');
   await click(()=>settingRoot.querySelector('[data-wb-setting="tab-general"]'),'切到常规页签');
-  const toggle=await wait(()=>settingRoot.querySelector('[data-wb-setting="protocol-enabled"]'),'协议外部写入开关可见');
+  const toggleSelector='[data-wb-setting="protocol-enabled"]';
+  const toggle=await wait(()=>settingRoot.querySelector(toggleSelector),'协议外部写入开关可见');
   assert(p.settings.protocolEnabled===true&&!!toggle,'协议外部写入总开关默认开启并在常规页签可见');
-  toggle.click();
+  await click(()=>app.setting.activeTab?.containerEl?.querySelector(toggleSelector),'关闭协议外部写入总开关');
   await wait(()=>p.settings.protocolEnabled===false,'关闭协议外部写入总开关');
   const blockedRec=await p.handleProtocol({action:'daily-workbench',op:'record',text:'被开关拒绝',silent:'1'});
   const blockedTask=await p.handleProtocol({action:'daily-workbench',op:'task',title:'被开关拒绝任务',silent:'1'});
@@ -98,7 +99,7 @@
   assert(!(await read(target.path)).includes('被开关拒绝'),'关闭开关后日记文件零改动');
   const allowedOpen=await p.handleProtocol({action:'daily-workbench',op:'open',view:'tasks'});
   assert(allowedOpen.ok,'关闭开关后 op=open 仍正常打开工作台');
-  toggle.click();
+  await click(()=>app.setting.activeTab?.containerEl?.querySelector(toggleSelector),'重新开启协议外部写入总开关');
   await wait(()=>p.settings.protocolEnabled===true,'重新开启协议外部写入总开关');
   app.setting.close();
 
@@ -194,13 +195,13 @@
   await p.handleProtocol({action:'daily-workbench',op:'open',view:'tasks'});
   await wait(()=>view.mode==='tasks','op=open tasks');
   await p.handleProtocol({action:'daily-workbench',op:'open',view:'goals'});
-  await wait(()=>!!view.contentEl.querySelector('.wb-goal-column, .wb-goal-cards'),'op=open goals');
+  await wait(()=>!!view.contentEl.querySelector('.wb-goal-heading'),'op=open goals');
   await p.handleProtocol({action:'daily-workbench',op:'open',view:'daily'});
   await wait(()=>!!document.querySelector('.wb-daily-review [data-wb-focus="review-copy"]'),'op=open daily');
   await wait(()=>document.querySelector('.wb-daily-review')?.getAttribute('aria-busy')!=='true','daily 弹窗加载完成');
   await closeAllModals();
   await p.handleProtocol({action:'daily-workbench',op:'open',view:'weekly'});
-  await wait(()=>!!document.querySelector('.wb-daily-review [data-wb-focus="review-copy"]'),'op=open weekly');
+  await wait(()=>!!document.querySelector('.wb-daily-review [data-wb-focus="weekly-copy"]'),'op=open weekly');
   await wait(()=>document.querySelector('.wb-daily-review')?.getAttribute('aria-busy')!=='true','weekly 弹窗加载完成');
   await closeAllModals();
   await p.handleProtocol({action:'daily-workbench',op:'open',view:'review'});
