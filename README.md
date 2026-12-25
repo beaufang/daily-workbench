@@ -14,6 +14,24 @@ Daily Workbench 在 Obsidian 里把**随手记录、无污染阅读批注、任�
 
 [demo]: https://www.bilibili.com/video/BV1snywzkEsL
 
+<details>
+<summary>English · Quick start</summary>
+
+Daily Workbench keeps your notes and tasks side by side in Obsidian. Capture a thought, turn it into a task linked to the original note, and review your week. Everything stays in local Markdown files you can read even after disabling the plugin.
+
+## Installation
+
+1. In Obsidian 1.8.7 or later, open **Settings → Community plugins → Browse**.
+2. Search for **Daily Workbench**, select **Install**, then **Enable**.
+
+## Usage
+
+Click the house icon in the ribbon. Type a thought and press `Ctrl + Enter` (Mac: `Cmd + Enter`) to save it to today's daily note. Click the date to open that note and see the entry.
+
+[Read the full English guide](https://github.com/beaufang/daily-workbench/blob/main/README.en.md)
+
+</details>
+
 ---
 
 ## 为什么很多 Obsidian 用户装上就离不开了？
@@ -210,18 +228,6 @@ npm run build
 
 - [English README](https://github.com/beaufang/daily-workbench/blob/main/README.en.md) · [Agent 草稿接口](https://github.com/beaufang/daily-workbench/blob/main/AGENT-API.md) · [外部采集规范](https://github.com/beaufang/daily-workbench/blob/main/EXTERNAL-CAPTURE.md) · [长期目标说明](https://github.com/beaufang/daily-workbench/blob/main/docs/long-term-goals.md)
 - [开发约定](https://github.com/beaufang/daily-workbench/blob/main/AGENTS.md) · [架构决策](https://github.com/beaufang/daily-workbench/tree/main/docs/adr/) · [合成库验收](https://github.com/beaufang/daily-workbench/blob/main/qa/README.md)
-
-## English
-
-Daily Workbench brings notes and tasks together in your daily note. Capture an idea, turn it into a linked task, and review your week without leaving Obsidian. Your notes stay in plain Markdown.
-
-### Installation
-
-In Obsidian 1.8.7 or later, open **Settings → Community plugins → Browse**, search for **Daily Workbench**, then select **Install** and **Enable**.
-
-### Usage
-
-Click the house icon in the ribbon. Type a thought and press `Ctrl + Enter` (Mac: `Cmd + Enter`) to save it. Click the date to see the entry in today's daily note.
 
 ## 许可证
 
