@@ -131,9 +131,9 @@
   await click(()=>ctrl(view,'focus-canvas-stage'),'沉浸画布独立切换为进行中');
   await wait(async()=>(await read(target.path)).includes('- [/] QA 专注任务'),'画布状态切换写回日记');
   assert(p.focus.state?.phase==='running','画布切换状态不影响计时运行');
-  await click(()=>canvas.querySelector('[data-wb-focus="check-qa-focus-sub"]'),'沉浸画布原位勾选子任务');
+  await click(()=>view.contentEl.querySelector('.wb-focus-canvas [data-wb-focus="check-qa-focus-sub"]'),'沉浸画布原位勾选子任务');
   await wait(async()=>(await read(target.path)).includes('- [x] QA 专注子任务'),'沉浸画布子任务勾选落盘');
-  type(ctrl(view,'focus-canvas-note'),'画布推进纪要');
+  type(await wait(()=>ctrl(view,'focus-canvas-note'),'沉浸画布进展输入框就绪'),'画布推进纪要');
   await click(()=>ctrl(view,'focus-canvas-log'),'沉浸画布记一条进展');
   await wait(()=>ctrl(view,'capture-input')?.textContent?.includes('画布推进纪要'),'沉浸画布进展写入左侧草稿');
   assert(ctrl(view,'capture-input').textContent.includes('画布推进纪要'),'画布进展保留补充正文与双链');
