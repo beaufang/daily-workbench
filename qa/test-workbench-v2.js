@@ -290,7 +290,20 @@
   try{
    control('mode-records').click();
    await wait(()=>root().querySelector('.wb-records-solo-shell')&&root().querySelector('.wb-records-rail'),'单栏记录模式显示丰富侧边栏');
-   assert(root().querySelectorAll('.wb-rail-stat').length===3,'侧边栏包含三格记录统计');
+   const railStats=[...root().querySelectorAll('.wb-rail-stat')];
+   assert(railStats.length===3,'侧边栏包含三格记录统计');
+   const railHeights=railStats.map(el=>el.getBoundingClientRect().height);
+   assert(Math.max(...railHeights)-Math.min(...railHeights)<=1,'侧边栏三格记录统计卡片等高对齐');
+   assert(railStats.every(el=>el.scrollHeight<=el.clientHeight+1),'侧边栏记录统计卡片内容完整不裁切');
+   const railReviewLabels=[...root().querySelectorAll('.wb-rail-review-btn span:last-child')];
+   assert(railReviewLabels.length===3&&railReviewLabels.every(el=>el.scrollWidth<=el.clientWidth+1),'侧边栏快捷回顾按钮文案完整不截断');
+   const soloShellRect=root().querySelector('.wb-records-solo-shell').getBoundingClientRect();
+   const soloColBefore=root().querySelector('.wb-records-solo-shell .wb-records-col').getBoundingClientRect();
+   const soloRailRect=root().querySelector('.wb-records-rail').getBoundingClientRect();
+   assert(Math.abs(soloColBefore.left-soloRailRect.right-28)<=2,'侧边栏紧邻主栏左侧并保持稳定间距');
+   if(soloShellRect.width>=1332){
+    assert(Math.abs((soloColBefore.left+soloColBefore.right)/2-(soloShellRect.left+soloShellRect.right)/2)<=2,'宽屏下记录主栏严格居中');
+   }
    assert(root().querySelectorAll('.wb-rail-calendar .wb-calendar-day').length===42,'侧边栏内嵌 42 格热力日历');
    assert(root().querySelectorAll('.wb-rail-range-btn').length===4,'侧边栏包含四个时间范围胶囊');
    const railChip=root().querySelector('.wb-records-rail .wb-rail-chip');
@@ -311,6 +324,10 @@
    }
    control('records-rail-toggle').click();
    await wait(()=>!root().querySelector('.wb-records-rail')&&root().querySelector('.wb-records-solo-shell.is-rail-collapsed'),'收起记录侧边栏');
+   if(soloShellRect.width>=1332){
+    const soloColCollapsed=root().querySelector('.wb-records-solo-shell .wb-records-col').getBoundingClientRect();
+    assert(Math.abs(soloColCollapsed.left-soloColBefore.left)<=2,'宽屏收起侧边栏时记录主栏保持居中不跳动');
+   }
    assert(p.settings.layout.recordsRailCollapsed===true,'记录侧边栏收起状态写入布局偏好');
    control('records-rail-toggle').click();
    await wait(()=>root().querySelector('.wb-records-rail')&&!p.settings.layout.recordsRailCollapsed,'重新展开记录侧边栏');

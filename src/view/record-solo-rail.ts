@@ -248,16 +248,16 @@ export function renderSoloRecordsRail(host:HTMLElement,options:SoloRailOptions){
  node('span',starStat,'wb-rail-stat-label',plugin.t('railStatStarred'));
 
  const reviews=node('div',overviewCard,'wb-rail-reviews');
- const reviewItems:[RecordReviewMode,string,string][]=[
-  ['history','history',plugin.t('reviewHistory')],
-  ['random','shuffle',plugin.t('reviewRandom')],
-  ['vault','inbox',plugin.t('vaultReview')],
+ const reviewItems:[RecordReviewMode,string,string,string][]=[
+  ['history','history',plugin.t('railReviewHistory'),plugin.t('reviewHistory')],
+  ['random','shuffle',plugin.t('railReviewRandom'),plugin.t('reviewRandom')],
+  ['vault','inbox',plugin.t('railReviewVault'),plugin.t('vaultReview')],
  ];
- for(const [mode,sym,label] of reviewItems){
+ for(const [mode,sym,label,tip] of reviewItems){
   const btn=button(reviews,'',()=>options.onOpenReview(mode),'wb-rail-review-btn');
   icon(btn,sym);
   node('span',btn,'',label);
-  setTooltip(btn,label);
+  setTooltip(btn,tip);
  }
 
  const calCard=node('section',rail,'wb-rail-card wb-rail-calendar');

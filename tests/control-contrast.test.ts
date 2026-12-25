@@ -108,4 +108,12 @@ describe('关键控件与文本对比度', () => {
     expect(knowledge).toContain('.home-workbench strong.wb-thread-title');
     expect(annotations).toContain('.wb-modal :is(.wb-quote-selection,.wb-quote-choice) strong');
   });
+
+  it('单栏记录侧边栏多行统计卡片与文本按钮覆盖宿主默认按钮固定高度，且采用对称居中三轨布局', () => {
+    const records = readFileSync(join(stylesDir, '30-records.css'), 'utf8');
+    expect(records).toMatch(/\.home-workbench \.wb-rail-stat\s*\{[^}]*height:auto;[^}]*\}/);
+    expect(records).toMatch(/\.home-workbench button\.wb-rail-reset\s*\{[^}]*height:auto;[^}]*\}/);
+    expect(records).toMatch(/\.home-workbench button\.wb-rail-more\s*\{[^}]*height:auto;[^}]*\}/);
+    expect(records).toContain('grid-template-columns:minmax(296px,1fr) minmax(0,740px) minmax(0,1fr)');
+  });
 });
