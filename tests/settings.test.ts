@@ -153,3 +153,14 @@ it('URI 协议外部写入总开关默认开启并归属共享设置',()=>{
  expect(sharedSettingsSnapshot(settings).protocolEnabled).toBe(false);
  expect(viewStateSnapshot(settings)).not.toHaveProperty('protocolEnabled');
 });
+it('周期笔记设置归一化并归属共享设置',()=>{
+ expect(defaultSettings().periodNotes.heading).toBe('周期复盘');
+ const restored=restoreSettings({periodNotes:{heading:'## 我的复盘',weekly:{folder:'Reviews/Weekly',format:'gggg-[W]ww',template:''},monthly:{folder:'Notes/月报.md',format:'',template:'../bad.md'},yearly:{folder:'../escape',format:'YYYY',template:''}}});
+ expect(restored.periodNotes.heading).toBe('我的复盘');
+ expect(restored.periodNotes.weekly.folder).toBe('Reviews/Weekly');
+ expect(restored.periodNotes.monthly.folder).toBe('Notes/月报.md');
+ expect(restored.periodNotes.monthly.template).toBe('');
+ expect(restored.periodNotes.yearly.folder).toBe('');
+ expect(sharedSettingsSnapshot(restored).periodNotes?.heading).toBe('我的复盘');
+ expect(viewStateSnapshot(restored)).not.toHaveProperty('periodNotes');
+});

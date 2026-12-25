@@ -1,20 +1,22 @@
-import { Modal } from 'obsidian';
+import { Modal, setTooltip } from 'obsidian';
+import { calendarDay } from '../../calendar';
 import { calendarDate, calendarShiftParts, localCalendar } from '../../capture-service';
 import type HomePlugin from '../../main';
 import { recordExcerpt, type RecordEntry } from '../../record-service';
 import type { Priority } from '../../task-view-settings';
 import { applyTaskBatch } from '../../workbench/batch';
 import { GoalReviewModal } from './goal-review';
-import { weeklyReview } from '../../workbench/goal-reviews';
-import { projectGoalTasks, weeklyGoals, type LongTermGoal } from '../../workbench/long-term-goals';
-import { checkinCount, weeklyGoalLines, weeklyGoalMarkdown } from '../goal-summary';
+import { planProgress, weeklyReview } from '../../workbench/goal-reviews';
+import { projectGoalTasks, type LongTermGoal } from '../../workbench/long-term-goals';
+import { checkinCount, metricSummary } from '../goal-summary';
 import { dueDisplay, scheduledDisplay } from '../../workbench/metadata';
 import { subtreeProgress, unresolvedDescendants, type WorkbenchRecord } from '../../workbench/parse';
 import { dailyTaskSummary } from '../../workbench/query';
-import { buildWeeklySummary, formatWeeklyMarkdown, type WeeklySummary } from '../../workbench/triage';
+import { buildPeriodSummary, formatPeriodMarkdown, type PeriodGoalItem, type PeriodSummary, type ReviewModalMode, type ReviewPeriod } from '../../workbench/period-review';
 import { scopedDescendants } from '../../workbench/tree';
 import { button, copyText, errorText, icon, node } from '../dom';
 import { ProposalModal } from './confirm';
+import { PeriodNoteWriteModal } from './period-note-write';
 import { RecordDistillModal } from './record-distill';
 
 type ReviewAction='complete'|'tomorrow'|'tomorrow-due'|'stop'|'unfocus'|'pause';
@@ -25,15 +27,24 @@ const bulkActions:readonly {key:Exclude<ReviewAction,'complete'|'tomorrow-due'>;
  {key:'pause',label:'暂停',icon:'pause'},
 ];
 const PRIORITY_SHORT:Record<Priority,string>={highest:'最高',high:'高',medium:'中',normal:'无',low:'低',lowest:'最低'};
+const WEEKDAY_ZH=['一','二','三','四','五','六','日'] as const;
+const WEEKDAY_EN=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'] as const;
 
 interface ReviewHost {
- returnWeekly():void;
+ returnWeekly(anchor?:string):void;
  openGoal(goal:LongTermGoal):void;
  promote(record:RecordEntry):Promise<boolean>;
  openTriage?():void;
  rememberUndo(undo:()=>Promise<void>):void;
  undo():Promise<void>;
  closed():void;
+}
+
+function modeToPeriod(mode:ReviewModalMode):ReviewPeriod|null {
+ if(mode==='weekly')return 'week';
+ if(mode==='monthly')return 'month';
+ if(mode==='yearly')return 'year';
+ return null;
 }
 
 export class DailyReviewModal extends Modal {
@@ -43,8 +54,8 @@ export class DailyReviewModal extends Modal {
  private hasUndo=false;
  private message='';
  private messageTone:'ok'|'error'='ok';
- private mode:'daily'|'weekly';
- private contributions:ReturnType<typeof weeklyGoals>=[];
+ private mode:ReviewModalMode;
+ private anchors:Record<ReviewPeriod,string>;
  private checkedGoals:{goal:LongTermGoal;count:number}[]=[];
  private goalsByPath=new Map<string,LongTermGoal>();
  private readonly promoted=new Set<string>();
@@ -53,12 +64,25 @@ export class DailyReviewModal extends Modal {
  private readonly undoKinds:{promoteKey?:string;distillKey?:string}[]=[];
  private unbindPrivacy?:()=>void;
 
- constructor(readonly plugin:HomePlugin,private readonly host:ReviewHost,initialMode:'daily'|'weekly'='daily'){super(plugin.app);this.mode=initialMode;}
+ constructor(readonly plugin:HomePlugin,private readonly host:ReviewHost,initialMode:ReviewModalMode='daily',anchorDate?:string){
+  super(plugin.app);
+  this.mode=initialMode;
+  const today=calendarDate(localCalendar(plugin.capture.environment.now()));
+  const validAnchor=anchorDate?calendarDay(anchorDate)??today:today;
+  const clamped=validAnchor>today?today:validAnchor;
+  const startPeriod=modeToPeriod(initialMode);
+  this.anchors={
+   week:startPeriod==='week'?clamped:today,
+   month:startPeriod==='month'?clamped:today,
+   year:startPeriod==='year'?clamped:today,
+  };
+ }
 
  onOpen(){
   this.modalEl.classList.add('wb-shell-modal','wb-review-modal');
+  this.modalEl.classList.toggle('is-wide-period',this.mode==='yearly');
   this.titleEl.classList.add('wb-modal-title');
-  this.titleEl.textContent=this.mode==='weekly'?'本周复盘':'今日收口';
+  this.titleEl.textContent=this.headingText();
   this.contentEl.classList.add('wb-modal','wb-daily-review');
   this.unbindPrivacy=this.plugin.onRecordPrivacy(enabled=>this.syncPrivacy(enabled));
   this.syncPrivacy(this.plugin.recordPrivacy);
@@ -66,6 +90,12 @@ export class DailyReviewModal extends Modal {
   const loading=node('div',this.contentEl,'wb-loading');
   icon(loading,'loader');node('p',loading,'wb-hint','正在读取收口数据…');
   void this.load();
+ }
+ private headingText():string {
+  if(this.mode==='weekly')return this.plugin.t('weeklyReview');
+  if(this.mode==='monthly')return this.plugin.t('monthlyReview');
+  if(this.mode==='yearly')return this.plugin.t('yearlyReview');
+  return this.plugin.t('dailyReview');
  }
  private syncPrivacy(enabled:boolean){
   this.modalEl.classList.toggle('is-record-privacy',enabled);
@@ -115,16 +145,30 @@ export class DailyReviewModal extends Modal {
    const projected=this.plugin.settings.projectGoalTasks?projectGoalTasks(tasks.items,goals):[];
    const dailyItems=projected.length?[...tasks.items,...projected]:tasks.items;
    const summary=dailyTaskSummary(dailyItems,today);
-   let cachedWeekly:WeeklySummary|undefined;
-   const getWeekly=()=>{
-    if(!cachedWeekly){
-     this.contributions=weeklyGoals(goals,today);
-     cachedWeekly=buildWeeklySummary(tasks.items,records.items,today,this.plugin.settings.staleDays,this.plugin.data);
-     cachedWeekly.pendingFocus=summary.focus;
+   const locale=this.plugin.resolvedLocale();
+   const cached=new Map<string,PeriodSummary>();
+   const getPeriod=(period:ReviewPeriod)=>{
+    const anchor=this.anchors[period];
+    const cacheKey=period+':'+anchor;
+    let found=cached.get(cacheKey);
+    if(!found){
+     found=buildPeriodSummary({
+      period,
+      anchorDate:anchor,
+      today,
+      tasks:tasks.items,
+      records:records.items,
+      goals,
+      staleDays:this.plugin.settings.staleDays,
+      data:this.plugin.data,
+      locale,
+     });
+     if(period==='week'&&found.isCurrent)found.pendingFocus=summary.focus;
+     cached.set(cacheKey,found);
     }
-    return cachedWeekly;
+    return found;
    };
-   this.draw(todayRecords,summary,getWeekly,today,tomorrow,!!(records.failures||tasks.failures));
+   this.draw(todayRecords,summary,getPeriod,today,tomorrow,!!(records.failures||tasks.failures));
   }catch(error){
    if(this.closed||revision!==this.generation)return;
    this.contentEl.replaceChildren();
@@ -132,21 +176,28 @@ export class DailyReviewModal extends Modal {
    button(this.contentEl,'重新读取',()=>this.load(),'wb-text-button');
   }
  }
- private draw(records:RecordEntry[],summary:ReturnType<typeof dailyTaskSummary>,getWeekly:()=>WeeklySummary,today:string,tomorrow:string,incomplete:boolean){
+ private draw(records:RecordEntry[],summary:ReturnType<typeof dailyTaskSummary>,getPeriod:(period:ReviewPeriod)=>PeriodSummary,today:string,tomorrow:string,incomplete:boolean){
   const el=this.contentEl;
   const prevScroll=el.scrollTop;
   const active=el.ownerDocument.activeElement;
   const focusKey=active&&el.contains(active)?active.getAttribute('data-wb-focus')??undefined:undefined;
   const expanded=el.querySelector('details')?.open??false;
-  this.titleEl.textContent=this.mode==='weekly'?'本周复盘':'今日收口';
+  this.modalEl.classList.toggle('is-wide-period',this.mode==='yearly');
+  this.titleEl.textContent=this.headingText();
   el.replaceChildren();
 
   const modeHead=node('div',el,'wb-review-head');
   const modeTabs=node('div',modeHead,'wb-review-tabs');
   modeTabs.setAttribute('role','group');modeTabs.setAttribute('aria-label','复盘周期');
-  for(const [id,label] of [['daily','今日收口'],['weekly','本周复盘']] as const){
+  const tabs:[ReviewModalMode,string][]=[
+   ['daily',this.plugin.t('dailyReview')],
+   ['weekly',this.plugin.t('weeklyReview')],
+   ['monthly',this.plugin.t('monthlyReview')],
+   ['yearly',this.plugin.t('yearlyReview')],
+  ];
+  for(const [id,label] of tabs){
    const on=this.mode===id;
-   const tab=button(modeTabs,label,()=>{if(this.mode!==id){this.mode=id;this.draw(records,summary,getWeekly,today,tomorrow,incomplete);}},'wb-review-tab'+(on?' is-active':''));
+   const tab=button(modeTabs,label,()=>{if(this.mode!==id){this.mode=id;this.draw(records,summary,getPeriod,today,tomorrow,incomplete);}},'wb-review-tab'+(on?' is-active':''));
    tab.dataset.wbFocus='review-period-'+id;
    tab.setAttribute('aria-pressed',String(on));
   }
@@ -162,8 +213,14 @@ export class DailyReviewModal extends Modal {
   }
   if(incomplete)node('p',el,'wb-warning','部分日记暂不可读，请重新读取后核对。');
 
-  if(this.mode==='weekly'){
-   this.drawWeekly(el,getWeekly(),focusKey);
+  const activePeriod=modeToPeriod(this.mode);
+  if(activePeriod){
+   const periodSummary=getPeriod(activePeriod);
+   const redraw=()=>this.draw(records,summary,getPeriod,today,tomorrow,incomplete);
+   this.renderPeriodNav(el,periodSummary,today,redraw);
+   if(activePeriod==='week')this.drawWeekly(el,periodSummary,focusKey);
+   else if(activePeriod==='month')this.drawMonthly(el,periodSummary,focusKey);
+   else this.drawYearly(el,periodSummary,focusKey);
    el.scrollTop=prevScroll;
    return;
   }
@@ -244,7 +301,7 @@ export class DailyReviewModal extends Modal {
      const nameBtn=button(info,this.taskTitle(row),()=>{
       if(this.expandedTasks.has(row.id))this.expandedTasks.delete(row.id);
       else this.expandedTasks.add(row.id);
-      this.draw(records,summary,getWeekly,today,tomorrow,incomplete);
+      this.draw(records,summary,getPeriod,today,tomorrow,incomplete);
      },'wb-review-name wb-review-name-btn');
      nameBtn.setAttribute('aria-expanded',String(openDetail));
      nameBtn.dataset.wbFocus='review-name-'+row.id;
@@ -336,47 +393,162 @@ export class DailyReviewModal extends Modal {
   (controls.find(control=>control.dataset.wbFocus===focusKey)??(focusKey?copy:undefined))?.focus({preventScroll:true});
   el.scrollTop=prevScroll;
  }
- private drawWeekly(el:HTMLElement,weekly:WeeklySummary,focusKey?:string){
-  const contributions=weeklyGoalLines(this.plugin,this.contributions.filter(({goal})=>this.plugin.goals.owns(goal.path)));
-  const heading=this.plugin.t('goalWeekReview');
-  const pulse=node('section',el,'wb-review-section wb-review-panel');
-  const pulseHead=node('div',pulse,'wb-review-sec-head');
-  const title=node('div',pulseHead,'wb-review-sec-title');
-  node('h3',title,'','本周脉搏（'+weekly.from+' ~ '+weekly.to+'）');
-  const copy=button(pulseHead,'',async()=>{
-   const visible=contributions.filter(({goal})=>this.plugin.goals.owns(goal.path));
-   const ok=await copyText(formatWeeklyMarkdown(weekly,row=>this.taskTitle(row))+weeklyGoalMarkdown(this.plugin,visible));
-   this.setStatus(ok?'已复制本周复盘 Markdown':'复制失败',ok?'ok':'error');
+ private renderPeriodNav(el:HTMLElement,summary:PeriodSummary,today:string,redraw:()=>void){
+  const t=this.plugin.t.bind(this.plugin);
+  const {bounds}=summary;
+  const prevLabel=bounds.period==='week'?t('periodPrevWeek'):bounds.period==='month'?t('periodPrevMonth'):t('periodPrevYear');
+  const nextLabel=bounds.period==='week'?t('periodNextWeek'):bounds.period==='month'?t('periodNextMonth'):t('periodNextYear');
+  const nav=node('div',el,'wb-period-nav');
+  const prevBtn=button(nav,'',()=>{
+   this.anchors[bounds.period]=bounds.prevAnchor;
+   redraw();
+  },'wb-review-pill wb-period-step');
+  icon(prevBtn,'chevron-left');
+  node('span',prevBtn,'',prevLabel);
+  prevBtn.dataset.wbFocus='period-prev';
+  prevBtn.setAttribute('aria-label',prevLabel);
+
+  const range=node('div',nav,'wb-period-range');
+  node('strong',range,'',bounds.label);
+  node('span',range,'wb-hint',bounds.rangeLabel);
+
+  const rightGroup=node('div',nav,'wb-period-nav-right');
+  if(!bounds.isCurrent){
+   const resetBtn=button(rightGroup,t('periodBackCurrent'),()=>{
+    this.anchors[bounds.period]=today;
+    redraw();
+   },'wb-review-pill is-quiet');
+   resetBtn.dataset.wbFocus='period-today';
+  }
+  const nextBtn=button(rightGroup,'',()=>{
+   if(!bounds.nextAnchor)return;
+   this.anchors[bounds.period]=bounds.nextAnchor;
+   redraw();
+  },'wb-review-pill wb-period-step');
+  node('span',nextBtn,'',nextLabel);
+  icon(nextBtn,'chevron-right');
+  nextBtn.disabled=!bounds.canNext;
+  nextBtn.dataset.wbFocus='period-next';
+  nextBtn.setAttribute('aria-label',nextLabel);
+ }
+ private formatGoalLine(item:PeriodGoalItem):string {
+  const locale=this.plugin.resolvedLocale();
+  const t=this.plugin.t.bind(this.plugin);
+  const parts:string[]=[];
+  if(item.goal.checkinEnabled||item.stats.count>0){
+   const dayText=t('goalShortDays').replace('{n}',String(item.stats.days));
+   const metric=metricSummary(this.plugin,item.stats);
+   parts.push([dayText,metric].filter(Boolean).join(' · '));
+  }
+  if(item.completed>0||!parts.length){
+   parts.push(t('goalCompleted').replace('{n}',String(item.completed)));
+  }
+  if(item.planEvaluation?.applicable){
+   const prog=planProgress(item.planEvaluation,locale,true);
+   if(prog)parts.push(prog);
+  }
+  return parts.join(' · ');
+ }
+ private async openWritePeriodNote(summary:PeriodSummary){
+  const locale=this.plugin.resolvedLocale();
+  const visibleGoals=summary.goals.filter(item=>this.plugin.goals.owns(item.goal.path));
+  const goalLines=visibleGoals.map(item=>({title:item.goal.title,summary:this.formatGoalLine(item)}));
+  const content=formatPeriodMarkdown(summary,row=>this.taskTitle(row),{
+   forSection:true,
+   locale,
+   goalLines,
+   includeHighlights:!this.plugin.recordPrivacy,
+  });
+  const resolved=await this.plugin.periodNotes.resolveTarget(summary.period,summary.from,this.plugin.settings);
+  new PeriodNoteWriteModal(this.plugin,{
+   resolved,
+   content,
+   anchorDate:summary.from,
+   onWritten:res=>{
+    this.undoKinds.push({});
+    this.host.rememberUndo(res.undo);
+    this.hasUndo=true;
+    const label=this.plugin.recordPrivacy
+     ?this.plugin.t('periodWriteDone')
+     :this.plugin.t('periodWriteDone')+' · '+res.path.replace(/\.md$/i,'');
+    this.setStatus(label,'ok');
+   },
+  }).open();
+ }
+ private renderPeriodActions(parent:HTMLElement,summary:PeriodSummary,copyFocus:string,copyLabel:string,onCopy:()=>Promise<boolean>,copyDoneMsg:string){
+  const wrap=node('div',parent,'wb-review-actions');
+  const writeBtn=button(wrap,'',()=>void this.openWritePeriodNote(summary),'wb-review-pill is-quiet');
+  icon(writeBtn,'file-plus-2');
+  node('span',writeBtn,'',this.plugin.t('periodWriteNote'));
+  writeBtn.dataset.wbFocus='period-write-note';
+  const copy=button(wrap,'',async()=>{
+   const ok=await onCopy();
+   this.setStatus(ok?copyDoneMsg:'复制失败',ok?'ok':'error');
   },'wb-review-pill');
-  icon(copy,'copy');node('span',copy,'','复制周报');
-  copy.dataset.wbFocus='weekly-copy';
-
-  const stats=node('div',pulse,'wb-review-stats');
-  node('span',stats,'wb-review-stat'+(weekly.completed.length?' is-accent':''),'完成 '+weekly.completed.length+' 项');
-  node('span',stats,'wb-review-stat','新增 '+weekly.createdCount+' 项');
-  node('span',stats,'wb-review-stat','记录 '+weekly.recordCount+' 条（活跃 '+weekly.activeDays+' 天）');
-  if(weekly.stale.length)node('span',stats,'wb-review-stat','静置 '+weekly.stale.length+' 项');
-
-  if(weekly.completedByList.length){
-   const dist=node('div',pulse,'wb-weekly-chips');
-   node('span',dist,'wb-hint','清单分布：');
-   for(const [list,count] of weekly.completedByList)node('span',dist,'wb-chip',list+' · '+count);
+  icon(copy,'copy');
+  node('span',copy,'',copyLabel);
+  copy.dataset.wbFocus=copyFocus;
+  return copy;
+ }
+ private renderHighlightsSection(el:HTMLElement,heading:string,emptyText:string,records:readonly RecordEntry[]){
+  const distillSec=node('section',el,'wb-review-section wb-review-panel');
+  const distillHead=node('div',distillSec,'wb-review-sec-head');
+  const dTitle=node('div',distillHead,'wb-review-sec-title');
+  node('h3',dTitle,'',heading);
+  node('span',dTitle,'wb-review-stat',records.length+' 条');
+  if(records.length>1){
+   const synth=button(distillHead,'',()=>{
+    new RecordDistillModal(this.plugin,[...records],{
+     onDistilled:res=>{this.undoKinds.push({});this.host.rememberUndo(res.undo);this.hasUndo=true;this.setStatus(this.plugin.recordPrivacy?'已合成笔记':'已合成到 '+res.path.replace(/\.md$/i,''),'ok');void this.load();}
+    }).open();
+   },'wb-review-pill');
+   icon(synth,'sparkles');node('span',synth,'','一键合成笔记');
   }
-  if(weekly.topNotes.length||weekly.topTags.length){
-   const topics=node('div',pulse,'wb-weekly-chips wb-weekly-topics');
-   node('span',topics,'wb-hint','高频主题：');
-   for(const [path,count] of weekly.topNotes)node('span',topics,'wb-chip',path.replace(/\.md$/i,'').split('/').pop()+' · '+count);
-   for(const [tag,count] of weekly.topTags)node('span',topics,'wb-chip',tag+' · '+count);
+  if(!records.length){
+   node('p',distillSec,'wb-review-empty-line',emptyText);
+   return;
   }
-
-  if(contributions.length){
-   const section=node('section',el,'wb-review-section wb-review-panel wb-goal-weekly');
-   node('h3',section,'',heading);
-   for(const {goal,summary} of contributions){
-    const row=node('div',section,'wb-goal-review');
-    const link=button(row,goal.title,()=>{this.close();this.host.openGoal(goal);},'wb-review-pill');
-    link.dataset.wbFocus='weekly-goal-'+encodeURIComponent(goal.path);
-    node('span',row,'wb-goal-weekly-summary',summary);
+  const list=node('div',distillSec,'wb-review-list');
+  for(const rec of records){
+   const recKey=rec.path+'#'+rec.line+'#'+rec.heading;
+   const item=node('div',list,'wb-review-item wb-review-rec-item');
+   node('span',item,'wb-related-time',rec.date.slice(5)+' '+rec.time.slice(0,5));
+   const ex=this.recordText(rec);
+   node('span',item,'wb-review-rec-excerpt',ex).setAttribute('aria-label',ex);
+   const doneDistill=this.distilled.has(recKey)||!!rec.distilled?.length;
+   const dBtn=button(item,'',()=>{
+    new RecordDistillModal(this.plugin,[rec],{
+     onDistilled:res=>{this.distilled.add(recKey);this.undoKinds.push({distillKey:recKey});this.host.rememberUndo(res.undo);this.hasUndo=true;this.setStatus(this.plugin.recordPrivacy?'已沉淀到笔记':'已沉淀到 '+res.path.replace(/\.md$/i,''),'ok');void this.load();}
+    }).open();
+   },'wb-review-pill'+(doneDistill?' is-done':''));
+   icon(dBtn,doneDistill?'check':'sparkles');node('span',dBtn,'',doneDistill?'已沉淀':'沉淀');
+  }
+ }
+ private renderMilestonesSection(el:HTMLElement,milestones:readonly LongTermGoal[]){
+  if(!milestones.length)return;
+  const sec=node('section',el,'wb-review-section wb-review-panel wb-period-milestones');
+  node('h3',sec,'',this.plugin.t('periodMilestonesTitle'));
+  const list=node('div',sec,'wb-weekly-chips');
+  for(const goal of milestones){
+   const btn=button(list,'',()=>{this.close();this.host.openGoal(goal);},'wb-review-pill');
+   icon(btn,'trophy');
+   node('span',btn,'',goal.title+(goal.closedOn?' · '+goal.closedOn:''));
+   btn.dataset.wbFocus='period-milestone-'+encodeURIComponent(goal.path);
+  }
+ }
+ private renderGoalsSection(el:HTMLElement,heading:string,items:readonly PeriodGoalItem[],weekly:PeriodSummary|null){
+  const visible=items.filter(item=>this.plugin.goals.owns(item.goal.path));
+  if(!visible.length)return;
+  const section=node('section',el,'wb-review-section wb-review-panel wb-goal-weekly');
+  node('h3',section,'',heading);
+  for(const item of visible){
+   const {goal}=item;
+   const summary=this.formatGoalLine(item);
+   const row=node('div',section,'wb-goal-review');
+   const link=button(row,goal.title,()=>{this.close();this.host.openGoal(goal);},'wb-review-pill');
+   link.dataset.wbFocus='weekly-goal-'+encodeURIComponent(goal.path);
+   node('span',row,'wb-goal-weekly-summary',summary);
+   if(weekly){
     const existing=weeklyReview(goal.reviews,weekly.from,weekly.to);
     if(existing){
      const reviewed=button(row,this.plugin.t('reviewReviewed'),()=>{
@@ -386,66 +558,217 @@ export class DailyReviewModal extends Modal {
      reviewed.dataset.wbFocus='weekly-reviewed-'+encodeURIComponent(goal.path);
      continue;
     }
-    const writeBtn=button(row,'',()=>{
-     this.close();
-     new GoalReviewModal(this.plugin,goal,{onReturn:()=>this.host.returnWeekly()}).open();
-    },'wb-review-pill is-quiet wb-goal-weekly-write');
-    writeBtn.dataset.wbFocus='weekly-write-'+encodeURIComponent(goal.path);
-    icon(writeBtn,'notebook-pen');node('span',writeBtn,'',this.plugin.t('reviewWrite'));
+    if(weekly.isCurrent){
+     const anchor=this.anchors.week;
+     const writeBtn=button(row,'',()=>{
+      this.close();
+      new GoalReviewModal(this.plugin,goal,{onReturn:()=>this.host.returnWeekly(anchor)}).open();
+     },'wb-review-pill is-quiet wb-goal-weekly-write');
+     writeBtn.dataset.wbFocus='weekly-write-'+encodeURIComponent(goal.path);
+     icon(writeBtn,'notebook-pen');node('span',writeBtn,'',this.plugin.t('reviewWrite'));
+    }
    }
   }
-  const distillSec=node('section',el,'wb-review-section wb-review-panel');
-  const distillHead=node('div',distillSec,'wb-review-sec-head');
-  const dTitle=node('div',distillHead,'wb-review-sec-title');
-  node('h3',dTitle,'','本周值得沉淀的记录');
-  node('span',dTitle,'wb-review-stat',weekly.highlightRecords.length+' 条');
-  if(weekly.highlightRecords.length>1){
-   const synth=button(distillHead,'',()=>{
-    new RecordDistillModal(this.plugin,weekly.highlightRecords,{
-     onDistilled:res=>{this.undoKinds.push({});this.host.rememberUndo(res.undo);this.hasUndo=true;this.setStatus(this.plugin.recordPrivacy?'已合成笔记':'已合成到 '+res.path.replace(/\.md$/i,''),'ok');void this.load();}
-    }).open();
-   },'wb-review-pill');
-   icon(synth,'sparkles');node('span',synth,'','一键合成笔记');
+ }
+ private renderTopicsAndLists(parent:HTMLElement,summary:PeriodSummary){
+  if(summary.completedByList.length){
+   const dist=node('div',parent,'wb-weekly-chips');
+   node('span',dist,'wb-hint','清单分布：');
+   for(const [list,count] of summary.completedByList)node('span',dist,'wb-chip',list+' · '+count);
   }
-  if(!weekly.highlightRecords.length){
-   node('p',distillSec,'wb-review-empty-line','本周还没有星标、长文或批注记录。');
-  }else{
-   const list=node('div',distillSec,'wb-review-list');
-   for(const rec of weekly.highlightRecords){
-    const recKey=rec.path+'#'+rec.line+'#'+rec.heading;
-    const item=node('div',list,'wb-review-item wb-review-rec-item');
-    node('span',item,'wb-related-time',rec.date.slice(5)+' '+rec.time.slice(0,5));
-    const ex=this.recordText(rec);
-    node('span',item,'wb-review-rec-excerpt',ex).setAttribute('aria-label',ex);
-    const doneDistill=this.distilled.has(recKey)||!!rec.distilled?.length;
-    const dBtn=button(item,'',()=>{
-     new RecordDistillModal(this.plugin,[rec],{
-      onDistilled:res=>{this.distilled.add(recKey);this.undoKinds.push({distillKey:recKey});this.host.rememberUndo(res.undo);this.hasUndo=true;this.setStatus(this.plugin.recordPrivacy?'已沉淀到笔记':'已沉淀到 '+res.path.replace(/\.md$/i,''),'ok');void this.load();}
-     }).open();
-    },'wb-review-pill'+(doneDistill?' is-done':''));
-    icon(dBtn,doneDistill?'check':'sparkles');node('span',dBtn,'',doneDistill?'已沉淀':'沉淀');
+  if(summary.topNotes.length||summary.topTags.length){
+   const topics=node('div',parent,'wb-weekly-chips wb-weekly-topics');
+   node('span',topics,'wb-hint','高频主题：');
+   for(const [path,count] of summary.topNotes)node('span',topics,'wb-chip',path.replace(/\.md$/i,'').split('/').pop()+' · '+count);
+   for(const [tag,count] of summary.topTags)node('span',topics,'wb-chip',tag+' · '+count);
+  }
+ }
+ private drawWeekly(el:HTMLElement,weekly:PeriodSummary,focusKey?:string){
+  const visibleGoals=weekly.goals.filter(item=>this.plugin.goals.owns(item.goal.path));
+  const heading=weekly.isCurrent?this.plugin.t('goalWeekReview'):'长期目标该周投入';
+  const pulse=node('section',el,'wb-review-section wb-review-panel');
+  const pulseHead=node('div',pulse,'wb-review-sec-head');
+  const title=node('div',pulseHead,'wb-review-sec-title');
+  node('h3',title,'',(weekly.isCurrent?'本周脉搏':'周脉搏')+'（'+weekly.from+' ~ '+weekly.to+'）');
+  const copy=this.renderPeriodActions(
+   pulseHead,weekly,'weekly-copy','复制周报',
+   async()=>{
+    const goalLines=visibleGoals.map(item=>({title:item.goal.title,summary:this.formatGoalLine(item)}));
+    return copyText(formatPeriodMarkdown(weekly,row=>this.taskTitle(row),{locale:this.plugin.resolvedLocale(),goalLines}));
+   },
+   '已复制本周复盘 Markdown'
+  );
+
+  const stats=node('div',pulse,'wb-review-stats');
+  node('span',stats,'wb-review-stat'+(weekly.completed.length?' is-accent':''),'完成 '+weekly.completed.length+' 项');
+  node('span',stats,'wb-review-stat','新增 '+weekly.createdCount+' 项');
+  node('span',stats,'wb-review-stat','记录 '+weekly.recordCount+' 条（活跃 '+weekly.activeDays+' 天）');
+  if(weekly.stale.length)node('span',stats,'wb-review-stat','静置 '+weekly.stale.length+' 项');
+  this.renderTopicsAndLists(pulse,weekly);
+
+  this.renderMilestonesSection(el,weekly.achievedMilestones);
+  this.renderGoalsSection(el,heading,visibleGoals,weekly);
+  this.renderHighlightsSection(
+   el,
+   weekly.isCurrent?'本周值得沉淀的记录':'该周值得沉淀的记录',
+   weekly.isCurrent?'本周还没有星标、长文或批注记录。':this.plugin.t('periodEmpty'),
+   weekly.highlightRecords
+  );
+
+  if(weekly.isCurrent){
+   const debtSec=node('section',el,'wb-review-section wb-review-panel');
+   const debtHead=node('div',debtSec,'wb-review-sec-head');
+   const debtTitle=node('div',debtHead,'wb-review-sec-title');
+   node('h3',debtTitle,'','下周待续与任务体检');
+   if(weekly.stale.length&&this.host.openTriage){
+    const triageBtn=button(debtHead,'',()=>{this.close();this.host.openTriage!();},'wb-review-pill');
+    icon(triageBtn,'filter');node('span',triageBtn,'','分拣 '+weekly.stale.length+' 项静置任务');
+   }
+   if(!weekly.pendingFocus.length){
+    node('p',debtSec,'wb-review-empty-line','当前没有积压的聚焦任务。');
+   }else{
+    const list=node('div',debtSec,'wb-review-completed-list');
+    for(const row of weekly.pendingFocus.slice(0,10)){
+     const r=node('div',list,'wb-review-completed-row');
+     icon(r,'circle');
+     node('span',r,'wb-review-completed-name',this.taskTitle(row));
+     this.renderOriginBadge(r,row);
+    }
+   }
+  }
+  const controls=Array.from(el.querySelectorAll<HTMLElement>('[data-wb-focus]'));
+  (controls.find(control=>control.dataset.wbFocus===focusKey)??(focusKey?copy:undefined))?.focus({preventScroll:true});
+ }
+ private drawMonthly(el:HTMLElement,monthly:PeriodSummary,focusKey?:string){
+  const locale=this.plugin.resolvedLocale();
+  const t=this.plugin.t.bind(this.plugin);
+  const visibleGoals=monthly.goals.filter(item=>this.plugin.goals.owns(item.goal.path));
+  const pulse=node('section',el,'wb-review-section wb-review-panel');
+  const pulseHead=node('div',pulse,'wb-review-sec-head');
+  const title=node('div',pulseHead,'wb-review-sec-title');
+  node('h3',title,'',monthly.bounds.label+'（'+monthly.from+' ~ '+monthly.to+'）');
+  const copy=this.renderPeriodActions(
+   pulseHead,monthly,'monthly-copy','复制月报',
+   async()=>{
+    const goalLines=visibleGoals.map(item=>({title:item.goal.title,summary:this.formatGoalLine(item)}));
+    return copyText(formatPeriodMarkdown(monthly,row=>this.taskTitle(row),{locale,goalLines}));
+   },
+   '已复制月度回望 Markdown'
+  );
+  const stats=node('div',pulse,'wb-review-stats');
+  node('span',stats,'wb-review-stat'+(monthly.completed.length?' is-accent':''),'完成 '+monthly.completed.length+' 项');
+  node('span',stats,'wb-review-stat','新增 '+monthly.createdCount+' 项');
+  node('span',stats,'wb-review-stat','记录 '+monthly.recordCount+' 条');
+  node('span',stats,'wb-review-stat','活跃 '+monthly.activeDays+'/'+monthly.totalElapsedDays+' 天');
+  if(monthly.starredCount)node('span',stats,'wb-review-stat','星标 '+monthly.starredCount+' 条');
+  this.renderTopicsAndLists(pulse,monthly);
+
+  const calSec=node('section',el,'wb-review-section wb-review-panel');
+  node('h3',calSec,'',t('periodMonthCalendarTitle'));
+  const cal=node('div',calSec,'wb-period-month-cal');
+  const weekdays=locale==='zh'?WEEKDAY_ZH:WEEKDAY_EN;
+  for(const wd of weekdays)node('div',cal,'wb-period-cal-head',wd);
+  const firstDow=new Date(Date.parse(monthly.from+'T00:00:00Z')).getUTCDay();
+  const lead=(firstDow+6)%7;
+  for(let i=0;i<lead;i++)node('div',cal,'wb-period-cal-cell is-pad');
+  for(const cell of monthly.heatmap){
+   const box=node('div',cal,'wb-period-cal-cell'+(cell.future?' is-future':cell.level?' is-heat-'+cell.level:''));
+   box.dataset.date=cell.date;
+   node('span',box,'wb-period-cal-num',String(+cell.date.slice(8,10)));
+   if(!cell.future)setTooltip(box,`${cell.date} · 记录 ${cell.records} 条 · 完成 ${cell.completed} 项`);
+  }
+
+  this.renderMilestonesSection(el,monthly.achievedMilestones);
+  this.renderGoalsSection(el,t('periodGoalQuotaTitle'),visibleGoals,null);
+  this.renderHighlightsSection(el,'本月精选记录',t('periodEmpty'),monthly.highlightRecords);
+
+  const controls=Array.from(el.querySelectorAll<HTMLElement>('[data-wb-focus]'));
+  (controls.find(control=>control.dataset.wbFocus===focusKey)??(focusKey?copy:undefined))?.focus({preventScroll:true});
+ }
+ private drawYearly(el:HTMLElement,yearly:PeriodSummary,focusKey?:string){
+  const locale=this.plugin.resolvedLocale();
+  const t=this.plugin.t.bind(this.plugin);
+  const visibleGoals=yearly.goals.filter(item=>this.plugin.goals.owns(item.goal.path));
+  const headSec=node('section',el,'wb-review-section wb-review-panel');
+  const head=node('div',headSec,'wb-review-sec-head');
+  const title=node('div',head,'wb-review-sec-title');
+  node('h3',title,'',yearly.bounds.label+'（'+yearly.from+' ~ '+yearly.to+'）');
+  const copy=this.renderPeriodActions(
+   head,yearly,'yearly-copy','复制年报',
+   async()=>{
+    const goalLines=visibleGoals.map(item=>({title:item.goal.title,summary:this.formatGoalLine(item)}));
+    return copyText(formatPeriodMarkdown(yearly,row=>this.taskTitle(row),{locale,goalLines}));
+   },
+   '已复制年度回望 Markdown'
+  );
+  const kpis=node('div',headSec,'wb-period-kpi-grid');
+  const addKpi=(label:string,val:string,sub?:string)=>{
+   const card=node('div',kpis,'wb-period-kpi');
+   node('span',card,'wb-period-kpi-label',label);
+   node('strong',card,'wb-period-kpi-val',val);
+   if(sub)node('span',card,'wb-period-kpi-sub',sub);
+  };
+  addKpi(t('periodYearRecords'),String(yearly.recordCount),yearly.starredCount?'星标 '+yearly.starredCount:undefined);
+  addKpi(t('periodYearActiveDays'),String(yearly.activeDays),'/ '+yearly.totalElapsedDays+' 天');
+  addKpi(t('periodYearCompleted'),String(yearly.completed.length),'新增 '+yearly.createdCount);
+  addKpi(t('periodYearLongestStreak'),yearly.longestActiveWeekStreak+' 周',yearly.longestActiveDayStreak+' 天');
+  this.renderTopicsAndLists(headSec,yearly);
+
+  const heatSec=node('section',el,'wb-review-section wb-review-panel');
+  const heatHead=node('div',heatSec,'wb-review-sec-head');
+  node('h3',heatHead,'',t('periodYearHeatmapTitle'));
+  const legend=node('div',heatHead,'wb-period-heat-legend');
+  node('span',legend,'wb-hint',locale==='zh'?'少':'Less');
+  for(const lvl of [0,1,2,3,4])node('i',legend,'wb-calendar-swatch'+(lvl?' is-heat-'+lvl:''));
+  node('span',legend,'wb-hint',locale==='zh'?'多':'More');
+  const heatWrap=node('div',heatSec,'wb-period-year-heat');
+  const heatGrid=node('div',heatWrap,'wb-period-heat-grid');
+  const firstDow=new Date(Date.parse(yearly.from+'T00:00:00Z')).getUTCDay();
+  const lead=(firstDow+6)%7;
+  for(let i=0;i<lead;i++)node('span',heatGrid,'wb-period-heat-cell is-pad');
+  for(const cell of yearly.heatmap){
+   const box=node('span',heatGrid,'wb-period-heat-cell'+(cell.future?' is-future':cell.level?' is-heat-'+cell.level:''));
+   box.dataset.date=cell.date;
+   if(!cell.future)setTooltip(box,`${cell.date} · 记录 ${cell.records} 条 · 完成 ${cell.completed} 项`);
+  }
+
+  const barSec=node('section',el,'wb-review-section wb-review-panel');
+  node('h3',barSec,'',t('periodYearMonthRhythm'));
+  const bars=node('div',barSec,'wb-period-month-bars');
+  const maxVal=Math.max(1,...yearly.monthlyBreakdown.map(m=>m.records+m.completed));
+  for(const bucket of yearly.monthlyBreakdown){
+   const total=bucket.records+bucket.completed;
+   const col=node('div',bars,'wb-period-bar-col');
+   const track=node('div',col,'wb-period-bar-track');
+   const fill=node('div',track,'wb-period-bar-fill'+(total?' is-active':''));
+   fill.style.height=total?Math.max(6,Math.round(total/maxVal*100))+'%':'0%';
+   setTooltip(col,`${bucket.month} · 记录 ${bucket.records} 条 · 完成 ${bucket.completed} 项 · 活跃 ${bucket.activeDays} 天`);
+   node('span',col,'wb-period-bar-label',String(bucket.monthIndex));
+  }
+
+  if(yearly.topicEvolution.some(q=>q.recordCount>0)){
+   const qSec=node('section',el,'wb-review-section wb-review-panel');
+   node('h3',qSec,'',t('periodYearQuarterTopics'));
+   const qGrid=node('div',qSec,'wb-period-quarters');
+   for(const quarter of yearly.topicEvolution){
+    const qCard=node('div',qGrid,'wb-period-quarter');
+    const qHead=node('div',qCard,'wb-period-quarter-head');
+    node('strong',qHead,'',quarter.label);
+    node('span',qHead,'wb-hint',quarter.recordCount+' 条');
+    if(quarter.notes.length||quarter.tags.length){
+     const chips=node('div',qCard,'wb-weekly-chips');
+     for(const [path,n] of quarter.notes)node('span',chips,'wb-chip',path.replace(/\.md$/i,'').split('/').pop()+' · '+n);
+     for(const [tag,n] of quarter.tags)node('span',chips,'wb-chip',tag+' · '+n);
+    }else{
+     node('span',qCard,'wb-review-empty-line','—');
+    }
    }
   }
 
-  const debtSec=node('section',el,'wb-review-section wb-review-panel');
-  const debtHead=node('div',debtSec,'wb-review-sec-head');
-  const debtTitle=node('div',debtHead,'wb-review-sec-title');
-  node('h3',debtTitle,'','下周待续与任务体检');
-  if(weekly.stale.length&&this.host.openTriage){
-   const triageBtn=button(debtHead,'',()=>{this.close();this.host.openTriage!();},'wb-review-pill');
-   icon(triageBtn,'filter');node('span',triageBtn,'','分拣 '+weekly.stale.length+' 项静置任务');
-  }
-  if(!weekly.pendingFocus.length){
-   node('p',debtSec,'wb-review-empty-line','当前没有积压的聚焦任务。');
-  }else{
-   const list=node('div',debtSec,'wb-review-completed-list');
-   for(const row of weekly.pendingFocus.slice(0,10)){
-    const r=node('div',list,'wb-review-completed-row');
-    icon(r,'circle');
-    node('span',r,'wb-review-completed-name',this.taskTitle(row));
-    this.renderOriginBadge(r,row);
-   }
-  }
+  this.renderMilestonesSection(el,yearly.achievedMilestones);
+  this.renderGoalsSection(el,t('periodGoalQuotaTitle'),visibleGoals,null);
+  this.renderHighlightsSection(el,'年度高光时间线',t('periodEmpty'),yearly.highlightRecords);
+
   const controls=Array.from(el.querySelectorAll<HTMLElement>('[data-wb-focus]'));
   (controls.find(control=>control.dataset.wbFocus===focusKey)??(focusKey?copy:undefined))?.focus({preventScroll:true});
  }

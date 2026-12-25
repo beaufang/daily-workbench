@@ -109,6 +109,7 @@
     plugin.settings.projectGoalTasks = true;
     plugin.settings.focusChime = false;
     plugin.settings.protocolEnabled = true;
+    plugin.settings.periodNotes = { heading: '周期复盘', weekly: { folder: '', format: '', template: '' }, monthly: { folder: '', format: '', template: '' }, yearly: { folder: '', format: '', template: '' } };
    }
    if (plugin && plugin.focus && typeof plugin.focus.clear === 'function') plugin.focus.clear();
    try { app.saveLocalStorage('daily-workbench:focus-session', null); } catch {}

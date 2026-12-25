@@ -44,6 +44,13 @@ function pendingDrafts(id:SettingsTabId,editor:SettingsEditor,p:HomePlugin):bool
   if(changed('section-workbench',p.settings.sections.workbench))return true;
   if(changed('daily-folder',p.settings.dailySource.folder))return true;
   if(changed('daily-format',p.settings.dailySource.format))return true;
+  if(changed('period-notes-heading',p.settings.periodNotes.heading))return true;
+  if(changed('period-weekly-folder',p.settings.periodNotes.weekly.folder))return true;
+  if(changed('period-weekly-format',p.settings.periodNotes.weekly.format))return true;
+  if(changed('period-monthly-folder',p.settings.periodNotes.monthly.folder))return true;
+  if(changed('period-monthly-format',p.settings.periodNotes.monthly.format))return true;
+  if(changed('period-yearly-folder',p.settings.periodNotes.yearly.folder))return true;
+  if(changed('period-yearly-format',p.settings.periodNotes.yearly.format))return true;
   if(changed('distill-folder',p.settings.distill.defaultFolder))return true;
   if(changed('review-vault-folders',p.settings.reviewVaultFolders.join('\n')))return true;
   if(changed('review-fm-property',p.settings.reviewFrontmatter.property))return true;
@@ -276,6 +283,57 @@ export function renderHomeSettings(el:HTMLElement,p:HomePlugin,redisplay:()=>voi
      void editor.commit(()=>{const before=p.settings.dailySource.format;p.settings.dailySource.format=next;return()=>{p.settings.dailySource.format=before;};},()=>editor.drafts.delete('daily-format'),'daily-format');
     });
    });
+   const periodFold=dailyGroup.createEl('details',{cls:'wb-fold wb-settings-subfold'});
+   const periodSummary=periodFold.createEl('summary');
+   icon(periodSummary.createSpan({cls:'wb-fold-chevron'}),'chevron-right');
+   periodSummary.createSpan({text:p.t('settingsPeriodNotesFold')});
+   const configuredCount=['weekly','monthly','yearly'].filter(k=>p.settings.periodNotes[k as 'weekly'|'monthly'|'yearly'].folder).length;
+   periodSummary.createSpan({cls:'wb-fold-meta',text:configuredCount?p.settings.periodNotes.heading+' · '+configuredCount+'/3':p.t('settingsPeriodNotesAuto')});
+   const periodBody=periodFold.createDiv({cls:'wb-fold-body wb-settings-rows'});
+   new Setting(periodBody).setName(p.t('settingsPeriodHeading')).setDesc(p.t('settingsPeriodHeadingDesc')).addText(field=>{
+    settingsKey(field.inputEl,'period-notes-heading',p.t('settingsPeriodHeading'));
+    field.setPlaceholder('周期复盘').setValue(editor.draft('period-notes-heading',p.settings.periodNotes.heading));
+    field.onChange(value=>editor.drafts.set('period-notes-heading',value));
+    field.inputEl.addEventListener('change',()=>{
+     const next=normalizeSectionHeading(field.getValue(),'周期复盘');
+     if(next===p.settings.periodNotes.heading){editor.drafts.delete('period-notes-heading');field.setValue(p.settings.periodNotes.heading);return;}
+     void editor.commit(()=>{const before=p.settings.periodNotes.heading;p.settings.periodNotes.heading=next;return()=>{p.settings.periodNotes.heading=before;};},()=>editor.drafts.delete('period-notes-heading'),'period-notes-heading');
+    });
+   });
+   const periodRows:readonly ['weekly'|'monthly'|'yearly',MessageKey,string][]=[
+    ['weekly','settingsPeriodWeekly','gggg-[W]ww'],
+    ['monthly','settingsPeriodMonthly','YYYY-MM'],
+    ['yearly','settingsPeriodYearly','YYYY'],
+   ];
+   for(const [periodKey,labelKey,placeholderFmt] of periodRows){
+    const currentTarget=p.settings.periodNotes[periodKey];
+    const row=new Setting(periodBody).setName(p.t(labelKey)).setDesc(p.t('settingsPeriodTargetDesc'));
+    const errEl=settingsError(row.infoEl);errEl.id='wb-period-'+periodKey+'-error';
+    const folderDraftKey='period-'+periodKey+'-folder';
+    const fmtDraftKey='period-'+periodKey+'-format';
+    row.addText(field=>{
+     settingsKey(field.inputEl,folderDraftKey,p.t(labelKey));
+     field.inputEl.setAttribute('aria-describedby',errEl.id);
+     field.setPlaceholder('Periodic/'+periodKey).setValue(editor.draft(folderDraftKey,currentTarget.folder));
+     field.onChange(value=>{editor.drafts.set(folderDraftKey,value);errEl.textContent='';field.inputEl.removeAttribute('aria-invalid');});
+     field.inputEl.addEventListener('change',()=>{
+      const raw=field.getValue().trim();
+      const next=raw?normalizePath(raw):'';
+      if(next===null){errEl.textContent=p.t('settingsInvalidRelPath');field.inputEl.setAttribute('aria-invalid','true');return;}
+      if(next===p.settings.periodNotes[periodKey].folder){editor.drafts.delete(folderDraftKey);field.setValue(p.settings.periodNotes[periodKey].folder);return;}
+      void editor.commit(()=>{const before=structuredClone(p.settings.periodNotes[periodKey]);p.settings.periodNotes[periodKey]={...before,folder:next};return()=>{p.settings.periodNotes[periodKey]=before;};},()=>editor.drafts.delete(folderDraftKey),folderDraftKey);
+     });
+    }).addText(field=>{
+     settingsKey(field.inputEl,fmtDraftKey,placeholderFmt);
+     field.setPlaceholder(placeholderFmt).setValue(editor.draft(fmtDraftKey,currentTarget.format));
+     field.onChange(value=>editor.drafts.set(fmtDraftKey,value));
+     field.inputEl.addEventListener('change',()=>{
+      const next=field.getValue().trim().slice(0,60);
+      if(next===p.settings.periodNotes[periodKey].format){editor.drafts.delete(fmtDraftKey);field.setValue(p.settings.periodNotes[periodKey].format);return;}
+      void editor.commit(()=>{const before=structuredClone(p.settings.periodNotes[periodKey]);p.settings.periodNotes[periodKey]={...before,format:next};return()=>{p.settings.periodNotes[periodKey]=before;};},()=>editor.drafts.delete(fmtDraftKey),fmtDraftKey);
+     });
+    });
+   }
 
    section(parent,p.t('settingsSecKnowledge'));
    const kmGroup=rows(parent);

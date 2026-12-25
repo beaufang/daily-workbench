@@ -2,6 +2,9 @@ import { Modal, Notice, moment, setTooltip, type App } from 'obsidian';
 import type { FeatureHost } from '../feature-api';
 import { openSettings } from '../feature-api';
 import { CaptureService, CaptureDraft, RecordTimeError, attachmentDestination, type DailyConfig } from '../capture-service';
+import type { PeriodNoteTarget } from '../settings';
+import { DEFAULT_PERIOD_FORMATS, type PeriodNoteConfig } from '../workbench/period-notes';
+import type { ReviewPeriod } from '../workbench/period-review';
 import { SourceError } from '../source';
 import { RecordInput } from '../view/record-input';
 import { RecordComposeModal } from '../view/modals/record-compose';
@@ -29,6 +32,31 @@ export function coreDailyConfig(app:App,override?:{folder?:string;format?:string
  const periodic=community?.getPlugin?.('periodic-notes')?.settings?.daily;
  if(periodic?.enabled){
   return {folder:{kind:'folder',path:normalizeDailyFolder(periodic.folder)},format:periodic.format?.trim()||'YYYY-MM-DD',template:normalizeTemplate(periodic.template),source:'periodic'};
+ }
+ return null;
+}
+export function periodicNoteConfig(app:App,period:ReviewPeriod,override?:PeriodNoteTarget):PeriodNoteConfig|null{
+ const defaultFmt=DEFAULT_PERIOD_FORMATS[period];
+ const manualFolder=override?.folder?.trim()??'';
+ const manualFormat=override?.format?.trim()??'';
+ const manualTemplate=normalizeTemplate(override?.template)?.path;
+ if(manualFolder){
+  const normalized=normalizeDailyFolder(manualFolder);
+  if(/\.md$/i.test(normalized)){
+   return {mode:'file',path:normalized,format:'',...(manualTemplate?{template:manualTemplate}:{}),source:'manual'};
+  }
+  return {mode:'folder',path:normalized,format:manualFormat||defaultFmt,...(manualTemplate?{template:manualTemplate}:{}),source:'manual'};
+ }
+ const key=period==='week'?'weekly':period==='month'?'monthly':'yearly';
+ const community=(app as App&{plugins?:{getPlugin?(id:string):{settings?:Partial<Record<'weekly'|'monthly'|'yearly',{enabled?:boolean;folder?:string;format?:string;template?:string}>>}|undefined}}).plugins;
+ const periodic=community?.getPlugin?.('periodic-notes')?.settings?.[key];
+ if(manualFormat){
+  const tpl=manualTemplate??normalizeTemplate(periodic?.template)?.path;
+  return {mode:'folder',path:periodic?.enabled?normalizeDailyFolder(periodic.folder):'',format:manualFormat,...(tpl?{template:tpl}:{}),source:'manual'};
+ }
+ if(periodic?.enabled){
+  const tpl=normalizeTemplate(periodic.template)?.path;
+  return {mode:'folder',path:normalizeDailyFolder(periodic.folder),format:periodic.format?.trim()||defaultFmt,...(tpl?{template:tpl}:{}),source:'periodic'};
  }
  return null;
 }

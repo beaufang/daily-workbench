@@ -41,6 +41,7 @@
 }
 .modal.wb-shell-modal { background:var(--wb-paper); color:var(--wb-ink); border:1px solid var(--wb-line); border-radius:var(--wb-r-card); box-shadow:var(--wb-shadow-float); }
 .modal.wb-shell-modal.wb-review-modal { width:min(640px,calc(100vw - 32px)); max-width:calc(100vw - 32px); max-height:86vh; display:flex; flex-direction:column; padding:18px 22px 20px; }
+.modal.wb-shell-modal.wb-review-modal.is-wide-period { width:min(780px,calc(100vw - 32px)); }
 .modal.wb-shell-modal.wb-review-modal .modal-header { flex:none; margin-bottom:12px; }
 .modal.wb-shell-modal.wb-review-modal .modal-content { flex:1 1 auto; min-height:0; overflow-y:auto; padding-right:2px; }
 .wb-record-review { display:flex; flex-direction:column; gap:12px; }

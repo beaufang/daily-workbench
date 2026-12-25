@@ -197,6 +197,8 @@
 .wb-record-review.is-record-privacy .wb-review-vault-tags,
 .wb-daily-review.is-record-privacy .wb-review-rec-item .wb-review-rec-excerpt,
 .wb-daily-review.is-record-privacy .wb-weekly-topics .wb-chip,
+.wb-daily-review.is-record-privacy .wb-period-quarters .wb-chip,
+.wb-period-write-modal.is-record-privacy .wb-period-write-preview:not(:focus),
 .wb-hover-card.is-record-privacy .wb-hover-card-name,
 .wb-hover-card.is-record-privacy .wb-hover-card-note {
  filter:blur(6px); opacity:.68; user-select:none;
@@ -240,6 +242,8 @@
 .wb-record-modal.is-record-privacy:hover .wb-attachment-bar,
 .wb-daily-review.is-record-privacy .wb-review-rec-item:is(:hover,:focus-within) .wb-review-rec-excerpt,
 .wb-daily-review.is-record-privacy .wb-weekly-topics:hover .wb-chip,
+.wb-daily-review.is-record-privacy .wb-period-quarters:hover .wb-chip,
+.wb-period-write-modal.is-record-privacy .wb-period-write-preview:hover,
 .wb-hover-card.is-record-privacy:hover .wb-hover-card-name,
 .wb-hover-card.is-record-privacy:hover .wb-hover-card-note {
  filter:none; opacity:1; user-select:text;
@@ -264,5 +268,7 @@
  .wb-topics-popup.is-record-privacy .wb-topic-filter-name,
  .wb-record-review.is-record-privacy .wb-review-text,
  .wb-record-review.is-record-privacy .wb-review-vault-title,
- .wb-daily-review.is-record-privacy .wb-review-rec-item .wb-review-rec-excerpt { transition:none; }
+ .wb-daily-review.is-record-privacy .wb-review-rec-item .wb-review-rec-excerpt,
+ .wb-daily-review.is-record-privacy .wb-period-quarters .wb-chip,
+ .wb-period-write-modal.is-record-privacy .wb-period-write-preview { transition:none; }
 }

@@ -1109,6 +1109,14 @@
       "minimumAssertions": 22
     },
     {
+      "file": "test-period-review.js",
+      "kind": "journey",
+      "features": ["records", "tasks"],
+      "requires": ["test-workbench-fixture.js"],
+      "requiresVisible": true,
+      "minimumAssertions": 22
+    },
+    {
       "file": "capture-evolution.js",
       "kind": "capture",
       "features": ["visual"],

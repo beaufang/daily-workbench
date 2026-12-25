@@ -237,13 +237,15 @@ describe('parseProtocolParams 参数校验', () => {
   expect(parseProtocolParams({ op: 'open', view: 123 as never }).ok).toBe(false);
  });
 
- it('校验 open 的全部 8 个视图及日期', () => {
+ it('校验 open 的全部 10 个视图及日期', () => {
   for (const view of PROTOCOL_OPEN_VIEWS) {
    expect(parseProtocolParams({ op: 'open', view, date: TODAY })).toEqual({
     ok: true,
     command: { op: 'open', view, date: TODAY },
    });
   }
+  expect(PROTOCOL_OPEN_VIEWS).toContain('monthly');
+  expect(PROTOCOL_OPEN_VIEWS).toContain('yearly');
   expect(parseProtocolParams({ op: 'open', view: 'bad-view' }).ok).toBe(false);
   expect(parseProtocolParams({ op: 'open', view: 'records', date: '2026-02-30' }).ok).toBe(false);
  });

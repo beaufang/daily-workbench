@@ -15,7 +15,7 @@ import type { WorkbenchService } from './workbench/service';
 export const PROTOCOL_ACTION='daily-workbench';
 export const PROTOCOL_OPS=['record','task','checkin','annotate','open'] as const;
 export type ProtocolOp=typeof PROTOCOL_OPS[number];
-export const PROTOCOL_OPEN_VIEWS=['dual','records','tasks','goals','studio','review','daily','weekly'] as const;
+export const PROTOCOL_OPEN_VIEWS=['dual','records','tasks','goals','studio','review','daily','weekly','monthly','yearly'] as const;
 export type ProtocolOpenView=typeof PROTOCOL_OPEN_VIEWS[number];
 
 export const MAX_PROTOCOL_RECORD_TEXT=10000;

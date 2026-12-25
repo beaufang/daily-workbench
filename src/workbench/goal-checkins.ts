@@ -236,6 +236,30 @@ function goalBuckets(range:GoalRange,today:string,entries:readonly MetricEntry[]
  return buckets;
 }
 
+export function goalRangeMetricStats(entries:readonly MetricEntry[],from:string,to:string,activeMetric?:GoalMetric){
+ const groups=new Map<string,MetricGroup>();
+ const dates=new Set<string>();
+ let count=0,invalidCount=0;
+ for(const {date,metric,metricInvalid} of entries){
+  if(date<from||date>to)continue;
+  dates.add(date);
+  count++;
+  if(metricInvalid||metric&&!positiveValue(metric.value)){invalidCount++;continue;}
+  if(!metric)continue;
+  const key=metricKey(metric);
+  const group=groups.get(key)??{name:metric.name,unit:metric.unit,sum:0,filledCount:0};
+  group.filledCount++;group.sum+=metric.value;
+  groups.set(key,group);
+ }
+ const key=activeMetric?metricKey(activeMetric):groups.size===1?groups.keys().next().value:undefined;
+ const primary=key?groups.get(key):undefined;
+ if(key)groups.delete(key);
+ const filledCount=primary?.filledCount??0;
+ const metric=activeMetric??(primary?{name:primary.name,unit:primary.unit}:undefined);
+ return {days:dates.size,count,invalidCount,metric,sum:primary?.sum,filledCount,missingCount:count-filledCount,
+  otherGroups:[...groups.values()]};
+}
+
 export function goalMetricStats(entries:readonly MetricEntry[],range:GoalRange,today:string,activeMetric?:GoalMetric){
  const buckets=goalBuckets(range,today,entries);
  const groups=new Map<string,MetricGroup>();

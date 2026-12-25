@@ -1,0 +1,57 @@
+.wb-period-nav { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; padding:6px 10px; border:1px solid var(--wb-line-subtle); border-radius:8px; background:var(--wb-soft); }
+.wb-period-range { display:inline-flex; align-items:baseline; gap:8px; font-size:13px; color:var(--wb-ink); }
+.wb-period-range .wb-hint { margin:0; font-size:11px; color:var(--wb-muted); font-variant-numeric:tabular-nums; }
+.wb-period-nav-right { display:inline-flex; align-items:center; gap:6px; }
+.wb-period-step { gap:4px; }
+
+.wb-period-kpi-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; }
+.wb-period-kpi { display:flex; flex-direction:column; gap:3px; padding:10px 12px; border:1px solid var(--wb-line-subtle); border-radius:8px; background:var(--wb-paper); }
+.wb-period-kpi-label { font-size:11px; color:var(--wb-muted); }
+.wb-period-kpi-val { font-size:17px; font-weight:650; line-height:1.2; color:var(--wb-ink); font-variant-numeric:tabular-nums; }
+.wb-period-kpi-sub { font-size:11px; color:var(--wb-faint); font-variant-numeric:tabular-nums; }
+
+.wb-period-month-cal { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:4px; }
+.wb-period-cal-head { text-align:center; font-size:11px; color:var(--wb-faint); padding:2px 0; }
+.wb-period-cal-cell { display:flex; align-items:center; justify-content:center; min-height:28px; border-radius:6px; background:var(--wb-soft); color:var(--wb-muted); font-size:11px; font-variant-numeric:tabular-nums; }
+.wb-period-cal-cell.is-pad { background:transparent; }
+.wb-period-cal-cell.is-future { background:transparent; border:1px dashed var(--wb-line-subtle); color:var(--wb-faint); opacity:.6; }
+.wb-period-cal-cell.is-heat-1 { background:var(--wb-heat-1); color:var(--wb-ink); }
+.wb-period-cal-cell.is-heat-2 { background:var(--wb-heat-2); color:var(--wb-ink); }
+.wb-period-cal-cell.is-heat-3 { background:var(--wb-heat-3); color:var(--wb-heat-3-ink); font-weight:500; }
+.wb-period-cal-cell.is-heat-4 { background:var(--wb-heat-4); color:var(--wb-accent-ink); font-weight:600; }
+
+.wb-period-heat-legend { display:inline-flex; align-items:center; gap:4px; }
+.wb-period-heat-legend .wb-hint { margin:0; font-size:11px; }
+.wb-period-year-heat { overflow-x:auto; padding-bottom:4px; }
+.wb-period-heat-grid { display:grid; grid-template-rows:repeat(7,10px); grid-auto-flow:column; grid-auto-columns:10px; gap:2px; width:max-content; }
+.wb-period-heat-cell { width:10px; height:10px; border-radius:2px; background:var(--wb-soft); }
+.wb-period-heat-cell.is-pad { background:transparent; }
+.wb-period-heat-cell.is-future { background:transparent; border:1px dashed var(--wb-line-subtle); }
+.wb-period-heat-cell.is-heat-1 { background:var(--wb-heat-1); }
+.wb-period-heat-cell.is-heat-2 { background:var(--wb-heat-2); }
+.wb-period-heat-cell.is-heat-3 { background:var(--wb-heat-3); }
+.wb-period-heat-cell.is-heat-4 { background:var(--wb-heat-4); }
+
+.wb-period-month-bars { display:grid; grid-template-columns:repeat(12,minmax(0,1fr)); gap:6px; align-items:end; height:84px; padding-top:6px; }
+.wb-period-bar-col { display:flex; flex-direction:column; align-items:center; gap:4px; height:100%; }
+.wb-period-bar-track { flex:1 1 auto; width:100%; display:flex; align-items:flex-end; border-radius:4px; background:var(--wb-soft); overflow:hidden; }
+.wb-period-bar-fill { width:100%; border-radius:4px; background:transparent; }
+.wb-period-bar-fill.is-active { background:var(--wb-heat-3); }
+.wb-period-bar-label { font-size:11px; color:var(--wb-faint); font-variant-numeric:tabular-nums; }
+
+.wb-period-quarters { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+.wb-period-quarter { display:flex; flex-direction:column; gap:6px; padding:9px 10px; border:1px solid var(--wb-line-subtle); border-radius:8px; background:var(--wb-paper); }
+.wb-period-quarter-head { display:flex; align-items:baseline; justify-content:space-between; gap:6px; font-size:12px; color:var(--wb-ink); }
+.wb-period-quarter-head .wb-hint { margin:0; font-size:11px; }
+
+.wb-period-milestones .wb-weekly-chips { margin-top:0; }
+
+.modal.wb-shell-modal.wb-period-write-modal { width:min(580px,calc(100vw - 32px)); max-width:calc(100vw - 32px); padding:18px 22px 20px; }
+.wb-period-write-meta { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+.wb-period-write-meta .wb-hint,.wb-period-write-meta .wb-warning { margin:0; font-size:12px; }
+.wb-period-write .wb-period-write-preview { min-height:200px; font-family:var(--font-monospace); font-size:12px; line-height:1.6; }
+
+@media (max-width:600px) {
+ .wb-period-kpi-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+ .wb-period-quarters { grid-template-columns:1fr; }
+}

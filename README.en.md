@@ -76,9 +76,9 @@ Export any record, selection, or full note into crisp 1600 px PNG cards offline.
 
 ![Gallery of all six Share as Image styles rendering headings, blockquotes, Mermaid flowcharts, and Markdown tables locally.](https://raw.githubusercontent.com/beaufang/daily-workbench/main/docs/screenshots/share-showcase.png)
 
-### 7. Daily wrap-up & weekly review
+### 7. Daily wrap-up & periodic reviews (Week / Month / Year)
 
-Close each day with **Daily wrap-up**, and end each week with **Weekly review** to inspect top topics, goal investments, and highlight records — then synthesize selected records into a fresh note or copy a Markdown weekly report in one click.
+Close each day with **Daily wrap-up**, and switch across **any Week, Month, or Year** to inspect heatmaps, monthly rhythm bars, quarterly topic evolution, goal quotas, and achieved milestones — then synthesize highlights into a new note, copy Markdown, or safely append to your periodic notes with undo.
 
 ![Weekly review modal summarizing completed tasks, record pulse, top topics, goal effort, and highlight records with one-click note synthesis.](https://raw.githubusercontent.com/beaufang/daily-workbench/main/docs/screenshots/weekly.png)
 

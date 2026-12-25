@@ -18,6 +18,8 @@ export const RECORD_PAGE=20;
 const RECORD_VIEW_LIMIT_MAX=400;
 export interface SectionSettings { records:string; workbench:string; quickTask:string }
 export interface DailySourceOverride { folder:string; format:string; template:string }
+export interface PeriodNoteTarget { folder:string; format:string; template:string }
+export interface PeriodNotesSettings { heading:string; weekly:PeriodNoteTarget; monthly:PeriodNoteTarget; yearly:PeriodNoteTarget }
 export interface DistillSettings { defaultFolder:string; includeSourceLink:boolean; markOriginal:boolean }
 export interface VaultTasksSettings { enabled:boolean; folders:string[] }
 export interface ReviewFrontmatterSettings {
@@ -88,6 +90,32 @@ export function normalizeDailySource(raw:unknown):DailySourceOverride {
  const format=typeof value.format==='string'?stripControlChars(value.format.trim()).slice(0,60):'';
  const template=typeof value.template==='string'?normalizePath(value.template)||'':'';
  return {folder,format,template};
+}
+export function defaultPeriodNotes():PeriodNotesSettings {
+ return {
+  heading:'周期复盘',
+  weekly:{folder:'',format:'',template:''},
+  monthly:{folder:'',format:'',template:''},
+  yearly:{folder:'',format:'',template:''},
+ };
+}
+export function normalizePeriodNoteTarget(raw:unknown):PeriodNoteTarget {
+ const value=(raw&&typeof raw==='object'&&!Array.isArray(raw)?raw:{}) as {folder?:unknown;format?:unknown;template?:unknown};
+ const folder=typeof value.folder==='string'?normalizePath(value.folder)||'':'';
+ const format=typeof value.format==='string'?stripControlChars(value.format.trim()).slice(0,60):'';
+ const template=typeof value.template==='string'?normalizePath(value.template)||'':'';
+ return {folder,format,template};
+}
+export function normalizePeriodNotes(raw:unknown):PeriodNotesSettings {
+ const defaults=defaultPeriodNotes();
+ if(!raw||typeof raw!=='object'||Array.isArray(raw))return defaults;
+ const value=raw as Partial<Record<keyof PeriodNotesSettings,unknown>>;
+ return {
+  heading:normalizeSectionHeading(value.heading,defaults.heading),
+  weekly:normalizePeriodNoteTarget(value.weekly),
+  monthly:normalizePeriodNoteTarget(value.monthly),
+  yearly:normalizePeriodNoteTarget(value.yearly),
+ };
 }
 export function normalizeDistillSettings(raw:unknown):DistillSettings {
  const value=(raw&&typeof raw==='object'&&!Array.isArray(raw)?raw:{}) as {defaultFolder?:unknown;includeSourceLink?:unknown;markOriginal?:unknown};
@@ -166,7 +194,7 @@ export interface HomeSettings {
  policy:SourcePolicy; openOnStartup:boolean; theme:WorkbenchTheme;
  history:OpenHistory[]; recordLinks:RecordLink[]; savedRecordFilters:SavedRecordFilter[]; wipLimit:number;
  shareAuthor:string;
- sections:SectionSettings; dailySource:DailySourceOverride;
+ sections:SectionSettings; dailySource:DailySourceOverride; periodNotes:PeriodNotesSettings;
  onboardingDismissed:boolean; distill:DistillSettings;
  reviewVaultFolders:string[]; reviewFrontmatter:ReviewFrontmatterSettings; staleDays:number; staleDismissedDate?:string; vaultTasks:VaultTasksSettings; sidebarLinkActive:boolean; noteAnnotationDecorations:boolean; autoFetchLinkTitle:boolean;
  longTermGoalsFolder:string;
@@ -183,6 +211,7 @@ export function defaultSettings():HomeSettings {return {
  history:[],recordLinks:[],savedRecordFilters:[],wipLimit:3,shareAuthor:'',
  sections:{records:'记录',workbench:'工作台',quickTask:'待跟进'},
  dailySource:{folder:'',format:'',template:''},
+ periodNotes:defaultPeriodNotes(),
  onboardingDismissed:false,
  distill:{defaultFolder:'',includeSourceLink:true,markOriginal:true},
  reviewVaultFolders:[],
@@ -217,6 +246,7 @@ export function restoreSettings(raw:Partial<HomeSettings>|null):HomeSettings {
  value.shareAuthor=normalizeShareAuthor(raw.shareAuthor);
  value.sections=normalizeSections(raw.sections);
  value.dailySource=normalizeDailySource(raw.dailySource);
+ value.periodNotes=normalizePeriodNotes(raw.periodNotes);
  value.onboardingDismissed=!!raw.onboardingDismissed;
  value.distill=normalizeDistillSettings(raw.distill);
  value.reviewVaultFolders=normalizeFolderList(raw.reviewVaultFolders);

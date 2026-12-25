@@ -16,7 +16,7 @@
 | `task` | `title`（<= 1000 字） | `list` 或 `goal`（二选一）、`due`、`scheduled`、`priority`、`focus=1`、`note`（<= 10000 字）、`silent=1` | 写入指定日常清单（缺省取首个可见清单）或进行中长期目标 `## 任务`，自动补稳定 ID 与 Tasks 日期标记 |
 | `checkin` | `goal`（目标名或路径） | `value`（正数，目标须已配置指标）、`note`（<= 500 字）、`date`（不可晚于今天）、`silent=1` | 向进行中且开启打卡的目标笔记 `## 打卡` 写入记录（归档目标只读拒绝） |
 | `annotate` | `note`（库内非日记笔记）、`quote`（<= 4000 字） | `comment`（<= 10000 字）、`heading`（<= 200 字）、`silent=1` | 生成标准无污染离岸批注写入今日日记，原文文件字节零改动 |
-| `open` | — | `view=dual\|records\|tasks\|goals\|studio\|review\|daily\|weekly`、`date`（`YYYY-MM-DD`） | 唤起工作台并切到对应视图或指定日期（隐私模式下不绕过遮罩） |
+| `open` | — | `view=dual\|records\|tasks\|goals\|studio\|review\|daily\|weekly\|monthly\|yearly`、`date`（`YYYY-MM-DD`） | 唤起工作台并切到对应视图或指定日期（隐私模式下不绕过遮罩） |
 
 `priority` 支持 `highest` / `high` / `medium` / `normal` / `low` / `lowest` 或中文 `最高` / `高` / `中` / `无` / `低` / `最低`。布尔参数（`silent`、`focus`）支持 `1/0`、`true/false`、`yes/no`。
 

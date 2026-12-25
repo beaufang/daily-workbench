@@ -78,9 +78,9 @@ Daily Workbench 在 Obsidian 里把**随手记录、无污染阅读批注、任�
 
 ![六款插画级分享图实拍效果：精装、美术馆、墨夜、霜玫、杏纱与暮霭，完整排版引用块、Mermaid 流程图与 Markdown 表格。](https://raw.githubusercontent.com/beaufang/daily-workbench/main/docs/screenshots/share-showcase.png)
 
-### 日收口与周复盘：把散落记录长成作品
+### 日收口与周期回望：把散落记录长成作品
 
-每天下班前用「今日收口」检查完成与顺延；周末打开「本周复盘」，一眼看清本周脉搏、高频主题、长期目标投入和值得沉淀的星标记录——点「一键合成笔记」整理成草稿，或「复制周报」直接粘贴进周记。
+每天下班前用「今日收口」检查完成与顺延；周末、月底或年底打开复盘弹窗，自由切换**任意周、月度回望与年度回望**——查看热力日历、52 周热力图、12 个月节奏、季度主题演变、长期目标投入配额与已达成里程碑，点「一键合成笔记」整理成草稿，或「写入周期笔记」安全追加到你的周记、月记与年记中。
 
 ![本周复盘弹窗：汇总本周完成项、记录数、高频主题、长期目标投入以及值得沉淀的记录，支持一键合成笔记与复制周报。](https://raw.githubusercontent.com/beaufang/daily-workbench/main/docs/screenshots/weekly.png)
 

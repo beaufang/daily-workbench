@@ -17,7 +17,7 @@ import { mergeDiscovered, readLists, visibleLists, writeLists } from './workbenc
 import { RecordService, type RecordEntry } from './record-service';
 import { DistillService } from './distill-service';
 import { msg, resolveLocale, type MessageKey, type ResolvedLocale } from './i18n';
-import { captureService } from './features/capture';
+import { captureService, periodicNoteConfig } from './features/capture';
 import type { CaptureService } from './capture-service';
 import { registerWorkbenchIds } from './workbench/editor';
 import { RECORD_SIDEBAR_VIEW, RecordSidebarView } from './view/record-sidebar';
@@ -29,6 +29,8 @@ import { RecordDrag } from './view/record-drag';
 import { recordEditState } from './record-edit-state';
 import { WorkbenchAgentGateway, type WorkbenchAgentApi } from './agent-gateway';
 import { DEFAULT_GOAL_FOLDER, LongTermGoals, taskKey } from './workbench/long-term-goals';
+import { PeriodNoteService } from './workbench/period-notes';
+import type { ReviewModalMode } from './workbench/period-review';
 import { FOCUS_STORAGE_KEY, FocusTimer, focusTaskKey, type FocusState } from './workbench/focus-timer';
 import { walk } from './workbench/tree';
 import { FocusStatusBar, playSoftChime } from './view/focus-status';
@@ -46,6 +48,7 @@ export default class HomePlugin extends Plugin implements FeatureHost {
  settings:HomeSettings=defaultSettings();data!:HomeDataService;
  workbench!:WorkbenchService;capture!:CaptureService;records!:RecordService;distill!:DistillService;
  goals!:LongTermGoals;
+ periodNotes!:PeriodNoteService;
  focus!:FocusTimer;
  private focusStatusBar?:FocusStatusBar;
  agentApi!:WorkbenchAgentApi;
@@ -123,6 +126,10 @@ export default class HomePlugin extends Plugin implements FeatureHost {
   if(this.pendingLegacyViews)void this.savePrefs().catch(()=>new Notice(this.t('errLegacyPrefMigration')));
   this.capture=captureService(this);this.workbench=new WorkbenchService(this.data,this.capture,{id:()=>`wb-${crypto.randomUUID()}`,isDaily:(relative,format)=>relative.endsWith('.md')&&parseMoment(relative.slice(0,-3),format,true).isValid()});
   this.goals=new LongTermGoals(this.data,{parse:parseYaml,stringify:stringifyYaml},path=>this.workbench.isDaily(path),()=>this.t('goalSection'));
+ this.periodNotes=new PeriodNoteService(this.data,{
+  config:(period,override)=>periodicNoteConfig(this.app,period,override),
+  formatDate:(date,format)=>parseMoment(date,'YYYY-MM-DD',true).format(format),
+ });
   const localFolder:unknown=this.app.loadLocalStorage(LOCAL_GOAL_FOLDER);
   if(typeof localFolder==='string')this.goals.localFolder=normalizePath(localFolder)??undefined;
   this.records=new RecordService(this.data,this.capture,{isDaily:(relative,format)=>relative.endsWith('.md')&&parseMoment(relative.slice(0,-3),format,true).isValid(),date:(relative,format)=>{const parsed=parseMoment(relative.replace(/\.md$/i,''),format,true);return parsed.isValid()?parsed.format('YYYY-MM-DD'):null;}});
@@ -161,7 +168,7 @@ export default class HomePlugin extends Plugin implements FeatureHost {
     if(view==='studio'){await this.openRecordStudio();return;}
     if(view==='goals'){await this.openLongTermGoals();return;}
     if(view==='review'){await this.openRecordReview('random');return;}
-    if(view==='daily'||view==='weekly'){await this.openDailyReview(view);return;}
+    if(view==='daily'||view==='weekly'||view==='monthly'||view==='yearly'){await this.openDailyReview(view,date);return;}
     await this.openHome();
     await (await this.agentHome()).openProtocolView(view,date);
    },
@@ -215,6 +222,8 @@ export default class HomePlugin extends Plugin implements FeatureHost {
   this.addCommand({id:'tasks-due-today',name:this.t('cmdTasksDueToday'),callback:()=>void this.focusTask('today')});
   this.addCommand({id:'daily-review',name:this.t('cmdDailyReview'),callback:()=>void this.openDailyReview('daily')});
   this.addCommand({id:'weekly-review',name:this.t('cmdWeeklyReview'),callback:()=>void this.openDailyReview('weekly')});
+  this.addCommand({id:'monthly-review',name:this.t('cmdMonthlyReview'),callback:()=>void this.openDailyReview('monthly')});
+  this.addCommand({id:'yearly-review',name:this.t('cmdYearlyReview'),callback:()=>void this.openDailyReview('yearly')});
   this.addCommand({id:'task-triage',name:this.t('cmdTaskTriage'),callback:()=>void this.openTaskTriage()});
   this.addCommand({id:'record-review',name:this.t('cmdRecordReview'),callback:()=>void this.openRecordReview()});
   this.addCommand({id:'highlight-review',name:this.t('reviewHighlightCommand'),callback:()=>void this.openRecordReview('highlights')});
@@ -390,7 +399,7 @@ export default class HomePlugin extends Plugin implements FeatureHost {
   await this.app.workspace.revealLeaf(leaf);
  }
  async openShortcuts(){await this.openHome();const leaf=this.app.workspace.getLeavesOfType(HOME_VIEW)[0];if(leaf?.view instanceof HomeView)leaf.view.openShortcuts();}
- async openDailyReview(mode:'daily'|'weekly'='daily'){await this.openHome();const leaf=this.app.workspace.getLeavesOfType(HOME_VIEW)[0];if(leaf?.view instanceof HomeView)leaf.view.openDailyReview(mode);}
+ async openDailyReview(mode:ReviewModalMode='daily',anchorDate?:string){await this.openHome();const leaf=this.app.workspace.getLeavesOfType(HOME_VIEW)[0];if(leaf?.view instanceof HomeView)leaf.view.openDailyReview(mode,anchorDate);}
  async openTaskTriage(){await this.openHome();const leaf=this.app.workspace.getLeavesOfType(HOME_VIEW)[0];if(leaf?.view instanceof HomeView)leaf.view.openTaskTriage();}
  async openRecordReview(mode:'history'|'random'|'highlights'='random'){
   await this.openHome();

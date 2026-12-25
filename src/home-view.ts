@@ -15,6 +15,7 @@ import { syncPrivacyButton, maskPrivacyToast } from './view/record-compose-parts
 import { AddModal, type TaskDraft } from './view/modals/task-add';
 import { ShortcutsModal } from './view/modals/shortcuts';
 import { DailyReviewModal } from './view/modals/daily-review';
+import type { ReviewModalMode } from './workbench/period-review';
 import { TaskTriageModal } from './view/modals/task-triage';
 import { AgentTaskReviewModal } from './view/modals/agent-drafts';
 import { coreDailyConfig } from './features/capture';
@@ -910,11 +911,11 @@ export class HomeView extends ItemView {
   sampleBtn.disabled=!dailyUsable||!!error;
   sampleBtn.dataset.wbFocus='onboarding-sample';
  }
- openDailyReview(mode:'daily'|'weekly'='daily'){
+ openDailyReview(mode:ReviewModalMode='daily',anchorDate?:string){
   if(this.dailyReview)return;
   const modalUndos:UndoEntry[]=[];
   this.dailyReview=new DailyReviewModal(this.plugin,{
-   returnWeekly:()=>this.openDailyReview('weekly'),
+   returnWeekly:anchor=>this.openDailyReview('weekly',anchor),
    openGoal:goal=>{
     this.ensureTasksVisible();
     this.tasks.selectGoal(goal.path,goal.status!=='active','goal-switch');
@@ -947,7 +948,7 @@ export class HomeView extends ItemView {
     const trigger=this.contentEl.querySelector<HTMLElement>('[data-wb-focus="daily-review"]');
     trigger?.focus({preventScroll:true});
    },
-  },mode);
+  },mode,anchorDate);
   this.dailyReview.open();
  }
  openTaskTriage(){

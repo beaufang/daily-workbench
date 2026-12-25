@@ -14,7 +14,7 @@ export const NAV_ITEMS=[
  {id:'highlights',group:1,icon:'highlighter',zh:'高亮摘录',en:'Highlights',terms:'划线 引文 批注 回顾 excerpts'},
  {id:'random',group:1,icon:'shuffle',zh:'随机漫步',en:'Random',terms:'回顾记录 随机回看 笔记 星标 review records'},
  {id:'daily',group:2,icon:'list-checks',zh:'今日收口',en:'Wrap up',terms:'日复盘 今日小结 日报 顺延 daily review'},
- {id:'weekly',group:2,icon:'chart-column',zh:'本周复盘',en:'Week',terms:'周报 周总结 每周 weekly review'},
+ {id:'weekly',group:2,icon:'chart-column',zh:'本周复盘',en:'Week',terms:'周报 周总结 每周 月度回望 月复盘 月报 年度回望 年复盘 年报 周期回望 周期复盘 weekly monthly yearly annual period review'},
  {id:'history',group:2,icon:'history',zh:'历史上的今天',en:'On this day',terms:'往年 回顾 history memories'},
  {id:'settings',group:2,icon:'settings-2',zh:'工作台设置',en:'Settings',terms:'配置 偏好 主题 来源 preferences'}
 ] as const;
