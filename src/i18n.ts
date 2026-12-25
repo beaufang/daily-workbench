@@ -548,6 +548,8 @@ export const MESSAGES={
   settingsLinkErrForbidden:'目标不在允许访问的范围内，请检查访问范围。',
   settingsLinkErrMissing:'找不到目标笔记，请选择笔记或检查路径。',
   settingsLinkErrSanitize:'名称包含不可用的来源，请使用其他名称。',
+  unresolvedLinkCreate:'点击创建笔记：{name}',
+  errLinkAmbiguous:'存在多个同名笔记，请补充完整路径。',
  },
  en:{
   planSetup:'Set plan…',
@@ -1096,6 +1098,8 @@ export const MESSAGES={
   settingsLinkErrForbidden:'Target is outside allowed folders; check exclusions.',
   settingsLinkErrMissing:'Target note not found; choose a note or check the path.',
   settingsLinkErrSanitize:'Name contains a disallowed source; choose another name.',
+  unresolvedLinkCreate:'Click to create note: {name}',
+  errLinkAmbiguous:'Multiple notes share this name. Use a full path.',
  },
 } as const;
 

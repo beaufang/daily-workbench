@@ -53,6 +53,7 @@ export default class HomePlugin extends Plugin implements FeatureHost {
  private indexFingerprint='';
  private readonly privacyListeners=new Set<(enabled:boolean)=>void>();
  private readonly themeBodies=new Set<HTMLElement>();
+ private readonly creatingLinks=new Map<string,Promise<void>>();
  recordDrag!:RecordDrag;
  get recordPrivacy():boolean{return !!this.settings.recordPrivacy;}
  onRecordPrivacy(listener:(enabled:boolean)=>void):()=>void{
@@ -483,6 +484,58 @@ export default class HomePlugin extends Plugin implements FeatureHost {
  registerDaily(action:(date?:string)=>Promise<void>){this.dailyAction=action;}
  button(parent:HTMLElement,label:string,action:()=>unknown){const el=parent.createEl('button');el.type='button';el.textContent=label;el.addEventListener('click',()=>{try{void Promise.resolve(action()).catch(()=>new Notice(this.t('errActionFailed')));}catch{new Notice(this.t('errActionFailed'));}});return el;}
  text(parent:HTMLElement,text:string,className?:string){const el=parent.createEl('p');el.textContent=text;if(className)el.className=className;return el;}
+ async openOrCreateLink(target:Target,sourcePath:string){
+  if(target.kind!=='note'&&target.kind!=='heading'){await this.openTarget(target);return;}
+  await this.data.ensureLinkCandidates().catch(()=>undefined);
+  const rawLink=target.path.replace(/\.md$/i,'')+(target.heading?'#'+target.heading:'');
+  const resolved=this.data.resolveLink(rawLink,sourcePath);
+  if(resolved&&(resolved.kind==='note'||resolved.kind==='heading')){
+   const existing=this.app.vault.getAbstractFileByPath(resolved.path);
+   if(existing instanceof TFile){await this.openTarget(resolved);return;}
+  }
+  const rawPath=normalizePath(target.path);
+  if(!rawPath||!/\.md$/i.test(rawPath)||!this.data.allowed(rawPath)){new Notice(this.t('errSourceUnavailable'));return;}
+  if(!rawPath.includes('/')&&this.data.hasAmbiguousBasename(rawPath)){new Notice(this.t('errLinkAmbiguous'));return;}
+  let fullPath=rawPath;
+  if(!rawPath.includes('/')){
+   const parent=this.app.fileManager.getNewFileParent(sourcePath,rawPath);
+   const rawParent=parent&&!parent.isRoot()?parent.path:'';
+   const parentPath=rawParent&&rawParent!=='/'?normalizePath(rawParent):'';
+   if(rawParent&&rawParent!=='/'&&!parentPath){new Notice(this.t('errSourceUnavailable'));return;}
+   const joined=normalizePath(parentPath?parentPath+'/'+rawPath:rawPath);
+   if(!joined){new Notice(this.t('errSourceUnavailable'));return;}
+   fullPath=joined;
+  }
+  if(!this.data.allowed(fullPath)){new Notice(this.t('errSourceUnavailable'));return;}
+  const pending=this.creatingLinks.get(fullPath);
+  if(pending){await pending;return;}
+  const job=(async()=>{
+   let file=this.app.vault.getAbstractFileByPath(fullPath);
+   if(file instanceof TFolder){new Notice(this.t('errSourceUnavailable'));return;}
+   if(!(file instanceof TFile)){
+    const slash=fullPath.lastIndexOf('/');
+    if(slash>0){
+     const segments=fullPath.slice(0,slash).split('/');
+     for(let i=1;i<=segments.length;i++){
+      const dir=segments.slice(0,i).join('/');
+      if(!this.data.allowed(dir)){new Notice(this.t('errSourceUnavailable'));return;}
+      const entry=await this.data.stat(dir);
+      if(entry&&!entry.folder){new Notice(this.t('errSourceUnavailable'));return;}
+      if(!entry)await this.data.mkdir(dir);
+     }
+    }
+    await this.data.create(fullPath,'');
+    file=this.app.vault.getAbstractFileByPath(fullPath);
+    if(file instanceof TFile)this.refresh();
+   }
+   if(!(file instanceof TFile)){new Notice(this.t('errSourceMissing'));return;}
+   const leaf=this.app.workspace.getLeaf(false);
+   await leaf.openFile(file,{active:true});
+  })();
+  this.creatingLinks.set(fullPath,job);
+  try{await job;}
+  finally{if(this.creatingLinks.get(fullPath)===job)this.creatingLinks.delete(fullPath);}
+ }
  async openTarget(target:Target){
   if(target.kind==='daily'){await this.openDaily();return;}
   if(target.kind==='url'){if(/^https?:\/\//i.test(target.path))window.open(target.path,'_blank','noopener');else new Notice(this.t('errHttpOnly'));return;}

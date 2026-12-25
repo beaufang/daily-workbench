@@ -1,5 +1,6 @@
 import { Component, MarkdownRenderer, Notice, setTooltip, TFile, type App } from 'obsidian';
 import type { HomeDataService } from '../data-service';
+import type { MessageKey } from '../i18n';
 import type HomePlugin from '../main';
 import { demoteEmbeds, extractImageEmbeds, IMAGE_TOKEN_PATTERN } from '../record-render';
 import { recordMetrics } from '../record-studio-state';
@@ -12,6 +13,8 @@ export interface PreviewHost {
  app:App;
  data:HomeDataService;
  openTarget(target:Target):Promise<void>;
+ openOrCreateLink?(target:Target,sourcePath:string):Promise<void>;
+ t?(key:MessageKey):string;
 }
 
 export interface FormatToolbarOptions {
@@ -130,10 +133,13 @@ export async function renderMarkdownPreview(plugin:PreviewHost,host:HTMLElement,
  const body=node('div',host,'wb-record-text wb-studio-preview-body');
  const extracted=extractImageEmbeds(text);
  try{
+  await plugin.data.ensureLinkCandidates().catch(()=>undefined);
   await MarkdownRenderer.render(plugin.app,demoteEmbeds(extracted.text),body,sourcePath,component);
-  hardenRendered(body,(raw,from)=>plugin.data.resolveLink(raw,from),sourcePath,{
+  hardenRendered(body,(raw,from)=>plugin.data.resolveInteractiveLink(raw,from),sourcePath,{
    tags:false,
    open:target=>{void plugin.openTarget(target).catch(error=>new Notice(errorText(error)));},
+   create:target=>{void (plugin.openOrCreateLink?plugin.openOrCreateLink(target,sourcePath):plugin.openTarget(target)).catch(error=>new Notice(errorText(error)));},
+   decorateUnresolved:(anchor,target)=>{if(plugin.t)setTooltip(anchor,plugin.t('unresolvedLinkCreate').replace('{name}',target.path.replace(/\.md$/i,'')));},
    tabbableLinks:false,
   });
   insertPreviewImages(plugin,body,extracted.images,sourcePath);

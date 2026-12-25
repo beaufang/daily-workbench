@@ -1046,7 +1046,7 @@ export class RecordsPane {
   else{
    const content=node('div',body,'wb-record-text');
    const extracted=extractImageEmbeds(inner);
-   try{await MarkdownRenderer.render(this.plugin.app,demoteEmbeds(extracted.text),content,row.path,component);if(this.recordRender!==component){content.remove();return;}hardenRendered(content,(raw,sourcePath)=>this.plugin.data.resolveLink(raw,sourcePath),row.path,{tags:true,openTag:tag=>this.filterByTag(tag),open:target=>{void this.plugin.openTarget(target).catch(error=>new Notice(errorText(error)));},tabbableLinks:false});
+   try{await MarkdownRenderer.render(this.plugin.app,demoteEmbeds(extracted.text),content,row.path,component);if(this.recordRender!==component){content.remove();return;}hardenRendered(content,(raw,sourcePath)=>this.plugin.data.resolveInteractiveLink(raw,sourcePath),row.path,{tags:true,openTag:tag=>this.filterByTag(tag),open:target=>{void this.plugin.openTarget(target).catch(error=>new Notice(errorText(error)));},create:target=>{void this.plugin.openOrCreateLink(target,row.path).catch(error=>new Notice(errorText(error)));},decorateUnresolved:(anchor,target)=>{setTooltip(anchor,this.plugin.t('unresolvedLinkCreate').replace('{name}',target.path.replace(/\.md$/i,'')));},tabbableLinks:false});
     this.insertRecordImages(content,extracted.images,row.path);
     this.attachCodeCopyButtons(content);
     markHits(content,this.recordText);

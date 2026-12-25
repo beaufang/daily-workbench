@@ -198,6 +198,7 @@
     "wb-record-expand",
     "wb-record-highlight",
     "wb-record-input",
+    "wb-record-link",
     "wb-record-menu",
     "wb-record-modal",
     "wb-record-popout",

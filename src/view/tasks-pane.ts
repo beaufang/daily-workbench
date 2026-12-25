@@ -1436,7 +1436,11 @@ export class TasksPane {
   try{
    const tmp=doc.defaultView!.createDiv();await MarkdownRenderer.render(this.plugin.app,demoteEmbeds(text),tmp,path,component);
    if(this.taskRender!==component)return host;
-   hardenRendered(tmp,(raw,sourcePath)=>this.plugin.data.resolveLink(raw,sourcePath),path,{tags:true,openTag:(tag,shift)=>this.filterByTag(tag,shift),open:target=>{void this.plugin.openTarget(target).catch(error=>new Notice(errorText(error)));}});
+   if((text.includes('[[')||text.includes(']('))&&!this.plugin.data.hasLinkCandidates()){
+    await this.plugin.data.ensureLinkCandidates().catch(()=>undefined);
+    if(this.taskRender!==component)return host;
+   }
+   hardenRendered(tmp,(raw,sourcePath)=>this.plugin.data.resolveInteractiveLink(raw,sourcePath),path,{tags:true,openTag:(tag,shift)=>this.filterByTag(tag,shift),open:target=>{void this.plugin.openTarget(target).catch(error=>new Notice(errorText(error)));},create:target=>{void this.plugin.openOrCreateLink(target,path).catch(error=>new Notice(errorText(error)));},decorateUnresolved:(anchor,target)=>{setTooltip(anchor,this.plugin.t('unresolvedLinkCreate').replace('{name}',target.path.replace(/\.md$/i,'')));}});
    if(inline)host.append(inlinePreview(tmp));else host.append(...Array.from(tmp.childNodes));
    if(highlight)markHits(host,highlight);
   }catch{host.textContent=text;}

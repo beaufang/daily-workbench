@@ -190,6 +190,8 @@ button.wb-note-ann-badge:hover {
 .wb-ann-popover-comment blockquote { margin:4px 0; padding:1px 0 1px 8px; border-inline-start:2px solid var(--wb-accent); color:var(--wb-muted); }
 .wb-ann-popover-comment a.internal-link,.wb-ann-popover-comment a.external-link,.wb-ann-popover-comment a.wb-record-link { color:var(--wb-accent); text-decoration:none; cursor:pointer; }
 .wb-ann-popover-comment a.internal-link:hover,.wb-ann-popover-comment a.external-link:hover,.wb-ann-popover-comment a.wb-record-link:hover { text-decoration:underline; }
+.wb-ann-popover-comment a.wb-record-link.is-unresolved { color:var(--wb-muted); text-decoration:underline; text-decoration-style:dashed; text-underline-offset:3px; }
+.wb-ann-popover-comment a.wb-record-link.is-unresolved:hover { color:var(--wb-accent); text-decoration-style:solid; }
 .wb-ann-popover-comment a.tag { display:inline-block; white-space:nowrap; padding:0 6px; margin:0 2px; border-radius:9px; background:var(--wb-wash); color:var(--wb-accent); font-size:11px; font-weight:500; line-height:1.5; text-decoration:none; }
 .wb-ann-popover.is-record-privacy .wb-ann-popover-comment {
  filter:blur(6px);

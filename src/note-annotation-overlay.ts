@@ -251,11 +251,22 @@ const annotationStateField=StateField.define<AnnotationStateValue>({
     try{
      await MarkdownRenderer.render(this.plugin.app,demoteEmbeds(ann.comment),commentEl,ann.row.path,component);
      if(this.disposed||this.renderSeq!==seq)return;
-     hardenRendered(commentEl,(raw,sourcePath)=>this.plugin.data.resolveLink(raw,sourcePath),ann.row.path,{
+     if(!this.plugin.data.hasLinkCandidates()){
+      await this.plugin.data.ensureLinkCandidates().catch(()=>undefined);
+      if(this.disposed||this.renderSeq!==seq)return;
+     }
+     hardenRendered(commentEl,(raw,sourcePath)=>this.plugin.data.resolveInteractiveLink(raw,sourcePath),ann.row.path,{
       tags:true,
       open:target=>{
        this.close();
        void this.plugin.openTarget(target).catch(error=>new Notice(errorText(error)));
+      },
+      create:target=>{
+       this.close();
+       void this.plugin.openOrCreateLink(target,ann.row.path).catch(error=>new Notice(errorText(error)));
+      },
+      decorateUnresolved:(anchor,target)=>{
+       setTooltip(anchor,this.plugin.t('unresolvedLinkCreate').replace('{name}',target.path.replace(/\.md$/i,'')));
       },
       tabbableLinks:false,
      });

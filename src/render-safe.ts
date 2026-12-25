@@ -2,8 +2,9 @@ import type { Target } from './settings';
 import { internalLinkLabel, recordLinkTarget } from './record-render';
 import { normalizeTag, textTagSpans } from './markdown-tokens';
 
+export interface RenderedLink { target:Target; unresolved?:boolean }
 type OpenTag=(tag:string,shift:boolean)=>void;
-export function hardenRendered(content:HTMLElement,resolve:(raw:string,sourcePath:string)=>Target|null,sourcePath:string,options:{tags?:boolean;openTag?:OpenTag;open?:(target:Target)=>void;tabbableLinks?:boolean}={}){
+export function hardenRendered(content:HTMLElement,resolve:(raw:string,sourcePath:string)=>Target|RenderedLink|null,sourcePath:string,options:{tags?:boolean;openTag?:OpenTag;open?:(target:Target)=>void;create?:(target:Target)=>void;decorateUnresolved?:(anchor:HTMLAnchorElement,target:Target)=>void;tabbableLinks?:boolean}={}){
  const doc=content.ownerDocument;
  for(const el of Array.from(content.querySelectorAll<HTMLElement>('img,picture,source,track,audio,video,iframe,object,embed,canvas,form,select,textarea,button,input,script,style,link,meta,.internal-embed,.markdown-embed,.file-embed'))){
   if(el.instanceOf(HTMLInputElement)&&el.classList.contains('task-list-item-checkbox')){const clone=doc.defaultView!.createEl('input');clone.type='checkbox';clone.className=el.className;clone.checked=el.checked;clone.disabled=true;clone.tabIndex=-1;el.replaceWith(clone);continue;}
@@ -18,10 +19,24 @@ export function hardenRendered(content:HTMLElement,resolve:(raw:string,sourcePat
    continue;
   }
   const rawHref=anchor.getAttribute('data-href')||anchor.getAttribute('href')||'';
-  const target=recordLinkTarget(rawHref,anchor.classList.contains('internal-link'),raw=>resolve(raw,sourcePath));
+  const internal=anchor.classList.contains('internal-link');
+  let unresolved=false;
+  const target=recordLinkTarget(rawHref,internal,raw=>{
+   const resolved=resolve(raw,sourcePath);
+   if(!resolved)return null;
+   if('target' in resolved){unresolved=!!resolved.unresolved;return resolved.target;}
+   return resolved;
+  });
   if(target){
    if(target.kind!=='url')anchor.textContent=internalLinkLabel(rawHref,anchor.textContent||'',target.path,target.heading);
-   anchor.classList.add('wb-record-link');anchor.addEventListener('click',event=>{event.preventDefault();event.stopPropagation();options.open?.(target);});
+   anchor.classList.add('wb-record-link');
+   anchor.classList.toggle('is-unresolved',unresolved);
+   if(unresolved)options.decorateUnresolved?.(anchor,target);
+   anchor.addEventListener('click',event=>{
+    event.preventDefault();event.stopPropagation();
+    if(unresolved&&options.create)options.create(target);
+    else options.open?.(target);
+   });
   }
   else anchor.replaceWith(doc.createTextNode(anchor.textContent||''));
  }

@@ -32,7 +32,7 @@
    else if(file)await app.vault.modify(file,before);else await app.vault.create(path,before);
    p.data.invalidate(path);
   }
-  for(const dir of ['QA-Digest/Clippings','QA-Digest/Inbox','QA-Digest']){
+  for(const dir of ['QA-Digest/AutoDir','QA-Digest/Clippings','QA-Digest/Inbox','QA-Digest']){
    const folder=app.vault.getAbstractFileByPath(dir);
    if(folder&&folder.children?.length===0)await app.vault.delete(folder).catch(()=>undefined);
   }
@@ -43,7 +43,19 @@
  const inboxTodo='QA-Digest/Inbox/QA 待整理收件箱.md';
  const inboxRaw='QA-Digest/Inbox/QA 无属性普通笔记.md';
  const statusProp='wb'+'-status';
+ const createdBareParent=app.fileManager.getNewFileParent(target.path,'QA 待创建随想.md');
+ const createdBarePath=(createdBareParent&&!createdBareParent.isRoot()&&createdBareParent.path!=='/'?createdBareParent.path+'/':'')+'QA 待创建随想.md';
+ const createdNestedPath='QA-Digest/AutoDir/QA 嵌套新建笔记.md';
+ const createdPaths=[createdBarePath,createdNestedPath];
+ const createdBackups=new Map();
+ const detachCreatedLeaves=()=>{
+  for(const leaf of app.workspace.getLeavesOfType('markdown')){
+   const leafPath=leaf.view?.file?.path;
+   if(leafPath&&createdPaths.includes(leafPath))leaf.detach();
+  }
+ };
  try{
+  for(const pth of createdPaths)createdBackups.set(pth,await read(pth));
   await writeNote(clipDone,'---\n'+statusProp+': done\ncreated: 2026-10-01\ndescription: 已读过的文章摘要\n---\n# QA 已消化文章\n正文\n');
   await writeNote(clipTodo,'---\n'+statusProp+': unread\ncreated: 2026-11-01\ndescription: 这是来自 frontmatter 的核心摘要\nsource: https://example.com/article\ntags:\n  - AI\n---\n# QA 待消化文章\n很长的正文\n');
   await writeNote(clipDefer,'---\n'+statusProp+': todo\nreview_after: '+futureDefer+'\ncreated: 2026-12-01\n---\n# QA 暂缓文章\n正文\n');
@@ -60,6 +72,9 @@
    '',
    '### 11:00:00',
    '纯文字灵感记录',
+   '',
+   '### 12:00:00',
+   '未创建双链 [[QA 待创建随想]] [[QA 待创建别名|自定义显示名]] [[QA-Digest/AutoDir/QA 嵌套新建笔记]] [[Private/不可创建私密]]',
    '',
    '## 工作台',
    '### 工作',
@@ -156,9 +171,38 @@
 
   const modalEl=document.querySelector('.wb-record-review');
   if(modalEl)await closeModal(modalEl,'关闭回顾弹窗');
+
+  const unresolvedRow=()=>record('未创建双链');
+  await wait(()=>unresolvedRow()?.querySelectorAll('a.wb-record-link.is-unresolved').length===3,'渲染 3 个允许创建的未存在双链');
+  const unresolvedLinks=Array.from(unresolvedRow().querySelectorAll('a.wb-record-link.is-unresolved'));
+  const labels=unresolvedLinks.map(a=>a.textContent);
+  assert(labels.includes('QA 待创建随想')&&labels.includes('自定义显示名')&&labels.includes('QA 嵌套新建笔记'),'未创建双链保留短名与别名文案');
+  assert(unresolvedLinks.every(a=>!a.hasAttribute('title')),'未创建双链不写入浏览器 title 属性');
+  assert(!Array.from(unresolvedRow().querySelectorAll('a')).some(a=>(a.textContent||'').includes('不可创建私密')),'私密路径未创建双链保持纯文本');
+  const homeLeaf=app.workspace.getLeavesOfType('daily-workbench')[0];
+  const editorReady=targetPath=>app.workspace.getActiveFile()?.path===targetPath&&!!app.workspace.getLeavesOfType('markdown').find(leaf=>leaf.view?.file?.path===targetPath)?.view?.editor;
+  const bareAnchor=unresolvedLinks.find(a=>a.textContent==='QA 待创建随想');
+  await click(()=>bareAnchor,'点击裸双链直接创建笔记');
+  await wait(()=>editorReady(createdBarePath),'裸双链创建并打开目标笔记');
+  assert(!!app.vault.getAbstractFileByPath(createdBarePath),'裸双链文件创建于 Obsidian 默认新笔记目录');
+  app.workspace.setActiveLeaf(homeLeaf,{focus:false});
+  await wait(()=>{const a=Array.from(unresolvedRow()?.querySelectorAll('a.wb-record-link')||[]).find(el=>el.textContent==='QA 待创建随想');return !!a&&!a.classList.contains('is-unresolved');},'创建后原记录双链自动转为已存在态');
+  const nestedAnchor=Array.from(unresolvedRow().querySelectorAll('a.wb-record-link.is-unresolved')).find(el=>el.textContent==='QA 嵌套新建笔记');
+  await click(()=>nestedAnchor,'点击带路径未创建双链自动建目录并创建笔记');
+  await wait(()=>editorReady(createdNestedPath),'嵌套路径双链创建并打开目标笔记');
+  assert(!!app.vault.getAbstractFileByPath(createdNestedPath),'嵌套路径笔记已在目标子目录创建');
+  app.workspace.setActiveLeaf(homeLeaf,{focus:false});
+  detachCreatedLeaves();
  }finally{
   const openModal=document.querySelector('.wb-record-review');
   if(openModal)await closeModal(openModal,'清理回顾弹窗').catch(()=>undefined);
+  detachCreatedLeaves();
+  for(const [pth,before] of createdBackups){
+   const file=app.vault.getAbstractFileByPath(pth);
+   if(before===null){if(file)await app.vault.delete(file);}
+   else if(file)await app.vault.modify(file,before);else await app.vault.create(pth,before);
+   p.data.invalidate(pth);
+  }
   p.settings.reviewVaultFolders=prevReviewFolders;
   p.settings.reviewFrontmatter=prevReviewFm;
   await p.save();

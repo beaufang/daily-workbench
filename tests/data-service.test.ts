@@ -238,4 +238,39 @@ describe('安全来源公共契约',()=>{
   await data.create('Notes/Created.md','fresh-created');
   expect(await data.read('Notes/Created.md')).toBe('fresh-created');
  });
+ it('resolveInteractiveLink 区分已存在、待创建、歧义与禁止来源双链',async()=>{
+  const files:Record<string,string>={
+   'Notes/Existing.md':'ok',
+   'Notes/Course.md':'one',
+   'Notes/Other/Course.md':'two',
+   'Notes/Only.md':'only',
+   'Daily/2026-12-25.md':'daily',
+  };
+  const settings=defaultSettings();
+  settings.policy.excludePaths=['Notes/Blocked'];
+  const data=new HomeDataService(tree(files,['Notes','Notes/Other','Daily']),settings);
+  await data.ensureLinkCandidates();
+
+  expect(data.resolveInteractiveLink('Existing','Daily/2026-12-25.md')).toEqual({target:{kind:'note',path:'Notes/Existing.md',heading:undefined},unresolved:false});
+  expect(data.resolveInteractiveLink('Notes/Existing','Daily/2026-12-25.md')).toEqual({target:{kind:'note',path:'Notes/Existing.md',heading:undefined},unresolved:false});
+  expect(data.resolveInteractiveLink('#小节','Daily/2026-12-25.md')).toEqual({target:{kind:'heading',path:'Daily/2026-12-25.md',heading:'小节'},unresolved:false});
+  expect(data.resolveInteractiveLink('Old/Only','Daily/2026-12-25.md')).toEqual({target:{kind:'note',path:'Notes/Only.md',heading:undefined},unresolved:false});
+
+  expect(data.resolveInteractiveLink('新想法','Daily/2026-12-25.md')).toEqual({target:{kind:'note',path:'新想法.md',heading:undefined},unresolved:true});
+  expect(data.resolveInteractiveLink('新想法#节','Daily/2026-12-25.md')).toEqual({target:{kind:'heading',path:'新想法.md',heading:'节'},unresolved:true});
+  expect(data.resolveInteractiveLink('v2.0','Daily/2026-12-25.md')).toEqual({target:{kind:'note',path:'v2.0.md',heading:undefined},unresolved:true});
+  expect(data.resolveInteractiveLink('Notes/Sub/新想法','Daily/2026-12-25.md')).toEqual({target:{kind:'note',path:'Notes/Sub/新想法.md',heading:undefined},unresolved:true});
+  expect(data.resolveInteractiveLink('2026-12-25#09:10:00','Daily/2026-12-25.md')).toEqual({target:{kind:'heading',path:'Daily/2026-12-25.md',heading:'09:10:00'},unresolved:false});
+
+  expect(data.hasAmbiguousBasename('Course.md')).toBe(true);
+  expect(data.hasAmbiguousBasename('Existing.md')).toBe(false);
+  expect(data.resolveInteractiveLink('Course','Daily/2026-12-25.md')).toBeNull();
+
+  for(const forbidden of ['Private/x','Notes/Blocked/a','.env','key.pem','a.mdenc','../escape']){
+   expect(data.resolveInteractiveLink(forbidden,'Daily/2026-12-25.md'),forbidden).toBeNull();
+  }
+  for(const invalid of ['missing.pdf','missing.png','Notes/','Notes/x/','bad:name','a?b','']){
+   expect(data.resolveInteractiveLink(invalid,'Daily/2026-12-25.md'),invalid).toBeNull();
+  }
+ });
 });

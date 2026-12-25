@@ -6,7 +6,9 @@ function within(path:string,root:string){return path===root||path.startsWith(roo
 function sameItems(current:string[],next:string[]){if(current.length!==next.length)return false;for(let i=0;i<current.length;i++)if(current[i]!==next[i])return false;return true;}
 function prohibited(path:string){return path.split('/').some(s=>s.startsWith('.')||/^(private|node_modules)$/i.test(s))||/\.(mdenc|pem|key|p12|pfx|keystore)$/i.test(path)||/(^|\/)(\.env(?:\..*)?|credentials?(?:\..*)?|secrets?(?:\..*)?|tokens?(?:\..*)?|id_(rsa|ed25519)(?:\..*)?)$/i.test(path);}
 const KNOWN_NON_MD_EXT=/\.(?:md|base|canvas|pdf|png|jpe?g|gif|webp|avif|bmp|svg|ico|mp3|wav|m4a|ogg|flac|mp4|webm|mov|mkv|zip|tar|gz|7z|rar|txt|csv|tsv|json|yaml|yml|xml|html?|css|pem|key|p12|pfx|keystore|mdenc)$/i;
+const INVALID_NOTE_CHARS=/[*?"<>:|]/;
 const MAYBE_SANITIZE=/[[<./\\]|id_(?:rsa|ed25519)/i;
+export interface InteractiveLink { target:Target; unresolved:boolean }
 export class HomeDataService {
  private cache=new Map<string,string>();
  private cacheBytes=0;
@@ -308,6 +310,40 @@ export class HomeDataService {
   return this.settingsFingerprint()!==before;
  }
  hasLinkCandidates():boolean{this.accessPolicy();return !!this.linkCandidates&&!!this.basenames;}
+ hasAmbiguousBasename(name:string):boolean {
+  this.accessPolicy();
+  const base=name.split('/').pop()!;
+  const asMd=/\.md$/i.test(base)?base:base+'.md';
+  return (this.basenames?.get(asMd)?.length??0)>1;
+ }
+ resolveInteractiveLink(raw:string,source:string):InteractiveLink|null {
+  if(!raw.trim())return null;
+  const hash=raw.indexOf('#');
+  const part=(hash<0?raw:raw.slice(0,hash)).trim();
+  const resolved=this.resolveLink(raw,source);
+  if(resolved){
+   if(resolved.kind==='url'||resolved.kind==='command'||resolved.kind==='daily'||resolved.kind==='folder'||resolved.path===source){
+    return {target:resolved,unresolved:false};
+   }
+   if(/\.md$/i.test(resolved.path)&&this.linkCandidates&&!this.linkCandidates.has(resolved.path)){
+    if(/[\\/]$/.test(part)||INVALID_NOTE_CHARS.test(resolved.path))return null;
+    return {target:resolved,unresolved:true};
+   }
+   return {target:resolved,unresolved:false};
+  }
+  if(!part||/[\\/]$/.test(part)||INVALID_NOTE_CHARS.test(part))return null;
+  const secondHash=hash<0?-1:raw.indexOf('#',hash+1);
+  const heading=hash<0?undefined:(secondHash<0?raw.slice(hash+1):raw.slice(hash+1,secondHash));
+  let path=normalizePath(part);
+  if(!path)return null;
+  if(!/\.md$/i.test(path)){
+   if(KNOWN_NON_MD_EXT.test(path))return null;
+   path=path+'.md';
+  }
+  if(!this.allowed(path))return null;
+  if(!path.includes('/')&&(this.basenames?.get(path)?.length??0)>0)return null;
+  return {target:{kind:heading?'heading':'note',path,heading},unresolved:true};
+ }
  resolveLink(raw:string,source:string):Target|null {
   const hash=raw.indexOf('#');
   const part=hash<0?raw:raw.slice(0,hash);
