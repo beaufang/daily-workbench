@@ -106,6 +106,7 @@
   assert(shareImg().src!==firstSrc,'填写一句感悟后战报图实时重绘');
   p.setRecordPrivacy(true);
   await wait(()=>!document.querySelector('.wb-share'),'隐私模式自动关闭复盘战报图');
+  assert(!document.querySelector('.wb-share'),'隐私模式自动关闭复盘战报图');
   reviewModal.querySelector('[data-wb-focus="period-share-card"]').click();
   await new Promise(r=>setTimeout(r,200));
   assert(!document.querySelector('.wb-share'),'隐私模式下禁止重新打开复盘战报图');
@@ -121,6 +122,7 @@
   await click(()=>document.querySelector('[data-wb-focus="goal-share-card"]'),'隐私模式下打开目标战报图');
   await shareReady('');
   assert(shareImg().naturalWidth===1600,'目标战报图豁免记录隐私模式并正常出图');
+  assert(!!document.querySelector('[data-wb-focus="share-reflection"]'),'目标战报图提供坚持感悟输入框');
   await closeShare();
 
   p.setRecordPrivacy(false);
@@ -140,6 +142,7 @@
   await click(()=>sideLeaf.view.contentEl.querySelector('[data-wb-focus="sidebar-share-annotations"]'),'点击侧栏分享批注图');
   await shareReady('');
   assert(shareImg().naturalWidth===1600,'文章批注集图集正常渲染 1600px PNG');
+  assert(!document.querySelector('[data-wb-focus="share-reflection"]'),'文章批注集不展示感悟输入框');
   await closeShare();
   sideLeaf.detach();
   noteLeaf.detach();noteLeaf=undefined;
@@ -168,32 +171,48 @@
   if(exitSelectBtn)exitSelectBtn.click();
   await wait(()=>!view.contentEl.querySelector('.wb-record-batch-bar'),'退出多选模式');
 
-  const sbTestTarget=await p.capture.preview('daily');
-  await write(sbTestTarget.path,'');
+  const dailyFolder=app.vault.getAbstractFileByPath('Daily/Workbench');
+  for(const child of Array.from(dailyFolder?.children??[])){
+   if(/^Daily\/Workbench\/\d{4}-\d{2}-\d{2}\.md$/.test(child.path))await write(child.path,'');
+  }
+  p.data.invalidate();
   p.records.resetIndex();
   p.workbench.resetIndex();
   p.settings.onboardingDismissed=false;
+  p.onboardingSharedPreviewed=false;
   delete p.settings.onboardingSandbox;
   await view.render();
   const onboard=await wait(()=>view.contentEl.querySelector('.wb-onboarding'),'渲染首日 3 分钟轻引导卡');
   assert(onboard.querySelectorAll('.wb-onboarding-checklist .wb-onboarding-step').length===3,'引导卡展示 3 步轻清单');
-  await click(()=>onboard.querySelector('[data-wb-focus="onboarding-sandbox-create"]'),'点击创建临时体验样例');
+  await click(()=>onboard.querySelector('[data-wb-focus="onboarding-go-share"]'),'点击引导卡示例分享');
+  await shareReady('');
+  assert(shareImg().naturalWidth===1600,'引导卡示例分享图正常出图');
+  assert(p.onboardingSharedPreviewed===true,'预览示例分享图后标记步骤完成');
+  await closeShare();
+  await click(()=>view.contentEl.querySelector('[data-wb-focus="onboarding-sandbox-create"]'),'点击创建临时体验样例');
   const confirmBtn=await wait(()=>Array.from(document.querySelectorAll('.modal button')).find(b=>b.textContent?.trim()==='确认创建'),'等待创建确认弹窗');
   confirmBtn.click();
   await wait(async()=>!!(await read(sandboxArticle))&&!!(await read(sandboxGoal)),'独立沙盒示例文章与目标已创建');
+  assert(!!(await read(sandboxArticle))&&!!(await read(sandboxGoal)),'独立沙盒示例文章与目标已创建');
   assert((await read(sandboxArticle)).includes(sampleProp+':'),'示范文章携带示例标识');
+  assert(p.settings.linkedGoalPaths.includes(sandboxGoal),'示例目标自动关联至长期目标');
   assert((await read(dailyPath)).includes('首日体验示例批注'),'今日日记写入示范离岸批注');
+  await wait(()=>!!view.contentEl.querySelector('[data-wb-focus="onboarding-sandbox-clean"]'),'等待沙盒操作条');
+  assert(!!view.contentEl.querySelector('[data-wb-focus="onboarding-sandbox-article"]')&&!!view.contentEl.querySelector('[data-wb-focus="onboarding-sandbox-goal"]')&&!!view.contentEl.querySelector('[data-wb-focus="onboarding-sandbox-clean"]'),'引导卡切换为沙盒操作条');
 
   const artFile=app.vault.getAbstractFileByPath(sandboxArticle);
   await app.vault.modify(artFile,(await read(sandboxArticle))+'\n用户追加的笔记行\n');
   await click(()=>view.contentEl.querySelector('[data-wb-focus="onboarding-sandbox-clean"]'),'点击一键清理示例');
   await wait(()=>!p.settings.onboardingSandbox,'清理状态完成');
   assert(!(await read(sandboxGoal)),'未修改的示例目标被安全清理');
+  assert(!p.settings.linkedGoalPaths.includes(sandboxGoal),'示例目标已自动解除关联');
+  assert(!(await read(dailyPath))?.includes('首日体验示例批注'),'未修改的示范批注已安全清除');
   assert(!!(await read(sandboxArticle))&&(await read(sandboxArticle)).includes('用户追加的笔记行'),'已编辑的示例文章被安全保留');
 
   await view.render();
   await click(()=>view.contentEl.querySelector('[data-wb-focus="onboarding-dismiss"]'),'关闭引导卡');
   await wait(()=>p.settings.onboardingDismissed===true&&!view.contentEl.querySelector('.wb-onboarding'),'引导卡关闭并持久化');
+  assert(p.settings.onboardingDismissed===true&&!view.contentEl.querySelector('.wb-onboarding'),'引导卡关闭并持久化');
 
   const access=window.qaHomeAccess?.summary();
   if(access){assert(access.blocked===0,'没有禁止访问');assert(access.broadEnumeration===0,'没有全库枚举');}
@@ -217,6 +236,9 @@
    else if(file)await app.vault.delete(file);
   }
   await cleanup();
+  p.data.invalidate();
+  p.records.resetIndex();
+  p.workbench.resetIndex();
   try{const dir=app.vault.getAbstractFileByPath(sandboxDir);if(dir&&dir.children&&dir.children.length===0)await app.vault.delete(dir);}catch{}
  }
 })().catch(error=>({error:error.message,stack:error.stack}));
