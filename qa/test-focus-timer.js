@@ -70,15 +70,18 @@
   await wait(()=>document.querySelector('.wb-now-timer-popup'),'计时模式浮层展开');
   await click(()=>document.querySelector('.wb-now-timer-popup [data-wb-focus="now-preset-25"]'),'切换为 25 分钟倒计时');
   await wait(()=>view.contentEl.querySelector('.wb-now-elapsed')?.textContent?.includes('25:00')||view.contentEl.querySelector('.wb-now-elapsed')?.textContent?.includes('24:5'),'切换 25 分钟倒计时生效');
+  assert(/^(25:00|24:5\d)$/.test(view.contentEl.querySelector('.wb-now-elapsed')?.textContent?.trim()||''),'25 分钟倒计时显示准确');
 
   await click(()=>ctrl(view,'now-timer-mode'),'再次打开计时模式浮层');
   const customInput=await wait(()=>document.querySelector('.wb-now-timer-popup [data-wb-focus="now-custom-min"]'),'自定义分钟输入框可见');
   type(customInput,'18');
   await click(()=>document.querySelector('.wb-now-timer-popup [data-wb-focus="now-custom-start"]'),'应用自定义 18 分钟倒计时');
   await wait(()=>/^1[78]:/.test(view.contentEl.querySelector('.wb-now-elapsed')?.textContent?.trim()||''),'自定义 18 分钟倒计时生效');
+  assert(/^1[78]:/.test(view.contentEl.querySelector('.wb-now-elapsed')?.textContent?.trim()||''),'自定义 18 分钟倒计时显示准确');
 
   await click(()=>ctrl(view,'now-pause'),'暂停专注计时');
   await wait(()=>view.contentEl.querySelector('.wb-now-bar.is-paused')&&statusBar()?.classList.contains('is-paused'),'专注条与状态栏同步进入暂停态');
+  assert(statusBar().classList.contains('is-paused'),'状态栏反映暂停状态');
   await click(()=>ctrl(view,'now-pause'),'继续专注计时');
   await wait(()=>!view.contentEl.querySelector('.wb-now-bar.is-paused')&&!statusBar()?.classList.contains('is-paused'),'继续专注后恢复运行态');
 
@@ -132,6 +135,7 @@
   await click(()=>ctrl(view,'now-settle-done'),'结算条直接完成任务');
   await wait(async()=>(await read(target.path)).includes('- [x] QA 专注任务'),'完成任务写回原日记');
   await wait(()=>!view.contentEl.querySelector('.wb-now-bar')&&!isStatusVisible(),'完成后专注条与状态栏同步收起');
+  assert(!isStatusVisible()&&(await read(target.path)).includes('- [x] QA 专注任务'),'完成后日记落盘且状态栏收起');
 
   if(!app.vault.getAbstractFileByPath(goalDir))await app.vault.createFolder(goalDir);
   await app.vault.create(goalPath,[
@@ -160,8 +164,10 @@
   assert((await read(goalPath)).includes('## 打卡')&&(await read(goalPath)).includes('[时长:: 30 分钟]'),'打卡仅写入目标笔记正本');
   await click(()=>view.containerEl.querySelector('.wb-toast-undo'),'撤销目标专注打卡');
   await wait(async()=>!(await read(goalPath)).includes('[时长:: 30 分钟]'),'撤销移除目标时长打卡');
+  assert(!(await read(goalPath)).includes('[时长:: 30 分钟]'),'撤销后目标笔记无残留打卡');
   await click(()=>ctrl(view,'now-settle-clear'),'清除结算条');
   await wait(()=>!view.contentEl.querySelector('.wb-now-bar')&&!isStatusVisible(),'清除结算条后完全收起');
+  assert(!isStatusVisible()&&!p.focus.state,'清除后状态栏与会话均归零');
 
   p.openSettings();
   const settingRoot=await wait(()=>app.setting.activeTab?.containerEl?.querySelector('.wb-settings-tabs')&&app.setting.activeTab.containerEl,'打开工作台设置');
