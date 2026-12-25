@@ -2395,17 +2395,7 @@ export class TasksPane {
    logProgress:this.goalReadOnly?undefined:(task,kind)=>{void this.shell.logProgress(task,kind);},
    focusState:()=>this.plugin.focus.state,
    requestFocus:task=>this.requestFocus(task),
-   onStageMutated:(task,stage)=>{
-    if(stage==='done'&&this.isFocusedTask(task)){
-     this.plugin.focus.complete();
-     this.focusImmersive=false;
-     this.pendingFocusSwitch=undefined;
-    }else if((stage==='paused'||stage==='abandoned')&&this.isFocusedTask(task)){
-     this.plugin.focus.clear();
-     this.focusImmersive=false;
-     this.pendingFocusSwitch=undefined;
-    }
-   },
+   runStage:(task,stage,write)=>this.withFocusStageTransition(task,stage,write),
    renderRelatedRecords:(host,task,open)=>this.shell.renderRelatedRecords(host,task,open),
    revealRecord:record=>this.shell.revealRecord(record),
    undo:()=>void this.runUndo()
@@ -2687,6 +2677,10 @@ export class TasksPane {
   if(this.session.busy.has(row.id)||this.session.batchBusy)return;
   const targets=[...open,row];
   this.session.batchBusy=true;this.session.rowError=undefined;
+  const prevFocus=targets.some(item=>this.isFocusedTask(item))?this.plugin.focus.state:undefined;
+  const prevImmersive=this.focusImmersive;
+  const prevPending=this.pendingFocusSwitch;
+  if(prevFocus){this.plugin.focus.complete();this.focusImmersive=false;this.pendingFocusSwitch=undefined;}
   try{
    const result=await applyTaskBatch(targets,async(item,remember)=>{
     const latest=(await this.sourceFor(item).snapshot()).byId.get(item.id);
@@ -2696,8 +2690,11 @@ export class TasksPane {
    },()=>{});
    const name=this.plugin.workbench.display(row)||'任务';
    if(result.undo){
-    if(targets.some(item=>this.isFocusedTask(item))){this.plugin.focus.complete();this.focusImmersive=false;this.pendingFocusSwitch=undefined;}
     this.afterRowChange(row,'已完成「'+name+'」及 '+open.length+' 项子任务',result.undo,'title-'+row.id);
+   }else if(prevFocus){
+    this.plugin.focus.restoreState(prevFocus);
+    this.focusImmersive=prevImmersive;
+    this.pendingFocusSwitch=prevPending;
    }
    if(result.failed.length)this.failRow(row.id,result.failed[0].error);
   }finally{this.session.batchBusy=false;await this.shell.render();}
@@ -2922,9 +2919,7 @@ export class TasksPane {
   const labels={pending:'待开始',doing:'进行中',done:'已完成',paused:'已暂停'};
   let ok=false;
   try{
-   const token=await this.sourceFor(row).setStage(row,target);ok=true;
-   if(target==='done'&&this.isFocusedTask(row)){this.plugin.focus.complete();this.focusImmersive=false;this.pendingFocusSwitch=undefined;}
-   else if(target==='paused'&&this.isFocusedTask(row)){this.plugin.focus.clear();this.focusImmersive=false;this.pendingFocusSwitch=undefined;}
+   const token=await this.withFocusStageTransition(row,target,()=>this.sourceFor(row).setStage(row,target));ok=true;
    this.afterRowChange(row,'已移至「'+labels[target]+'」：'+name,()=>token.undo(),'title-'+row.id);
   }catch(error){this.failRow(row.id,error);}
   finally{this.session.busy.delete(row.id);await this.shell.render();}
@@ -2936,8 +2931,8 @@ export class TasksPane {
   const text=(done?'已完成':'已重新打开')+'：'+name;
   let ok=false;
   try{
-   const token=await this.sourceFor(row).setStage(row,done?'done':'pending');ok=true;
-   if(done&&this.isFocusedTask(row)){this.plugin.focus.complete();this.focusImmersive=false;this.pendingFocusSwitch=undefined;}
+   const stage=done?'done':'pending';
+   const token=await this.withFocusStageTransition(row,stage,()=>this.sourceFor(row).setStage(row,stage));ok=true;
    this.afterRowChange(row,text,()=>token.undo());
   }catch(error){this.failRow(row.id,error);}
   finally{this.session.busy.delete(row.id);await this.shell.render();}
@@ -3010,6 +3005,34 @@ export class TasksPane {
  private isFocusedTask(row:Pick<WorkbenchRecord,'path'|'id'>):boolean {
   const active=this.plugin.focus.state;
   return !!active&&focusTaskKey(active)===taskKey(row);
+ }
+ private async withFocusStageTransition<T>(rows:WorkbenchRecord|WorkbenchRecord[],stage:'pending'|'doing'|'done'|'paused'|'abandoned',write:()=>Promise<T>):Promise<T>{
+  const list=Array.isArray(rows)?rows:[rows];
+  const matched=list.some(item=>this.isFocusedTask(item));
+  if(stage==='done'&&matched){
+   const prevFocus=this.plugin.focus.state;
+   const prevImmersive=this.focusImmersive;
+   const prevPending=this.pendingFocusSwitch;
+   this.plugin.focus.complete();
+   this.focusImmersive=false;
+   this.pendingFocusSwitch=undefined;
+   try{return await write();}
+   catch(error){
+    if(prevFocus){
+     this.plugin.focus.restoreState(prevFocus);
+     this.focusImmersive=prevImmersive;
+     this.pendingFocusSwitch=prevPending;
+    }
+    throw error;
+   }
+  }
+  const result=await write();
+  if((stage==='paused'||stage==='abandoned')&&matched){
+   this.plugin.focus.clear();
+   this.focusImmersive=false;
+   this.pendingFocusSwitch=undefined;
+  }
+  return result;
  }
  private isActivelyFocusing(row:Pick<WorkbenchRecord,'path'|'id'>):boolean {
   const active=this.plugin.focus.state;
@@ -3315,7 +3338,7 @@ export class TasksPane {
   const allowDone=active.phase==='settling'&&!!active.completedDuringFocus;
   if(this.goalReadOnly||!row||row.problem||(row.state!=='doing'&&row.state!=='pending'&&!(allowDone&&row.state==='done'))){
    const cacheReady=isGoalTask?this.goalsCache.length>0||this.goalsOpen:!!this.snapshotCache;
-   if(cacheReady&&!this.goalReadOnly)this.plugin.focus.clear();
+   if(cacheReady&&!this.goalReadOnly&&!(row&&this.session.busy.has(row.id)))this.plugin.focus.clear();
    return;
   }
   const now=Date.now();

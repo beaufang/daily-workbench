@@ -28,7 +28,7 @@ interface DetailHost {
  logProgress?:(row:WorkbenchRecord,kind:ProgressKind)=>void;
  focusState?:()=>FocusState|null;
  requestFocus?:(row:WorkbenchRecord)=>void;
- onStageMutated?:(row:WorkbenchRecord,stage:TaskState)=>void;
+ runStage?:(row:WorkbenchRecord,stage:'pending'|'doing'|'done'|'paused'|'abandoned',write:()=>Promise<UndoDeletion>)=>Promise<UndoDeletion>;
  renderRelatedRecords?:(host:HTMLElement,row:WorkbenchRecord,open:(record:RecordEntry)=>void)=>void;
  revealRecord?:(row:RecordEntry)=>void;
  undo?:()=>void;
@@ -222,6 +222,10 @@ export class DetailModal extends Modal {
   if(this.textDirty||this.busy){void this.flushText().then(ok=>{if(ok&&!this.finished)after();});return;}
   after();
  }
+ private setStage(target:WorkbenchRecord,stage:'pending'|'doing'|'done'|'paused'|'abandoned'):Promise<UndoDeletion>{
+  const write=()=>this.source.setStage(target,stage);
+  return this.options.runStage?this.options.runStage(target,stage,write):write();
+ }
  private completeRowWithGate(target:WorkbenchRecord,label:string){
   const next:TaskState=target.state==='done'?'pending':'done';
   const latest=()=>target.id===this.row.id?this.row:(this.row.children.find(child=>child.id===target.id)??target);
@@ -234,16 +238,13 @@ export class DetailModal extends Modal {
      hint:'仅标记当前'+label+'为已完成，下属子任务状态保持不变。',
      confirm:'仍然完成',
      onConfirm:async()=>{
-      const ok=await this.runInstant('已完成'+label,()=>this.source.setStage(latest(),'done'));
-      if(ok)this.options.onStageMutated?.(latest(),'done');
+      await this.runInstant('已完成'+label,()=>this.setStage(latest(),'done'));
      }
     }).open();
     return;
    }
   }
-  void this.runInstant(next==='done'?'已完成'+label:'已重新打开'+label,()=>this.source.setStage(latest(),next)).then(ok=>{
-   if(ok)this.options.onStageMutated?.(latest(),next);
-  });
+  void this.runInstant(next==='done'?'已完成'+label:'已重新打开'+label,()=>this.setStage(latest(),next));
  }
  private stageMenu(anchor:HTMLElement){
   const menu=new Menu();
@@ -251,9 +252,7 @@ export class DetailModal extends Modal {
    menu.addItem(item=>item.setTitle(label).setChecked(this.row.state===value).onClick(()=>{
     if(this.row.state===value)return;
     if(value==='done'){this.completeRowWithGate(this.row,'任务');return;}
-    void this.runInstant('状态已切换为「'+label+'」',()=>this.source.setStage(this.row,value)).then(ok=>{
-     if(ok)this.options.onStageMutated?.(this.row,value);
-    });
+    void this.runInstant('状态已切换为「'+label+'」',()=>this.setStage(this.row,value));
    }));
   }
   showMenuAt(anchor,menu);
