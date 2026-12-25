@@ -53,8 +53,13 @@
  };
  const activeMenu=()=>Array.from(appDoc.querySelectorAll('.menu')).filter(menu=>menu.getClientRects().length).at(-1);
  const menuTitles=()=>Array.from(activeMenu()?.querySelectorAll('.menu-item-title')??[]);
- const menu=async label=>click(()=>menuTitles().map(title=>({value:title.textContent.trim(),item:title.closest('.menu-item')}))
-  .find(({value,item})=>clickable(item)&&!item.classList.contains('is-disabled')&&(typeof label==='string'?value===label:label.test(value)))?.item,String(label));
+ const menu=async label=>{
+  const find=()=>menuTitles().map(title=>({value:title.textContent.trim(),item:title.closest('.menu-item')}))
+   .find(({value,item})=>clickable(item)&&!item.classList.contains('is-disabled')&&(typeof label==='string'?value===label:label.test(value)))?.item;
+  await wait(find,String(label));
+  for(let i=0;i<10&&!(app.keymap?.getActiveScope?.()?.keys?.some(k=>k.key==='ArrowDown')&&app.keymap?.getActiveScope?.()?.keys?.some(k=>k.key==='Enter'));i++)await pause(20);
+  return click(find,String(label));
+ };
  const closeModal=(root,label)=>click(()=>root.closest('.modal')?.querySelector('.modal-close-button,.modal-header-button'),label);
  const type=(field,text)=>{
   field.focus();

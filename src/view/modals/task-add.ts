@@ -73,13 +73,15 @@ export class AddModal extends Modal {
   const submit=button(actions,this.draft?'创建任务':'添加任务',async()=>{
    if(this.busy||!this.target)return;if(!title.value.trim()){status.textContent='请填写任务名称';title.focus();return;}this.busy=true;submit.disabled=true;cancel.disabled=true;refreshBtn.disabled=true;for(const control of [title,link,steps,details.priority,details.due,details.note,listPick])control.disabled=true;status.textContent='正在写入…';
    const goal=selectedGoal();
+   const goalPath=goal?.path??pendingGoalPath;
+   const goalName=goal?.title??(goalPath?goalPath.split('/').pop()?.replace(/\.md$/i,'')??'':'');
    const source=activeSource();
-   const list=goal?GOAL_TASK_SECTION.heading:listPick.value;let written=false;
+   const list=goalPath?GOAL_TASK_SECTION.heading:listPick.value;let written=false;
    try{
     const added=parent
      ?await source.addSubtask(parent,{title:title.value,reference:link.value,priority:details.priority.value as Priority,due:details.due.value,note:details.note.value,focused:this.focused,pinned:this.draft?.pinned,state:this.draft?.state,recurrence:this.draft?.recurrence})
      :await source.add(list,{title:title.value,reference:link.value,steps:steps.value.split(/\r?\n/),priority:details.priority.value as Priority,due:details.due.value,note:details.note.value,focused:this.focused,pinned:this.draft?.pinned,state:this.draft?.state,recurrence:this.draft?.recurrence},this.target);
-    written=true;this.created?.({list:parent?.list??(goal?goal.title:list),...(goal?{goalPath:goal.path}:{}),title:title.value.trim(),id:added.id,undo:added.undo});this.plugin.refresh();this.finish();
+    written=true;this.created?.({list:parent?.list??(goalPath?goalName:list),...(goalPath?{goalPath}:{}),title:title.value.trim(),id:added.id,undo:added.undo});this.plugin.refresh();this.finish();
    }
    catch(error){status.textContent=errorText(error)+'。输入已保留。';}
    finally{this.busy=false;submit.disabled=!this.target||!title.value.trim();cancel.disabled=false;if(!written){refreshBtn.disabled=false;for(const control of [title,link,steps,details.priority,details.due,details.note,listPick])control.disabled=false;}}
@@ -99,11 +101,13 @@ export class AddModal extends Modal {
    }
    const source=activeSource();
    const goal=selectedGoal();
+   const goalPath=goal?.path??pendingGoalPath;
+   const goalName=goal?.title??(goalPath?goalPath.split('/').pop()?.replace(/\.md$/i,'')??'':'');
    try{
     const nextTarget=await source.preview();
     if(this.closed||seq!==refreshSeq)return;
     this.target=nextTarget;
-    destinationText.textContent='写入：'+nextTarget.path+(goal?' · 目标「'+goal.title+'」':source.goal?'':' · 清单「'+listPick.value+'」');
+    destinationText.textContent='写入：'+nextTarget.path+(goal?' · 目标「'+goal.title+'」':goalPath?' · 目标「'+goalName+'」':source.goal?'':' · 清单「'+listPick.value+'」');
     submit.disabled=!title.value.trim();status.textContent='';
    }catch{
     if(this.closed||seq!==refreshSeq)return;

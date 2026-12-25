@@ -303,7 +303,8 @@
     "wb-qts-item",
     "wb-qts-row",
     "wb-destination",
-    "wb-modal-title"
+    "wb-modal-title",
+    "wb-quick-add-warning"
   ],
   "styleOnlySelectors": [
     "wb-md-highlight",

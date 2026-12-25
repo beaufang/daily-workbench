@@ -236,7 +236,7 @@ class ShareModal extends Modal{
    try{
     await this.plugin.save();
     if(this.closed)return;
-    if(next&&author.value!==next)author.value=next;
+    if(next&&author.value!==next){author.value=next;void layout();}
     status.textContent=savedText;
     syncAuthorBar();
    }catch{
