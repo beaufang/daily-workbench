@@ -1,6 +1,6 @@
 (async()=>{
  const qa=eval(require('fs').readFileSync(globalThis.qaScriptRoot+'/evolution-qa.js','utf8'));
- const {assert,wait,read,write,cleanup,click,type,key,home}=qa;
+ const {assert,wait,read,write,cleanup,click,type,key,home,closeModal}=qa;
  const pluginId='daily-workbench';
  const storageKey='daily-workbench:focus-session';
  const prefKey='daily-workbench:focus-pref';
@@ -260,7 +260,7 @@
   const dailyModal=await wait(()=>document.querySelector('.wb-daily-review'),'打开今日收口核验今日专注统计');
   await wait(()=>dailyModal.querySelector('[data-wb-focus="review-today-spent"]'),'今日收口显示今日专注总计');
   assert(dailyModal.querySelector('[data-wb-focus="review-today-spent"]').textContent.includes('17 分钟')&&!!dailyModal.querySelector('[data-wb-focus="review-today-spent-list"]'),'今日收口准确汇总今日专注 17 分钟并列出任务');
-  dailyModal.closest('.modal-container')?.querySelector('.modal-close-button')?.click();
+  await closeModal(dailyModal,'点击关闭今日收口弹窗');
   await wait(()=>!document.querySelector('.wb-daily-review'),'关闭今日收口弹窗');
 
   if(!app.vault.getAbstractFileByPath(goalDir))await app.vault.createFolder(goalDir);
@@ -307,6 +307,7 @@
   if(access){assert(access.blocked===0,'没有禁止访问');assert(access.broadEnumeration===0,'没有全库枚举');}
   return {passed:qa.results.length,results:qa.results,access};
  }finally{
+  for(const m of Array.from(document.querySelectorAll('.modal-container .modal')))m.querySelector('.modal-close-button,.modal-header-button')?.click();
   try{app.setting.close();}catch{}
   const cur=app.plugins.plugins[pluginId];
   if(cur){
