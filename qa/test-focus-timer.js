@@ -233,7 +233,7 @@
   await wait(()=>ctrl(view,'title-qa-focus-goal'),'进行中的目标投影任务就绪');
   await click(()=>rowEl(view,'qa-focus-goal')?.querySelector('[aria-label="专注此任务"]'),'直接专注已进行中的目标任务');
   await wait(()=>ctrl(view,'now-title')?.textContent?.includes('QA 目标专注任务'),'目标任务专注条出现');
-  p.focus.restoreState({...p.focus.state,elapsedMs:30*60000,resumedAt:Date.now()});
+  p.focus.restoreState({...p.focus.state,mode:'stopwatch',durationMs:0,elapsedMs:30*60000,resumedAt:Date.now()});
   await click(()=>ctrl(view,'now-stop'),'结束 30 分钟目标专注进入结算态');
   const checkinBtn=await wait(()=>ctrl(view,'now-settle-checkin'),'时长指标目标出现计入目标打卡入口');
   assert(checkinBtn.textContent.includes('30 分钟'),'计入打卡按钮显示换算后的 30 分钟');
