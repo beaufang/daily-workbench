@@ -180,20 +180,26 @@
   assert(unresolvedLinks.every(a=>!a.hasAttribute('title')),'未创建双链不写入浏览器 title 属性');
   assert(!Array.from(unresolvedRow().querySelectorAll('a')).some(a=>(a.textContent||'').includes('不可创建私密')),'私密路径未创建双链保持纯文本');
   const homeLeaf=app.workspace.getLeavesOfType('daily-workbench')[0];
-  const editorReady=targetPath=>app.workspace.getActiveFile()?.path===targetPath&&!!app.workspace.getLeavesOfType('markdown').find(leaf=>leaf.view?.file?.path===targetPath)?.view?.editor;
+  const editorReady=targetPath=>{
+   const leaf=app.workspace.getLeavesOfType('markdown').find(item=>item.view?.file?.path===targetPath);
+   return app.workspace.getActiveFile()?.path===targetPath&&!!leaf?.view?.editor?.cm?.dom?.isConnected;
+  };
   const bareAnchor=unresolvedLinks.find(a=>a.textContent==='QA 待创建随想');
   await click(()=>bareAnchor,'点击裸双链直接创建笔记');
   await wait(()=>editorReady(createdBarePath),'裸双链创建并打开目标笔记');
+  await new Promise(resolve=>setTimeout(resolve,250));
   assert(!!app.vault.getAbstractFileByPath(createdBarePath),'裸双链文件创建于 Obsidian 默认新笔记目录');
   app.workspace.setActiveLeaf(homeLeaf,{focus:false});
   await wait(()=>{const a=Array.from(unresolvedRow()?.querySelectorAll('a.wb-record-link')||[]).find(el=>el.textContent==='QA 待创建随想');return !!a&&!a.classList.contains('is-unresolved');},'创建后原记录双链自动转为已存在态');
   const nestedAnchor=Array.from(unresolvedRow().querySelectorAll('a.wb-record-link.is-unresolved')).find(el=>el.textContent==='QA 嵌套新建笔记');
   await click(()=>nestedAnchor,'点击带路径未创建双链自动建目录并创建笔记');
   await wait(()=>editorReady(createdNestedPath),'嵌套路径双链创建并打开目标笔记');
+  await new Promise(resolve=>setTimeout(resolve,250));
   assert(!!app.vault.getAbstractFileByPath(createdNestedPath),'嵌套路径笔记已在目标子目录创建');
   app.workspace.setActiveLeaf(homeLeaf,{focus:false});
   detachCreatedLeaves();
  }finally{
+  view.records.expandedRecordTasks.clear();
   const openModal=document.querySelector('.wb-record-review');
   if(openModal)await closeModal(openModal,'清理回顾弹窗').catch(()=>undefined);
   detachCreatedLeaves();
