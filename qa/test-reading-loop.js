@@ -101,11 +101,14 @@
   assert((await read(notePath)).includes('review_after:'),'暂缓 7 天写入 Frontmatter');
 
   await click(()=>sideRoot().querySelector('[data-wb-focus="sidebar-digest-restore"]'),'恢复待消化');
-  await wait(async()=>{const t=await read(notePath);return t.includes(statusProp+': unread')&&!t.includes('review_after:');},'恢复待消化并清理暂缓日期');
-  assert((await read(notePath))===initialArticle,'恢复待消化后测试文章回到初始 Frontmatter 状态');
+  await wait(async()=>{const t=await read(notePath);return t.includes(statusProp+': todo')&&!t.includes('review_after:');},'恢复待消化并清理暂缓日期');
+  await wait(()=>sideRoot().querySelector('.wb-sidebar-digest-state')?.textContent?.includes('待消化'),'侧栏状态回到待消化');
+  const articleAfterRestore=await read(notePath);
+  assert(articleAfterRestore.includes(statusProp+': todo')&&!articleAfterRestore.includes('review_after:'),'恢复待消化写回默认待消化值并清除暂缓日期');
 
   const qText='先读懂作者前提再决定是否采纳这套方法';
-  const qIdx=initialArticle.indexOf(qText);
+  await wait(()=>noteLeaf.view?.editor?.getValue()===articleAfterRestore,'编辑器同步恢复待消化后的正文');
+  const qIdx=articleAfterRestore.indexOf(qText);
   const editor=noteLeaf.view.editor;
   editor.setSelection(editor.offsetToPos(qIdx),editor.offsetToPos(qIdx+qText.length));
   app.commands.executeCommandById('daily-workbench:annotate-selection');
@@ -114,7 +117,7 @@
   type(sideRoot().querySelector('.wb-record-input'),'这里的前提条件在离线场景是否成立');
   await click(()=>sideRoot().querySelector('[data-wb-focus="sidebar-submit"]'),'提交带疑问意图的批注');
   await wait(async()=>(await read(target.path)).includes('kind="question"'),'日记写入 kind="question" 元数据');
-  assert((await read(notePath))===initialArticle,'写入意图批注后原文文章字节零改动');
+  assert((await read(notePath))===articleAfterRestore,'写入意图批注后原文文章字节零改动');
 
   await wait(()=>noteLeaf.view.contentEl.querySelector('.wb-note-ann-mark.is-kind-question'),'Live Preview 渲染疑问意图虚线');
   const legacyMark=noteLeaf.view.contentEl.querySelector('.wb-note-ann-mark:not([data-wb-ann-kind])');
@@ -131,7 +134,7 @@
   const panel=paper.closest('.wb-range');
   await click(()=>panel.querySelector('[aria-label="起点后移一字"]'),'微调起点');
   await click(()=>Array.from(panel.querySelectorAll('button')).find(btn=>btn.textContent==='保存范围'),'保存调整范围');
-  await wait(async()=>!panel.isConnected&&(await read(target.path)).includes('读懂作者前提再决定是否采纳这套方法'),'调整范围写回日记');
+  await wait(async()=>!panel.isConnected&&(await read(target.path)).includes('\n> 读懂作者前提再决定是否采纳这套方法\n'),'调整范围写回日记');
   assert((await read(target.path)).includes('kind="question"'),'调整批注范围后 kind="question" 不丢失');
 
   const qCard=await wait(()=>Array.from(sideRoot().querySelectorAll('.wb-sidebar-history-item')).find(el=>el.textContent?.includes('读懂作者前提')),'侧栏显示疑问批注卡片');
@@ -146,7 +149,7 @@
   assert((await read(target.path)).includes('kind="disagree"'),'原位编辑保存商榷意图成功');
 
   const gText='把好问题留给明天验证，比今天强行下结论更稳妥';
-  const gIdx=initialArticle.indexOf(gText);
+  const gIdx=articleAfterRestore.indexOf(gText);
   app.workspace.setActiveLeaf(noteLeaf,{focus:true});
   editor.setSelection(editor.offsetToPos(gIdx),editor.offsetToPos(gIdx+gText.length));
   app.commands.executeCommandById('daily-workbench:annotate-selection');
@@ -188,7 +191,7 @@
   const synthContent=await read(synthPath);
   assert(synthContent.includes('## 核心机制')&&synthContent.includes('## 实践启发')&&synthContent.includes('— [['),'精读笔记保留 H2 分组与原日记双向双链');
   assert((await read(target.path)).includes('wb:distilled=[[QA-精读闭环测试 · 精读批注]]'),'原批注记录自动标记已沉淀');
-  assert((await read(notePath))===initialArticle,'全流程结束后原文文章字节零改动');
+  assert((await read(notePath))===articleAfterRestore,'全流程结束后原文文章字节零改动');
 
   const access=window.qaHomeAccess?.summary();
   if(access){assert(access.blocked===0,'没有禁止访问');assert(access.broadEnumeration===0,'没有全库枚举');}
