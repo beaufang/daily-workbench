@@ -147,7 +147,7 @@
   assert(q('.wb-goal-commitment-text').textContent.includes('补发布截图'),'多行约定原位展开');
   await shot('review-commitment');
   await act('smart-focus');
-  await wait(()=>[...root().querySelectorAll('.wb-item')].some(el=>el.textContent.includes('准备说明终稿')&&el.querySelector('.wb-meta-goal')?.textContent.includes('准备发布')),'今日聚焦显示目标任务投影与徽章');
+  await wait(()=>[...root.querySelectorAll('.wb-item')].some(el=>el.textContent.includes('准备说明终稿')&&el.querySelector('.wb-meta-goal')?.textContent.includes('准备发布')),'今日聚焦显示目标任务投影与徽章');
   await act('long-term-goals');
   await wait(()=>control('goal-back')||control('goals-active'),'恢复项目');
   if(!control('goal-back'))await open(project);
