@@ -157,9 +157,15 @@ export function normalizeSavedRecordFilters(value:unknown):SavedRecordFilter[]{
 export function normalizeWipLimit(value:unknown):number {
  return typeof value==='number'&&Number.isInteger(value)&&value>=0?Math.min(99,value):3;
 }
+export const MAX_SHARE_AUTHOR=30;
+export function normalizeShareAuthor(value:unknown):string {
+ if(typeof value!=='string')return '';
+ return stripControlChars(value.replace(/[\r\n]+/g,' ')).trim().slice(0,MAX_SHARE_AUTHOR).trim();
+}
 export interface HomeSettings {
  policy:SourcePolicy; openOnStartup:boolean; theme:WorkbenchTheme;
  history:OpenHistory[]; recordLinks:RecordLink[]; savedRecordFilters:SavedRecordFilter[]; wipLimit:number;
+ shareAuthor:string;
  sections:SectionSettings; dailySource:DailySourceOverride;
  onboardingDismissed:boolean; distill:DistillSettings;
  reviewVaultFolders:string[]; reviewFrontmatter:ReviewFrontmatterSettings; staleDays:number; staleDismissedDate?:string; vaultTasks:VaultTasksSettings; sidebarLinkActive:boolean; noteAnnotationDecorations:boolean; autoFetchLinkTitle:boolean;
@@ -171,7 +177,7 @@ export interface HomeSettings {
 }
 export function defaultSettings():HomeSettings {return {
  policy:{excludePaths:[]},openOnStartup:false,theme:'obsidian',
- history:[],recordLinks:[],savedRecordFilters:[],wipLimit:3,
+ history:[],recordLinks:[],savedRecordFilters:[],wipLimit:3,shareAuthor:'',
  sections:{records:'记录',workbench:'工作台',quickTask:'待跟进'},
  dailySource:{folder:'',format:'',template:''},
  onboardingDismissed:false,
@@ -205,6 +211,7 @@ export function restoreSettings(raw:Partial<HomeSettings>|null):HomeSettings {
  value.recordLinks=normalizeRecordLinks(raw.recordLinks);
  value.savedRecordFilters=normalizeSavedRecordFilters(raw.savedRecordFilters);
  value.wipLimit=normalizeWipLimit(raw.wipLimit);
+ value.shareAuthor=normalizeShareAuthor(raw.shareAuthor);
  value.sections=normalizeSections(raw.sections);
  value.dailySource=normalizeDailySource(raw.dailySource);
  value.onboardingDismissed=!!raw.onboardingDismissed;

@@ -23,6 +23,7 @@ export interface GoalPanelHost {
  notifyUndo?(text:string,undo:()=>Promise<void>):void;
  focusAfterRender(key:string):void;
  goalProgress(goal:LongTermGoal):Promise<void>;
+ addGoalTask(goal:LongTermGoal,openModal?:boolean):void;
  goalRecords():RecordSnapshot|undefined;
  previewProgress(el:HTMLElement,record:RecordEntry,text:string):void;
  revealRecord(record:RecordEntry):void;
@@ -136,6 +137,7 @@ export class GoalPanel {
  }
  toggleMenu(menu:Menu,goal:LongTermGoal,goals:LongTermGoal[]){
   const failed=(error:unknown)=>this.host.notify(errorText(error),'error');
+  menu.addItem(item=>item.setTitle(this.t('goalAddTask')+'…').setIcon('list-plus').onClick(()=>this.host.addGoalTask(goal,true)));
   menu.addItem(item=>item.setTitle(this.t(goal.pinned?'goalUnpin':'goalPin')).setIcon(goal.pinned?'pin-off':'pin')
    .setDisabled(this.busy.has(goal.path)).onClick(()=>{
     const pinned=goals.filter(item=>item.status==='active'&&item.pinned);
@@ -225,6 +227,10 @@ export class GoalPanel {
    }
    node('span',pick,'wb-goal-quick-meta',summary);
    hint(pick,goal.title+' '+summary);
+   const add=button(pill,'',()=>this.host.addGoalTask(goal,false),'wb-goal-quick-add');
+   icon(add,'plus');
+   add.dataset.wbFocus='goal-add-task-'+encodeURIComponent(goal.path);
+   hint(add,this.t('goalAddTaskTo').replace('{title}',goal.title));
   }
   this.enhanceRail(bar,rail,signal);
   button(bar,this.t('goalOverview'),()=>select(),'wb-text-button').dataset.wbFocus='goal-overview';
@@ -268,6 +274,9 @@ export class GoalPanel {
   if(goal.status!=='active')node('span',meta,'',this.t(goal.status==='invalid'?'goalBadStatus':goal.status==='completed'?'goalFinished':'goalAbandoned'));
   this.dot(row,goal,today);
   if(goal.status==='active'){
+   const addTask=button(row,'',()=>this.host.addGoalTask(goal,true),'wb-icon-button wb-goal-row-add');
+   addTask.dataset.wbFocus='goal-add-task-'+encodeURIComponent(goal.path);
+   icon(addTask,'plus');hint(addTask,this.t('goalAddTaskTo').replace('{title}',goal.title));
    const log=button(row,'',()=>this.host.goalProgress(goal),'wb-icon-button');
    log.dataset.wbFocus='goal-progress-'+encodeURIComponent(goal.path);
    icon(log,'notebook-pen');hint(log,this.t('nowProgress'));

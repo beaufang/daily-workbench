@@ -1,5 +1,5 @@
 import { it, expect } from 'vitest';
-import { applyViewState, defaultSettings, legacyViewSnapshot, normalizeHistory, restoreSettings, sharedSettingsSnapshot, viewStateSnapshot, type HomeSettings } from '../src/settings';
+import { applyViewState, defaultSettings, legacyViewSnapshot, normalizeHistory, normalizeShareAuthor, restoreSettings, sharedSettingsSnapshot, viewStateSnapshot, type HomeSettings } from '../src/settings';
 import { normalizeLayout } from '../src/workbench/layout';
 it('旧配置归一化：丢弃已废弃的 tabs 与 cards 字段并保持默认启动关闭',()=>{const legacy={...defaultSettings(),tabs:[{id:'overview',name:'总览',hidden:true}],cards:[{id:'focus',kind:'focus',tab:'overview',name:'今日聚焦',path:'',heading:'',limit:99}]};const restored=restoreSettings(legacy as Partial<HomeSettings>);expect(restored).not.toHaveProperty('tabs');expect(restored).not.toHaveProperty('cards');expect(defaultSettings().openOnStartup).toBe(false);});
 it('旧设置的待读清单目标在加载时清除，其余阅读配置保留',()=>{const raw=defaultSettings();raw.featureSettings.reading={filter:'article',types:{article:['web-clip']},queue:{kind:'heading',path:'Notes/Queue.md',heading:'队列'}};const restored=restoreSettings(JSON.parse(JSON.stringify(raw)));expect(restored.featureSettings.reading).toEqual({filter:'article',types:{article:['web-clip']}});});
@@ -118,4 +118,14 @@ it('自动补全网页标题开关默认为开启并归属共享设置',()=>{
 it('损坏的非数组 policy.excludePaths 在 restoreSettings 时安全降级为空数组',()=>{
  const restored=restoreSettings({policy:{excludePaths:'bad' as never}});
  expect(restored.policy.excludePaths).toEqual([]);
+});
+it('默认分享署名归一化并归属共享设置',()=>{
+ expect(defaultSettings().shareAuthor).toBe('');
+ expect(normalizeShareAuthor(42)).toBe('');
+ expect(normalizeShareAuthor('  林深\n手记\u0000  ')).toBe('林深 手记');
+ expect(normalizeShareAuthor('字'.repeat(40))).toHaveLength(30);
+ const restored=restoreSettings({shareAuthor:'  默认署名\r\n作者  '});
+ expect(restored.shareAuthor).toBe('默认署名 作者');
+ expect(sharedSettingsSnapshot(restored).shareAuthor).toBe('默认署名 作者');
+ expect(viewStateSnapshot(restored)).not.toHaveProperty('shareAuthor');
 });

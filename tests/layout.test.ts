@@ -26,3 +26,9 @@ it('规范化：兼容旧版多屏树结构，单屏记录/任务平滑迁移，
  expect(normalizeLayout({tree:{t:'split',dir:'row',size:'50%',a:{t:'pane',id:'a',mod:'records'},b:{t:'pane',id:'b',mod:'tasks'}},preset:'write'})).toEqual({mode:'dual',splitRatio:DEFAULT_SPLIT,boardGroup:'stage'});
  expect(normalizeLayout({tree:{t:'pane',id:'p1',mod:'course'}})).toEqual(defaultLayout());
 });
+
+it('记录侧栏折叠标记仅在为 true 时保留，默认与 false 均省略',()=>{
+ expect(normalizeLayout({mode:'records',splitRatio:42,boardGroup:'stage',recordsRailCollapsed:true})).toEqual({mode:'records',splitRatio:42,boardGroup:'stage',recordsRailCollapsed:true});
+ expect(normalizeLayout({mode:'records',splitRatio:42,boardGroup:'stage',recordsRailCollapsed:false})).toEqual({mode:'records',splitRatio:42,boardGroup:'stage'});
+ expect(normalizeLayout({mode:'records',splitRatio:42,boardGroup:'stage',recordsRailCollapsed:'yes'})).toEqual({mode:'records',splitRatio:42,boardGroup:'stage'});
+});

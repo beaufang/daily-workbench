@@ -5,7 +5,7 @@ import { coreDailyConfig } from './features/capture';
 import { cleanListName, readLists, writeLists, type ListSetting } from './workbench/lists';
 import { settingsEditor, SettingsEditor, settingsError, settingsKey } from './settings-ui';
 import { normalizePath } from './source';
-import { normalizeFolderList, normalizeFrontmatterKey, normalizePendingValues, normalizeSectionHeading } from './settings';
+import { MAX_SHARE_AUTHOR, normalizeFolderList, normalizeFrontmatterKey, normalizePendingValues, normalizeSectionHeading, normalizeShareAuthor } from './settings';
 import type { MessageKey } from './i18n';
 import { renderShortcutList, shortcutGroups } from './shortcut-help';
 import { icon, ringStep } from './view/dom';
@@ -38,6 +38,7 @@ function pendingDrafts(id:SettingsTabId,editor:SettingsEditor,p:HomePlugin):bool
  const changed=(key:string,current:string)=>{const value=editor.drafts.get(key);return value!==undefined&&value!==current;};
  if(id==='general'){
   if(changed('wip-limit',String(p.settings.wipLimit)))return true;
+  if(changed('share-author',p.settings.shareAuthor))return true;
   if(changed('stale-days',String(p.settings.staleDays)))return true;
   if(changed('section-records',p.settings.sections.records))return true;
   if(changed('section-workbench',p.settings.sections.workbench))return true;
@@ -143,6 +144,20 @@ export function renderHomeSettings(el:HTMLElement,p:HomePlugin,redisplay:()=>voi
    new Setting(common).setName(p.t('settingsOpenOnStartup')).addToggle(x=>{settingsKey(x.toggleEl,'startup',p.t('settingsOpenOnStartup'));x.setValue(p.settings.openOnStartup).onChange(value=>{void editor.commit(()=>{const before=p.settings.openOnStartup;p.settings.openOnStartup=value;return()=>{p.settings.openOnStartup=before;};},undefined,'startup');});});
    new Setting(common).setName(p.t('settingsNoteAnnotations')).setDesc(p.t('settingsNoteAnnotationsDesc')).addToggle(x=>{settingsKey(x.toggleEl,'note-annotation-decorations',p.t('settingsNoteAnnotations'));x.setValue(p.settings.noteAnnotationDecorations).onChange(value=>{void editor.commit(()=>{const before=p.settings.noteAnnotationDecorations;p.settings.noteAnnotationDecorations=value;return()=>{p.settings.noteAnnotationDecorations=before;};},()=>p.refreshNoteAnnotations(),'note-annotation-decorations');});});
    new Setting(common).setName(p.t('settingsAutoFetchTitle')).setDesc(p.t('settingsAutoFetchTitleDesc')).addToggle(x=>{settingsKey(x.toggleEl,'auto-fetch-link-title',p.t('settingsAutoFetchTitle'));x.setValue(p.settings.autoFetchLinkTitle).onChange(value=>{void editor.commit(()=>{const before=p.settings.autoFetchLinkTitle;p.settings.autoFetchLinkTitle=value;return()=>{p.settings.autoFetchLinkTitle=before;};},undefined,'auto-fetch-link-title');});});
+   new Setting(common).setName(p.t('settingsShareAuthor')).setDesc(p.t('settingsShareAuthorDesc')).addText(field=>{
+    const input=field.inputEl;
+    input.maxLength=MAX_SHARE_AUTHOR;
+    settingsKey(input,'share-author',p.t('settingsShareAuthor'));
+    field.setPlaceholder(p.t('settingsShareAuthorPlaceholder')).setValue(editor.draft('share-author',p.settings.shareAuthor));
+    const saveAuthor=()=>{
+     const next=normalizeShareAuthor(field.getValue());
+     if(next===p.settings.shareAuthor){editor.drafts.delete('share-author');field.setValue(p.settings.shareAuthor);return;}
+     void editor.commit(()=>{const before=p.settings.shareAuthor;p.settings.shareAuthor=next;return()=>{p.settings.shareAuthor=before;};},()=>editor.drafts.delete('share-author'),'share-author');
+    };
+    field.onChange(value=>editor.drafts.set('share-author',value));
+    input.addEventListener('change',saveAuthor);
+    input.addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.isComposing){event.preventDefault();saveAuthor();}});
+   });
    const wip=new Setting(common).setName(p.t('settingsWipLimit')).setDesc(p.t('settingsWipLimitDesc'));
    wip.addText(field=>{
     const input=field.inputEl;

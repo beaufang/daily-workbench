@@ -6,6 +6,7 @@ import { externalImages, imageByteLimit, loadExternalImages } from '../../share/
 import { renderDiagrams } from '../../share/diagram';
 import { paginate, formats, WIDTH } from '../../share/layout';
 import { drawPage, png, specimen } from '../../share/render';
+import { MAX_SHARE_AUTHOR, normalizeShareAuthor } from '../../settings';
 import { button, icon, node } from '../dom';
 
 const styleKey='daily-workbench:share-style';
@@ -222,8 +223,55 @@ class ShareModal extends Modal{
   };
   const title=field('标题',this.source.title,'留空隐藏标题',true);
   node('div',panel,'wb-share-help','回车换行，用 ==重点== 标出标题中的强调文字');
-  const author=field('署名','','可选');
-  author.maxLength=30;
+  const author=field('署名',this.plugin.settings.shareAuthor,'可选');
+  author.maxLength=MAX_SHARE_AUTHOR;
+  const authorBar=node('div',panel,'wb-share-author-bar');
+  const authorHint=node('span',authorBar,'wb-share-author-hint');
+  let savingAuthor=false;
+  const saveDefaultAuthor=async(next:string,savedText:string)=>{
+   if(this.busy||savingAuthor)return;
+   savingAuthor=true;controls();
+   const previous=this.plugin.settings.shareAuthor;
+   this.plugin.settings.shareAuthor=next;
+   try{
+    await this.plugin.save();
+    if(this.closed)return;
+    if(next&&author.value!==next)author.value=next;
+    status.textContent=savedText;
+    syncAuthorBar();
+   }catch{
+    if(this.plugin.settings.shareAuthor===next)this.plugin.settings.shareAuthor=previous;
+    if(!this.closed)status.textContent=this.plugin.t('settingsSaveFailed');
+   }finally{
+    savingAuthor=false;
+    if(!this.closed)controls();
+   }
+  };
+  const authorAction=button(authorBar,'',()=>{
+   const saved=this.plugin.settings.shareAuthor;
+   const current=normalizeShareAuthor(author.value);
+   if(current&&current!==saved)void saveDefaultAuthor(current,this.plugin.t('shareAuthorDefaultSaved'));
+   else if(saved)void saveDefaultAuthor('',this.plugin.t('shareAuthorDefaultCleared'));
+  },'wb-share-author-action');
+  authorAction.dataset.wbShareAuthorAction='true';
+  const syncAuthorBar=()=>{
+   const saved=this.plugin.settings.shareAuthor;
+   const current=normalizeShareAuthor(author.value);
+   if(!current&&!saved){authorBar.hidden=true;return;}
+   authorBar.hidden=false;
+   if(current&&current!==saved){
+    authorHint.textContent=saved?this.plugin.t('shareAuthorDefaultCurrent').replace('{name}',saved):'';
+    authorAction.textContent=this.plugin.t('shareAuthorSetDefault');
+   }else if(current&&current===saved){
+    authorHint.textContent=this.plugin.t('shareAuthorDefaultActive');
+    authorAction.textContent=this.plugin.t('shareAuthorClearDefault');
+   }else{
+    authorHint.textContent=this.plugin.t('shareAuthorDefaultCurrent').replace('{name}',saved);
+    authorAction.textContent=this.plugin.t('shareAuthorClearDefault');
+   }
+  };
+  author.addEventListener('input',syncAuthorBar);
+  syncAuthorBar();
   const paint=(target:HTMLCanvasElement,i:number)=>drawPage(target,theme,height,pages,i,author.value);
   if(skipped)node('div',panel,'wb-share-warning',skipped+' 个嵌入未显示（受限、过大或格式不支持）');
   const exportPage=(out:HTMLCanvasElement,i:number,previewFile:File)=>{
@@ -306,6 +354,7 @@ class ShareModal extends Modal{
   copy.hidden=!nav.clipboard?.write||typeof ClipboardItem==='undefined';
   const controls=()=>{
    for(const b of [...choices,...ratios,...sizeButtons,title,author,load])b.disabled=this.busy;
+   authorAction.disabled=this.busy||savingAuthor;
    prev.disabled=this.busy||!file||!index;next.disabled=this.busy||!file||index+1>=pages.length;
    for(const b of [share,shareAll,save,copy,download,zoom])b.disabled=this.busy||!file;
    if(file||!this.url){

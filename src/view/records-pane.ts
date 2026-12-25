@@ -6,7 +6,7 @@ import { demoteEmbeds, extractImageEmbeds, IMAGE_TOKEN_PATTERN } from '../record
 import { extractReadingSelectionContext, extractSelectionContext, parseNoteAnnotation, stripHighlightMarks, type NoteAnnotation } from '../note-annotations';
 import { annotationSources, parseAnnotationLink, recordExcerpt, scanRecords, type RecordEntry, type RecordSnapshot } from '../record-service';
 import type { RecordLinkedTasks, RelatedRecords } from '../related-records';
-import { calendarGrid, countRecordDates, recordInRange, shiftMonth } from '../record-calendar';
+import { countRecordDates, recordInRange } from '../record-calendar';
 import { hasTag, markdownTags, matchesRecordLinkFilter, normalizeTag, type RecordLinkFilter } from '../markdown-tokens';
 import { recordMentionPaths } from '../record-topics';
 import { hardenRendered, hitPosition, markHits } from '../render-safe';
@@ -34,11 +34,15 @@ import { RecordEditor } from './record-editor';
 import { RecordRefCard } from './record-hover-card';
 import { TaskHoverCard } from './task-hover-card';
 import { RecordTopicsPopover } from './record-topic-menu';
+import { renderRecordCalendarBody, renderSoloRecordsRail, type SoloRailState } from './record-solo-rail';
 import { saveRecordFiles } from './record-files';
 import { FEEDBACK_MS, FlashText, type FlashTone } from './flash';
 
 interface RecordsShell {
  phone():boolean;
+ isSoloRecords():boolean;
+ recordsRailCollapsed():boolean;
+ toggleRecordsRail():void;
  renderDaily(host:HTMLElement,now:Date,today:string,records:RecordSnapshot|undefined):void;
  contentEl:HTMLElement;
  render():Promise<void>;
@@ -83,13 +87,6 @@ function dayParts(date:string,today:string,now:Date){
  const rel=date===today?'今天':date===yesterday?'昨天':'';
  return {rel,sub:label+' '+weekday};
 }
-function heatLevel(count:number):string{
- if(count>=6)return 'is-heat-4';
- if(count>=4)return 'is-heat-3';
- if(count>=2)return 'is-heat-2';
- if(count>=1)return 'is-heat-1';
- return '';
-}
 export class RecordsPane {
  captureText='';captureMessage='';captureError='';captureTimer?:number;draft?:CaptureDraft;
  recordText='';recordRange:RecordRange='all';recordDate?:string;recordTags:string[]=[];recordNote?:string;recordStarred=false;recordLink?:RecordLinkFilter;recordSortOrder:'desc'|'asc'='desc';recordLimit=RECORD_PAGE;recordMessage='';recordRender?:Component;recordCache?:RecordSnapshot;recordError?:{text:string;source:boolean};
@@ -126,6 +123,7 @@ export class RecordsPane {
  private readonly taskHoverCard:TaskHoverCard;
  private recordTasksAbort?:AbortController;
  private readonly topicsPopover:RecordTopicsPopover;
+ private readonly railState:SoloRailState={calendarMode:'days',allTags:false,allNotes:false,savingFilter:false,confirmDelete:''};
  private navEpoch=0;
  constructor(readonly plugin:HomePlugin,readonly session:ViewSession,readonly shell:RecordsShell){this.refCard=new RecordRefCard(this.plugin,this.shell.contentEl);this.taskHoverCard=new TaskHoverCard(this.plugin,this.shell.contentEl);this.topicsPopover=new RecordTopicsPopover(this.plugin,this.shell.contentEl);this.receiptFlash.attach(text=>{if(!text){this.createdRecord=undefined;this.shell.contentEl.querySelector('.wb-record-receipt')?.remove();}});}
  private clearSaveLayout(){window.clearTimeout(this.saveLayoutTimer);this.saveLayoutTimer=undefined;}
@@ -195,6 +193,16 @@ export class RecordsPane {
    };
    if(full){
     if(!citation.exact)draft.hint=AMBIGUOUS_CITATION;
+    await this.plugin.data.ensureLinkCandidates().catch(()=>undefined);
+    const mentions=recordMentionPaths(row,this.plugin.data);
+    if(mentions.length){
+     const goals=await this.plugin.goals.list(false).catch(()=>[]);
+     const matched=goals.filter(goal=>goal.status==='active'&&mentions.includes(goal.path));
+     if(matched.length===1){
+      draft.goalPath=matched[0].path;
+      if(citation.exact)draft.hint=this.plugin.t('goalPromoteDetected').replace('{title}',matched[0].title);
+     }
+    }
     this.shell.addTask(draft);
    }else{
     const created=await this.shell.promoteToTask(draft);
@@ -425,12 +433,57 @@ export class RecordsPane {
   this.pruneRecordMarkup();
   const allRecords=(records?.items??[]).filter(record=>this.plugin.data.allowed(record.path));
   if(this.recordNote&&!this.plugin.data.allowed(this.recordNote))this.recordNote=undefined;
-  const column=node('section',page,'wb-records-col');
   const phone=this.shell.phone();
+  const solo=!phone&&this.shell.isSoloRecords();
+  const railCollapsed=solo&&this.shell.recordsRailCollapsed();
+  const calendarCounts=countRecordDates(allRecords);
+  if(allRecords.length&&(solo||this.recordNote)){
+   await this.plugin.data.ensureLinkCandidates().catch(()=>undefined);
+   if(!current())return;
+  }
+  const host=solo?node('div',page,'wb-records-solo-shell'+(railCollapsed?' is-rail-collapsed':'')):page;
+  if(solo&&!railCollapsed){
+   renderSoloRecordsRail(host,{
+    plugin:this.plugin,
+    allRecords,
+    counts:calendarCounts,
+    today,
+    range:this.recordRange,
+    date:this.recordDate,
+    text:this.recordText,
+    tags:this.recordTags,
+    note:this.recordNote,
+    starred:this.recordStarred,
+    link:this.recordLink,
+    state:this.railState,
+    onToggleCollapse:()=>this.shell.toggleRecordsRail(),
+    onResetFilters:()=>{this.clearRecordFilters();void this.shell.render();},
+    onSelectRange:value=>{this.recordRange=value;this.recordDate=undefined;this.recordLimit=RECORD_PAGE;this.rememberRecordView();void this.shell.render();},
+    onToggleStarred:()=>{this.recordStarred=!this.recordStarred;this.refreshTopics();},
+    onSelectLink:kind=>{this.recordLink=kind;this.refreshTopics();},
+    onSelectTag:tag=>this.filterByTag(tag),
+    onSelectNote:path=>{if(!this.plugin.data.allowed(path))return;this.recordNote=this.recordNote===path?undefined:path;this.refreshTopics();},
+    onPickDate:date=>this.jumpToDate(date,true),
+    onApplySaved:filter=>this.applySavedFilter(filter),
+    onSaveFilter:name=>this.saveFilter(name),
+    onRemoveFilter:name=>this.removeFilter(name),
+    onOpenReview:mode=>this.openReview(mode),
+    onDropTask:this.shell.rescheduleTaskById?(taskId,date)=>{this.session.crossDrag=undefined;void this.shell.rescheduleTaskById!(taskId,date);}:undefined,
+    activeCrossDragTaskId:()=>this.session.crossDrag?.kind==='task'?this.session.crossDrag.id:'',
+   });
+  }
+  const column=node('section',host,'wb-records-col');
   const compose=phone?node('div',column,'wb-phone-compose'):column;
   this.renderCapture(compose,draft);
   if(phone)this.shell.renderDaily(compose,now,today,records);
   const tools=node('div',column,'wb-record-tools');
+  if(solo&&railCollapsed){
+   const expandRail=button(tools,'',()=>this.shell.toggleRecordsRail(),'wb-pill-trigger wb-icon-button wb-rail-toggle');
+   icon(expandRail,'panel-left-open');
+   expandRail.dataset.wbFocus='records-rail-toggle';
+   expandRail.setAttribute('aria-label',this.plugin.t('railExpand'));
+   setTooltip(expandRail,this.plugin.t('railExpand'));
+  }
   const searchBox=node('div',tools,'wb-search-box');
   icon(searchBox,'search');
   const search=node('input',searchBox,'wb-search wb-record-search');search.type='search';search.placeholder='搜索记录、标签或双链…';search.setAttribute('aria-label','搜索记录');search.value=this.recordText;search.dataset.wbFocus='records-search';
@@ -449,7 +502,6 @@ export class RecordsPane {
    showMenuAt(rangeBtn,menu);
   },'wb-pill-trigger wb-record-range'+(this.recordRange!=='all'?' is-filtered':''));
   node('span',rangeBtn,'',rangeLabel);icon(rangeBtn,'chevron-down');rangeBtn.dataset.wbFocus='records-range';rangeBtn.setAttribute('aria-label','时间范围：'+rangeLabel);rangeBtn.setAttribute('aria-haspopup','menu');
-  const calendarCounts=countRecordDates(allRecords);
   const calendarToggle=button(tools,'',()=>{if(this.calendarOpen)this.closeCalendar();else this.openCalendar();},'wb-pill-trigger wb-icon-button wb-record-calendar'+(this.recordRange==='day'?' is-filtered':''));
   calendarToggle.dataset.wbFocus='records-calendar';calendarToggle.setAttribute('aria-haspopup','dialog');icon(calendarToggle,'calendar');
   calendarToggle.setAttribute('aria-expanded',String(this.calendarOpen));calendarToggle.setAttribute('aria-label',this.calendarOpen?'关闭记录日历':'打开记录日历');
@@ -688,99 +740,39 @@ export class RecordsPane {
   this.recordLimit=RECORD_PAGE;
   this.rememberRecordView();
  }
- private jumpToDate(date:string){
+ private jumpToDate(date:string,fromRail=false){
   const same=this.recordRange==='day'&&this.recordDate===date;
   this.recordRange=same?'all':'day';this.recordDate=same?undefined:date;this.recordLimit=RECORD_PAGE;
-  this.closeCalendar();this.rememberRecordView();this.session.pendingFocus='records-calendar';void this.shell.render();
+  this.railState.calendarMonth=date.slice(0,7);this.railState.calendarYear=+date.slice(0,4);
+  if(!fromRail)this.closeCalendar();
+  this.rememberRecordView();
+  this.session.pendingFocus=fromRail?'rail-calendar-day':'records-calendar';
+  void this.shell.render();
  }
  private renderCalendar(host:HTMLElement,counts:Map<string,number>,today:string,focusedDate?:string){
   this.calendarDismiss?.();this.calendarDismiss=undefined;
   host.querySelector('.wb-calendar-popup')?.remove();
   const month=this.calendarMonth??(this.recordRange==='day'&&this.recordDate?this.recordDate.slice(0,7):today.slice(0,7));
-  const [year,monthNumber]=[+month.slice(0,4),+month.slice(5,7)];
-  if(this.calendarYear===undefined)this.calendarYear=year;
+  const year=this.calendarYear??+month.slice(0,4);
+  this.calendarYear=year;
   const popup=node('div',host,'wb-calendar-popup');popup.setAttribute('role','dialog');popup.setAttribute('aria-modal','true');popup.setAttribute('aria-label','记录日历');popup.setAttribute('popover','manual');popup.tabIndex=-1;
-  const head=node('div',popup,'wb-calendar-head');
-  if(this.calendarMode==='days'){
-   const previous=button(head,'',()=>{this.calendarMonth=shiftMonth(month,-1);this.calendarYear=+this.calendarMonth.slice(0,4);this.renderCalendar(host,counts,today);host.querySelector<HTMLButtonElement>('[aria-label="上个月"]')?.focus();},'wb-icon-button wb-calendar-nav');icon(previous,'chevron-left');previous.setAttribute('aria-label','上个月');
-   const ym=button(head,'',()=>{this.calendarMode='months';this.calendarYear=year;this.renderCalendar(host,counts,today);host.querySelector<HTMLButtonElement>('.wb-calendar-ym')?.focus();},'wb-calendar-ym');
-   node('span',ym,'wb-calendar-title',year+'年'+monthNumber+'月');icon(ym,'chevron-down');ym.setAttribute('aria-label','切换年份和月份');
-   const next=button(head,'',()=>{this.calendarMonth=shiftMonth(month,1);this.calendarYear=+this.calendarMonth.slice(0,4);this.renderCalendar(host,counts,today);host.querySelector<HTMLButtonElement>('[aria-label="下个月"]')?.focus();},'wb-icon-button wb-calendar-nav');icon(next,'chevron-right');next.setAttribute('aria-label','下个月');
-   const back=button(head,'回到本月',()=>{this.calendarMonth=today.slice(0,7);this.calendarYear=+today.slice(0,4);this.renderCalendar(host,counts,today);host.querySelector<HTMLButtonElement>('[aria-label="回到本月"]')?.focus();},'wb-text-button wb-calendar-today');back.setAttribute('aria-label','回到本月');
-   const grid=node('div',popup,'wb-calendar-grid');
-   for(const name of '一二三四五六日')node('span',grid,'wb-calendar-weekday',name);
-   const cells=calendarGrid(year,monthNumber);
-   const selected=this.recordRange==='day'?this.recordDate:undefined;
-   const focusDate=focusedDate??(cells.some(cell=>cell.date===selected)?selected:cells.some(cell=>cell.date===today)?today:month+'-01');
-   for(const cell of cells){
-    const count=counts.get(cell.date)||0;
-    const label=+cell.date.slice(5,7)+'月'+(+cell.date.slice(8))+'日'+(count?'，'+count+' 条记录':'，无记录');
-    const heat=heatLevel(count);
-    const day=button(grid,'',()=>this.jumpToDate(cell.date),'wb-calendar-day'+(heat?' '+heat:''));
-    day.textContent=String(+cell.date.slice(8));day.setAttribute('aria-label',label);day.dataset.date=cell.date;day.tabIndex=cell.date===focusDate?0:-1;
-    if(cell.date===focusDate)day.dataset.wbFocus='records-calendar-day';
-    day.setAttribute('aria-pressed',String(cell.date===selected));
-    if(cell.outside)day.classList.add('is-outside');
-    if(cell.date===today){day.classList.add('is-today');day.setAttribute('aria-current','date');}
-    if(this.recordRange==='day'&&this.recordDate===cell.date)day.classList.add('is-active');
-    day.addEventListener('dragover',event=>{
-     const types=Array.from(event.dataTransfer?.types??[]);
-     if(!types.includes('application/x-wb-task')&&this.session.crossDrag?.kind!=='task')return;
-     event.preventDefault();day.classList.add('is-drop-target');
-    });
-    day.addEventListener('dragleave',()=>day.classList.remove('is-drop-target'));
-    day.addEventListener('drop',event=>{
-     day.classList.remove('is-drop-target');
-     const taskId=event.dataTransfer?.getData('application/x-wb-task')||(this.session.crossDrag?.kind==='task'?this.session.crossDrag.id:'');
-     if(!taskId||!this.shell.rescheduleTaskById)return;
-     event.preventDefault();this.session.crossDrag=undefined;
-     void this.shell.rescheduleTaskById(taskId,cell.date);
-    });
-   }
-   grid.addEventListener('keydown',event=>{
-    if(event.isComposing||event.altKey||event.ctrlKey||event.metaKey)return;
-    const current=event.target as HTMLElement;const date=current.dataset.date;if(!date)return;
-    if(event.key==='PageUp'||event.key==='PageDown'){
-     event.preventDefault();event.stopPropagation();
-     const step=(event.key==='PageUp'?-1:1)*(event.shiftKey?12:1);
-     const nextMonth=shiftMonth(date.slice(0,7),step);
-     const maxDay=new Date(Date.UTC(+nextMonth.slice(0,4),+nextMonth.slice(5,7),0)).getUTCDate();
-     const target=nextMonth+'-'+String(Math.min(+date.slice(8),maxDay)).padStart(2,'0');
-     this.calendarMonth=nextMonth;this.calendarYear=+nextMonth.slice(0,4);this.renderCalendar(host,counts,today,target);host.querySelector<HTMLElement>('.wb-calendar-day[tabindex="0"]')?.focus({preventScroll:true});
-     return;
-    }
-    if(event.shiftKey)return;
-    const index=cells.findIndex(cell=>cell.date===date);
-    const delta=event.key==='ArrowLeft'?-1:event.key==='ArrowRight'?1:event.key==='ArrowUp'?-7:event.key==='ArrowDown'?7:event.key==='Home'?-(index%7):event.key==='End'?6-index%7:undefined;
-    if(delta===undefined)return;event.preventDefault();event.stopPropagation();
-    const [y,m,d]=date.split('-').map(Number);const target=new Date(Date.UTC(y,m-1,d+delta,12)).toISOString().slice(0,10);
-    const match=grid.querySelector<HTMLButtonElement>('[data-date="'+target+'"]');
-    if(match){for(const day of Array.from(grid.querySelectorAll<HTMLElement>('.wb-calendar-day')))day.tabIndex=day===match?0:-1;match.focus({preventScroll:true});}
-    else{this.calendarMonth=target.slice(0,7);this.calendarYear=+target.slice(0,4);this.renderCalendar(host,counts,today,target);host.querySelector<HTMLElement>('.wb-calendar-day[tabindex="0"]')?.focus({preventScroll:true});}
-   });
-  }else{
-   const activeYear=this.calendarYear;
-   const prevYear=button(head,'',()=>{this.calendarYear=activeYear-1;this.renderCalendar(host,counts,today);host.querySelector<HTMLButtonElement>('[aria-label="上一年"]')?.focus();},'wb-icon-button wb-calendar-nav');icon(prevYear,'chevron-left');prevYear.setAttribute('aria-label','上一年');
-   const ym=button(head,'',()=>{this.calendarMode='days';this.renderCalendar(host,counts,today);host.querySelector<HTMLButtonElement>('.wb-calendar-ym')?.focus();},'wb-calendar-ym is-open');
-   node('span',ym,'wb-calendar-title',activeYear+'年');icon(ym,'chevron-up');ym.setAttribute('aria-label','返回日期网格');
-   const nextYear=button(head,'',()=>{this.calendarYear=activeYear+1;this.renderCalendar(host,counts,today);host.querySelector<HTMLButtonElement>('[aria-label="下一年"]')?.focus();},'wb-icon-button wb-calendar-nav');icon(nextYear,'chevron-right');nextYear.setAttribute('aria-label','下一年');
-   const thisYear=button(head,'今年',()=>{this.calendarYear=+today.slice(0,4);this.renderCalendar(host,counts,today);},'wb-text-button wb-calendar-today');thisYear.setAttribute('aria-label','回到今年');
-   const months=node('div',popup,'wb-calendar-months');months.setAttribute('role','group');months.setAttribute('aria-label',activeYear+'年月份');
-   const monthCounts=new Map<string,number>();
-   for(const [d,c] of counts)monthCounts.set(d.slice(0,7),(monthCounts.get(d.slice(0,7))??0)+c);
-   const todayMonth=today.slice(0,7);
-   for(let m=1;m<=12;m++){
-    const key=activeYear+'-'+String(m).padStart(2,'0');
-    const c=monthCounts.get(key)??0;
-    const cell=button(months,'',()=>{this.calendarMonth=key;this.calendarMode='days';this.renderCalendar(host,counts,today,key===todayMonth?today:key+'-01');host.querySelector<HTMLElement>('.wb-calendar-day[tabindex="0"]')?.focus({preventScroll:true});},'wb-calendar-month'+(key===month?' is-active':'')+(key===todayMonth?' is-today':'')+(c?' has-note':''));
-    node('span',cell,'',m+'月');
-    if(c){const dot=node('i',cell,'wb-daily-dot');dot.setAttribute('aria-hidden','true');}
-    cell.dataset.month=key;cell.setAttribute('aria-label',`${activeYear}年${m}月${c?'，'+c+' 条记录':''}`);
-   }
-  }
-  const legend=node('div',popup,'wb-calendar-legend');node('span',legend,'','记录密度');
-  const scale=node('span',legend,'wb-calendar-scale');
-  for(const cls of ['','is-heat-1','is-heat-2','is-heat-3','is-heat-4'])node('i',scale,'wb-calendar-swatch'+(cls?' '+cls:''));
+  renderRecordCalendarBody({
+   host:popup,
+   counts,
+   today,
+   selectedDate:this.recordRange==='day'?this.recordDate:undefined,
+   focusKey:'records-calendar-day',
+   focusedDate,
+   state:{month,mode:this.calendarMode,year},
+   onStateChange:(next,nextFocusDate,nextSelector)=>{
+    this.calendarMonth=next.month;this.calendarMode=next.mode;this.calendarYear=next.year;
+    this.renderCalendar(host,counts,today,nextFocusDate);
+    if(nextSelector)host.querySelector<HTMLElement>(nextSelector)?.focus({preventScroll:true});
+   },
+   onPickDate:date=>this.jumpToDate(date),
+   onDropTask:this.shell.rescheduleTaskById?(taskId,date)=>{this.session.crossDrag=undefined;void this.shell.rescheduleTaskById!(taskId,date);}:undefined,
+   activeCrossDragTaskId:()=>this.session.crossDrag?.kind==='task'?this.session.crossDrag.id:'',
+  });
   popup.showPopover();
   const doc=host.ownerDocument;const viewport=doc.defaultView!;const gap=8;
   const position=()=>{

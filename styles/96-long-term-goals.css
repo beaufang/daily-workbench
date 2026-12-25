@@ -817,10 +817,27 @@ body .wb-goal-switch-popup button.wb-tfp-act .wb-icon svg {
 .home-workbench button.wb-goal-direct {
  height:26px;
  border-radius:var(--wb-r-pill);
- padding:0 10px;
+ padding:0 4px 0 10px;
  background:transparent;
 }
 .home-workbench .wb-goal-dot + button.wb-goal-direct { padding-inline-start:0; }
+.home-workbench button.wb-goal-quick-add {
+ flex:none;
+ display:inline-flex;
+ align-items:center;
+ justify-content:center;
+ width:22px;
+ height:26px;
+ padding:0;
+ margin-inline-end:2px;
+ border-radius:var(--wb-r-pill);
+ color:var(--wb-faint);
+}
+.home-workbench button.wb-goal-quick-add:hover:not(:disabled) {
+ background:var(--wb-wash);
+ color:var(--wb-accent);
+}
+.wb-goal-quick-add .wb-icon svg { width:12px; height:12px; }
 .wb-goal-direct .wb-goal-pill-title { color:var(--wb-ink);font-weight:500;min-width:2em; }
 .wb-goal-quick-meta {
  flex:none;

@@ -55,6 +55,7 @@ export class HomeView extends ItemView {
  private shellPage?:HTMLElement;private shellTop?:HTMLElement;private shellStudio?:HTMLElement;
  private shellOnboarding?:HTMLElement;private shellNarrow?:HTMLElement;
  private shellRecCol?:HTMLElement;private shellTaskCol?:HTMLElement;private shellHandle?:HTMLElement;
+ private lastSoloRail=false;
  private lastRecordDate?:string;private relatedItems?:RecordEntry[];private relatedTasksSnap?:WorkbenchSnapshot;private relatedToday?:string;
  private viewId=crypto.randomUUID();
  private readonly featureMenu:NavigationMenu;
@@ -116,6 +117,16 @@ export class HomeView extends ItemView {
   });
   this.records=new RecordsPane(plugin,this.session,{
    contentEl:this.contentEl,phone:()=>this.featureMenu.phone,
+   isSoloRecords:()=>!this.narrow&&!this.featureMenu.phone&&this.ensureLayout().mode==='records',
+   recordsRailCollapsed:()=>!!this.ensureLayout().recordsRailCollapsed,
+   toggleRecordsRail:()=>{
+    const layout=this.ensureLayout();
+    if(layout.recordsRailCollapsed)delete layout.recordsRailCollapsed;
+    else layout.recordsRailCollapsed=true;
+    this.persistLayout();
+    this.session.pendingFocus='records-rail-toggle';
+    void this.render(['records']);
+   },
    renderDaily:(host,now,today,records)=>this.renderDateGroup(host,now,today,records),
    render:()=>this.renderRecordsTrigger(),scheduleSearchRender:()=>this.scheduleSearchRender('records'),
    rowArrow:(event,controls)=>this.rowArrow(event,controls),openTagSearch:tag=>this.openTagSearch(tag),
@@ -301,7 +312,7 @@ export class HomeView extends ItemView {
   this.lastToastKey='';this.toastWrap?.remove();this.toastWrap=undefined;
   this.renders.close();this.dirtyTargets.clear();this.searchTargets.clear();
   this.shellPage?.remove();this.shellPage=this.shellTop=this.shellOnboarding=this.shellNarrow=this.shellStudio=undefined;
-  this.shellRecCol=this.shellHandle=this.shellTaskCol=undefined;this.relatedItems=undefined;this.relatedTasksSnap=undefined;this.relatedToday=undefined;this.relatedRecords=undefined;
+  this.shellRecCol=this.shellHandle=this.shellTaskCol=undefined;this.lastSoloRail=false;this.relatedItems=undefined;this.relatedTasksSnap=undefined;this.relatedToday=undefined;this.relatedRecords=undefined;
   this.contentEl.removeEventListener('keydown',this.viewKeys,true);
   this.contentEl.removeEventListener('compositionstart',this.onCompositionStart,true);
   this.contentEl.removeEventListener('compositionend',this.onCompositionEnd,true);
@@ -446,8 +457,9 @@ export class HomeView extends ItemView {
   const layout=this.ensureLayout();
   const effectiveMode:WorkspaceMode=this.narrow?this.narrowTab:layout.mode;
   const showRecords=effectiveMode!=='tasks',showTasks=effectiveMode!=='records';
+  const soloRail=showRecords&&!this.narrow&&!this.featureMenu.phone&&effectiveMode==='records';
   if(mount||this.shellStudio?.dataset.wbMode!==effectiveMode)dirty.add('shell');
-  if(showRecords&&(mount||!this.shellRecCol?.isConnected))dirty.add('records');
+  if(showRecords&&(mount||!this.shellRecCol?.isConnected||soloRail!==this.lastSoloRail))dirty.add('records');
   if(showTasks&&(mount||!this.shellTaskCol?.isConnected||this.activeRecordDate()!==this.lastRecordDate))dirty.add('tasks');
   const paintTop=dirty.has('top')||dirty.has('shell');
   let renderRecordsNow=showRecords&&dirty.has('records');
@@ -537,7 +549,7 @@ export class HomeView extends ItemView {
    this.shellRecCol.classList.toggle('is-solo',effectiveMode==='records');
   }else if(this.shellRecCol){
    this.records.unmount();
-   this.shellRecCol.remove();this.shellRecCol=undefined;
+   this.shellRecCol.remove();this.shellRecCol=undefined;this.lastSoloRail=false;
   }
   if(effectiveMode==='dual'){
    this.shellHandle??=this.renderSeam(studio,layout);
@@ -553,6 +565,7 @@ export class HomeView extends ItemView {
   }
   const jobs:Promise<unknown>[]=[];
   if(renderRecordsNow){
+   this.lastSoloRail=soloRail;
    this.lastSearch={...this.lastSearch,records:this.searchQueryKey('records')};
    this.records.beforeRender();this.records.recordRender?.unload();this.records.recordRender=undefined;
    this.shellRecCol!.replaceChildren();jobs.push(this.records.renderRecords(this.shellRecCol!,records,today,now,draft,current));
@@ -790,6 +803,14 @@ export class HomeView extends ItemView {
  private addTask(draft?:TaskDraft){
   const list=draft?.list||this.tasks.addDestination;
   new AddModal(this.plugin,list,draft,info=>{
+   if(info.goalPath){
+    const message=this.plugin.t('goalQuickAdded').replace('{title}',info.list).replace('{task}',info.title||'未命名任务');
+    this.session.undoAction={label:'撤销',run:info.undo};
+    this.session.flash(message,'ok',undefined,true);
+    this.session.announce(message);
+    void this.render(['top','tasks']);
+    return;
+   }
    this.tasks.created(info.id,info.list,info.title||'未命名任务');
    this.session.undoAction={label:'撤销',run:info.undo};
    this.session.flash(this.session.message,'ok',undefined,true);

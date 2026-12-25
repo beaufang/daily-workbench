@@ -192,16 +192,20 @@ export function attachLinkSuggest(plugin:HomePlugin,input:HTMLInputElement|HTMLT
  return new LinkSuggest(plugin.app,input,host);
 }
 export interface QuickTaskParentOption {id:string;title:string;meta:string;depth:number}
+export interface QuickTaskGoalOption {path:string;title:string;detail:string}
 export interface QuickTaskSuggestOptions {
  now:()=>Date;
  today:()=>string;
  lists?:()=>{name:string;count?:number}[];
+ goals?:()=>QuickTaskGoalOption[];
+ onPickGoal?:(goal:QuickTaskGoalOption)=>void;
  parents?:()=>QuickTaskParentOption[];
  onPickParent?:(parent:QuickTaskParentOption)=>void;
 }
 type QuickTaskSuggestion=
  |{kind:'link';link:LinkSuggestion}
  |{kind:'list';label:string;value:string;detail:string}
+ |{kind:'goal';goal:QuickTaskGoalOption}
  |{kind:'priority';label:string;value:string;detail:string;priority:Priority;icon:string}
  |{kind:'at';label:string;value:string;detail:string;icon:string;tone:string}
  |{kind:'parent';parent:QuickTaskParentOption};
@@ -269,10 +273,17 @@ class QuickTaskSuggest extends AbstractInputSuggest<QuickTaskSuggestion> {
   const match=this.matchFields(token.query);
   if(token.kind==='list'){
    const lists=this.options.lists?.()??[];
-   const items:QuickTaskSuggestion[]=lists
-    .filter(item=>match([item.name]))
-    .slice(0,12)
-    .map(item=>({kind:'list',label:item.name,value:'#'+item.name,detail:item.count!==undefined?item.count+' 项':'清单'}));
+   const goals=this.options.goals?.()??[];
+   const items:QuickTaskSuggestion[]=[
+    ...lists
+     .filter(item=>match([item.name]))
+     .slice(0,10)
+     .map(item=>({kind:'list' as const,label:item.name,value:'#'+item.name,detail:item.count!==undefined?item.count+' 项':'清单'})),
+    ...goals
+     .filter(goal=>match([goal.title]))
+     .slice(0,8)
+     .map(goal=>({kind:'goal' as const,goal})),
+   ];
    if(this.redundantExact(items,token.query))return [];
    if(items.length)this.completion={token,text};
    return items;
@@ -324,6 +335,13 @@ class QuickTaskSuggest extends AbstractInputSuggest<QuickTaskSuggestion> {
    node('span',row,'wb-qts-detail',value.detail);
    return;
   }
+  if(value.kind==='goal'){
+   const row=node('div',el,'wb-qts-row is-goal');
+   const lead=node('span',row,'wb-qts-icon');icon(lead,'target');
+   node('span',row,'wb-qts-title',value.goal.title);
+   node('span',row,'wb-qts-detail',value.goal.detail);
+   return;
+  }
   if(value.kind==='priority'){
    const row=node('div',el,'wb-qts-row is-prio-'+value.priority);
    const lead=node('span',row,'wb-qts-icon');icon(lead,value.icon);
@@ -364,6 +382,15 @@ class QuickTaskSuggest extends AbstractInputSuggest<QuickTaskSuggestion> {
    this.input.setRangeText('',start,completion.token.end,'end');
    this.input.dispatchEvent(new Event('input',{bubbles:true}));
    this.options.onPickParent?.(value.parent);
+   return;
+  }
+  if(value.kind==='goal'){
+   const before=this.input.value.slice(0,completion.token.start);
+   const after=this.input.value.slice(completion.token.end);
+   const start=before.endsWith(' ')&&(!after||after.startsWith(' '))?completion.token.start-1:completion.token.start;
+   this.input.setRangeText('',start,completion.token.end,'end');
+   this.input.dispatchEvent(new Event('input',{bubbles:true}));
+   this.options.onPickGoal?.(value.goal);
    return;
   }
   const after=this.input.value.slice(completion.token.end);

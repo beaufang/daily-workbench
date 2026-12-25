@@ -11,6 +11,7 @@
  };
  const folder=globalThis.qaCaptureRoot;
  const key='daily-workbench:share-style',preference=app.loadLocalStorage(key);
+ const baselineAuthor=qa.plugin.settings.shareAuthor;
  fs.mkdirSync(folder,{recursive:true});
  const sample='# 允许自己慢一点\n\n今天绕远路回家，沿河走了四十分钟。风从桥洞里穿过，水面上全是碎金。\n\n> 有些风景，只在步行的速度里出现。\n\n回家后，我在日历上圈出一个下午，写下四个字：==留给自己==。';
  const essay=['# 如何用==一页纸的方法==读懂一篇论文',
@@ -46,6 +47,7 @@
  };
  try{
   app.saveLocalStorage(key,null);
+  qa.plugin.settings.shareAuthor='';await qa.plugin.save();
   await leaf.openFile(file,{active:false,state:{mode:'source'}});
   app.workspace.setActiveLeaf(leaf,{focus:false});
   await wait(()=>leaf.view.editor?.getValue()===article,'笔记就绪');
@@ -246,8 +248,42 @@
   }
   qa.plugin.setRecordPrivacy(true);await wait(()=>!root(),'隐私模式关闭预览');
   assert(await qa.read(daily.path)===diary,'分享记录未改日记');
+  qa.plugin.setRecordPrivacy(false);
+  app.workspace.setActiveLeaf(leaf,{focus:false});
+  await command();
+  const authorInput=()=>root().querySelector('input');
+  const authorBtn=()=>root().querySelector('.wb-share-author-action');
+  const diskSettings=async()=>JSON.parse(await app.vault.adapter.read('.obsidian/plugins/daily-workbench/data.json'));
+  type(authorInput(),'默认手记');
+  await wait(()=>authorBtn()?.textContent.trim()==='设为默认'&&!authorBtn().disabled,'显示设为默认按钮');
+  authorBtn().click();
+  await wait(()=>qa.plugin.settings.shareAuthor==='默认手记'&&authorBtn()?.textContent.trim()==='清除默认','保存默认署名');
+  assert((await diskSettings()).shareAuthor==='默认手记','默认署名写入共享配置');
+  await closeModal(root(),'关闭分享默认署名');await wait(()=>!root(),'弹窗已关闭');
+  await command();
+  assert(authorInput().value==='默认手记','重开分享弹窗自动填入默认署名');
+  await closeModal(root(),'关闭二次打开');await wait(()=>!root(),'二次关闭');
+  qa.plugin.openSettings();
+  await wait(()=>app.setting.activeTab?.containerEl?.querySelector('[data-wb-setting="share-author"]'),'设置页署名控件');
+  const settingInput=app.setting.activeTab.containerEl.querySelector('[data-wb-setting="share-author"]');
+  assert(settingInput.value==='默认手记','设置页回显默认署名');
+  settingInput.value='设置页署名';
+  settingInput.dispatchEvent(new settingInput.ownerDocument.defaultView.Event('input',{bubbles:true}));
+  settingInput.dispatchEvent(new settingInput.ownerDocument.defaultView.Event('change',{bubbles:true}));
+  await wait(()=>qa.plugin.settings.shareAuthor==='设置页署名'&&app.setting.activeTab.containerEl.getAttribute('aria-busy')==='false','设置页保存默认署名');
+  app.setting.close();
+  await wait(()=>!app.setting.activeTab,'关闭设置页');
+  await command();
+  assert(authorInput().value==='设置页署名','分享弹窗同步读取设置页署名');
+  await click(authorBtn,'清除默认署名');
+  await wait(()=>qa.plugin.settings.shareAuthor===''&&root().querySelector('.wb-share-author-bar')?.textContent.includes('设为默认'),'清除后恢复可设为默认');
+  await closeModal(root(),'关闭清除验证');await wait(()=>!root(),'清除验证关闭');
+  await command();
+  assert(!authorInput().value,'清除后重开不再带出署名');
   return {passed:qa.results.length,results:qa.results};
  }finally{
+  app.setting.close();
+  qa.plugin.settings.shareAuthor=baselineAuthor;await qa.plugin.save();
   app.saveLocalStorage(key,preference);
   if(root())await closeModal(root(),'关闭分享');
   qa.plugin.setRecordPrivacy(false);await qa.cleanup();

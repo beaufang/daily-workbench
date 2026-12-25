@@ -285,6 +285,45 @@
   promoteBtn.click();
   await wait(()=>view.containerEl.querySelector('.wb-toast')?.textContent.includes('已转为任务'),'记录快速转为任务并显示撤销胶囊');
 
+  const hadCollapsed=p.settings.layout?.recordsRailCollapsed;
+  const origPrivacy=p.recordPrivacy;
+  try{
+   control('mode-records').click();
+   await wait(()=>root().querySelector('.wb-records-solo-shell')&&root().querySelector('.wb-records-rail'),'单栏记录模式显示丰富侧边栏');
+   assert(root().querySelectorAll('.wb-rail-stat').length===3,'侧边栏包含三格记录统计');
+   assert(root().querySelectorAll('.wb-rail-calendar .wb-calendar-day').length===42,'侧边栏内嵌 42 格热力日历');
+   assert(root().querySelectorAll('.wb-rail-range-btn').length===4,'侧边栏包含四个时间范围胶囊');
+   const railChip=root().querySelector('.wb-records-rail .wb-rail-chip');
+   assert(!!railChip,'侧边栏包含快捷筛选或标签芯片');
+   railChip.click();
+   await wait(()=>root().querySelector('.wb-col-records .wb-filter-chip'),'侧边栏筛选与主栏联动');
+   const resetBtn=control('rail-reset-filters');
+   assert(!!resetBtn,'激活筛选后侧边栏显示重置按钮');
+   resetBtn.click();
+   await wait(()=>!root().querySelector('.wb-col-records .wb-filter-chip'),'点击重置清除全部记录筛选');
+   const nameEl=root().querySelector('.wb-rail-chip-name');
+   if(nameEl){
+    p.setRecordPrivacy(true);
+    await wait(()=>root().querySelector('.wb-page.is-record-privacy'),'开启记录隐私模式');
+    assert(getComputedStyle(root().querySelector('.wb-rail-chip-name')).filter.includes('blur'),'隐私模式模糊侧边栏标签与笔记名');
+    p.setRecordPrivacy(false);
+    await wait(()=>!root().querySelector('.wb-page.is-record-privacy'),'关闭记录隐私模式');
+   }
+   control('records-rail-toggle').click();
+   await wait(()=>!root().querySelector('.wb-records-rail')&&root().querySelector('.wb-records-solo-shell.is-rail-collapsed'),'收起记录侧边栏');
+   assert(p.settings.layout.recordsRailCollapsed===true,'记录侧边栏收起状态写入布局偏好');
+   control('records-rail-toggle').click();
+   await wait(()=>root().querySelector('.wb-records-rail')&&!p.settings.layout.recordsRailCollapsed,'重新展开记录侧边栏');
+   control('mode-dual').click();
+   await wait(()=>root().querySelector('.wb-col-tasks')&&!root().querySelector('.wb-records-rail'),'切回双栏模式隐藏单栏侧边栏');
+  }finally{
+   if(p.recordPrivacy!==origPrivacy)p.setRecordPrivacy(origPrivacy);
+   if(p.settings.layout){if(hadCollapsed)p.settings.layout.recordsRailCollapsed=true;else delete p.settings.layout.recordsRailCollapsed;}
+   view.mode='dual';
+   await p.savePrefs();
+   await view.render();
+  }
+
   const access=window.qaHomeAccess?.summary();
   if(access){assert(access.blocked===0,'没有禁止访问');assert(access.broadEnumeration===0,'没有全库枚举');}
   return {passed:results.length,results,access};
