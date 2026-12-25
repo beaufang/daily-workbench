@@ -197,7 +197,7 @@
   root().querySelector('[data-wb-focus="smart-all"]').click();
   await wait(()=>root().querySelector('[data-wb-focus="smart-all"]')?.getAttribute('aria-selected')==='true','切换到全部任务范围');
   await wait(()=>control('title-qa-work'),'全部任务就绪');
-  root().querySelector('.wb-item[data-wb-id="qa-work"] [aria-label="标记为进行中"]').click();
+  root().querySelector('.wb-item[data-wb-id="qa-work"] [aria-label="专注此任务"]').click();
   await wait(()=>root().querySelector('.wb-now-bar'),'开始专注');
   control('filters-toggle').click();
   const priority=()=>[...document.querySelectorAll('.wb-task-filter-popup .wb-tfp-pill')].find(btn=>btn.textContent==='高');
@@ -214,7 +214,7 @@
   suppressed().click();
   await wait(()=>!root().querySelector('.wb-slot-overflow')&&control('title-qa-work'),'清除折叠筛选并恢复任务');
   control('now-stop').click();
-  await wait(()=>!root().querySelector('.wb-now-bar')&&root().querySelector('.wb-item[data-wb-id="qa-work"]:not(.is-doing)'),'结束专注恢复原任务');
+  await wait(()=>!root().querySelector('.wb-now-bar')&&root().querySelector('.wb-item[data-wb-id="qa-work"]:not(.is-focusing)'),'结束专注且不改变任务状态');
   root().querySelector('[data-wb-focus="smart-board"]').click();
   await wait(()=>root().querySelector('.wb-kanban-wrap'),'切换到统一看板视图');
   assert(!root().querySelector('.wb-quick-add'),'看板模式下隐藏快速添加栏');

@@ -13,7 +13,7 @@ import { BOARD_GROUPS, emptyQuery, emptyTaskView, TASK_PAGE, type BoardGroup, ty
 import { BOARD_GROUP_LABELS } from '../workbench/layout';
 import { GOAL_TASK_SECTION, subtreeProgress, unresolvedDescendants, type WorkbenchRecord, type WorkbenchSnapshot } from '../workbench/parse';
 import { projectGoalTasks, taskKey, type GoalStatus, type LongTermGoal } from '../workbench/long-term-goals';
-import { activeElapsedMs, clampCountdownMinutes, convertFocusToGoalMetric, DEFAULT_COUNTDOWN_MINUTES, displayClock, FOCUS_PRESETS, focusMinutes, focusTaskKey, MAX_COUNTDOWN_MINUTES, MIN_COUNTDOWN_MINUTES, SETTLE_MIN_MS, type FocusState } from '../workbench/focus-timer';
+import { activeElapsedMs, clampCountdownMinutes, convertFocusToGoalMetric, DEFAULT_COUNTDOWN_MINUTES, displayClock, FOCUS_PRESETS, focusMinutes, focusProgressRatio, focusTaskKey, MAX_COUNTDOWN_MINUTES, MIN_COUNTDOWN_MINUTES, SETTLE_MIN_MS, shouldSettleOnStop, type FocusState } from '../workbench/focus-timer';
 import { currentCheckin, type ProgressKind } from '../workbench/goal-checkins';
 import type { WorkbenchService } from '../workbench/service';
 import { maxRelativeDepth } from '../workbench/structure';
@@ -45,7 +45,7 @@ interface TasksShell extends Omit<GoalPanelHost,'addGoalTask'> {
  switchView(scope:TaskScope,focus:string):void;
  addTask(draft?:TaskDraft):void;
  openTagSearch(tag:string):void;
- logProgress(row:WorkbenchRecord,kind:ProgressKind,focusMinutes?:number):Promise<boolean>|void;
+ logProgress(row:WorkbenchRecord,kind:ProgressKind,focusMinutes?:number,extraText?:string):Promise<boolean>|void;
  renderRelatedRecords(host:HTMLElement,row:WorkbenchRecord,open:(record:RecordEntry)=>void):void;
  getBoardGroup():BoardGroup;
  setBoardGroup(group:BoardGroup):void;
@@ -93,6 +93,8 @@ export class TasksPane {
  private goalFilterComposing=false;
  private goalFilterTimer?:number;
  private unsubscribeFocusTick?:()=>void;
+ private focusImmersive=false;
+ private pendingFocusSwitch?:WorkbenchRecord;
  private overviewScroll=0;
  private resumeLastGoal=false;
  get scopeKey(){return this.goalSelection?'goal:'+this.goalSelection:viewKey(this.taskScope);}
@@ -626,6 +628,7 @@ export class TasksPane {
  dispose(){
   this.closeFilterPopup(false);
   this.boardDragId=undefined;this.taskDragId=undefined;this.goalFilterComposing=false;
+  this.focusImmersive=false;this.pendingFocusSwitch=undefined;
   this.clearGoalFilterTimer();this.clearFocusTick();
   window.clearTimeout(this.justAddedTimer);this.justAddedTimer=undefined;
   this.hoverCard.dispose();this.receiptFlash.clear();this.receiptFlash.dispose();
@@ -638,6 +641,7 @@ export class TasksPane {
  unmount(){
   this.closeFilterPopup(false);
   this.boardDragId=undefined;this.taskDragId=undefined;this.goalFilterComposing=false;
+  this.focusImmersive=false;this.pendingFocusSwitch=undefined;
   this.clearGoalFilterTimer();this.clearFocusTick();
   this.detailObserver?.disconnect();this.detailObserver=undefined;this.clearDetailScope();this.batch=undefined;
   this.renderAbort?.abort();this.renderAbort=undefined;
@@ -730,6 +734,17 @@ export class TasksPane {
   if(snapshot&&!snapshot.failures&&this.createdReceipt&&!this.rowIndex.has(this.createdReceipt.id))this.createdReceipt=undefined;
   if(snapshot&&!snapshot.failures&&this.session.stepAdd&&!canHostChildren(this.rowIndex.get(this.session.stepAdd)))this.session.stepAdd=undefined;
   if(this.session.gate&&!this.rowIndex.has(this.session.gate.id))this.session.gate=undefined;
+
+  if(this.focusImmersive){
+   const activeFocus=this.plugin.focus.state;
+   const focusRow=activeFocus&&activeFocus.phase!=='settling'?this.findFocusRow(activeFocus):undefined;
+   const focusValid=!!activeFocus&&activeFocus.phase!=='settling'&&!!focusRow&&!focusRow.problem&&(focusRow.state==='pending'||focusRow.state==='doing')&&(!this.plugin.goals.owns(focusRow.path)||this.goalsCache.some(item=>item.path===focusRow.path&&item.status==='active'));
+   if(focusValid&&focusRow){
+    this.renderImmersiveFocus(panel,activeFocus,focusRow,today);
+    return;
+   }
+   this.focusImmersive=false;
+  }
 
   const allFlat=smartRows(scoped,'all',today);
   const allStates=splitStates(allFlat);
@@ -1379,7 +1394,9 @@ export class TasksPane {
  }
 
  private renderKanbanCard(parent:HTMLElement,row:WorkbenchRecord,group:BoardGroup,today:string,columns:BoardColumn[]){
-  const card=node('article',parent,'wb-kcard'+(row.state==='done'?' is-done':row.state==='doing'?' is-doing':row.state==='paused'?' is-paused':'')+(row.pinned?' is-pinned':'')+(this.detail?.row.id===row.id?' is-selected':'')+(this.justAddedId===row.id?' is-just-added':''));
+  const cardFocusing=this.isActivelyFocusing(row);
+  const cardFocusPaused=cardFocusing&&this.plugin.focus.state?.phase==='paused';
+  const card=node('article',parent,'wb-kcard'+(row.state==='done'?' is-done':row.state==='doing'?' is-doing':row.state==='paused'?' is-paused':'')+(row.pinned?' is-pinned':'')+(cardFocusing?' is-focusing':'')+(this.detail?.row.id===row.id?' is-selected':'')+(this.justAddedId===row.id?' is-just-added':''));
   card.dataset.wbId=row.id;
   if(!Platform.isMobile){
    card.draggable=!this.goalReadOnly&&!row.problem;
@@ -1413,6 +1430,14 @@ export class TasksPane {
   if(row.parentId){
    const trail=ancestorTrail(row,id=>this.findAncestor(row,id));
    if(trail.text){const crumb=node('span',meta,'wb-ancestor-chip',trail.text);setTooltip(crumb,trail.full);}
+  }
+  if(cardFocusing){
+   const focusState=this.plugin.focus.state!;
+   const focusBadge=button(meta,'',()=>this.requestFocus(row),'wb-badge wb-badge-focusing'+(cardFocusPaused?' is-paused':''));
+   focusBadge.tabIndex=-1;focusBadge.dataset.wbFocus='focus-live-'+row.id;
+   icon(focusBadge,'timer');
+   node('span',focusBadge,'wb-badge-focusing-time',cardFocusPaused?this.plugin.t('focusStatusPaused'):displayClock(focusState,Date.now()));
+   setTooltip(focusBadge,this.plugin.t(cardFocusPaused?'focusResume':'focusImmersive'));
   }
   if(group!=='stage'&&row.state==='doing')node('span',meta,'wb-badge wb-badge-doing','进行中');
   if((group!=='list'||!!row.goalPath)&&!this.goalsOpen)this.renderListBadge(meta,row);
@@ -1565,6 +1590,16 @@ export class TasksPane {
   const locked=!!row.problem||this.goalReadOnly;
   const badges=node('div',main,'wb-task-badges');
   const metadata=node('div',body,'wb-row-metadata');
+  const rowFocusing=this.isActivelyFocusing(row);
+  if(rowFocusing){
+   const focusState=this.plugin.focus.state!;
+   const focusPaused=focusState.phase==='paused';
+   const focusBadge=button(badges,'',()=>this.requestFocus(row),'wb-badge wb-badge-focusing'+(focusPaused?' is-paused':''));
+   focusBadge.tabIndex=-1;focusBadge.dataset.wbFocus='focus-live-'+row.id;
+   icon(focusBadge,'timer');
+   node('span',focusBadge,'wb-badge-focusing-time',focusPaused?this.plugin.t('focusStatusPaused'):displayClock(focusState,Date.now()));
+   setTooltip(focusBadge,this.plugin.t(focusPaused?'focusResume':'focusImmersive'));
+  }
   if(row.state==='doing'){
    const doingBadge=button(metadata,'',()=>void this.mutateStage(row,'pending'),'wb-meta-doing');
    doingBadge.tabIndex=-1;doingBadge.disabled=locked||this.session.busy.has(row.id);doingBadge.setAttribute('aria-label','进行中，点击退出进行中');
@@ -1647,9 +1682,11 @@ export class TasksPane {
   const hoverActs=node('div',parent,'wb-row-hover-actions');hoverActs.dataset.wbTaskActions='';
   const open=row.state==='pending'||row.state==='doing';
   if(this.canAddChildren(row)&&this.session.stepAdd!==row.id)this.stepAddEntry(hoverActs,row);
-  if(open&&!locked&&row.state!=='doing'){
-   const doingAct=button(hoverActs,'',()=>void this.startNowFocus(row),'wb-row-act-btn');
-   icon(doingAct,'play');doingAct.tabIndex=-1;doingAct.setAttribute('aria-label','标记为进行中');
+  if(open&&!locked&&!this.isActivelyFocusing(row)){
+   const focusAct=button(hoverActs,'',()=>this.requestFocus(row),'wb-row-act-btn wb-focus-act-btn');
+   icon(focusAct,'timer');focusAct.tabIndex=-1;focusAct.setAttribute('aria-label',this.plugin.t('focusTaskStart'));
+   setTooltip(focusAct,this.plugin.t('focusTaskStart'));
+   focusAct.dataset.wbFocus='focus-start-'+row.id;
   }
   if(!locked&&row.priority==='normal'){
    const pAct=button(hoverActs,'',()=>this.showPriorityMenu(pAct,row),'wb-row-act-btn');icon(pAct,'flag');pAct.tabIndex=-1;pAct.setAttribute('aria-label','设置优先级');
@@ -1669,7 +1706,7 @@ export class TasksPane {
   if(this.taskRender!==component)return;
   const selectable=!!this.session.selecting&&!row.problem;
   const needle=query.trim().toLocaleLowerCase();
-  const stateCls=(row.state==='done'?' is-done':'')+(row.state==='doing'?' is-doing':'')+(row.state==='abandoned'?' is-abandoned':'')+(row.state==='paused'?' is-paused':'')+(row.pinned?' is-pinned':'');
+  const stateCls=(row.state==='done'?' is-done':'')+(row.state==='doing'?' is-doing':'')+(row.state==='abandoned'?' is-abandoned':'')+(row.state==='paused'?' is-paused':'')+(row.pinned?' is-pinned':'')+(this.isActivelyFocusing(row)?' is-focusing':'');
   const section=node('article',list,'wb-item'+stateCls+(selectable&&this.session.selecting!.has(row.id)?' is-selected':'')+(this.justAddedId===row.id?' is-just-added':''));
   section.dataset.wbId=row.id;section.classList.toggle('is-detail-selected',this.detail?.row.id===row.id);this.depthTrack(section,flat?1:row.depth);
   const top=node('div',section,'wb-row');
@@ -1760,7 +1797,7 @@ export class TasksPane {
   if(this.taskRender!==component)return;
   if(row.depth>3){this.renderLimitRow(parent,row);return;}
   const locked=!!row.problem||this.goalReadOnly;
-  const stateCls=(row.state==='done'?' is-done':'')+(row.state==='doing'?' is-doing':'')+(row.state==='abandoned'?' is-abandoned':'')+(row.state==='paused'?' is-paused':'')+(row.pinned?' is-pinned':'');
+  const stateCls=(row.state==='done'?' is-done':'')+(row.state==='doing'?' is-doing':'')+(row.state==='abandoned'?' is-abandoned':'')+(row.state==='paused'?' is-paused':'')+(row.pinned?' is-pinned':'')+(this.isActivelyFocusing(row)?' is-focusing':'');
   const item=node('div',parent,'wb-subtask'+stateCls+(this.justAddedId===row.id?' is-just-added':''));
   item.dataset.wbId=row.id;this.depthTrack(item,row.depth);
   this.attachTaskDrag(item,row,item);
@@ -2357,6 +2394,19 @@ export class TasksPane {
    goalTitle:row.goalTitle,
    openGoal:row.goalPath?(path,id)=>this.selectGoal(path,false,'title-'+id):undefined,
    logProgress:this.goalReadOnly?undefined:(task,kind)=>{void this.shell.logProgress(task,kind);},
+   focusState:()=>this.plugin.focus.state,
+   requestFocus:task=>this.requestFocus(task),
+   onStageMutated:(task,stage)=>{
+    if(stage==='done'&&this.isFocusedTask(task)){
+     this.plugin.focus.complete();
+     this.focusImmersive=false;
+     this.pendingFocusSwitch=undefined;
+    }else if((stage==='paused'||stage==='abandoned')&&this.isFocusedTask(task)){
+     this.plugin.focus.clear();
+     this.focusImmersive=false;
+     this.pendingFocusSwitch=undefined;
+    }
+   },
    renderRelatedRecords:(host,task,open)=>this.shell.renderRelatedRecords(host,task,open),
    revealRecord:record=>this.shell.revealRecord(record),
    undo:()=>void this.runUndo()
@@ -2410,6 +2460,17 @@ export class TasksPane {
    if(submenu)taskCaptureMenu(this.plugin,select,submenu);
    else item.onClick(()=>showMenuAt(anchor,taskCaptureMenu(this.plugin,select)));
   });
+  if((row.state==='pending'||row.state==='doing')&&!locked){
+   const focusingThis=this.isActivelyFocusing(row);
+   if(focusingThis){
+    const paused=this.plugin.focus.state?.phase==='paused';
+    menu.addItem(item=>item.setTitle(this.plugin.t(paused?'focusResume':'focusPause')).setIcon(paused?'play':'pause').onClick(()=>this.plugin.focus.togglePause()));
+    menu.addItem(item=>item.setTitle(this.plugin.t('focusImmersive')).setIcon('maximize-2').onClick(()=>this.requestFocus(row,{openImmersive:true})));
+    menu.addItem(item=>item.setTitle(this.plugin.t('nowStop')).setIcon('square').onClick(()=>void this.stopCurrentFocus()));
+   }else{
+    menu.addItem(item=>item.setTitle(this.plugin.t('focusTaskStart')).setIcon('timer').onClick(()=>this.requestFocus(row)));
+   }
+  }
   if(row.state==='pending'||row.state==='doing'){
    menu.addItem(item=>item.setTitle(row.state==='doing'?'退出进行中':'标记为进行中').setIcon(row.state==='doing'?'pause':'play').setDisabled(locked).onClick(()=>void this.mutateStage(row,row.state==='doing'?'pending':'doing')));
   }
@@ -2564,7 +2625,7 @@ export class TasksPane {
   if(!this.goalReadOnly&&mod&&(key==='['||key===']')){event.preventDefault();void this.structure(row,key==='['?'promote':'demote');return;}
   if(mod&&(key==='ArrowUp'||key==='ArrowDown')){event.preventDefault();this.jumpRow(title,row,key==='ArrowUp'?'parent':'child');return;}
   if(!this.goalReadOnly&&event.altKey&&(key==='ArrowUp'||key==='ArrowDown')){event.preventDefault();void this.structure(row,key==='ArrowUp'?'up':'down');return;}
-  if(key!=='Enter'&&key!=='ArrowDown'&&key!=='ArrowUp'&&key!==' '&&key!=='Spacebar'&&key!=='Escape'&&key!=='p'&&key!=='P'&&key!=='d'&&key!=='D'&&key!=='w'&&key!=='W'&&key!=='t'&&key!=='T'&&key!=='a'&&key!=='A'&&key!=='f'&&key!=='F'&&key!=='s'&&key!=='S'&&key!=='['&&key!==']')return;
+  if(key!=='Enter'&&key!=='ArrowDown'&&key!=='ArrowUp'&&key!==' '&&key!=='Spacebar'&&key!=='Escape'&&key!=='p'&&key!=='P'&&key!=='d'&&key!=='D'&&key!=='w'&&key!=='W'&&key!=='t'&&key!=='T'&&key!=='a'&&key!=='A'&&key!=='f'&&key!=='F'&&key!=='s'&&key!=='S'&&key!=='z'&&key!=='Z'&&key!=='['&&key!==']')return;
   if(event.altKey||mod)return;
   if(key==='['||key===']'){if(!row.children.length)return;event.preventDefault();const closed=this.foldClosed(row,'');if(key==='['?!closed:closed)this.toggleFold(row,'steps-toggle-'+row.id);return;}
   if(key==='p'||key==='P'){if(row.problem||this.goalReadOnly)return;event.preventDefault();this.showPriorityMenu(title,row);return;}
@@ -2574,6 +2635,7 @@ export class TasksPane {
   if(key==='a'||key==='A'){if(!this.canAddChildren(row))return;event.preventDefault();this.session.gate=undefined;this.session.stepAdd=row.id;this.session.collapsedSteps.delete(row.id);this.session.rowError=undefined;this.session.pendingFocus='step-add-'+row.id;void this.shell.render();return;}
   if(key==='f'||key==='F'){if(row.problem||this.goalReadOnly)return;event.preventDefault();void this.toggleFocused(row);return;}
   if(key==='s'||key==='S'){if(row.problem||this.goalReadOnly||(row.state!=='pending'&&row.state!=='doing'))return;event.preventDefault();void this.mutateStage(row,row.state==='doing'?'pending':'doing');return;}
+  if(key==='z'||key==='Z'){if(row.problem||this.goalReadOnly||(row.state!=='pending'&&row.state!=='doing'))return;event.preventDefault();this.requestFocus(row);return;}
   if(key==='Enter'){event.preventDefault();this.details(row);return;}
   if(key==='Escape'){title.blur();return;}
   const board=title.closest('.wb-kanban-wrap');
@@ -2635,6 +2697,7 @@ export class TasksPane {
    },()=>{});
    const name=this.plugin.workbench.display(row)||'任务';
    if(result.undo){
+    if(targets.some(item=>this.isFocusedTask(item))){this.plugin.focus.complete();this.focusImmersive=false;this.pendingFocusSwitch=undefined;}
     this.afterRowChange(row,'已完成「'+name+'」及 '+open.length+' 项子任务',result.undo,'title-'+row.id);
    }
    if(result.failed.length)this.failRow(row.id,result.failed[0].error);
@@ -2861,7 +2924,8 @@ export class TasksPane {
   let ok=false;
   try{
    const token=await this.sourceFor(row).setStage(row,target);ok=true;
-   if((target==='done'||target==='paused')&&this.isFocusedTask(row))this.plugin.focus.clear();
+   if(target==='done'&&this.isFocusedTask(row)){this.plugin.focus.complete();this.focusImmersive=false;this.pendingFocusSwitch=undefined;}
+   else if(target==='paused'&&this.isFocusedTask(row)){this.plugin.focus.clear();this.focusImmersive=false;this.pendingFocusSwitch=undefined;}
    this.afterRowChange(row,'已移至「'+labels[target]+'」：'+name,()=>token.undo(),'title-'+row.id);
   }catch(error){this.failRow(row.id,error);}
   finally{this.session.busy.delete(row.id);await this.shell.render();}
@@ -2874,7 +2938,7 @@ export class TasksPane {
   let ok=false;
   try{
    const token=await this.sourceFor(row).setStage(row,done?'done':'pending');ok=true;
-   if(done&&this.isFocusedTask(row))this.plugin.focus.clear();
+   if(done&&this.isFocusedTask(row)){this.plugin.focus.complete();this.focusImmersive=false;this.pendingFocusSwitch=undefined;}
    this.afterRowChange(row,text,()=>token.undo());
   }catch(error){this.failRow(row.id,error);}
   finally{this.session.busy.delete(row.id);await this.shell.render();}
@@ -2887,7 +2951,7 @@ export class TasksPane {
   let ok=false;
   try{
    const change=await this.sourceFor(row).setAbandoned(row,abandoned);ok=true;
-   if(abandoned&&this.isFocusedTask(row))this.plugin.focus.clear();
+   if(abandoned&&this.isFocusedTask(row)){this.plugin.focus.clear();this.focusImmersive=false;this.pendingFocusSwitch=undefined;}
    this.afterRowChange(row,text,change.undo);
   }catch(error){this.failRow(row.id,error);}
   finally{this.session.busy.delete(row.id);await this.shell.render();}
@@ -2899,7 +2963,7 @@ export class TasksPane {
   const text=(paused?'已暂停':'已恢复')+'：'+name;
   try{
    const change=await this.sourceFor(row).setPaused(row,paused);
-   if(paused&&this.isFocusedTask(row))this.plugin.focus.clear();
+   if(paused&&this.isFocusedTask(row)){this.plugin.focus.clear();this.focusImmersive=false;this.pendingFocusSwitch=undefined;}
    this.afterRowChange(row,text,change.undo);
   }catch(error){this.failRow(row.id,error);}
   finally{this.session.busy.delete(row.id);await this.shell.render();}
@@ -2948,6 +3012,34 @@ export class TasksPane {
   const active=this.plugin.focus.state;
   return !!active&&focusTaskKey(active)===taskKey(row);
  }
+ private isActivelyFocusing(row:Pick<WorkbenchRecord,'path'|'id'>):boolean {
+  const active=this.plugin.focus.state;
+  return !!active&&active.phase!=='settling'&&focusTaskKey(active)===taskKey(row);
+ }
+ exitFocusImmersive():boolean {
+  if(!this.focusImmersive&&!this.pendingFocusSwitch)return false;
+  this.focusImmersive=false;
+  this.pendingFocusSwitch=undefined;
+  void this.shell.render();
+  return true;
+ }
+ private bindFocusTick(){
+  this.clearFocusTick();
+  this.unsubscribeFocusTick=this.plugin.focus.subscribeTick(state=>{
+   if(this.plugin.focus.state?.phase!=='running'){this.clearFocusTick();return;}
+   const now=Date.now();
+   const clock=displayClock(state,now);
+   const pct=(focusProgressRatio(state,now)*100).toFixed(1)+'%';
+   for(const el of Array.from(this.shell.contentEl.querySelectorAll<HTMLElement>('.wb-now-elapsed,.wb-badge-focusing-time,.wb-focus-canvas-clock'))){
+    if(el.classList.contains('is-settling'))continue;
+    el.textContent=clock;
+   }
+   for(const fill of Array.from(this.shell.contentEl.querySelectorAll<HTMLElement>('.wb-now-progress-fill,.wb-focus-canvas-fill'))){
+    fill.style.width=pct;
+   }
+   this.detail?.syncFocus();
+  });
+ }
  private findFocusRow(state:FocusState):WorkbenchRecord|undefined {
   const key=focusTaskKey(state);
   const direct=this.rowByKey.get(key);
@@ -2966,7 +3058,14 @@ export class TasksPane {
   const path=state.goalPath??state.taskPath;
   return this.goalsCache.find(item=>item.path===path&&item.status==='active');
  }
- async revealFocusedTask(state:FocusState){
+ async revealFocusedTask(state:FocusState,options?:{immersive?:boolean}){
+  if(options?.immersive&&state.phase!=='settling'){
+   this.focusImmersive=true;
+   this.pendingFocusSwitch=undefined;
+   await this.shell.render();
+   return;
+  }
+  this.focusImmersive=false;
   const isGoal=!!state.goalPath||this.plugin.goals.owns(state.taskPath);
   if(isGoal){
    if(!this.goalsOpen&&this.findRow(focusTaskKey(state))){
@@ -3003,11 +3102,44 @@ export class TasksPane {
   const ok=await this.shell.logProgress(row,'progress',mins);
   if(ok&&active.phase==='settling')this.plugin.focus.markProgressLogged();
  }
- private async startNowFocus(row:WorkbenchRecord){
-  const ok=await this.mutateStage(row,'doing');
-  if(!ok)return;
+ private beginFocusOn(row:WorkbenchRecord,openImmersive=false){
+  this.pendingFocusSwitch=undefined;
+  this.focusImmersive=openImmersive;
   const title=this.plugin.workbench.display(row)||'未命名任务';
   this.plugin.focus.start({taskId:row.id,taskPath:row.path,title,goalPath:row.goalPath});
+ }
+ private requestFocus(row:WorkbenchRecord,options?:{openImmersive?:boolean}){
+  if(this.goalReadOnly||row.problem||(row.state!=='pending'&&row.state!=='doing'))return;
+  const active=this.plugin.focus.state;
+  if(active&&focusTaskKey(active)===taskKey(row)){
+   this.pendingFocusSwitch=undefined;
+   if(active.phase==='paused'){
+    this.plugin.focus.resume();
+    if(options?.openImmersive){this.focusImmersive=true;void this.shell.render();}
+    return;
+   }
+   if(active.phase==='settling'){
+    this.focusImmersive=!!options?.openImmersive;
+    this.plugin.focus.restart();
+    return;
+   }
+   this.focusImmersive=true;
+   void this.shell.render();
+   return;
+  }
+  if(active&&active.phase!=='settling'&&shouldSettleOnStop(active,Date.now())){
+   this.pendingFocusSwitch=row;
+   this.focusImmersive=false;
+   void this.shell.render();
+   return;
+  }
+  this.beginFocusOn(row,!!options?.openImmersive);
+ }
+ private async stopCurrentFocus(){
+  this.pendingFocusSwitch=undefined;
+  this.focusImmersive=false;
+  const next=this.plugin.focus.stop();
+  if(!next)await this.shell.render();
  }
  private openFocusTimerPopover(anchor:HTMLElement,active:FocusState){
   this.openTaskPopup(anchor,'wb-now-timer-popup',this.plugin.t('focusTimerSwitch'),popup=>{
@@ -3042,7 +3174,138 @@ export class TasksPane {
    submit.type='submit';
    submit.dataset.wbFocus='now-custom-start';
    customForm.addEventListener('submit',event=>{event.preventDefault();applyCustom();});
+   if(active.mode==='countdown'){
+    const extBtn=button(popup,this.plugin.t('focusExtend5'),()=>{
+     this.closeFilterPopup(false);
+     this.plugin.focus.extend(5);
+    },'wb-tfp-pill wb-now-extend-pill');
+    extBtn.dataset.wbFocus='now-extend-5';
+   }
+   node('span',popup,'wb-hint',this.plugin.t('focusHabitMemoryHint'));
   },'left');
+ }
+ private renderImmersiveFocus(panel:HTMLElement,active:FocusState,row:WorkbenchRecord,today:string){
+  this.clearFocusTick();
+  const component=new Component();component.load();this.taskRender=component;
+  const now=Date.now();
+  const paused=active.phase==='paused';
+  const wrap=node('section',panel,'wb-focus-canvas');
+  wrap.setAttribute('role','region');
+  wrap.setAttribute('aria-label',this.plugin.t('focusImmersive'));
+
+  const top=node('div',wrap,'wb-focus-canvas-top');
+  const back=button(top,'',()=>{this.focusImmersive=false;void this.shell.render();},'wb-review-pill');
+  icon(back,'arrow-left');node('span',back,'',this.plugin.t('focusCanvasBack'));
+  back.dataset.wbFocus='focus-exit-immersive';
+
+  const topRight=node('div',top,'wb-focus-canvas-top-right');
+  const stageLabel=row.state==='doing'?'状态：进行中':'状态：待开始';
+  const stageBtn=button(topRight,'',()=>void this.mutateStage(row,row.state==='doing'?'pending':'doing'),'wb-focus-canvas-stage'+(row.state==='doing'?' is-doing':''));
+  if(row.state==='doing')node('span',stageBtn,'wb-doing-dot');
+  node('span',stageBtn,'',stageLabel);
+  stageBtn.dataset.wbFocus='focus-canvas-stage';
+  stageBtn.disabled=this.session.busy.has(row.id);
+  setTooltip(stageBtn,this.plugin.t('focusCanvasStageTip'));
+
+  const detailBtn=button(topRight,'',()=>{this.details(row);},'wb-text-button');
+  detailBtn.dataset.wbFocus='focus-canvas-detail';
+  detailBtn.textContent=this.plugin.t('focusCanvasDetail');
+
+  const body=node('div',wrap,'wb-focus-canvas-body');
+  const eyebrow=node('div',body,'wb-focus-canvas-eyebrow');
+  if(row.goalTitle){
+   const g=node('span',eyebrow,'wb-now-origin');
+   icon(g,'target');node('span',g,'',row.goalTitle);
+  }else{
+   node('span',eyebrow,'',row.list);
+  }
+  if(row.scheduled){
+   const s=scheduledDisplay(row.scheduled,today,false);
+   node('span',eyebrow,'','· '+(s.phrase||s.text));
+  }
+  if(row.due){
+   const d=dueDisplay(row.due,today,false);
+   node('span',eyebrow,'','· '+(d.phrase||d.text));
+  }
+  node('h2',body,'wb-focus-canvas-title',this.plugin.workbench.display(row)||'未命名任务');
+
+  const clockBox=node('div',body,'wb-focus-canvas-clock-box'+(paused?' is-paused':''));
+  node('div',clockBox,'wb-focus-canvas-clock',displayClock(active,now));
+  const modeText=active.mode==='countdown'
+   ?this.plugin.t('focusPresetMin').replace('{n}',String(Math.round(active.durationMs/60_000)))+' · '+this.plugin.t('focusModeCountdown')
+   :this.plugin.t('focusModeStopwatch');
+  const stateText=paused?this.plugin.t('focusStatusPaused'):this.plugin.t('focusCanvasRunning');
+  node('div',clockBox,'wb-focus-canvas-sub',`${modeText} · ${stateText}`);
+  if(active.mode==='countdown'){
+   const track=node('div',clockBox,'wb-focus-canvas-track');
+   const fill=node('div',track,'wb-focus-canvas-fill');
+   fill.style.width=(focusProgressRatio(active,now)*100).toFixed(1)+'%';
+  }
+  const controls=node('div',clockBox,'wb-focus-canvas-controls');
+  const pauseBtn=button(controls,'',()=>{this.plugin.focus.togglePause();},'wb-review-pill wb-now-pause');
+  icon(pauseBtn,paused?'play':'pause');
+  node('span',pauseBtn,'',this.plugin.t(paused?'focusResume':'focusPause'));
+  pauseBtn.dataset.wbFocus='now-pause';
+  if(active.mode==='countdown'){
+   const extBtn=button(controls,this.plugin.t('focusExtend5'),()=>{this.plugin.focus.extend(5);},'wb-review-pill');
+   extBtn.dataset.wbFocus='now-extend-5';
+  }
+  const modeBtn=button(controls,'',()=>this.openFocusTimerPopover(modeBtn,active),'wb-review-pill wb-now-timer-btn');
+  icon(modeBtn,active.mode==='countdown'?'hourglass':'timer');
+  node('span',modeBtn,'',this.plugin.t('focusTimerSwitch'));
+  modeBtn.dataset.wbFocus='now-timer-mode';
+  modeBtn.setAttribute('aria-haspopup','dialog');
+  modeBtn.setAttribute('aria-expanded','false');
+  const doneBtn=button(controls,'',()=>{void this.toggleCheckbox(row,true);},'wb-review-pill is-accent');
+  icon(doneBtn,'check');node('span',doneBtn,'',this.plugin.t('focusSettleDone'));
+  doneBtn.dataset.wbFocus='now-done';
+  const stopBtn=button(controls,this.plugin.t('nowStop'),()=>{void this.stopCurrentFocus();},'wb-text-button');
+  stopBtn.dataset.wbFocus='now-stop';
+
+  if(row.children.length){
+   const subSec=node('div',body,'wb-focus-canvas-section');
+   const progress=subtreeProgress(row);
+   const subHead=node('div',subSec,'wb-focus-canvas-sec-head');
+   node('span',subHead,'','子任务');
+   node('span',subHead,'wb-hint',`${progress.done}/${progress.total}`);
+   const subList=node('div',subSec,'wb-focus-canvas-subs');
+   for(const child of sortSubtasks(row.children)){
+    const line=node('div',subList,'wb-focus-canvas-sub'+(child.state==='done'?' is-done':''));
+    this.checkbox(line,child,!!child.problem||this.goalReadOnly);
+    node('span',line,'wb-focus-canvas-sub-title',this.plugin.workbench.display(child)||'未命名子任务');
+   }
+  }
+  if(row.note.trim()){
+   const noteSec=node('div',body,'wb-focus-canvas-section');
+   const noteHead=node('div',noteSec,'wb-focus-canvas-sec-head');
+   node('span',noteHead,'','任务备注');
+   node('p',noteSec,'wb-focus-canvas-note',this.plugin.data.sanitize(row.note,row.path).text);
+  }
+
+  const capSec=node('div',body,'wb-focus-canvas-section');
+  const capHead=node('div',capSec,'wb-focus-canvas-sec-head');
+  node('span',capHead,'',this.plugin.t('focusCanvasNoteTitle'));
+  const capForm=node('form',capSec,'wb-focus-canvas-capture');
+  const input=node('input',capForm,'wb-focus-canvas-input');
+  input.type='text';
+  input.placeholder=this.plugin.t('focusCanvasNotePlaceholder');
+  input.setAttribute('aria-label',this.plugin.t('focusCanvasNoteTitle'));
+  input.dataset.wbFocus='focus-canvas-note';
+  const logBtn=button(capForm,this.plugin.t('nowProgress'),async()=>{
+   const text=input.value.trim();
+   const cur=Date.now();
+   const mins=activeElapsedMs(active,cur)>=SETTLE_MIN_MS?focusMinutes(active,cur):undefined;
+   const ok=await this.shell.logProgress(row,'progress',mins,text||undefined);
+   if(ok){
+    input.value='';
+    this.shell.notify(this.plugin.t('focusCanvasLogged'));
+   }
+  },'wb-review-pill is-accent');
+  logBtn.type='submit';
+  logBtn.dataset.wbFocus='focus-canvas-log';
+  capForm.addEventListener('submit',event=>{event.preventDefault();logBtn.click();});
+
+  if(active.phase==='running')this.bindFocusTick();
  }
  private renderNowBar(parent:HTMLElement){
   this.clearFocusTick();
@@ -3050,27 +3313,63 @@ export class TasksPane {
   if(!active)return;
   const row=this.findFocusRow(active);
   const isGoalTask=!!active.goalPath||this.plugin.goals.owns(active.taskPath);
-  if(this.goalReadOnly||!row||row.problem||(row.state!=='doing'&&row.state!=='pending')){
+  const allowDone=active.phase==='settling'&&!!active.completedDuringFocus;
+  if(this.goalReadOnly||!row||row.problem||(row.state!=='doing'&&row.state!=='pending'&&!(allowDone&&row.state==='done'))){
    const cacheReady=isGoalTask?this.goalsCache.length>0||this.goalsOpen:!!this.snapshotCache;
    if(cacheReady&&!this.goalReadOnly)this.plugin.focus.clear();
    return;
   }
   const now=Date.now();
+  const pendingNext=this.pendingFocusSwitch;
+  if(pendingNext&&active.phase!=='settling'){
+   const mins=focusMinutes(active,now);
+   const guardBar=node('div',parent,'wb-now-bar is-guard');
+   guardBar.setAttribute('role','region');guardBar.setAttribute('aria-label',this.plugin.t('focusSwitchGuardLabel'));
+   const left=node('div',guardBar,'wb-now-left');
+   const text=this.plugin.t('focusSwitchGuardText')
+    .replace('{current}',this.plugin.workbench.display(row)||active.title||'未命名任务')
+    .replace('{n}',String(mins))
+    .replace('{next}',this.plugin.workbench.display(pendingNext)||'未命名任务');
+   node('span',left,'wb-now-guard-text',text);
+   const acts=node('div',guardBar,'wb-now-actions');
+   const settleFirst=button(acts,this.plugin.t('focusSwitchSettleFirst'),()=>{
+    this.pendingFocusSwitch=undefined;
+    this.plugin.focus.stop(true);
+   },'wb-review-pill');
+   settleFirst.dataset.wbFocus='now-guard-settle';
+   const doSwitch=button(acts,this.plugin.t('focusSwitchNow'),()=>{
+    const target=pendingNext;
+    this.pendingFocusSwitch=undefined;
+    this.beginFocusOn(target);
+   },'wb-review-pill is-accent');
+   doSwitch.dataset.wbFocus='now-guard-switch';
+   const cancel=button(acts,this.plugin.t('focusSwitchCancel'),()=>{
+    this.pendingFocusSwitch=undefined;
+    void this.shell.render();
+   },'wb-text-button');
+   cancel.dataset.wbFocus='now-guard-cancel';
+   return;
+  }
   const settling=active.phase==='settling';
   const paused=active.phase==='paused';
   const bar=node('div',parent,'wb-now-bar'+(paused?' is-paused':'')+(settling?' is-settling':''));
   bar.dataset.wbStartedAt=String(active.startedAt);
-  bar.setAttribute('role','region');bar.setAttribute('aria-label','正在专注的任务');
+  bar.setAttribute('role','region');bar.setAttribute('aria-label',this.plugin.t('nowWorking'));
   const left=node('div',bar,'wb-now-left');
   if(settling)icon(left,'check-circle-2');
-  else node('span',left,'wb-doing-dot'+(paused?' is-paused':''));
+  else node('span',left,'wb-focus-dot'+(paused?' is-paused':''));
+  if(paused)node('span',left,'wb-now-paused-badge',this.plugin.t('focusStatusPaused'));
   const title=button(left,this.plugin.workbench.display(row)||'未命名任务',()=>this.details(row),'wb-now-title');
   title.dataset.wbFocus='now-title';
   title.setAttribute('aria-description',this.plugin.t('nowWorking'));
+  if(row.goalTitle){
+   const origin=node('span',left,'wb-now-origin');
+   icon(origin,'target');node('span',origin,'',row.goalTitle);
+  }
   const acts=node('div',bar,'wb-now-actions');
   if(settling){
    const mins=focusMinutes(active,now);
-   const msgKey=active.expired?'focusSettlingExpired':'focusSettlingElapsed';
+   const msgKey=active.completedDuringFocus?'focusSettlingCompleted':active.expired?'focusSettlingExpired':'focusSettlingElapsed';
    node('span',left,'wb-now-elapsed is-settling',this.plugin.t(msgKey).replace('{n}',String(mins)));
    const progBtn=button(acts,this.plugin.t(active.progressLogged?'focusSettleProgressDone':'focusSettleProgress'),()=>{
     void (async()=>{
@@ -3112,39 +3411,41 @@ export class TasksPane {
     checkinBtn.dataset.wbFocus='now-settle-checkin';
     checkinBtn.disabled=!!active.checkinLogged;
    }
-   const doneBtn=button(acts,this.plugin.t('focusSettleDone'),()=>{void this.toggleCheckbox(row,true);},'wb-review-pill is-accent');
-   doneBtn.dataset.wbFocus='now-settle-done';
+   if(!active.completedDuringFocus&&row.state==='pending'){
+    const markDoingBtn=button(acts,this.plugin.t('focusSettleMarkDoing'),()=>{void this.mutateStage(row,'doing');},'wb-review-pill');
+    markDoingBtn.dataset.wbFocus='now-settle-doing';
+   }
+   if(!active.completedDuringFocus&&row.state!=='done'){
+    const doneBtn=button(acts,this.plugin.t('focusSettleDone'),()=>{void this.toggleCheckbox(row,true);},'wb-review-pill is-accent');
+    doneBtn.dataset.wbFocus='now-settle-done';
+    const againBtn=button(acts,'',()=>{this.plugin.focus.restart();},'wb-review-pill');
+    icon(againBtn,'rotate-ccw');node('span',againBtn,'',this.plugin.t('focusSettleAgain'));
+    againBtn.dataset.wbFocus='now-settle-again';
+   }
    const clearBtn=button(acts,this.plugin.t('focusSettleClear'),()=>{
-    clearBtn.disabled=true;
-    void (async()=>{
-     if(row.state==='doing'){
-      const ok=await this.mutateStage(row,'pending');
-      if(!ok){clearBtn.disabled=false;return;}
-     }
-     this.plugin.focus.clear();
-    })();
+    this.pendingFocusSwitch=undefined;
+    this.focusImmersive=false;
+    this.plugin.focus.clear();
    },'wb-text-button');
    clearBtn.dataset.wbFocus='now-settle-clear';
    return;
   }
-  const timerBtn=button(left,'',()=>this.openFocusTimerPopover(timerBtn,active),'wb-now-timer-btn');
+  const timerBtn=button(acts,'',()=>this.openFocusTimerPopover(timerBtn,active),'wb-now-timer-btn');
   timerBtn.dataset.wbFocus='now-timer-mode';
   timerBtn.setAttribute('aria-haspopup','dialog');
   timerBtn.setAttribute('aria-expanded','false');
   setTooltip(timerBtn,this.plugin.t('focusTimerSwitch'));
   icon(timerBtn,active.mode==='countdown'?'hourglass':'timer');
-  const elapsed=node('span',timerBtn,'wb-now-elapsed',displayClock(active,now));
-  this.unsubscribeFocusTick=this.plugin.focus.subscribeTick(state=>{
-   if(!elapsed.isConnected||this.plugin.focus.state?.phase!=='running'){this.clearFocusTick();return;}
-   elapsed.textContent=displayClock(state,Date.now());
-  });
+  node('span',timerBtn,'wb-now-elapsed',displayClock(active,now));
   const pauseBtn=button(acts,'',()=>{this.plugin.focus.togglePause();},'wb-review-pill wb-now-pause');
   icon(pauseBtn,paused?'play':'pause');
   pauseBtn.setAttribute('aria-label',this.plugin.t(paused?'focusResume':'focusPause'));
   setTooltip(pauseBtn,this.plugin.t(paused?'focusResume':'focusPause'));
   pauseBtn.dataset.wbFocus='now-pause';
-  const doneBtn=button(acts,this.plugin.t('nowDone'),()=>{void this.toggleCheckbox(row,true);},'wb-review-pill is-accent');
-  doneBtn.dataset.wbFocus='now-done';
+  const immBtn=button(acts,'',()=>{this.focusImmersive=true;void this.shell.render();},'wb-review-pill wb-now-immersive');
+  icon(immBtn,'maximize-2');node('span',immBtn,'',this.plugin.t('focusImmersiveShort'));
+  immBtn.dataset.wbFocus='now-immersive';
+  setTooltip(immBtn,this.plugin.t('focusImmersive'));
   const progBtn=button(acts,this.plugin.t('taskCapture')+' ▾',()=>showMenuAt(progBtn,taskCaptureMenu(this.plugin,kind=>{
    const cur=Date.now();
    const mins=activeElapsedMs(active,cur)>=SETTLE_MIN_MS?focusMinutes(active,cur):undefined;
@@ -3152,18 +3453,16 @@ export class TasksPane {
   })),'wb-review-pill');
   progBtn.dataset.wbFocus='now-progress';
   progBtn.setAttribute('aria-haspopup','menu');
-  const stopBtn=button(acts,this.plugin.t('nowStop'),()=>{
-   stopBtn.disabled=true;
-   void (async()=>{
-    if(row.state==='doing'){
-     const ok=await this.mutateStage(row,'pending');
-     if(!ok){stopBtn.disabled=false;return;}
-    }
-    const next=this.plugin.focus.stop();
-    if(!next)await this.shell.render();
-   })();
-  },'wb-text-button');
+  const doneBtn=button(acts,this.plugin.t('nowDone'),()=>{void this.toggleCheckbox(row,true);},'wb-review-pill is-accent');
+  doneBtn.dataset.wbFocus='now-done';
+  const stopBtn=button(acts,this.plugin.t('nowStop'),()=>{void this.stopCurrentFocus();},'wb-text-button');
   stopBtn.dataset.wbFocus='now-stop';
+  if(active.mode==='countdown'){
+   const track=node('div',bar,'wb-now-progress');
+   const fill=node('div',track,'wb-now-progress-fill');
+   fill.style.width=(focusProgressRatio(active,now)*100).toFixed(1)+'%';
+  }
+  if(active.phase==='running')this.bindFocusTick();
  }
  private renderVaultTasks(parent:HTMLElement,current:()=>boolean,component:Component){
   const details=node('details',parent,'wb-legacy wb-vault-tasks');

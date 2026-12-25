@@ -4,16 +4,21 @@ import {
   FocusTimer,
   activeElapsedMs,
   clampCountdownMinutes,
+  completeFocus,
   convertFocusToGoalMetric,
+  deserializeFocusPreference,
   deserializeFocusState,
   displayClock,
+  extendFocus,
   focusMinutes,
+  focusProgressRatio,
   focusTaskKey,
   formatClock,
   isCountdownExpired,
   pauseFocus,
   remainingMs,
   resumeFocus,
+  serializeFocusPreference,
   serializeFocusState,
   shouldSettleOnStop,
   startFocus,
@@ -23,12 +28,14 @@ import {
 } from '../src/workbench/focus-timer';
 import { taskCapture } from '../src/related-records';
 
-function createFakeHost(initial: unknown = null, startTime = 1_000_000) {
+function createFakeHost(initial: unknown = null, startTime = 1_000_000, initialPref: unknown = null) {
   let now = startTime;
   let stored = initial;
+  let storedPref = initialPref;
   let nextId = 1;
   const intervals = new Map<number, { fn: () => void; ms: number }>();
   const saves: (string | null)[] = [];
+  const prefSaves: string[] = [];
   const changes: unknown[] = [];
   const ticks: unknown[] = [];
   const expires: unknown[] = [];
@@ -46,6 +53,11 @@ function createFakeHost(initial: unknown = null, startTime = 1_000_000) {
     save: (value: string | null) => {
       stored = value;
       saves.push(value);
+    },
+    loadPref: () => storedPref,
+    savePref: (value: string) => {
+      storedPref = value;
+      prefSaves.push(value);
     },
     onChange: (state: unknown) => {
       changes.push(state);
@@ -68,8 +80,10 @@ function createFakeHost(initial: unknown = null, startTime = 1_000_000) {
       now = value;
     },
     getStored: () => stored,
+    getPref: () => storedPref,
     intervalCount: () => intervals.size,
     saves,
+    prefSaves,
     changes,
     ticks,
     expires,
@@ -228,10 +242,71 @@ describe('专注计时纯状态机', () => {
     expect(fake.getStored()).toBeNull();
   });
 
-  it('taskCapture 支持附带中英文专注时长', () => {
+  it('taskCapture 支持附带中英文专注时长与补充正文', () => {
     expect(taskCapture('progress', 'zh', 'Daily/2026-12-25', '工作台', '写第二章', undefined, '专注 35 分钟'))
       .toBe('进展：[[Daily/2026-12-25#工作台|写第二章]]（专注 35 分钟）\n');
     expect(taskCapture('progress', 'en', 'Daily/2026-12-25', 'Workbench', 'Draft', undefined, 'Focused 20 min'))
       .toBe('Progress: [[Daily/2026-12-25#Workbench|Draft]] (Focused 20 min)\n');
+    expect(taskCapture('progress', 'zh', 'Daily/2026-12-25', '工作台', '写第二章', undefined, '专注 12 分钟', '完成框架'))
+      .toBe('进展：[[Daily/2026-12-25#工作台|写第二章]] · 完成框架（专注 12 分钟）\n');
+  });
+
+  it('偏好序列化与跨会话记忆、续时、进度比例与完成结算', () => {
+    expect(deserializeFocusPreference(null)).toEqual({ mode: 'stopwatch', minutes: DEFAULT_COUNTDOWN_MINUTES });
+    expect(deserializeFocusPreference('{oops')).toEqual({ mode: 'stopwatch', minutes: DEFAULT_COUNTDOWN_MINUTES });
+    expect(deserializeFocusPreference(serializeFocusPreference({ mode: 'countdown', minutes: 18 })))
+      .toEqual({ mode: 'countdown', minutes: 18 });
+
+    const cd = startFocus({ taskId: 't1', taskPath: 'a.md', title: 'A', mode: 'countdown', minutes: 10 }, 0);
+    expect(focusProgressRatio(cd, 5 * 60_000)).toBeCloseTo(0.5);
+    expect(focusProgressRatio(startFocus({ taskId: 't2', taskPath: 'a.md', title: 'B' }, 0), 5 * 60_000)).toBe(0);
+
+    const ext = extendFocus(cd, 5, 4 * 60_000);
+    expect(ext.mode).toBe('countdown');
+    expect(ext.durationMs).toBe(15 * 60_000);
+    expect(ext.elapsedMs).toBe(4 * 60_000);
+    expect(ext.phase).toBe('running');
+
+    const expired = tickFocus(cd, 10 * 60_000).state;
+    const extExpired = extendFocus(expired, 5, 11 * 60_000);
+    expect(extExpired.expired).toBeUndefined();
+    expect(extExpired.phase).toBe('running');
+    expect(remainingMs(extExpired, 11 * 60_000)).toBe(5 * 60_000);
+
+    const sw = startFocus({ taskId: 't1', taskPath: 'a.md', title: 'A' }, 0);
+    const swExt = extendFocus(sw, 5, 2 * 60_000);
+    expect(swExt.mode).toBe('countdown');
+    expect(remainingMs(swExt, 2 * 60_000)).toBe(5 * 60_000);
+
+    expect(completeFocus(cd, 30_000)).toBeNull();
+    const completed = completeFocus(cd, 3 * 60_000)!;
+    expect(completed.phase).toBe('settling');
+    expect(completed.completedDuringFocus).toBe(true);
+    expect(completeFocus(completed, 5 * 60_000)).toBeNull();
+    expect(deserializeFocusState(serializeFocusState(completed), 6 * 60_000)?.state.completedDuringFocus).toBe(true);
+
+    const fake = createFakeHost(null, 0);
+    const timer1 = new FocusTimer(fake.host);
+    timer1.start({ taskId: 't1', taskPath: 'd.md', title: '一' });
+    timer1.switchMode('countdown', 18);
+    expect(fake.prefSaves).toHaveLength(1);
+    timer1.clear();
+    timer1.dispose();
+
+    const timer2 = new FocusTimer(fake.host);
+    timer2.restore();
+    expect(timer2.preference).toEqual({ mode: 'countdown', minutes: 18 });
+    const next = timer2.start({ taskId: 't2', taskPath: 'd.md', title: '二' });
+    expect(next.mode).toBe('countdown');
+    expect(next.durationMs).toBe(18 * 60_000);
+
+    timer2.stop(true);
+    const restarted = timer2.restart()!;
+    expect(restarted.phase).toBe('running');
+    expect(restarted.mode).toBe('countdown');
+    expect(restarted.durationMs).toBe(18 * 60_000);
+
+    timer2.resetPreference();
+    expect(timer2.preference).toEqual({ mode: 'stopwatch', minutes: DEFAULT_COUNTDOWN_MINUTES });
   });
 });

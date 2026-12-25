@@ -1090,7 +1090,7 @@
       "features": ["tasks"],
       "requires": ["test-workbench-fixture.js"],
       "requiresVisible": true,
-      "minimumAssertions": 18
+      "minimumAssertions": 28
     },
     {
       "file": "test-protocol-uri.js",

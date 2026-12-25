@@ -98,7 +98,7 @@
   assert(bar().querySelectorAll('[data-wb-goal-path]').length===3&&link(project).textContent.includes('1/2'),'快捷条三项目含项目进度');
   await act('goal-collapse');await wait(()=>bar()&&!link(project),'折叠快捷条');
   await act('goal-collapse');await wait(()=>link(project),'展开快捷条');
-  await click(()=>[...root.querySelectorAll('.wb-item')].find(row=>row.textContent.includes('整理本周安排'))?.querySelector('[aria-label="标记为进行中"]'),'日常专注');
+  await click(()=>[...root.querySelectorAll('.wb-item')].find(row=>row.textContent.includes('整理本周安排'))?.querySelector('[aria-label="专注此任务"]'),'日常专注');
   await wait(()=>control('now-title')&&bar(),'快捷条与专注并存');
   assert(bar().getBoundingClientRect().height<=36&&bar().scrollWidth<=bar().clientWidth+1,'快捷条高度和宽度');
   await shot('goal-shortcuts');

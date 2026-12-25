@@ -11,6 +11,7 @@ import { parseQuickTask } from '../../workbench/scheduling';
 import { descendants, sortSubtasks } from '../../workbench/tree';
 import { button, errorText, icon, isNodeTarget, node, showMenuAt } from '../dom';
 import type { ProgressKind } from '../../workbench/goal-checkins';
+import { displayClock, type FocusState } from '../../workbench/focus-timer';
 import { taskCaptureMenu, attachLinkSuggest, attachLinkTitlePaste, attachQuickTaskSuggest, attachTaskFormatKeys, canHostChildren, openSource, showMoveMenu, showTaskDueMenu, showTaskPriorityMenu, showTaskRecurrenceMenu, showTaskScheduledMenu, structureReason } from '../task-parts';
 import type { UndoDeletion } from '../session';
 import { DeleteModal, ProposalModal } from './confirm';
@@ -25,6 +26,9 @@ interface DetailHost {
  mutated?:(message:string,undo?:UndoDeletion)=>void;
  openChild?:(row:WorkbenchRecord)=>void;
  logProgress?:(row:WorkbenchRecord,kind:ProgressKind)=>void;
+ focusState?:()=>FocusState|null;
+ requestFocus?:(row:WorkbenchRecord)=>void;
+ onStageMutated?:(row:WorkbenchRecord,stage:TaskState)=>void;
  renderRelatedRecords?:(host:HTMLElement,row:WorkbenchRecord,open:(record:RecordEntry)=>void)=>void;
  revealRecord?:(row:RecordEntry)=>void;
  undo?:()=>void;
@@ -229,12 +233,17 @@ export class DetailModal extends Modal {
      body:'「'+(this.source.display(target)||label)+'」下还有 '+openSubs.length+' 项未完成子任务，确认仍然直接完成吗？',
      hint:'仅标记当前'+label+'为已完成，下属子任务状态保持不变。',
      confirm:'仍然完成',
-     onConfirm:async()=>{await this.runInstant('已完成'+label,()=>this.source.setStage(latest(),'done'));}
+     onConfirm:async()=>{
+      const ok=await this.runInstant('已完成'+label,()=>this.source.setStage(latest(),'done'));
+      if(ok)this.options.onStageMutated?.(latest(),'done');
+     }
     }).open();
     return;
    }
   }
-  void this.runInstant(next==='done'?'已完成'+label:'已重新打开'+label,()=>this.source.setStage(latest(),next));
+  void this.runInstant(next==='done'?'已完成'+label:'已重新打开'+label,()=>this.source.setStage(latest(),next)).then(ok=>{
+   if(ok)this.options.onStageMutated?.(latest(),next);
+  });
  }
  private stageMenu(anchor:HTMLElement){
   const menu=new Menu();
@@ -242,7 +251,9 @@ export class DetailModal extends Modal {
    menu.addItem(item=>item.setTitle(label).setChecked(this.row.state===value).onClick(()=>{
     if(this.row.state===value)return;
     if(value==='done'){this.completeRowWithGate(this.row,'任务');return;}
-    void this.runInstant('状态已切换为「'+label+'」',()=>this.source.setStage(this.row,value));
+    void this.runInstant('状态已切换为「'+label+'」',()=>this.source.setStage(this.row,value)).then(ok=>{
+     if(ok)this.options.onStageMutated?.(this.row,value);
+    });
    }));
   }
   showMenuAt(anchor,menu);
@@ -271,6 +282,26 @@ export class DetailModal extends Modal {
   this.related.hidden=!this.related.childElementCount;
   const details=this.related.querySelector('details');
   if(expanded&&details)details.open=true;
+ }
+ private paintFocusButton(btn?:HTMLElement|null){
+  const target=btn??this.contentEl.querySelector<HTMLButtonElement>('[data-wb-focus="detail-focus-timer"]');
+  if(!target)return;
+  const active=this.options.focusState?.();
+  const isThis=!!active&&active.phase!=='settling'&&active.taskPath===this.row.path&&active.taskId===this.row.id;
+  const paused=isThis&&active.phase==='paused';
+  target.classList.toggle('is-active',isThis);
+  target.classList.toggle('is-paused',paused);
+  target.setAttribute('aria-pressed',String(isThis));
+  const label=isThis
+   ?(paused?this.plugin.t('focusDetailPaused'):this.plugin.t('focusDetailActive').replace('{time}',displayClock(active,Date.now())))
+   :this.plugin.t('focusTaskStart');
+  target.replaceChildren();
+  icon(target,'timer');
+  node('span',target,'',label);
+ }
+ syncFocus(){
+  if(!this.built||this.finished)return;
+  this.paintFocusButton();
  }
  private build(){
   this.clearSuggests();
@@ -311,11 +342,21 @@ export class DetailModal extends Modal {
   name.addEventListener('blur',()=>{void this.flushText();});
   grow();
 
-  if(this.options.logProgress&&!this.options.readonly){
-   const progress=button(body,'',()=>showMenuAt(progress,taskCaptureMenu(this.plugin,kind=>this.runAfterFlush(()=>this.options.logProgress?.(this.row,kind)))),'wb-insp-chip wb-log-progress');
-   icon(progress,'notebook-pen');node('span',progress,'',this.plugin.t('taskCapture'));icon(progress,'chevron-down');
-   progress.setAttribute('aria-haspopup','menu');
-   progress.dataset.wbFocus='detail-progress';progress.disabled=this.locked;
+  const canFocus=!this.options.readonly&&!this.row.problem&&(this.row.state==='pending'||this.row.state==='doing')&&!!this.options.requestFocus;
+  if((this.options.logProgress&&!this.options.readonly)||canFocus){
+   const quickRow=node('div',body,'wb-detail-quick-actions');
+   if(this.options.logProgress&&!this.options.readonly){
+    const progress=button(quickRow,'',()=>showMenuAt(progress,taskCaptureMenu(this.plugin,kind=>this.runAfterFlush(()=>this.options.logProgress?.(this.row,kind)))),'wb-insp-chip wb-log-progress');
+    icon(progress,'notebook-pen');node('span',progress,'',this.plugin.t('taskCapture'));icon(progress,'chevron-down');
+    progress.setAttribute('aria-haspopup','menu');
+    progress.dataset.wbFocus='detail-progress';progress.disabled=this.locked;
+   }
+   if(canFocus){
+    const focusBtn=button(quickRow,'',()=>this.runAfterFlush(()=>this.options.requestFocus?.(this.row),false),'wb-insp-chip wb-detail-focus-btn');
+    focusBtn.dataset.wbFocus='detail-focus-timer';
+    focusBtn.disabled=this.locked;
+    this.paintFocusButton(focusBtn);
+   }
   }
 
   const props=node('div',body,'wb-insp-props');

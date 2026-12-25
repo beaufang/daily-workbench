@@ -1,6 +1,7 @@
 import type { GoalMetric, GoalValue } from './goal-checkins';
 
 export const FOCUS_STORAGE_KEY='daily-workbench:focus-session';
+export const FOCUS_PREF_STORAGE_KEY='daily-workbench:focus-pref';
 export const FOCUS_PRESETS=[15,25,45] as const;
 export const DEFAULT_COUNTDOWN_MINUTES=25;
 export const MIN_COUNTDOWN_MINUTES=1;
@@ -9,6 +10,11 @@ export const SETTLE_MIN_MS=60_000;
 
 export type FocusMode='stopwatch'|'countdown';
 export type FocusPhase='running'|'paused'|'settling';
+
+export interface FocusPreference {
+ mode:FocusMode;
+ minutes:number;
+}
 
 export interface FocusState {
  taskId:string;
@@ -22,6 +28,7 @@ export interface FocusState {
  elapsedMs:number;
  resumedAt?:number;
  expired?:boolean;
+ completedDuringFocus?:boolean;
  checkinLogged?:boolean;
  progressLogged?:boolean;
 }
@@ -41,6 +48,8 @@ export interface FocusTimerHost {
  clearInterval(id:number):void;
  load():unknown;
  save(value:string|null):void;
+ loadPref?():unknown;
+ savePref?(value:string):void;
  onExpire?(state:FocusState):void;
  onChange?(state:FocusState|null):void;
  onTick?(state:FocusState):void;
@@ -176,6 +185,63 @@ export function tickFocus(state:FocusState,now:number):{state:FocusState;justExp
  return {state,justExpired:false};
 }
 
+export function defaultFocusPreference():FocusPreference {
+ return {mode:'stopwatch',minutes:DEFAULT_COUNTDOWN_MINUTES};
+}
+
+export function serializeFocusPreference(pref:FocusPreference):string {
+ return JSON.stringify({mode:pref.mode,minutes:clampCountdownMinutes(pref.minutes)});
+}
+
+export function deserializeFocusPreference(raw:unknown):FocusPreference {
+ if(raw===null||raw===undefined||raw==='')return defaultFocusPreference();
+ let parsed:unknown=raw;
+ if(typeof raw==='string'){
+  try{parsed=JSON.parse(raw);}catch{return defaultFocusPreference();}
+ }
+ if(!parsed||typeof parsed!=='object'||Array.isArray(parsed))return defaultFocusPreference();
+ const rec=parsed as Record<string,unknown>;
+ const mode:FocusMode=rec.mode==='countdown'?'countdown':'stopwatch';
+ const minutes=typeof rec.minutes==='number'?clampCountdownMinutes(rec.minutes):DEFAULT_COUNTDOWN_MINUTES;
+ return {mode,minutes};
+}
+
+export function focusProgressRatio(state:FocusState,now:number):number {
+ if(state.mode!=='countdown'||state.durationMs<=0)return 0;
+ return Math.min(1,Math.max(0,activeElapsedMs(state,now)/state.durationMs));
+}
+
+export function extendFocus(state:FocusState,minutes:number,now:number):FocusState {
+ const addMs=clampCountdownMinutes(minutes)*60_000;
+ const elapsedMs=activeElapsedMs(state,now);
+ const maxMs=MAX_COUNTDOWN_MINUTES*60_000;
+ const durationMs=state.mode==='countdown'
+  ?Math.min(maxMs,Math.max(state.durationMs,elapsedMs)+addMs)
+  :Math.min(maxMs,elapsedMs+addMs);
+ const {expired:_,completedDuringFocus:__,...rest}=state;
+ return {
+  ...rest,
+  mode:'countdown',
+  phase:'running',
+  durationMs,
+  elapsedMs:Math.min(elapsedMs,Math.max(0,durationMs-1)),
+  resumedAt:now,
+ };
+}
+
+export function completeFocus(state:FocusState,now:number):FocusState|null {
+ if(state.phase==='settling')return null;
+ const elapsedMs=activeElapsedMs(state,now);
+ if(elapsedMs<SETTLE_MIN_MS)return null;
+ const {resumedAt:_,expired:__,...rest}=state;
+ return {
+  ...rest,
+  phase:'settling',
+  elapsedMs,
+  completedDuringFocus:true,
+ };
+}
+
 export function stopFocus(state:FocusState,now:number,forceSettle=false):FocusState|null {
  if(state.phase==='settling')return null;
  if(!forceSettle&&!shouldSettleOnStop(state,now))return null;
@@ -227,6 +293,7 @@ export function deserializeFocusState(raw:unknown,now:number):{state:FocusState;
   elapsedMs:rec.elapsedMs,
   ...(rec.phase==='running'?{resumedAt:rec.resumedAt as number}:{}),
   ...(rec.expired===true?{expired:true}:{}),
+  ...(rec.completedDuringFocus===true?{completedDuringFocus:true}:{}),
   ...(rec.checkinLogged===true?{checkinLogged:true}:{}),
   ...(rec.progressLogged===true?{progressLogged:true}:{}),
  };
@@ -253,6 +320,7 @@ export function convertFocusToGoalMetric(elapsedMs:number,metric?:GoalMetric):{m
 
 export class FocusTimer {
  private current:FocusState|null=null;
+ private pref:FocusPreference=defaultFocusPreference();
  private intervalId?:number;
  private readonly changeListeners=new Set<(state:FocusState|null)=>void>();
  private readonly tickListeners=new Set<(state:FocusState)=>void>();
@@ -260,6 +328,12 @@ export class FocusTimer {
  constructor(private readonly host:FocusTimerHost){}
 
  get state():FocusState|null{return this.current;}
+ get preference():FocusPreference{return {...this.pref};}
+
+ resetPreference(){
+  this.pref=defaultFocusPreference();
+  this.host.savePref?.(serializeFocusPreference(this.pref));
+ }
 
  subscribe(listener:(state:FocusState|null)=>void):()=>void {
   this.changeListeners.add(listener);
@@ -272,6 +346,7 @@ export class FocusTimer {
  }
 
  restore():{state:FocusState|null;recoveredExpired:boolean} {
+  this.pref=deserializeFocusPreference(this.host.loadPref?.());
   const restored=deserializeFocusState(this.host.load(),this.host.now());
   this.current=restored?.state??null;
   this.syncInterval();
@@ -283,16 +358,48 @@ export class FocusTimer {
  }
 
  start(input:FocusStartInput):FocusState {
-  const next=startFocus(input,this.host.now());
+  const mode=input.mode??this.pref.mode;
+  const minutes=input.minutes??this.pref.minutes;
+  const next=startFocus({...input,mode,minutes},this.host.now());
   this.commit(next);
   return next;
  }
 
- switchMode(mode:FocusMode,minutes=DEFAULT_COUNTDOWN_MINUTES):FocusState|null {
+ switchMode(mode:FocusMode,minutes=this.pref.minutes):FocusState|null {
+  const nextPref:FocusPreference={
+   mode,
+   minutes:mode==='countdown'?clampCountdownMinutes(minutes):this.pref.minutes,
+  };
+  this.pref=nextPref;
+  this.host.savePref?.(serializeFocusPreference(nextPref));
   if(!this.current)return null;
-  const next=switchFocusMode(this.current,mode,minutes,this.host.now());
+  const next=switchFocusMode(this.current,mode,nextPref.minutes,this.host.now());
   this.commit(next);
   return next;
+ }
+
+ extend(minutes=5):FocusState|null {
+  if(!this.current)return null;
+  const next=extendFocus(this.current,minutes,this.host.now());
+  this.commit(next);
+  return next;
+ }
+
+ complete():FocusState|null {
+  if(!this.current)return null;
+  const next=completeFocus(this.current,this.host.now());
+  this.commit(next);
+  return next;
+ }
+
+ restart():FocusState|null {
+  if(!this.current)return null;
+  return this.start({
+   taskId:this.current.taskId,
+   taskPath:this.current.taskPath,
+   title:this.current.title,
+   ...(this.current.goalPath?{goalPath:this.current.goalPath}:{}),
+  });
  }
 
  pause():FocusState|null {

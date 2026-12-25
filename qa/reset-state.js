@@ -115,7 +115,9 @@
     plugin.onboardingSharedPreviewed = false;
    }
    if (plugin && plugin.focus && typeof plugin.focus.clear === 'function') plugin.focus.clear();
+   if (plugin && plugin.focus && typeof plugin.focus.resetPreference === 'function') plugin.focus.resetPreference();
    try { app.saveLocalStorage('daily-workbench:focus-session', null); } catch {}
+   try { app.saveLocalStorage('daily-workbench:focus-pref', null); } catch {}
    out.steps.push('layout-mode:dual');
   } else {
    out.skipped.push('layout-mode');

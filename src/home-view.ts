@@ -98,7 +98,7 @@ export class HomeView extends ItemView {
    render:()=>this.render(['top','tasks']),scheduleSearchRender:()=>this.scheduleSearchRender('tasks'),
    switchView:(scope,focus)=>this.switchView(scope,focus),addTask:draft=>this.addTask(draft),
    openTagSearch:tag=>this.openTagSearch(tag),
-   logProgress:(row,kind,focusMinutes)=>{return this.logProgress(row,kind,focusMinutes);},
+   logProgress:(row,kind,focusMinutes,extraText)=>{return this.logProgress(row,kind,focusMinutes,extraText);},
    goalRecords:()=>this.records.recordError?undefined:this.records.recordCache,
    focusAfterRender:key=>{this.session.pendingFocus=key;},
    previewProgress:(el,row,text)=>this.records.previewProgress(el,row,text),
@@ -351,7 +351,8 @@ export class HomeView extends ItemView {
   if(event.key==='Escape'){
    if(editing)return;
    if(this.session.gate){event.preventDefault();this.session.gate=undefined;void this.render(['tasks']);return;}
-   if(this.session.selecting){event.preventDefault();this.tasks.exitSelection();}
+   if(this.session.selecting){event.preventDefault();this.tasks.exitSelection();return;}
+   if(this.tasks.exitFocusImmersive()){event.preventDefault();return;}
    return;
   }
   if(editing||event.isComposing||event.altKey)return;
@@ -394,7 +395,7 @@ export class HomeView extends ItemView {
   try{await this.records.revealRecord(row);}
   catch(error){this.notify(errorText(error),'error');}
  }
- private async logProgress(row:WorkbenchRecord,kind:ProgressKind,focusMins?:number):Promise<boolean>{
+ private async logProgress(row:WorkbenchRecord,kind:ProgressKind,focusMins?:number,extraText?:string):Promise<boolean>{
   try{
    const {plugin}=this;
    const goal=plugin.goals.owns(row.path);
@@ -406,7 +407,7 @@ export class HomeView extends ItemView {
    const linked=reference&&(reference.kind==='note'||reference.kind==='heading')&&plugin.data.allowed(reference.path)
     ?await plugin.data.shortestLinkPath(reference.path):undefined;
    const duration=focusMins&&focusMins>0?plugin.t('focusDurationText').replace('{n}',String(focusMins)):undefined;
-   const lead=taskCapture(kind,plugin.resolvedLocale(),file,source.sectionHeading(),source.display(current),linked,duration);
+   const lead=taskCapture(kind,plugin.resolvedLocale(),file,source.sectionHeading(),source.display(current),linked,duration,extraText);
    const hadDraft=!!this.records.captureText.trim();
    this.ensureRecordsVisible();
    await this.records.appendCapture(lead);
@@ -414,10 +415,10 @@ export class HomeView extends ItemView {
    return true;
   }catch(error){this.notify(errorText(error),'error');return false;}
  }
- async revealFocusedTask(state:FocusState){
+ async revealFocusedTask(state:FocusState,options?:{immersive?:boolean}){
   this.ensureTasksVisible();
   await this.render(['shell','top','tasks']);
-  await this.tasks.revealFocusedTask(state);
+  await this.tasks.revealFocusedTask(state,options);
  }
  async logFocusedProgress(){
   await this.render(['top','tasks']);

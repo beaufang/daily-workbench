@@ -11,6 +11,7 @@
  --wb-heat-1:#dfe8d6; --wb-heat-2:#b7cca5; --wb-heat-3:#5d7d4b; --wb-heat-3-ink:#ffffff; --wb-heat-4:#4a653c;
  --wb-toast-bg:#242a22; --wb-toast-ink:#f6f5f0; --wb-toast-border:#384136; --wb-toast-accent:#a2c08d;
  --wb-toast-err-bg:#9e2a23; --wb-toast-err-ink:#ffffff;
+ --wb-focus-clock-size:38px;
 }
 .home-workbench {
  padding:0; background:var(--wb-paper); color:var(--wb-ink); overflow:hidden; display:flex; flex-direction:column; height:100%; container-name:wb;

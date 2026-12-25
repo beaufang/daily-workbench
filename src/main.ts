@@ -28,10 +28,10 @@ import type { RecordSelection } from './view/record-input';
 import { RecordDrag } from './view/record-drag';
 import { recordEditState } from './record-edit-state';
 import { WorkbenchAgentGateway, type WorkbenchAgentApi } from './agent-gateway';
-import { DEFAULT_GOAL_FOLDER, LongTermGoals, taskKey } from './workbench/long-term-goals';
+import { DEFAULT_GOAL_FOLDER, LongTermGoals } from './workbench/long-term-goals';
 import { PeriodNoteService } from './workbench/period-notes';
 import type { ReviewModalMode } from './workbench/period-review';
-import { FOCUS_STORAGE_KEY, FocusTimer, focusTaskKey, type FocusState } from './workbench/focus-timer';
+import { FOCUS_PREF_STORAGE_KEY, FOCUS_STORAGE_KEY, FocusTimer, type FocusState } from './workbench/focus-timer';
 import { walk } from './workbench/tree';
 import { FocusStatusBar, playSoftChime } from './view/focus-status';
 import { NoteAnnotationManager } from './note-annotation-overlay';
@@ -141,6 +141,8 @@ export default class HomePlugin extends Plugin implements FeatureHost {
    clearInterval:id=>window.clearInterval(id),
    load:()=>{const value:unknown=this.app.loadLocalStorage(FOCUS_STORAGE_KEY);return value;},
    save:value=>this.app.saveLocalStorage(FOCUS_STORAGE_KEY,value),
+   loadPref:()=>{const value:unknown=this.app.loadLocalStorage(FOCUS_PREF_STORAGE_KEY);return value;},
+   savePref:value=>this.app.saveLocalStorage(FOCUS_PREF_STORAGE_KEY,value),
    onExpire:state=>this.handleFocusExpire(state),
    onChange:state=>this.handleFocusChange(state),
    onTick:state=>this.focusStatusBar?.tick(state,Date.now()),
@@ -229,6 +231,19 @@ export default class HomePlugin extends Plugin implements FeatureHost {
   this.addCommand({id:'record-review',name:this.t('cmdRecordReview'),callback:()=>void this.openRecordReview()});
   this.addCommand({id:'highlight-review',name:this.t('reviewHighlightCommand'),callback:()=>void this.openRecordReview('highlights')});
   this.addCommand({id:'shortcuts',name:this.t('cmdShortcuts'),callback:()=>void this.openShortcuts()});
+  this.addCommand({id:'focus-toggle-pause',name:this.t('cmdFocusTogglePause'),callback:()=>{
+   const active=this.focus.state;
+   if(!active||active.phase==='settling'){new Notice(this.t('focusNoActive'));return;}
+   this.focus.togglePause();
+  }});
+  this.addCommand({id:'focus-reveal',name:this.t('cmdFocusReveal'),callback:()=>{
+   if(!this.focus.state){new Notice(this.t('focusNoActive'));return;}
+   void this.revealFocusedTask();
+  }});
+  this.addCommand({id:'focus-stop',name:this.t('cmdFocusStop'),callback:()=>{
+   if(!this.focus.state){new Notice(this.t('focusNoActive'));return;}
+   void this.stopFocusedFromStatus();
+  }});
   this.addRibbonIcon('house',this.t('cmdOpenHome'),()=>void this.openHome());this.addSettingTab(new HomeSettingsTab(this.app,this));
   this.registerEvent(this.app.vault.on('modify',file=>{if(this.data.allowed(file.path)){this.data.invalidateContent(file.path);this.workbench.markDirty(file.path);this.records.markDirty(file.path);this.refresh(file.path);}}));
   this.registerEvent(this.app.vault.on('create',file=>{if(this.data.allowed(file.path)){this.data.invalidate(file.path);this.workbench.markDirty(file.path);this.records.markDirty(file.path);this.refresh(file.path);}}));
@@ -264,17 +279,19 @@ export default class HomePlugin extends Plugin implements FeatureHost {
     if(!goal||goal.status!=='active'){this.focus.clear();return;}
     let foundTitle:string|undefined;
     let valid=false;
+    const allowDone=state.phase==='settling'&&!!state.completedDuringFocus;
     for(const root of goal.tasks??[])for(const row of walk(root)){
-     if(row.id===state.taskId&&!row.problem&&(row.state==='pending'||row.state==='doing')){
+     if(row.id===state.taskId&&!row.problem&&(row.state==='pending'||row.state==='doing'||(allowDone&&row.state==='done'))){
       valid=true;foundTitle=this.workbench.display(row)||state.title;
      }
     }
     if(!valid){this.focus.clear();return;}
     this.focus.syncTask({title:foundTitle,goalPath:goal.path});
    }else{
+    const allowDone=state.phase==='settling'&&!!state.completedDuringFocus;
     const snap=await this.workbench.snapshot();
     const row=snap.byId.get(state.taskId);
-    if(!row||row.path!==state.taskPath||row.problem||(row.state!=='pending'&&row.state!=='doing')){
+    if(!row||row.path!==state.taskPath||row.problem||(row.state!=='pending'&&row.state!=='doing'&&!(allowDone&&row.state==='done'))){
      if(!snap.failures)this.focus.clear();
      return;
     }
@@ -282,12 +299,12 @@ export default class HomePlugin extends Plugin implements FeatureHost {
    }
   }catch{void 0;}
  }
- async revealFocusedTask(){
+ async revealFocusedTask(options?:{immersive?:boolean}){
   const state=this.focus.state;
   if(!state)return;
   await this.openHome();
   const home=await this.agentHome();
-  await home.revealFocusedTask(state);
+  await home.revealFocusedTask(state,options);
  }
  async logFocusedProgressFromStatus(){
   const state=this.focus.state;
@@ -299,14 +316,6 @@ export default class HomePlugin extends Plugin implements FeatureHost {
  async stopFocusedFromStatus(){
   const state=this.focus.state;
   if(!state)return;
-  const key=focusTaskKey(state);
-  const isGoal=this.goals.owns(state.taskPath);
-  const source=isGoal?this.goalTasks(state.taskPath):this.workbench;
-  try{
-   const snap=await source.snapshot();
-   const row=snap.byId.get(state.taskId);
-   if(row&&taskKey(row)===key&&row.state==='doing')await source.setStage(row,'pending');
-  }catch{void 0;}
   const next=this.focus.stop();
   if(next)await this.revealFocusedTask();
  }

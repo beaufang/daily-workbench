@@ -96,7 +96,7 @@
   await enter('quick-add','今天核对样例 !中 @今天 *');
   await wait(()=>row('今天核对样例'),'目标内关注的今日到期任务');
   assert((await read(goal)).split('\n').some(line=>line.includes('今天核对样例')&&line.includes('📅 '+today)&&line.includes('wb:focus')),'关注和今日到期写入目标文件');
-  await click(()=>row('今天核对样例')?.querySelector('[aria-label="标记为进行中"]'),'开始处理目标任务');
+  await click(()=>row('今天核对样例')?.querySelector('[aria-label="专注此任务"]'),'开始专注目标任务');
   await wait(()=>control('now-title')?.textContent.includes('今天核对样例'),'目标内使用专注条');
   assert(control('now-progress')?.textContent.includes('记一笔'),'目标专注条可记一笔');
   await act('now-stop');

@@ -169,7 +169,7 @@
   assert(recurrenceCount()==='1 次','撤销后重新读取的累计完成数回到一次');
   await click(()=>control('detail-close'),'关闭重复任务详情');
 
-  await click(()=>row('qa-kf-now').querySelector('[aria-label="标记为进行中"]'),'启动专注槽');
+  await click(()=>row('qa-kf-now').querySelector('[aria-label="专注此任务"]'),'启动专注槽');
   const nowBar=await wait(()=>q('.wb-now-bar'),'专注槽出现');
   assert(nowBar.textContent.includes('QA 专注任务'),'专注槽展示当前任务名');
   await click(()=>q('[data-wb-focus="now-stop"]'),'结束专注');

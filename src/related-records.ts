@@ -36,10 +36,12 @@ export function progressAlias(title:string):string {
  return title.replace(/[|[\]\r\n]/g,' ').replace(/\s+/g,' ').trim()||'未命名任务';
 }
 
-export function taskCapture(kind:ProgressKind,locale:ResolvedLocale,file:string,section:string,title:string,linked?:string,duration?:string){
+export function taskCapture(kind:ProgressKind,locale:ResolvedLocale,file:string,section:string,title:string,linked?:string,duration?:string,extraText?:string){
  const prefix=msg(locale,kind==='issue'?'goalIssue':kind==='lesson'?'goalLesson':'goalProgress');
+ const note=extraText?.trim();
+ const body=note?' · '+note:'';
  const suffix=duration?(locale==='zh'?'（'+duration+'）':' ('+duration+')'):'';
- return prefix+(locale==='zh'?'：':': ')+'[['+file+'#'+section+'|'+progressAlias(title)+']]'+(linked?' · [['+linked+']]':'')+suffix+'\n';
+ return prefix+(locale==='zh'?'：':': ')+'[['+file+'#'+section+'|'+progressAlias(title)+']]'+(linked?' · [['+linked+']]':'')+body+suffix+'\n';
 }
 
 function recordSlotKey(record:Pick<RecordEntry,'path'|'line'>):string {

@@ -63,6 +63,10 @@ export class FocusStatusBar {
     menu.addItem(item=>item.setTitle(this.plugin.t('focusMenuClear')).setIcon('x').onClick(()=>void this.plugin.stopFocusedFromStatus()));
    }else{
     menu.addItem(item=>item.setTitle(this.plugin.t(state.phase==='running'?'focusPause':'focusResume')).setIcon(state.phase==='running'?'pause':'play').onClick(()=>this.plugin.focus.togglePause()));
+    menu.addItem(item=>item.setTitle(this.plugin.t('focusImmersive')).setIcon('maximize-2').onClick(()=>void this.plugin.revealFocusedTask({immersive:true})));
+    if(state.mode==='countdown'){
+     menu.addItem(item=>item.setTitle(this.plugin.t('focusExtend5')).setIcon('plus').onClick(()=>this.plugin.focus.extend(5)));
+    }
     menu.addItem(item=>item.setTitle(this.plugin.t('nowProgress')).setIcon('notebook-pen').onClick(()=>void this.plugin.logFocusedProgressFromStatus()));
     menu.addItem(item=>item.setTitle(this.plugin.t('nowStop')).setIcon('square').onClick(()=>void this.plugin.stopFocusedFromStatus()));
    }
