@@ -211,6 +211,18 @@ npm run build
 - [English README](https://github.com/beaufang/daily-workbench/blob/main/README.en.md) · [Agent 草稿接口](https://github.com/beaufang/daily-workbench/blob/main/AGENT-API.md) · [外部采集规范](https://github.com/beaufang/daily-workbench/blob/main/EXTERNAL-CAPTURE.md) · [长期目标说明](https://github.com/beaufang/daily-workbench/blob/main/docs/long-term-goals.md)
 - [开发约定](https://github.com/beaufang/daily-workbench/blob/main/AGENTS.md) · [架构决策](https://github.com/beaufang/daily-workbench/tree/main/docs/adr/) · [合成库验收](https://github.com/beaufang/daily-workbench/blob/main/qa/README.md)
 
+## English
+
+Daily Workbench brings notes and tasks together in your daily note. Capture an idea, turn it into a linked task, and review your week without leaving Obsidian. Your notes stay in plain Markdown.
+
+### Installation
+
+In Obsidian 1.8.7 or later, open **Settings → Community plugins → Browse**, search for **Daily Workbench**, then select **Install** and **Enable**.
+
+### Usage
+
+Click the house icon in the ribbon. Type a thought and press `Ctrl + Enter` (Mac: `Cmd + Enter`) to save it. Click the date to see the entry in today's daily note.
+
 ## 许可证
 
 [MIT](https://github.com/beaufang/daily-workbench/blob/main/LICENSE) · Copyright © 2026 beaufang

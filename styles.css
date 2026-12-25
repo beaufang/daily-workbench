@@ -348,8 +348,8 @@ body .wb-toast-wrap button:focus-visible { outline:2px solid var(--wb-toast-acce
 .wb-inline > p { display:inline; margin:0; }
 .wb-inline a.internal-link,.wb-inline a.external-link,.wb-inline a.wb-record-link,.wb-item-title > a.internal-link,.wb-item-title > a.external-link,.wb-item-title > a.wb-record-link,.wb-subtask-title > a.internal-link,.wb-subtask-title > a.external-link,.wb-subtask-title > a.wb-record-link { color:var(--wb-accent); text-decoration:none; cursor:pointer; }
 .wb-inline a.internal-link:hover,.wb-inline a.external-link:hover,.wb-inline a.wb-record-link:hover { text-decoration:underline; }
-.wb-inline a.wb-record-link.is-unresolved,.wb-item-title > a.wb-record-link.is-unresolved,.wb-subtask-title > a.wb-record-link.is-unresolved { color:var(--wb-muted); text-decoration:underline; text-decoration-style:dashed; text-underline-offset:3px; }
-.wb-inline a.wb-record-link.is-unresolved:hover,.wb-item-title > a.wb-record-link.is-unresolved:hover,.wb-subtask-title > a.wb-record-link.is-unresolved:hover { color:var(--wb-accent); text-decoration-style:solid; }
+.wb-inline a.wb-record-link.is-unresolved,.wb-item-title > a.wb-record-link.is-unresolved,.wb-subtask-title > a.wb-record-link.is-unresolved { color:var(--wb-muted); text-decoration:none; border-bottom:1px dashed currentColor; }
+.wb-inline a.wb-record-link.is-unresolved:hover,.wb-item-title > a.wb-record-link.is-unresolved:hover,.wb-subtask-title > a.wb-record-link.is-unresolved:hover { color:var(--wb-accent); border-bottom-style:solid; }
 .home-workbench :is(.wb-inline,.wb-item-title,.wb-subtask-title,.wb-kcard-title) a.tag { display:inline-block; white-space:nowrap; padding:0 7px; margin:0 2px; border-radius:var(--wb-r-pill); background:var(--wb-wash); color:var(--wb-accent); font-size:11px; font-weight:500; line-height:1.65; text-decoration:none; }
 .home-workbench :is(.wb-inline,.wb-item-title,.wb-subtask-title,.wb-kcard-title) a.tag:hover { background:color-mix(in srgb,var(--wb-accent) 18%,var(--wb-wash)); text-decoration:none; }
 .home-workbench .wb-text-button { color:var(--wb-accent); font-size:12px; padding:4px 0; }
@@ -575,8 +575,8 @@ body .wb-topics-popup button.wb-topics-save:disabled { opacity:.5; cursor:defaul
 .wb-record-text th,.wb-record-text td { padding:3px 8px; border:1px solid var(--wb-line); }
 .wb-record-text a.internal-link,.wb-record-text a.external-link,.wb-record-text a.wb-record-link { color:var(--wb-accent); text-decoration:none; cursor:pointer; }
 .wb-record-text a.internal-link:hover,.wb-record-text a.external-link:hover,.wb-record-text a.wb-record-link:hover { text-decoration:underline; }
-.wb-record-text a.wb-record-link.is-unresolved { color:var(--wb-muted); text-decoration:underline; text-decoration-style:dashed; text-underline-offset:3px; }
-.wb-record-text a.wb-record-link.is-unresolved:hover { color:var(--wb-accent); text-decoration-style:solid; }
+.wb-record-text a.wb-record-link.is-unresolved { color:var(--wb-muted); text-decoration:none; border-bottom:1px dashed currentColor; }
+.wb-record-text a.wb-record-link.is-unresolved:hover { color:var(--wb-accent); border-bottom-style:solid; }
 .wb-record-text a.tag { display:inline-block; white-space:nowrap; padding:0 7px; margin:0 2px; border-radius:var(--wb-r-pill); background:var(--wb-wash); color:var(--wb-accent); font-size:12px; font-weight:500; line-height:1.55; text-decoration:none; }
 .wb-record-text a.tag:hover { background:color-mix(in srgb,var(--wb-accent) 18%,var(--wb-wash)); text-decoration:none; }
 .wb-record-text input.task-list-item-checkbox { pointer-events:none; margin-inline-end:6px; vertical-align:middle; }
@@ -3737,8 +3737,8 @@ button.wb-note-ann-badge:hover {
 .wb-ann-popover-comment blockquote { margin:4px 0; padding:1px 0 1px 8px; border-inline-start:2px solid var(--wb-accent); color:var(--wb-muted); }
 .wb-ann-popover-comment a.internal-link,.wb-ann-popover-comment a.external-link,.wb-ann-popover-comment a.wb-record-link { color:var(--wb-accent); text-decoration:none; cursor:pointer; }
 .wb-ann-popover-comment a.internal-link:hover,.wb-ann-popover-comment a.external-link:hover,.wb-ann-popover-comment a.wb-record-link:hover { text-decoration:underline; }
-.wb-ann-popover-comment a.wb-record-link.is-unresolved { color:var(--wb-muted); text-decoration:underline; text-decoration-style:dashed; text-underline-offset:3px; }
-.wb-ann-popover-comment a.wb-record-link.is-unresolved:hover { color:var(--wb-accent); text-decoration-style:solid; }
+.wb-ann-popover-comment a.wb-record-link.is-unresolved { color:var(--wb-muted); text-decoration:none; border-bottom:1px dashed currentColor; }
+.wb-ann-popover-comment a.wb-record-link.is-unresolved:hover { color:var(--wb-accent); border-bottom-style:solid; }
 .wb-ann-popover-comment a.tag { display:inline-block; white-space:nowrap; padding:0 6px; margin:0 2px; border-radius:9px; background:var(--wb-wash); color:var(--wb-accent); font-size:11px; font-weight:500; line-height:1.5; text-decoration:none; }
 .wb-ann-popover.is-record-privacy .wb-ann-popover-comment {
  filter:blur(6px);
