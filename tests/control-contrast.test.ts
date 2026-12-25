@@ -94,4 +94,18 @@ describe('关键控件与文本对比度', () => {
       }
     }
   });
+
+  it('工作台界面层隔离第三方主题对全局 strong / em 的强制染色，且强调类优先级高于基础回落', () => {
+    const goals = readFileSync(join(stylesDir, '96-long-term-goals.css'), 'utf8');
+    const knowledge = readFileSync(join(stylesDir, '90-knowledge-flow.css'), 'utf8');
+    const annotations = readFileSync(join(stylesDir, '97-note-annotations.css'), 'utf8');
+    expect(shell).toMatch(/:is\(\.theme-light,\.theme-dark\)\s+:is\([^)]*\.home-workbench[^)]*\)\s+:is\(strong,em\)\s*\{\s*color:inherit;\s*\}/);
+    expect(goals).toContain('.home-workbench .wb-goal-card strong');
+    expect(goals).toContain('.home-workbench .wb-goal-card:nth-child(3) strong');
+    expect(goals).toContain('.home-workbench .wb-goal-chart-head strong');
+    expect(goals).toContain(':is(.home-workbench,.wb-modal) strong.wb-goal-plan-state');
+    expect(goals).toContain(':is(.home-workbench,.wb-modal) strong.wb-goal-converted');
+    expect(knowledge).toContain('.home-workbench strong.wb-thread-title');
+    expect(annotations).toContain('.wb-modal :is(.wb-quote-selection,.wb-quote-choice) strong');
+  });
 });

@@ -498,7 +498,7 @@ body .wb-ann-popover button.wb-ann-popover-act:focus-visible {
  display:grid; gap:4px; width:min(320px,calc(100vw - 72px)); max-width:100%; min-width:0;
  white-space:normal; line-height:1.5; text-align:left; padding:5px 2px;
 }
-.wb-quote-selection strong,.wb-quote-choice strong { font-size:14px; font-weight:600; color:var(--text-normal); }
+.wb-modal :is(.wb-quote-selection,.wb-quote-choice) strong { font-size:14px; font-weight:600; color:var(--text-normal); }
 .wb-quote-selection > span {
  padding:6px 9px; background:var(--wb-ann-hover); color:var(--text-normal); border-radius:6px; font-size:13px;
 }

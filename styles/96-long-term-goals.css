@@ -866,8 +866,8 @@ body .wb-goal-switch-popup button.wb-tfp-act .wb-icon svg {
  overflow-wrap:anywhere;
 }
 .wb-goal-card:nth-child(3) { flex:2.4; }
-.wb-goal-card strong { font-size:17px;color:var(--wb-ink);font-weight:600; }
-.wb-goal-card:nth-child(3) strong { font-size:14px;color:var(--wb-accent); }
+.home-workbench .wb-goal-card strong { font-size:17px;color:var(--wb-ink);font-weight:600; }
+.home-workbench .wb-goal-card:nth-child(3) strong { font-size:14px;color:var(--wb-accent); }
 .wb-goal-chart-head {
  display:flex;
  justify-content:space-between;
@@ -876,7 +876,7 @@ body .wb-goal-switch-popup button.wb-tfp-act .wb-icon svg {
  flex-wrap:wrap;
  font-size:11px;
 }
-.wb-goal-chart-head strong { font-size:13px;color:var(--wb-ink); }
+.home-workbench .wb-goal-chart-head strong { font-size:13px;color:var(--wb-ink); }
 .wb-goal-bars {
  display:flex;
  overflow-x:auto;
@@ -984,7 +984,7 @@ body .wb-goal-switch-popup button.wb-tfp-act .wb-icon svg {
  .wb-goal-bar-fill,.home-workbench .wb-goal-pill,.home-workbench .wb-goal-switch,.wb-goal-row { transition:none; }
 }
 
-.wb-goal-plan-state {
+:is(.home-workbench,.wb-modal) strong.wb-goal-plan-state {
  color:var(--wb-accent);
  font-variant-numeric:tabular-nums;
  overflow-wrap:anywhere;
@@ -1233,7 +1233,7 @@ body .wb-goal-switch-popup button.wb-tfp-act .wb-icon svg {
  background:var(--wb-wash);
  border-radius:10px;
 }
-.wb-goal-decision strong { font-size:12px;color:var(--wb-ink); }
+.wb-modal .wb-goal-decision strong { font-size:12px;color:var(--wb-ink); }
 .wb-goal-decision p { white-space:pre-wrap;margin:5px 0 8px; }
 .wb-goal-decision details { font-size:12px;margin-top:6px; }
 .wb-goal-decision details:not([open]) { display:inline-block;margin-inline-end:12px; }
@@ -1396,7 +1396,7 @@ body .wb-goal-switch-popup button.wb-tfp-act .wb-icon svg {
 .wb-goal-task-actions label { display:flex;align-items:center;gap:5px;color:var(--wb-muted); }
 .wb-goal-task-actions > span { flex:1 1 150px; }
 .wb-goal-task-actions .wb-primary { margin-inline-start:auto; }
-.wb-goal-converted { color:var(--wb-accent); }
+:is(.home-workbench,.wb-modal) strong.wb-goal-converted { color:var(--wb-accent); }
 .wb-goal-adjust,.wb-goal-followup footer { padding-top:12px;border-top:1px solid var(--wb-line); }
 .wb-goal-followup footer { justify-content:flex-end; }
 @media (max-width:720px) {
