@@ -12,7 +12,7 @@ import { recordMentionPaths } from '../record-topics';
 import { hardenRendered, hitPosition, markHits } from '../render-safe';
 import { MAX_SAVED_RECORD_FILTERS, RECORD_PAGE, RECORD_RANGES, RECORD_RANGE_LABELS, normalizeRecordView, type RecordRange, type SavedRecordFilter, type Target } from '../settings';
 import { SourceError } from '../source';
-import { dueDisplay, shortDate } from '../workbench/metadata';
+import { dueDisplay, scheduledDisplay, shortDate } from '../workbench/metadata';
 import type { WorkbenchRecord } from '../workbench/parse';
 import type { Priority } from '../task-view-settings';
 import { button, copyText, docId, errorText, icon, isNodeTarget, modKey, node, ringStep, showMenuAt, syncExpandButton } from './dom';
@@ -1126,10 +1126,15 @@ export class RecordsPane {
    const parentName=this.shell.linkedTaskParent?.(task);
    if(parentName)node('span',main,'wb-rec-task-parent',parentName+' ›');
    node('span',main,'wb-rec-task-title',displayName);
-   const hasMeta=(relation==='mentioned')||(!!task.due&&!done&&!abandoned)||(task.priority!=='normal'&&!done&&!abandoned);
+   const hasMeta=(relation==='mentioned')||(!!(task.due||task.scheduled)&&!done&&!abandoned)||(task.priority!=='normal'&&!done&&!abandoned);
    if(hasMeta){
     const meta=node('span',openBtn,'wb-rec-task-meta');
     if(relation==='mentioned')node('span',meta,'wb-rec-task-rel',this.plugin.t('recordTaskMentioned'));
+    if(!task.due&&task.scheduled&&!done&&!abandoned){
+     const sched=scheduledDisplay(task.scheduled,today,false);
+     const compactSched=task.scheduled<=today?'计划今天':sched.level==='tomorrow'?'计划明天':shortDate(task.scheduled,today);
+     node('span',meta,'wb-rec-task-sched',compactSched);
+    }
     if(task.due&&!done&&!abandoned){
      const due=dueDisplay(task.due,today,false);
      const compactDue=due.level==='today'?'今天':due.level==='tomorrow'?'明天':due.level==='overdue'?due.phrase.replace(/^已/,''):shortDate(task.due,today);

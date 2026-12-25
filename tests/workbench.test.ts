@@ -611,7 +611,7 @@ describe('进行中状态 [/] 与看板阶段写回',()=>{
   await edited.undo();
   expect((await f.row(added.id)).priority).toBe('high');
  });
- it('原子顺延：单次写回同步更新截止日期、清除今日聚焦并把进行中退回待开始，撤销一次还原',async()=>{
+ it('原子顺延：默认只更新计划日期、保留原截止日期、清除今日聚焦并把进行中退回待开始，撤销一次还原',async()=>{
   const path='Daily/2026-10-14.md';
   const original=root+'### 工作\n- [/] 收口方案 ⏫ 📅 2026-10-14 <!-- wb:focus --> <!-- wb:id=post-1 -->\n  > 保留备注\n';
   const f=fixture({[path]:original});
@@ -619,11 +619,32 @@ describe('进行中状态 [/] 与看板阶段写回',()=>{
   const token=await f.service.postpone(await f.row('post-1'),'2026-10-15');
   expect(f.visits.filter(v=>v==='process:'+path)).toHaveLength(1);
   const updated=await f.row('post-1');
-  expect(updated).toMatchObject({state:'pending',due:'2026-10-15',focused:false,priority:'high',note:'保留备注'});
-  expect(f.files[path]).toContain('- [ ] 收口方案 <!-- wb:id=post-1 --> ⏫ 📅 2026-10-15');
+  expect(updated).toMatchObject({state:'pending',due:'2026-10-14',scheduled:'2026-10-15',focused:false,priority:'high',note:'保留备注'});
+  expect(f.files[path]).toContain('- [ ] 收口方案 <!-- wb:id=post-1 --> ⏫ ⏳ 2026-10-15 📅 2026-10-14');
   expect(f.files[path]).not.toContain('wb:focus');
   await token.undo();
   expect(f.files[path]).toBe(original);
+ });
+ it('原子顺延 moveDue 改写截止日并收敛晚于截止日的计划日；双日期新增、编辑、校验与重复标记保护',async()=>{
+  const path='Daily/2026-10-14.md';
+  const original=root+'### 工作\n- [/] 死线任务 ⏳ 2026-10-16 📅 2026-10-14 <!-- wb:focus --> <!-- wb:id=due-1 -->\n';
+  const f=fixture({[path]:original});
+  const token=await f.service.postpone(await f.row('due-1'),'2026-10-15',{moveDue:true});
+  const moved=await f.row('due-1');
+  expect(moved).toMatchObject({state:'pending',due:'2026-10-15',scheduled:'2026-10-15',focused:false});
+  expect(f.files[path]).toContain('⏳ 2026-10-15 📅 2026-10-15');
+  await token.undo();
+  expect(f.files[path]).toBe(original);
+
+  const added=await f.service.add('工作',{title:'双日期任务',scheduled:'2026-10-18',due:'2026-10-20'});
+  expect((await f.row(added.id)).raw).toMatch(/⏳ 2026-10-18 📅 2026-10-20$/u);
+  await f.service.edit(await f.row(added.id),{...f.service.details(await f.row(added.id)),scheduled:'2026-10-19'});
+  expect(await f.row(added.id)).toMatchObject({scheduled:'2026-10-19',due:'2026-10-20'});
+  await expect(f.service.edit(await f.row(added.id),{...f.service.details(await f.row(added.id)),scheduled:'2026-02-30'})).rejects.toThrow('有效的计划日期');
+
+  const dup=scanWorkbench(root+'### 工作\n- [ ] 重复计划 ⏳ 2026-10-15 ⏳ 2026-10-16 <!-- wb:id=d1 -->\n- [ ] 无效计划 ⏳ 2026-02-30 <!-- wb:id=d2 -->\n',path);
+  expect(dup.byId.get('d1')?.problem).toBe('计划日期标记重复，请在原日记中处理');
+  expect(dup.byId.get('d2')?.problem).toBe('计划日期格式无效，请在原日记中处理');
  });
 });
 describe('取消子任务不拦截完成与任务置顶',()=>{

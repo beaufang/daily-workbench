@@ -22,6 +22,17 @@ export function dueDisplay(due:string,today:string,done:boolean):DueDisplay {
  if(days<=7)return {level:'soon',phrase,text:phrase+' · '+short,title};
  return {level:'later',phrase,text:short+' 到期',title:title+'（'+phrase+'）'};
 }
+export function scheduledDisplay(scheduled:string,today:string,done:boolean):DueDisplay {
+ const short=shortDate(scheduled,today);const title='计划 '+scheduled;
+ if(!calendarDay(scheduled))return {level:'later',phrase:scheduled,text:scheduled,title};
+ if(done)return {level:'later',phrase:'',text:'计划 '+short,title};
+ const days=dayDistance(scheduled,today);
+ if(days<0)return {level:'today',phrase:'原计划 '+short,text:'原计划 '+short,title:title+'（早于今天）'};
+ if(days===0)return {level:'today',phrase:'计划今天',text:'计划今天 · '+short,title};
+ if(days===1)return {level:'tomorrow',phrase:'计划明天',text:'计划明天 · '+short,title};
+ if(days<=7)return {level:'soon',phrase:days+' 天后计划',text:'计划 '+short,title:title+'（'+days+' 天后）'};
+ return {level:'later',phrase:'',text:'计划 '+short,title};
+}
 export const idComment=/<!--\s*wb:id=[a-zA-Z0-9_-]{1,100}\s*-->/g;
 export const recurrenceSeriesComment=/<!--\s*wb:series=([a-zA-Z0-9_-]{1,100})\s*-->/g;
 export const focusComment=/<!--\s*wb:focus\s*-->/g;
@@ -30,8 +41,9 @@ export const pinComment=/<!--\s*wb:pin\s*-->/g;
 export const PIN_MARK='<!-- wb:pin -->';
 export const createdComment=/<!--\s*wb:created=([^\s>]+)\s*-->/g;
 const priorityToken=/(?:^|\s)(🔺|⏫|🔼|🔽|⏬)\uFE0F?(?=\s|$)/gu;
+const scheduledToken=/\s*[⏳⌛]\uFE0F?\s*\d{4}-\d{2}-\d{2}/gu;
 const dueToken=/\s*[📅📆🗓]\uFE0F?\s*\d{4}-\d{2}-\d{2}/gu;
-const otherDates=/\s*(?:🛫|[⏳⌛]|➕|✅|❌|⏸)\uFE0F?\s*\d{4}-\d{2}-\d{2}/gu;
+const otherDates=/\s*(?:🛫|➕|✅|❌|⏸)\uFE0F?\s*\d{4}-\d{2}-\d{2}/gu;
 
 const taskLineEnd=/(?:[ \t]+\^[a-zA-Z0-9-]+)?[ \t]*$/u;
 const nativeDate=/(?:🛫|[⏳⌛📅📆🗓➕✅❌])\uFE0F? *\d{4}-\d{2}-\d{2}/u;
@@ -71,8 +83,8 @@ export function normalizeTaskLine(raw:string):string {
  const tasks=data.filter(field=>field.kind!=='workbench');
  return raw.slice(0,data[0].start)+' '+[...workbench,...tasks].map(field=>field.text).join(' ')+raw.slice(end);
 }
-export interface TaskDetails {title:string;reference:string;priority:Priority;due:string;note:string;focused?:boolean;pinned?:boolean;recurrence?:string}
-export interface TaskMetadata extends TaskDetails {recordedAt?:string;noteLines:number[];invalidDate:boolean;completed:string;cancelled:string;paused:string;metadataProblem?:string;recurrenceRule?:RecurrenceRule;recurrenceSeriesId?:string}
+export interface TaskDetails {title:string;reference:string;priority:Priority;due:string;scheduled?:string;note:string;focused?:boolean;pinned?:boolean;recurrence?:string}
+export interface TaskMetadata extends TaskDetails {scheduled:string;recordedAt?:string;noteLines:number[];invalidDate:boolean;invalidScheduled:boolean;completed:string;cancelled:string;paused:string;metadataProblem?:string;recurrenceRule?:RecurrenceRule;recurrenceSeriesId?:string}
 export interface TaskSpan {start:number;end:number;text:string;lastLine:number}
 export function taskSpan(text:string,row:Pick<TaskRecord,'line'|'raw'>):TaskSpan {
  const lines=markdownLines(text);const first=lines[row.line];const base=row.raw.match(/^\s*/)?.[0].replace(/\t/g,'    ').length||0;let last=row.line;
@@ -93,7 +105,7 @@ export function taskSpan(text:string,row:Pick<TaskRecord,'line'|'raw'>):TaskSpan
 }
 export function taskInlineContent(text:string):string {
  const clean=text.replace(idComment,'').replace(recurrenceSeriesComment,'').replace(focusComment,'').replace(pinComment,'').replace(createdComment,'').replace(/\s+\^[a-zA-Z0-9-]+\s*$/,'').trim();
- return stripRecurrence(clean).replace(priorityToken,'').replace(dueToken,'').replace(otherDates,'').trim();
+ return stripRecurrence(clean).replace(priorityToken,'').replace(scheduledToken,'').replace(dueToken,'').replace(otherDates,'').trim();
 }
 export function taskMetadata(text:string,row:TaskRecord):TaskMetadata {
  const stamp=[...row.text.matchAll(createdComment)][0]?.[1];const recordedAt=stamp&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(stamp)&&Number.isFinite(Date.parse(stamp))&&new Date(stamp).toISOString()===stamp?stamp:undefined;
@@ -101,19 +113,21 @@ export function taskMetadata(text:string,row:TaskRecord):TaskMetadata {
  const recurrenceSeriesId=[...row.text.matchAll(recurrenceSeriesComment)][0]?.[1];
  const clean=row.text.replace(idComment,'').replace(recurrenceSeriesComment,'').replace(focusComment,'').replace(pinComment,'').replace(createdComment,'').replace(/\s+\^[a-zA-Z0-9-]+\s*$/,'').trim();
  const markers=[...clean.matchAll(priorityToken)];const priority=(Object.keys(priorities) as Priority[]).find(key=>priorities[key].mark===markers[0]?.[1])||'normal';
+ const scheduledMatches=[...clean.matchAll(/[⏳⌛]\uFE0F?\s*(\d{4}-\d{2}-\d{2})/gu)];
+ const scheduled=scheduledMatches[0]?.[1]||'';
  const date=clean.match(/[📅📆🗓]\uFE0F?\s*(\d{4}-\d{2}-\d{2})/u)?.[1]||'';
  const completedRaw=clean.match(/✅\uFE0F?\s*(\d{4}-\d{2}-\d{2})/u)?.[1]||'';const completed=calendarDay(completedRaw)?completedRaw:'';
  const cancelledRaw=clean.match(/❌\uFE0F?\s*(\d{4}-\d{2}-\d{2})/u)?.[1]||'';const cancelled=calendarDay(cancelledRaw)?cancelledRaw:'';
  const pausedRaw=clean.match(/⏸\uFE0F?\s*(\d{4}-\d{2}-\d{2})/u)?.[1]||'';const paused=calendarDay(pausedRaw)?pausedRaw:'';
  const recurrence=extractRecurrenceRaw(clean);
  const recurrenceRule=recurrence?parseRecurrenceRule(recurrence)??undefined:undefined;
- let title=stripRecurrence(clean).replace(priorityToken,' ').replace(dueToken,'').replace(otherDates,'').trim();let reference='';
+ let title=stripRecurrence(clean).replace(priorityToken,' ').replace(scheduledToken,'').replace(dueToken,'').replace(otherDates,'').trim();let reference='';
  const external=title.match(/^\[(.*?)\]\(<?(https?:\/\/.*?)>?\)$/i);const wiki=title.match(/^\[\[([^|\]]+)(?:\|([^\]]+))?\]\]$/);
  if(external){reference=external[2];title=external[1];}else if(wiki){reference='[['+wiki[1]+']]';title=wiki[2]||wiki[1].split('/').pop()!;}
  const lines=markdownLines(text);const indentation=(row.raw.match(/^\s*/)?.[0]||'')+'  ';const noteLines:number[]=[];const parts:string[]=[];
  for(let i=row.line+1;i<lines.length;i++){const line=lines[i];if(!line.active||!line.text.startsWith(indentation+'>'))break;const value=line.text.slice(indentation.length);if(!/^>(?: |$)/.test(value))break;noteLines.push(i);parts.push(value.replace(/^> ?/,''));}
- const metadataProblem=markers.length>1||[...clean.matchAll(/[📅📆🗓]\uFE0F?\s*\d{4}-\d{2}-\d{2}/gu)].length>1?'优先级或截止日期标记重复，请在原日记中处理':undefined;
- return {title,reference,priority,due:date,note:parts.join('\n'),noteLines,invalidDate:!!date&&!calendarDay(date),completed,cancelled,paused,metadataProblem,focused,pinned,recordedAt,...(recurrence?{recurrence}:{}),...(recurrenceRule?{recurrenceRule}:{}),...(recurrenceSeriesId?{recurrenceSeriesId}:{})};
+ const metadataProblem=markers.length>1||[...clean.matchAll(/[📅📆🗓]\uFE0F?\s*\d{4}-\d{2}-\d{2}/gu)].length>1?'优先级或截止日期标记重复，请在原日记中处理':scheduledMatches.length>1?'计划日期标记重复，请在原日记中处理':undefined;
+ return {title,reference,priority,due:date,scheduled,note:parts.join('\n'),noteLines,invalidDate:!!date&&!calendarDay(date),invalidScheduled:!!scheduled&&!calendarDay(scheduled),completed,cancelled,paused,metadataProblem,focused,pinned,recordedAt,...(recurrence?{recurrence}:{}),...(recurrenceRule?{recurrenceRule}:{}),...(recurrenceSeriesId?{recurrenceSeriesId}:{})};
 }
 export function composeTask(row:TaskRecord,details:TaskDetails,referenceContent:string):string {
  const block=row.raw.match(/\s+\^[a-zA-Z0-9-]+\s*$/)?.[0]||'';const marker=row.raw.match(idComment)?.[0];if(!marker)throw Error('Missing task ID');
@@ -123,8 +137,9 @@ export function composeTask(row:TaskRecord,details:TaskDetails,referenceContent:
  const pinned=details.pinned??!!row.text.match(pinComment);
  const recText=details.recurrence!==undefined?details.recurrence.trim():extractRecurrenceRaw(row.text.replace(idComment,''));
  const recMark=recText?' 🔁 '+recText:'';
+ const scheduled=details.scheduled!==undefined?details.scheduled:(row.text.match(/[⏳⌛]\uFE0F?\s*(\d{4}-\d{2}-\d{2})/u)?.[1]||'');
  const series=row.text.match(recurrenceSeriesComment)?.[0];
- return normalizeTaskLine(prefix+referenceContent+retained.join('')+(details.priority!=='normal'?' '+priorities[details.priority].mark:'')+recMark+(details.due?' 📅 '+details.due:'')+(focused?' '+FOCUS_MARK:'')+(pinned?' '+PIN_MARK:'')+(row.text.match(createdComment)||[]).map(mark=>' '+mark).join('')+(series?' '+series:'')+' '+marker+block);
+ return normalizeTaskLine(prefix+referenceContent+retained.join('')+(details.priority!=='normal'?' '+priorities[details.priority].mark:'')+recMark+(scheduled?' ⏳ '+scheduled:'')+(details.due?' 📅 '+details.due:'')+(focused?' '+FOCUS_MARK:'')+(pinned?' '+PIN_MARK:'')+(row.text.match(createdComment)||[]).map(mark=>' '+mark).join('')+(series?' '+series:'')+' '+marker+block);
 }
 
 export function missingIdInsertions(text:string,id:()=>string,existing:Iterable<string>=[],workbenchHeading='工作台'):{line:number;ch:number;text:string}[]{

@@ -1,18 +1,28 @@
 import type { WorkbenchRecord } from './parse';
 import { scopedDescendants } from './tree';
 import { priorities } from './metadata';
+import { taskScheduleDate } from './scheduling';
 import { hasTag, markdownTags, normalizeTag } from '../markdown-tokens';
 import type { CompletedRange, WorkbenchQuery } from '../task-view-settings';
 export type SmartKind='focus'|'all'|'due'|'today'|'overdue'|'board';
 export type TaskScope={scope:'smart';smart:SmartKind;list?:string}|{scope:'list';list:string};
 export const viewKey=(scope:TaskScope):string=>scope.scope==='smart'?'smart:'+scope.smart+(scope.list?'|list:'+scope.list:''):'list:'+scope.list;
 const isOpen=(row:WorkbenchRecord)=>row.state==='pending'||row.state==='doing';
-const dueHit=(due:string,kind:'today'|'overdue',today:string)=>kind==='today'?due===today:due<today;
-const dueNode=(row:WorkbenchRecord,kind:'today'|'overdue',today:string)=>!!row.due&&row.state!=='done'&&row.state!=='abandoned'&&row.state!=='paused'&&dueHit(row.due,kind,today);
+const dueNode=(row:WorkbenchRecord,kind:'today'|'overdue',today:string)=>{
+ if(!isOpen(row))return false;
+ if(kind==='overdue')return !!row.due&&row.due<today;
+ return row.due===today||row.scheduled===today;
+};
 export function subtreeDue(node:WorkbenchRecord,kind:'today'|'overdue',today:string):WorkbenchRecord[]{
  return scopedDescendants(node).filter(child=>dueNode(child,kind,today));
 }
-const matchesFocus=(row:WorkbenchRecord,today:string)=>row.focused||(isOpen(row)&&(row.state==='doing'||(!!row.due&&row.due<=today)));
+const matchesFocus=(row:WorkbenchRecord,today:string)=>{
+ if(row.focused)return true;
+ if(!isOpen(row))return false;
+ if(row.state==='doing')return true;
+ if(row.scheduled)return row.scheduled<=today;
+ return !!row.due&&row.due<=today;
+};
 export function focusBoardRows(items:WorkbenchRecord[],today:string){
  const visible:WorkbenchRecord[]=[];
  const visit=(row:WorkbenchRecord,fromParent:boolean)=>{
@@ -28,7 +38,7 @@ export function smartRows(items:WorkbenchRecord[],kind:SmartKind,today:string):W
  const nodes=items.flatMap(item=>[item,...scopedDescendants(item)]);
  if(kind==='all'||kind==='board')return nodes;
  if(kind==='focus')return nodes.filter(row=>matchesFocus(row,today));
- if(kind==='due')return nodes.filter(row=>!!row.due).sort((a,b)=>a.due.localeCompare(b.due)||sourceOrder(a,b));
+ if(kind==='due')return nodes.filter(row=>!!row.due||!!row.scheduled).sort((a,b)=>taskScheduleDate(a).localeCompare(taskScheduleDate(b))||sourceOrder(a,b));
  return nodes.filter(row=>dueNode(row,kind,today));
 }
 export function topLevelRows(rows:WorkbenchRecord[]){
@@ -76,8 +86,8 @@ export function queryRecords(rows:WorkbenchRecord[],query:WorkbenchQuery,today:s
  const textTag=text.startsWith('#')?normalizeTag(text):'';
  const matchNode=(node:WorkbenchRecord)=>{
   if(query.priority!=='all'&&node.priority!==query.priority)return false;
-  if(query.date==='undated'&&node.due)return false;
-  if(query.date==='dated'&&!node.due)return false;
+  if(query.date==='undated'&&(node.due||node.scheduled))return false;
+  if(query.date==='dated'&&!node.due&&!node.scheduled)return false;
   if(query.date==='overdue'&&(!node.due||node.due>=today||node.state==='done'||node.state==='abandoned'||node.state==='paused'))return false;
   return true;
  };
@@ -89,7 +99,7 @@ export function queryRecords(rows:WorkbenchRecord[],query:WorkbenchQuery,today:s
   return scopedDescendants(row).some(matchNode);
  });
  const pin=(a:WorkbenchRecord,b:WorkbenchRecord)=>query.sort==='completed'?0:Number(!!b.pinned)-Number(!!a.pinned);
- const due=(a:WorkbenchRecord,b:WorkbenchRecord)=>(a.due||'9999-99-99').localeCompare(b.due||'9999-99-99');
+ const due=(a:WorkbenchRecord,b:WorkbenchRecord)=>(taskScheduleDate(a)||'9999-99-99').localeCompare(taskScheduleDate(b)||'9999-99-99');
  const completed=(a:WorkbenchRecord,b:WorkbenchRecord)=>(b.completed||'').localeCompare(a.completed||'')||sourceOrder(a,b);
  return found.sort((a,b)=>pin(a,b)||(query.sort==='due'?due(a,b)||sourceOrder(a,b):query.sort==='priority'?priorities[a.priority].rank-priorities[b.priority].rank||due(a,b)||sourceOrder(a,b):query.sort==='title'?a.title.localeCompare(b.title,'zh-CN')||sourceOrder(a,b):query.sort==='completed'?completed(a,b):query.sort==='manual'?sourceOrder(a,b):recordedOrder(a,b)));
 }

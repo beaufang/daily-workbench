@@ -274,7 +274,7 @@ describe('结构调整：升降级、粘贴、排序、移动到清单与撤销�
    [day2]:root+'### 工作\n- [ ] [[已删除或重名笔记|关联目标]] <!-- wb:id=lnk -->\n',
   });
   await f.service.postpone(await f.row('lnk'),'2026-10-20');
-  expect(f.files[day2]).toContain('[[已删除或重名笔记|关联目标]] <!-- wb:id=lnk --> 📅 2026-10-20');
+  expect(f.files[day2]).toContain('[[已删除或重名笔记|关联目标]] <!-- wb:id=lnk --> ⏳ 2026-10-20');
   let tampered=false;
   const process=f.store.process;
   const mvHost=await f.row('h1');

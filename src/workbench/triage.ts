@@ -42,7 +42,7 @@ export function staleTasks(items:readonly WorkbenchRecord[],today:string,staleDa
  const found:StaleTaskItem[]=[];
  for(const root of items){
   for(const row of walk(root)){
-   if(row.depth>3||row.problem||row.state!=='pending'||row.due||row.focused)continue;
+   if(row.depth>3||row.problem||row.state!=='pending'||row.due||row.scheduled||row.focused)continue;
    const age=taskAgeDays(row,today);
    if(age!==null&&age>=staleDays)found.push({row,ageDays:age});
   }

@@ -1,7 +1,7 @@
 import { AbstractInputSuggest, Menu, Platform, prepareFuzzySearch, TFile, type App } from 'obsidian';
 import type HomePlugin from '../main';
 import { calendarDate, calendarShiftParts, localCalendar } from '../capture-service';
-import { dueDisplay, priorities, shortDate, type TaskDetails } from '../workbench/metadata';
+import { dueDisplay, priorities, scheduledDisplay, shortDate, type TaskDetails } from '../workbench/metadata';
 import { formatRecurrenceLabel, parseRecurrenceRule, RECURRENCE_PRESETS } from '../workbench/recurrence';
 import { quickAtOptions, quickTaskCompletion, type QuickTaskCompletion } from '../workbench/scheduling';
 import type { Priority } from '../task-view-settings';
@@ -107,15 +107,19 @@ export function attachLinkTitlePaste(input:HTMLInputElement|HTMLTextAreaElement)
   });
  });
 }
-export function detailFields(parent:HTMLElement,app:App,today:string,initial:Pick<TaskDetails,'priority'|'due'|'note'>={priority:'normal',due:'',note:''}){
- const grid=node('div',parent,'wb-field-grid');const priorityLabel=node('label',grid,'wb-field','优先级');const priority=node('select',priorityLabel);priority.setAttribute('aria-label','优先级');for(const [value,info] of Object.entries(priorities)){const option=node('option',priority,'',value==='normal'?'无优先级':info.label);option.value=value;}priority.value=initial.priority;
+export function detailFields(parent:HTMLElement,app:App,today:string,initial:Pick<TaskDetails,'priority'|'due'|'scheduled'|'note'>={priority:'normal',due:'',scheduled:'',note:''}){
+ const priorityLabel=node('label',parent,'wb-field','优先级');const priority=node('select',priorityLabel);priority.setAttribute('aria-label','优先级');for(const [value,info] of Object.entries(priorities)){const option=node('option',priority,'',value==='normal'?'无优先级':info.label);option.value=value;}priority.value=initial.priority;
+ const grid=node('div',parent,'wb-field-grid');
+ const schedLabel=node('label',grid,'wb-field','计划日期');const scheduled=node('input',schedLabel);scheduled.type='date';scheduled.setAttribute('aria-label','计划日期');scheduled.value=initial.scheduled??'';const schedHint=node('p',schedLabel,'wb-due-hint wb-sched-hint');
+ const syncSchedHint=()=>{schedHint.textContent='';schedHint.className='wb-due-hint wb-sched-hint';if(!scheduled.value)return;const info=scheduledDisplay(scheduled.value,today,false);schedHint.textContent=info.phrase||info.text;schedHint.classList.add('is-scheduled');};
+ scheduled.addEventListener('input',syncSchedHint);syncSchedHint();
  const dateLabel=node('label',grid,'wb-field','截止日期');const due=node('input',dateLabel);due.type='date';due.setAttribute('aria-label','截止日期');due.value=initial.due;const hint=node('p',dateLabel,'wb-due-hint');
  const syncHint=()=>{hint.textContent='';hint.className='wb-due-hint';if(!due.value)return;const info=dueDisplay(due.value,today,false);hint.textContent=info.phrase;hint.classList.add('is-'+info.level);};
  due.addEventListener('input',syncHint);syncHint();
  const noteLabel=node('label',parent,'wb-field','备注');const note=node('textarea',noteLabel);note.setAttribute('aria-label','备注');note.rows=4;note.value=initial.note;note.placeholder='补充背景、操作说明或相关信息';
  attachLinkTitlePaste(note);
  attachTaskFormatKeys(app,note);
- return {priority,due,note};
+ return {priority,scheduled,due,note};
 }
 class LinkSuggest extends AbstractInputSuggest<LinkSuggestion> {
  private cleanups:(()=>void)[]=[];
@@ -302,7 +306,7 @@ class QuickTaskSuggest extends AbstractInputSuggest<QuickTaskSuggestion> {
     .slice(0,12)
     .map(item=>({
      kind:'at',label:item.label,value:item.token,detail:item.detail,
-     icon:item.kind==='date'?'calendar':item.kind==='recurrence'?'repeat':item.token==='@聚焦'?'star':item.token==='@置顶'?'pin':'play',
+     icon:item.kind==='date'?'calendar':item.kind==='scheduled'?'calendar-clock':item.kind==='recurrence'?'repeat':item.token==='@聚焦'?'star':item.token==='@置顶'?'pin':'play',
      tone:item.kind,
     }));
    if(this.redundantExact(items,token.query))return [];
@@ -436,6 +440,22 @@ export function showTaskDueMenu(anchor:HTMLElement,app:App,current:string|undefi
  menu.addSeparator();
  menu.addItem(item=>item.setTitle('选日期…').setIcon('calendar-days').onClick(()=>new DueDateModal(app,current??'',due=>select(due,shortDate(due,today))).open()));
  if(current||context==='batch')menu.addItem(item=>item.setTitle(context==='task'?'清除截止日期':'清除日期').setIcon('x').onClick(()=>select('','')));
+ showMenuAt(anchor,menu);
+}
+export function showTaskScheduledMenu(anchor:HTMLElement,app:App,current:string|undefined,now:Date,context:'draft'|'task'|'batch',select:(scheduled:string,label:string)=>void){
+ const menu=new Menu();const today=calendarDate(localCalendar(now));
+ const shift=(days:number)=>calendarDate(calendarShiftParts(now,days));
+ const choice=(label:string,date:string)=>menu.addItem(item=>item.setTitle(label).setChecked(current===date).onClick(()=>select(date,label)));
+ choice('今天',today);choice('明天',shift(1));
+ if(context!=='draft')choice('后天',shift(2));
+ choice('一周后',shift(7));
+ if(context!=='draft'){
+  const weekday=new Date(today+'T00:00:00Z').getUTCDay();
+  choice('下周一',shift((8-weekday)%7||7));
+ }
+ menu.addSeparator();
+ menu.addItem(item=>item.setTitle('选日期…').setIcon('calendar-days').onClick(()=>new DueDateModal(app,current??'',date=>select(date,shortDate(date,today)),{title:'计划日期',ariaLabel:'计划日期',clearLabel:'清除计划日期'}).open()));
+ if(current||context==='batch')menu.addItem(item=>item.setTitle(context==='task'?'清除计划日期':'清除日期').setIcon('x').onClick(()=>select('','')));
  showMenuAt(anchor,menu);
 }
 export function showTaskRecurrenceMenu(anchor:HTMLElement,app:App,current:string,select:(rule:string,message:string)=>void){

@@ -305,7 +305,12 @@
     "wb-qts-row",
     "wb-destination",
     "wb-modal-title",
-    "wb-quick-add-warning"
+    "wb-quick-add-warning",
+    "wb-badge-sched",
+    "wb-badge-due",
+    "wb-due-overdue",
+    "wb-meta-sched",
+    "wb-meta-due"
   ],
   "styleOnlySelectors": [
     "wb-md-highlight",

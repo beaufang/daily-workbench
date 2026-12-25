@@ -34,15 +34,18 @@ export class GoalFolderPickerModal extends FuzzySuggestModal<string>{
 }
 
 export class DueDateModal extends Modal {
- constructor(app:App,readonly initial:string,readonly pick:(due:string)=>void){super(app);}
+ constructor(app:App,readonly initial:string,readonly pick:(due:string)=>void,readonly options?:{title?:string;ariaLabel?:string;clearLabel?:string}){super(app);}
  onOpen(){
-  this.modalEl.classList.add('wb-modal-host');const el=this.contentEl;el.classList.add('wb-modal');this.titleEl.classList.add('wb-modal-title');this.titleEl.textContent='截止日期';
-  const label=node('label',el,'wb-field','日期');const input=node('input',label);input.type='date';input.setAttribute('aria-label','截止日期');const valid=(value:string)=>/^\d{4}-\d{2}-\d{2}$/.test(value);const initial=valid(this.initial)?this.initial:'';input.value=initial;
-  if(initial)node('p',el,'wb-hint','留空不会清除日期；如需移除截止日期，请点「清除日期」。');
+  const title=this.options?.title??'截止日期';
+  const ariaLabel=this.options?.ariaLabel??title;
+  const clearLabel=this.options?.clearLabel??'清除日期';
+  this.modalEl.classList.add('wb-modal-host');const el=this.contentEl;el.classList.add('wb-modal');this.titleEl.classList.add('wb-modal-title');this.titleEl.textContent=title;
+  const label=node('label',el,'wb-field','日期');const input=node('input',label);input.type='date';input.setAttribute('aria-label',ariaLabel);const valid=(value:string)=>/^\d{4}-\d{2}-\d{2}$/.test(value);const initial=valid(this.initial)?this.initial:'';input.value=initial;
+  if(initial)node('p',el,'wb-hint','留空不会清除日期；如需移除'+title+'，请点「'+clearLabel+'」。');
   const status=node('p',el,'wb-form-status');status.setAttribute('role','status');
   const actions=node('div',el,'wb-modal-actions');button(actions,'取消',()=>this.close(),'wb-quiet');
-  const clear=button(actions,'清除日期',()=>{this.pick('');this.close();},'wb-text-button');clear.hidden=!initial;
-  const save=button(actions,'保存',()=>{const value=input.value.trim();if(!valid(value)){status.textContent='请选择日期；如需移除截止日期，请点「清除日期」。';input.focus();return;}this.pick(value);this.close();},'wb-primary');save.disabled=!valid(initial);
+  const clear=button(actions,clearLabel,()=>{this.pick('');this.close();},'wb-text-button');clear.hidden=!initial;
+  const save=button(actions,'保存',()=>{const value=input.value.trim();if(!valid(value)){status.textContent='请选择日期；如需移除'+title+'，请点「'+clearLabel+'」。';input.focus();return;}this.pick(value);this.close();},'wb-primary');save.disabled=!valid(initial);
   input.addEventListener('input',()=>{status.textContent='';save.disabled=!valid(input.value.trim());});
   input.addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.isComposing){event.preventDefault();save.click();}});input.focus();
  }

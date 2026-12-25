@@ -234,10 +234,11 @@ export class HomeView extends ItemView {
    await this.promoteToTask({title:title.slice(0,80),note:'来源：'+citation.link,source:row.date+' '+row.time.slice(0,5),list:overrides?.list,due:overrides?.due,state:overrides?.state,priority:overrides?.priority});
   }catch(error){this.notify(errorText(error),'error');}
  }
- private async rescheduleTaskById(id:string,due:string){
+ private async rescheduleTaskById(id:string,date:string){
   const row=this.tasks.rowIndex.get(id);
   if(!row||row.problem)return;
-  await this.tasks.applyDue(row,due);
+  if(row.scheduled||(row.due&&row.due>date))await this.tasks.applyScheduled(row,date);
+  else await this.tasks.applyDue(row,date);
  }
  private openLinkedTask(task:WorkbenchRecord){
   this.ensureTasksVisible();

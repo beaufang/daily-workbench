@@ -63,6 +63,8 @@
 .home-workbench .wb-badge-due,.wb-modal .wb-badge-due { background:var(--wb-soft); color:var(--wb-muted); }
 .home-workbench .wb-badge-due.wb-due-overdue,.wb-modal .wb-badge-due.wb-due-overdue { background:var(--wb-alert-bg); color:var(--wb-alert); font-weight:600; }
 .home-workbench .wb-badge-due.wb-due-today,.home-workbench .wb-badge-due.wb-due-tomorrow,.wb-modal .wb-badge-due.wb-due-today,.wb-modal .wb-badge-due.wb-due-tomorrow { background:var(--wb-warn-bg); color:var(--wb-warn); font-weight:600; }
+.home-workbench .wb-badge-sched,.wb-modal .wb-badge-sched { background:var(--wb-wash); color:var(--wb-accent); font-weight:500; }
+.home-workbench .wb-badge-sched.wb-sched-past,.wb-modal .wb-badge-sched.wb-sched-past { font-weight:600; }
 .home-workbench .wb-badge-star { display:inline-flex; align-items:center; justify-content:center; width:20px; height:20px; border-radius:50%; color:var(--wb-star); }
 .home-workbench .wb-badge-star .wb-icon svg { width:13px; height:13px; fill:currentColor; }
 .home-workbench .wb-badge-pin { display:inline-flex; align-items:center; justify-content:center; width:20px; height:20px; border-radius:50%; color:var(--wb-accent); background:var(--wb-wash); }
@@ -90,7 +92,8 @@
 @media (prefers-reduced-motion:reduce) { .wb-row-hover-actions { transition:none; } }
 
 .wb-row-metadata { display:flex; align-items:center; flex-wrap:wrap; gap:2px 5px; margin:3px 0 0; min-width:0; font-size:11px; font-weight:400; line-height:1.45; color:var(--wb-faint); }
-.wb-row-metadata :is(.wb-meta-list,.wb-step-progress,.wb-meta-doing,.wb-meta-due,.wb-meta-prio,.wb-meta-recur) { display:inline-flex; align-items:center; gap:4px; }
+.wb-row-metadata :is(.wb-meta-list,.wb-step-progress,.wb-meta-doing,.wb-meta-sched,.wb-meta-due,.wb-meta-prio,.wb-meta-recur) { display:inline-flex; align-items:center; gap:4px; }
+.home-workbench .wb-row-metadata .wb-meta-sched { color:var(--wb-accent); }
 .home-workbench .wb-row-metadata button { padding:1px 4px; margin:0 -2px; height:auto; border-radius:4px; background:transparent; font:inherit; color:var(--wb-muted); }
 .home-workbench .wb-row-metadata button:hover:not(:disabled) { background:var(--wb-soft); color:var(--wb-ink); }
 .home-workbench .wb-row-metadata .wb-meta-doing { color:var(--wb-accent); font-weight:500; }

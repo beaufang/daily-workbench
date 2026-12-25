@@ -144,6 +144,7 @@
 .wb-rec-task-due { font-variant-numeric:tabular-nums; }
 .wb-rec-task-due.is-overdue { color:var(--wb-alert); font-weight:600; }
 .wb-rec-task-due.wb-due-today { color:var(--wb-warn); font-weight:600; }
+.wb-rec-task-sched { color:var(--wb-accent); font-variant-numeric:tabular-nums; }
 .wb-rec-task-prio { padding:0 4px; border-radius:4px; font-weight:600; }
 .wb-rec-task-prio.wb-priority-highest,.wb-rec-task-prio.wb-priority-high { background:var(--wb-alert-bg); color:var(--wb-alert); }
 .wb-rec-task-prio.wb-priority-medium { background:var(--wb-warn-bg); color:var(--wb-warn); }

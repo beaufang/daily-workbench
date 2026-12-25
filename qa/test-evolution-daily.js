@@ -97,7 +97,10 @@
   assert(!!review.querySelector('[data-wb-focus="review-complete-qa-evolve-due"]'),'收口任务支持直接勾选完成');
   const beforeReview=await read(target.path);
   await click(()=>review.querySelector('[data-wb-focus="review-tomorrow-qa-evolve-due"]'),'将今日任务顺延至明天');
-  await wait(async()=> (await read(target.path)).includes('QA 今日到期 <!-- wb:id=qa-evolve-due --> 📅 '+tomorrow),'顺延写入');
+  await wait(async()=>{
+   const text=await read(target.path);
+   return text.includes('QA 今日到期 <!-- wb:id=qa-evolve-due --> ⏳ '+tomorrow+' 📅 '+today);
+  },'顺延写入计划日期并保留原截止日期');
   await click(()=>review.querySelector('[data-wb-focus="review-undo"]'),'撤销顺延');
   await wait(async()=>await read(target.path)===beforeReview,'收口撤销恢复精确正文');
   assert(!!await wait(()=>review.getAttribute('aria-busy')!=='true'&&review.querySelector('[data-wb-focus="review-stop-qa-evolve-doing"]'),'撤销后收口界面就绪'),'收口提供退出进行中');

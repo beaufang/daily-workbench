@@ -3,7 +3,7 @@ import { CaptureService } from '../src/capture-service';
 import { HomeDataService } from '../src/data-service';
 import { defaultSettings } from '../src/settings';
 import type { SafeStore } from '../src/source';
-import { extractRecurrenceRaw, formatRecurrenceLabel, nextRecurrenceDate, parseRecurrenceRule, stripRecurrence } from '../src/workbench/recurrence';
+import { extractRecurrenceRaw, formatRecurrenceLabel, nextRecurrenceDate, nextRecurrenceDates, parseRecurrenceRule, stripRecurrence } from '../src/workbench/recurrence';
 import { WorkbenchService } from '../src/workbench/service';
 
 describe('重复任务解析与推进',()=>{
@@ -115,5 +115,36 @@ describe('重复任务解析与推进',()=>{
   const lines=files['Daily/2026-12-01.md'].split('\n');
   expect(lines.find(line=>line.includes('wb:id=next-1'))).not.toContain('^abc123');
   expect(lines.find(line=>line.includes('wb:id=blk1'))).toContain('^abc123');
+ });
+ it('同时含 ⏳ 与 📅 或仅含 ⏳ 的重复任务完成时按原偏移推进且不编造截止日期',async()=>{
+  const daily=parseRecurrenceRule('every week')!;
+  expect(nextRecurrenceDates(daily,'2026-12-05','2026-12-03','2026-12-03')).toEqual({due:'2026-12-12',scheduled:'2026-12-10'});
+  expect(nextRecurrenceDates(daily,'','2026-12-03','2026-12-03')).toEqual({scheduled:'2026-12-10'});
+  const files:Record<string,string>={
+   'Daily/2026-12-03.md':'## 工作台\n### 工作\n- [ ] 双日期循环 🔁 every week ⏳ 2026-12-03 📅 2026-12-05 <!-- wb:id=both-1 -->\n- [ ] 仅计划循环 🔁 every day ⏳ 2026-12-03 <!-- wb:id=sched-1 -->\n',
+  };
+  const store:SafeStore={
+   async children(path){return path==='Daily'?[{path:'Daily/2026-12-03.md',folder:false}]:[{path:'Daily',folder:true}];},
+   async stat(path){return path==='Daily'?{path,folder:true}:path in files?{path,folder:false,mtime:1}:null;},
+   async metadata(){return {};},
+   async read(path){return files[path];},
+   async process(path,transform){return files[path]=transform(files[path]);},
+   async create(path,text){files[path]=text;},
+   async mkdir(){},
+  };
+  const data=new HomeDataService(store,defaultSettings());
+  const capture=new CaptureService(data,{now:()=>new Date('2026-12-03T08:00:00Z'),format:p=>`${p.year}-${p.month}-${p.day}`,daily:()=>({folder:{kind:'folder',path:'Daily'},format:'YYYY-MM-DD'})});
+  let seq=1;
+  const service=new WorkbenchService(data,capture,{id:()=>'r-'+(seq++),isDaily:rel=>/^\d{4}-\d{2}-\d{2}\.md$/.test(rel)});
+  const snap=await service.snapshot();
+  const bothDone=await service.setCompleted(snap.byId.get('both-1')!,true);
+  const afterBoth=await service.snapshot(true);
+  expect(afterBoth.byId.get('r-1')).toMatchObject({scheduled:'2026-12-10',due:'2026-12-12'});
+  const schedDone=await service.setCompleted(afterBoth.byId.get('sched-1')!,true);
+  const afterSched=await service.snapshot(true);
+  expect(afterSched.byId.get('r-2')).toMatchObject({scheduled:'2026-12-04',due:''});
+  await schedDone.undo();
+  await bothDone.undo();
+  expect(files['Daily/2026-12-03.md']).toBe('## 工作台\n### 工作\n- [ ] 双日期循环 🔁 every week ⏳ 2026-12-03 📅 2026-12-05 <!-- wb:id=both-1 -->\n- [ ] 仅计划循环 🔁 every day ⏳ 2026-12-03 <!-- wb:id=sched-1 -->\n');
  });
 });

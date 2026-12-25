@@ -7,7 +7,7 @@ import type { RecordEntry } from '../record-service';
 import { normalizeTag } from '../markdown-tokens';
 import { hardenRendered, inlinePreview, markHits } from '../render-safe';
 import { readLists, visibleLists } from '../workbench/lists';
-import { dueDisplay, priorities, shortDate } from '../workbench/metadata';
+import { dueDisplay, priorities, scheduledDisplay, shortDate } from '../workbench/metadata';
 import { ancestorTrail, dailyTaskSummary, focusBoardRows, queryRecords, smartRows, splitCompleted, splitStates, subtreeDue, taskHasTag, topLevelRows, viewKey, weekStartOf, type SmartKind, type TaskScope } from '../workbench/query';
 import { BOARD_GROUPS, emptyQuery, emptyTaskView, TASK_PAGE, type BoardGroup, type CompletedRange, type Priority, type TaskFilterState, type TaskViewState, type WorkbenchQuery } from '../task-view-settings';
 import { BOARD_GROUP_LABELS } from '../workbench/layout';
@@ -17,7 +17,7 @@ import type { WorkbenchService } from '../workbench/service';
 import { maxRelativeDepth } from '../workbench/structure';
 import { descendants, scopedDescendants, sortSubtasks, walk } from '../workbench/tree';
 import { applyTaskBatch } from '../workbench/batch';
-import { parseQuickTask, scheduleColumn, scheduleColumns } from '../workbench/scheduling';
+import { parseQuickTask, scheduleColumns, taskScheduleBucket } from '../workbench/scheduling';
 import { formatRecurrenceLabel, parseRecurrenceRule } from '../workbench/recurrence';
 import { staleTasks, taskAgeDays, taskOriginDate } from '../workbench/triage';
 import { completeVaultTask, scanVaultTasks } from '../workbench/vault-tasks';
@@ -32,7 +32,7 @@ import { GoalPanel, type GoalPanelHost } from './goal-panel';
 import { GoalFolderPickerModal } from './modals/pickers';
 import type { ViewSession } from './session';
 import type { ProgressKind } from '../workbench/goal-checkins';
-import { taskCaptureMenu, attachLinkTitlePaste, attachQuickTaskSuggest, attachTaskFormatKeys, canHostChildren, openSource, showMoveMenu, showTaskDueMenu, showTaskPriorityMenu, showTaskRecurrenceMenu, structureReason, type QuickTaskParentOption } from './task-parts';
+import { taskCaptureMenu, attachLinkTitlePaste, attachQuickTaskSuggest, attachTaskFormatKeys, canHostChildren, openSource, showMoveMenu, showTaskDueMenu, showTaskPriorityMenu, showTaskRecurrenceMenu, showTaskScheduledMenu, structureReason, type QuickTaskParentOption } from './task-parts';
 import { TaskHoverCard } from './task-hover-card';
 import { DeferredSave } from './deferred-save';
 import { FlashText } from './flash';
@@ -57,11 +57,11 @@ interface TasksShell extends Omit<GoalPanelHost,'addGoalTask'> {
 type BatchState=TaskFilterState;
 const STATE_LABELS:Record<TaskFilterState,string>={active:'未完成',doing:'仅进行中',done:'已完成',abandoned:'已取消',paused:'已暂停'};
 const SORT_LABELS:Record<WorkbenchQuery['sort'],string>={source:'按记录日期',manual:'按原日记顺序',completed:'按完成日期',due:'按截止日期',priority:'按优先级',title:'按名称'};
-const DATE_LABELS:Record<WorkbenchQuery['date'],string>={all:'全部日期',overdue:'已逾期',dated:'有截止日期',undated:'无截止日期'};
+const DATE_LABELS:Record<WorkbenchQuery['date'],string>={all:'全部日期',overdue:'已逾期',dated:'有日期',undated:'无日期'};
 const PRIORITY_SHORT:Record<Priority,string>={highest:'最高',high:'高',medium:'中',normal:'无',low:'低',lowest:'最低'};
 interface BatchView{list:HTMLElement;bar:HTMLElement;count:HTMLElement;selectAll:HTMLButtonElement;actions:HTMLElement;progress:HTMLElement;state:BatchState}
-interface QuickDefaults {list?:string;priority?:Priority;due?:string;focused?:boolean;pinned?:boolean;state?:'pending'|'doing';recurrence?:string}
-interface QuickDraft {title:string;due:string;priority:Priority;parentId?:string;goalPath?:string}
+interface QuickDefaults {list?:string;priority?:Priority;due?:string;scheduled?:string;focused?:boolean;pinned?:boolean;state?:'pending'|'doing';recurrence?:string}
+interface QuickDraft {title:string;due:string;scheduled?:string;priority:Priority;parentId?:string;goalPath?:string}
 interface BoardColumn{key:string;title:string;tone:string;rows:WorkbenchRecord[];addDefaults:QuickDefaults}
 
 function insertMetaSeparators(metadata:HTMLElement){
@@ -1036,7 +1036,7 @@ export class TasksPane {
    let group='';
    if(!sliceRows)for(const row of shown){
     if(showGroupHeads){
-     const label=row.pinned?'已置顶':kind==='focus'?(row.state==='doing'?'进行中':row.due&&row.due<today?'已逾期':row.due===today?'今天到期':'已关注'):(scheduleGroupNames[scheduleColumn(row.due,today)]??'以后');
+     const label=row.pinned?'已置顶':kind==='focus'?(row.state==='doing'?'进行中':row.due&&row.due<today?'已逾期':row.due===today?'今天到期':row.scheduled&&row.scheduled<=today?'今日计划':'已关注'):(scheduleGroupNames[taskScheduleBucket(row,today)]??'以后');
      if(label!==group){
       const headEl=node('div',list,'wb-task-group');
       node('span',headEl,'wb-task-group-dot'+(label==='已置顶'?' is-pinned':label==='已逾期'?' is-overdue':label==='进行中'?' is-doing':label==='已关注'?' is-focus':''));
@@ -1132,7 +1132,7 @@ export class TasksPane {
    for(const [value,label] of prioItems){
     pill(prioRow,label,view.query.priority===value,()=>{view.query.priority=value;view.limit=TASK_PAGE;this.dropSelection();this.rememberView(key,view);void this.shell.render();});
    }
-   const dateRow=section('截止日期');
+   const dateRow=section('日期');
    for(const [value,label] of Object.entries(DATE_LABELS) as [WorkbenchQuery['date'],string][]){
     pill(dateRow,label,view.query.date===value,()=>{view.query.date=value;view.limit=TASK_PAGE;this.dropSelection();this.rememberView(key,view);void this.shell.render();});
    }
@@ -1255,7 +1255,7 @@ export class TasksPane {
    const open=filtered.filter(row=>row.problem||row.state==='pending'||row.state==='doing');
    const buckets=new Map<string,WorkbenchRecord[]>();
    for(const row of open){
-    const key=scheduleColumn(row.due,today);
+    const key=taskScheduleBucket(row,today);
     const entries=buckets.get(key);
     if(entries)entries.push(row);else buckets.set(key,[row]);
    }
@@ -1379,6 +1379,11 @@ export class TasksPane {
   if(group!=='stage'&&row.state==='doing')node('span',meta,'wb-badge wb-badge-doing','进行中');
   if(group!=='list'&&!this.goalsOpen)this.renderListBadge(meta,row);
   if(group!=='priority'&&row.priority!=='normal')node('span',meta,'wb-badge wb-badge-prio wb-priority-'+row.priority,PRIORITY_SHORT[row.priority]);
+  if(row.scheduled){
+   const info=scheduledDisplay(row.scheduled,today,row.state==='done');
+   const sameDay=!!row.due&&row.scheduled===row.due;
+   node('span',meta,'wb-badge wb-badge-sched'+(row.state!=='done'&&row.scheduled<today?' wb-sched-past':' wb-sched-'+info.level),sameDay?'计划同日':(info.phrase||info.text));
+  }
   if(row.due){const info=dueDisplay(row.due,today,row.state==='done');node('span',meta,'wb-badge wb-badge-due wb-due-'+info.level+(info.level==='overdue'?' is-overdue':''),info.phrase||info.text);}
   this.renderRecurrence(meta,row,'wb-badge');
   const progress=subtreeProgress(row);
@@ -1402,7 +1407,12 @@ export class TasksPane {
    await this.mutateMove(row,targetKey);
   }else if(group==='due'){
    const due=col.addDefaults.due;
-   if(due!==undefined&&scheduleColumn(row.due,calendarDate(localCalendar(this.plugin.capture.environment.now())))!==targetKey)await this.applyDue(row,due);
+   const today=calendarDate(localCalendar(this.plugin.capture.environment.now()));
+   if(due==='')await this.applyDates(row,'','');
+   else if(due!==undefined&&taskScheduleBucket(row,today)!==targetKey){
+    if(row.scheduled||(row.due&&row.due>due))await this.applyScheduled(row,due);
+    else await this.applyDue(row,due);
+   }
   }else{
    const prio=targetKey as Priority;
    const current=row.priority==='highest'?'high':row.priority==='lowest'?'low':row.priority;
@@ -1417,11 +1427,11 @@ export class TasksPane {
   if(this.session.quickAdding)return;
   const now=this.plugin.workbench.capture.environment.now();
   const today=calendarDate(localCalendar(now));
-  const {title,list,due,priority,focused,pinned,state,recurrence}=this.quickValues(raw,now,today,col.addDefaults);
+  const {title,list,due,scheduled,priority,focused,pinned,state,recurrence}=this.quickValues(raw,now,today,col.addDefaults);
   if(!title){this.shell.notify('请填写任务名称。','error');return;}
   this.session.quickAdding=true;input.disabled=true;
   try{
-   const added=await this.taskSource.add(list,{title,due,priority,focused,pinned,state,recurrence});
+   const added=await this.taskSource.add(list,{title,due,scheduled,priority,focused,pinned,state,recurrence});
    this.highlightAdded(added.id);this.boardAddCol=undefined;this.boardDrafts.delete(draftKey);
    this.session.undoAction={label:'撤销',run:added.undo};
    const message='已添加到「'+(this.activeGoal?.title??list)+'」：'+title;
@@ -1525,6 +1535,17 @@ export class TasksPane {
   if(flat||row.parentId){const trail=ancestorTrail(row,id=>this.rowIndex.get(id));if(trail.text){const crumb=node('span',metadata,'wb-ancestor-chip',trail.text);setTooltip(crumb,trail.full);}}
   this.progressRow(metadata,row,needle,flat);
   this.renderRecurrence(metadata,row);
+  if(row.scheduled){
+   const schedInfo=scheduledDisplay(row.scheduled,today,row.state==='done');
+   const urgent=row.state!=='done'&&(row.scheduled<=today||schedInfo.level==='tomorrow');
+   const host=urgent?badges:metadata;
+   const cls=(urgent?'wb-badge wb-badge-sched':'wb-meta-sched')+(row.state!=='done'&&row.scheduled<today?' wb-sched-past':' wb-sched-'+schedInfo.level);
+   const sameDay=!!row.due&&row.scheduled===row.due;
+   const label=sameDay?'计划同日':(schedInfo.phrase||schedInfo.text);
+   const schedEl:HTMLElement=locked?node('span',host,cls,label):button(host,label,()=>this.showScheduledMenu(schedEl,row),cls);
+   schedEl.tabIndex=-1;setTooltip(schedEl,locked?schedInfo.title:'计划日期：'+schedInfo.title+'，点击修改');
+   if(!locked)schedEl.dataset.wbFocus='sched-'+row.id;
+  }
   if(row.due){
    const dueInfo=dueDisplay(row.due,today,row.state==='done');
    const urgent=['overdue','today','tomorrow'].includes(dueInfo.level);
@@ -1553,7 +1574,7 @@ export class TasksPane {
   if(row.state==='done'&&row.completed){const el=node('span',metadata,'wb-completed','完成 '+shortDate(row.completed,today));setTooltip(el,'完成于 '+row.completed);}
   if(row.state==='abandoned'&&row.cancelled){const el=node('span',metadata,'wb-cancelled','取消 '+shortDate(row.cancelled,today));setTooltip(el,'取消于 '+row.cancelled);}
   if(row.state==='paused'&&row.paused){const el=node('span',metadata,'wb-paused','暂停 '+shortDate(row.paused,today));setTooltip(el,'暂停于 '+row.paused);}
-  if(row.state==='pending'&&!row.due&&!row.focused&&this.plugin.settings.staleDays>0){
+  if(row.state==='pending'&&!row.due&&!row.scheduled&&!row.focused&&this.plugin.settings.staleDays>0){
    const age=taskAgeDays(row,today);
    if(age!==null&&age>=this.plugin.settings.staleDays){
     const ageEl=node('span',metadata,'wb-task-age',age+'天前');
@@ -1639,7 +1660,7 @@ export class TasksPane {
   section.addEventListener('contextmenu',event=>{const target=event.target as HTMLElement;if(target.closest('.wb-subtask,a,.tag,button,[contenteditable],input,textarea,.wb-check-hit'))return;event.preventDefault();this.rowMenu(section,row,{event});});
  }
  rowControls(section:HTMLElement){
-  const selector='.wb-row :is(.wb-checkbox,.wb-step-toggle,.wb-item-title,.wb-row-act-btn,.wb-badge,.wb-badge-star,.wb-badge-pin),.wb-row-metadata :is(button.wb-step-progress,button.wb-meta-list,button.wb-meta-doing,button.wb-meta-due,button.wb-meta-prio),.wb-subtask :is(.wb-checkbox,.wb-step-toggle,.wb-subtask-title,.wb-row-act-btn,.wb-badge,.wb-badge-star,.wb-badge-pin,button.wb-step-progress)';
+  const selector='.wb-row :is(.wb-checkbox,.wb-step-toggle,.wb-item-title,.wb-row-act-btn,.wb-badge,.wb-badge-star,.wb-badge-pin),.wb-row-metadata :is(button.wb-step-progress,button.wb-meta-list,button.wb-meta-doing,button.wb-meta-sched,button.wb-meta-due,button.wb-meta-prio),.wb-subtask :is(.wb-checkbox,.wb-step-toggle,.wb-subtask-title,.wb-row-act-btn,.wb-badge,.wb-badge-star,.wb-badge-pin,button.wb-step-progress)';
   return Array.from(section.querySelectorAll<HTMLElement>(selector)).filter(el=>!(el as HTMLButtonElement).disabled&&!el.hasAttribute('aria-hidden'));
  }
  depthTrack(el:HTMLElement,depth:number){el.dataset.wbDepth=String(depth);el.style.setProperty('--wb-depth',String(depth));}
@@ -1906,11 +1927,11 @@ export class TasksPane {
   if(this.session.busy.has(row.id))return;
   const now=this.plugin.workbench.capture.environment.now();
   const today=calendarDate(localCalendar(now));
-  const {title,due,priority,focused,pinned,state,recurrence}=this.quickValues(raw,now,today,{list:row.list},undefined,false);
+  const {title,due,scheduled,priority,focused,pinned,state,recurrence}=this.quickValues(raw,now,today,{list:row.list},undefined,false);
   if(!title){this.failRow(row.id,Error('请填写子任务名称'));if(input.isConnected)input.focus();return;}
   this.session.busy.add(row.id);this.session.rowError=undefined;input.disabled=true;
   try{
-   const change=await this.sourceFor(row).addSubtask(row,{title,due,priority,focused,pinned,state,recurrence});
+   const change=await this.sourceFor(row).addSubtask(row,{title,due,scheduled,priority,focused,pinned,state,recurrence});
    this.highlightAdded(change.id);
    const active=this.session.stepAdd===row.id;
    if(active&&!keepOpen)this.session.stepAdd=undefined;
@@ -1919,7 +1940,7 @@ export class TasksPane {
   catch(error){this.failRow(row.id,error);this.session.busy.delete(row.id);input.disabled=false;if(input.isConnected)input.focus();return;}
   this.session.busy.delete(row.id);await this.shell.render();
  }
- private quickValues(raw:string,now:Date,today:string,defaults:QuickDefaults,selected?:{due:string;priority:Priority;parentId?:string;goalPath?:string},allowList=true){
+ private quickValues(raw:string,now:Date,today:string,defaults:QuickDefaults,selected?:{due:string;scheduled?:string;priority:Priority;parentId?:string;goalPath?:string},allowList=true){
   const lists=!allowList||this.goalsOpen?[]:visibleLists(readLists(this.plugin.settings)).map(list=>list.name);
   const parsed=parseQuickTask(raw,now,today,lists);
   const priority=parsed.priority??(selected&&selected.priority!=='normal'?selected.priority:defaults.priority??'normal');
@@ -1929,14 +1950,15 @@ export class TasksPane {
   const validParent=parent&&this.canAddChildren(parent)?parent:undefined;
   const goal=allowList&&!this.goalsOpen&&!validParent&&!parsed.list&&selected?.goalPath
    ?this.activeGoals().find(item=>item.path===selected.goalPath):undefined;
+  const scheduled=parsed.scheduled??(selected?.scheduled||defaults.scheduled||'');
   return {
    title:parsed.title,list:validParent?.list??parsed.list??defaults.list??this.addDestination,
    goal,
-   due:parsed.due??(selected?.due||defaults.due||''),priority,
+   due:parsed.due??(selected?.due||defaults.due||''),scheduled,priority,
    focused:parsed.focused??defaults.focused??false,
    pinned:parsed.pinned??defaults.pinned??false,
    state,recurrence,parent:validParent,
-   show:!!(parsed.list||parsed.priority||parsed.due||parsed.focused||parsed.pinned||parsed.state||parsed.recurrence||validParent||goal)
+   show:!!(parsed.list||parsed.priority||parsed.due||parsed.scheduled||parsed.focused||parsed.pinned||parsed.state||parsed.recurrence||validParent||goal)
   };
  }
  private quickPreview(parent:HTMLElement,input:HTMLInputElement,today:string,values:()=>ReturnType<TasksPane['quickValues']>,onUpdate?:(result:ReturnType<TasksPane['quickValues']>)=>void,fixedParent?:WorkbenchRecord){
@@ -1947,7 +1969,7 @@ export class TasksPane {
   const update=()=>{
    const result=values();
    onUpdate?.(result);
-   const hasToken=result.show&&(!fixedParent||!!(result.due||result.priority!=='normal'||result.focused||result.pinned||result.state==='doing'||result.recurrence));
+   const hasToken=result.show&&(!fixedParent||!!(result.due||result.scheduled||result.priority!=='normal'||result.focused||result.pinned||result.state==='doing'||result.recurrence));
    preview.hidden=!hasToken;
    preview.replaceChildren();
    if(!hasToken)return;
@@ -1960,6 +1982,7 @@ export class TasksPane {
    }else{
     node('span',preview,'wb-qp-pill','写入 '+(this.activeGoal?.title??result.list));
    }
+   if(result.scheduled)node('span',preview,'wb-qp-pill is-scheduled','计划 '+shortDate(result.scheduled,today));
    if(result.due)node('span',preview,'wb-qp-pill is-due','截止 '+shortDate(result.due,today));
    if(result.priority!=='normal')node('span',preview,'wb-qp-pill is-prio-'+result.priority,priorities[result.priority].label+'优先级');
    if(result.state==='doing')node('span',preview,'wb-qp-pill is-doing','进行中');
@@ -2126,7 +2149,7 @@ export class TasksPane {
   const raw=input.value.trim();this.quickDraft.title=input.value;if(!raw||(!target&&!draftGoal)||this.session.quickAdding)return;
   const now=this.plugin.workbench.capture.environment.now();
   const today=calendarDate(localCalendar(now));
-  const {title,list,goal,due,priority,focused,pinned,state,recurrence,parent}=this.quickValues(raw,now,today,{list:target,focused:this.addingFocused},this.quickDraft);
+  const {title,list,goal,due,scheduled,priority,focused,pinned,state,recurrence,parent}=this.quickValues(raw,now,today,{list:target,focused:this.addingFocused},this.quickDraft);
   if(!title){
    this.session.quickError='请填写任务名称。';
    this.session.pendingFocus='quick-add';
@@ -2138,7 +2161,7 @@ export class TasksPane {
   const goalTitle=goal?.title??this.activeGoal?.title;
   try{
    if(parent){
-    const added=await source.addSubtask(parent,{title,due,priority,focused,pinned,state,recurrence});
+    const added=await source.addSubtask(parent,{title,due,scheduled,priority,focused,pinned,state,recurrence});
     await this.revealRow(added.id);
     if(this.taskSource===source){
      this.createdReceipt={id:added.id,list:parent.list};this.receiptFlash.set(added.id);this.highlightAdded(added.id);
@@ -2150,7 +2173,7 @@ export class TasksPane {
     this.session.announce(this.session.message);
     this.session.quickFocusUntil=Date.now()+1500;
    }else if(goal){
-    const added=await source.add(GOAL_TASK_SECTION.heading,{title,due,priority,focused,pinned,state,recurrence});
+    const added=await source.add(GOAL_TASK_SECTION.heading,{title,due,scheduled,priority,focused,pinned,state,recurrence});
     this.quickDraft={title:'',due:'',priority:'normal'};
     const message=this.plugin.t('goalQuickAdded').replace('{title}',goal.title).replace('{task}',title);
     this.session.undoAction={label:'撤销',run:added.undo};
@@ -2158,7 +2181,7 @@ export class TasksPane {
     this.session.announce(message);
     this.session.quickFocusUntil=Date.now()+1500;
    }else{
-    const added=await source.add(list,{title,due,priority,focused,pinned,state,recurrence});
+    const added=await source.add(list,{title,due,scheduled,priority,focused,pinned,state,recurrence});
     if(this.taskSource===source){
      this.createdReceipt={id:added.id,list};this.receiptFlash.set(added.id);this.highlightAdded(added.id);
      this.quickDraft={title:'',due:'',priority:'normal'};if(!this.goalsOpen)this.quickTarget=target;
@@ -2340,6 +2363,7 @@ export class TasksPane {
   menu.addItem(item=>item.setTitle(row.pinned?'取消置顶':'置顶任务').setIcon(row.pinned?'pin-off':'pin').setDisabled(locked).onClick(()=>this.togglePinned(row)));
   menu.addSeparator();
   menu.addItem(item=>item.setTitle(row.priority==='normal'?'设置优先级':'优先级：'+priorities[row.priority].label).setIcon('flag').setDisabled(locked).onClick(()=>this.showPriorityMenu(anchor,row)));
+  menu.addItem(item=>item.setTitle(row.scheduled?'改计划日期':'设置计划日期').setIcon('calendar-clock').setDisabled(locked).onClick(()=>this.showScheduledMenu(anchor,row)));
   menu.addItem(item=>item.setTitle(row.due?'改截止日期':'设置截止日期').setIcon('calendar').setDisabled(locked).onClick(()=>this.showDueMenu(anchor,row)));
   menu.addItem(item=>item.setTitle('设置重复').setIcon('repeat').setDisabled(locked).onClick(()=>this.showRecurrenceMenu(anchor,row)));
   if(!options.board&&!row.problem&&!this.session.selecting){
@@ -2423,6 +2447,30 @@ export class TasksPane {
   }catch(error){this.failRow(row.id,error);}
   finally{this.session.busy.delete(row.id);await this.shell.render();}
  }
+ showScheduledMenu(anchor:HTMLElement,row:WorkbenchRecord){
+  showTaskScheduledMenu(anchor,this.plugin.app,row.scheduled,this.plugin.workbench.capture.environment.now(),'task',date=>void this.applyScheduled(row,date));
+ }
+ async applyScheduled(row:WorkbenchRecord,scheduled:string){
+  if(this.session.busy.has(row.id))return;this.session.busy.add(row.id);this.session.rowError=undefined;
+  try{
+   const source=this.sourceFor(row);
+   const token=await source.edit(row,{...source.details(row),scheduled});
+   const text=scheduled?'计划日期已设为 '+shortDate(scheduled,calendarDate(localCalendar(this.plugin.workbench.capture.environment.now()))):'计划日期已清除';
+   this.afterRowChange(row,text,()=>token.undo(),'title-'+row.id);
+  }catch(error){this.failRow(row.id,error);}
+  finally{this.session.busy.delete(row.id);await this.shell.render();}
+ }
+ async applyDates(row:WorkbenchRecord,scheduled:string,due:string){
+  if(this.session.busy.has(row.id))return;this.session.busy.add(row.id);this.session.rowError=undefined;
+  try{
+   const source=this.sourceFor(row);
+   const token=await source.edit(row,{...source.details(row),scheduled,due});
+   const today=calendarDate(localCalendar(this.plugin.workbench.capture.environment.now()));
+   const text=due||scheduled?'日期已更新为 '+(scheduled||due?shortDate(scheduled||due,today):''):'已清除日期';
+   this.afterRowChange(row,text,()=>token.undo(),'title-'+row.id);
+  }catch(error){this.failRow(row.id,error);}
+  finally{this.session.busy.delete(row.id);await this.shell.render();}
+ }
  showDueMenu(anchor:HTMLElement,row:WorkbenchRecord){
   showTaskDueMenu(anchor,this.plugin.app,row.due,this.plugin.workbench.capture.environment.now(),'task',due=>void this.applyDue(row,due));
  }
@@ -2460,10 +2508,11 @@ export class TasksPane {
   if(!this.goalReadOnly&&mod&&(key==='['||key===']')){event.preventDefault();void this.structure(row,key==='['?'promote':'demote');return;}
   if(mod&&(key==='ArrowUp'||key==='ArrowDown')){event.preventDefault();this.jumpRow(title,row,key==='ArrowUp'?'parent':'child');return;}
   if(!this.goalReadOnly&&event.altKey&&(key==='ArrowUp'||key==='ArrowDown')){event.preventDefault();void this.structure(row,key==='ArrowUp'?'up':'down');return;}
-  if(key!=='Enter'&&key!=='ArrowDown'&&key!=='ArrowUp'&&key!==' '&&key!=='Spacebar'&&key!=='Escape'&&key!=='p'&&key!=='P'&&key!=='d'&&key!=='D'&&key!=='t'&&key!=='T'&&key!=='a'&&key!=='A'&&key!=='f'&&key!=='F'&&key!=='s'&&key!=='S'&&key!=='['&&key!==']')return;
+  if(key!=='Enter'&&key!=='ArrowDown'&&key!=='ArrowUp'&&key!==' '&&key!=='Spacebar'&&key!=='Escape'&&key!=='p'&&key!=='P'&&key!=='d'&&key!=='D'&&key!=='w'&&key!=='W'&&key!=='t'&&key!=='T'&&key!=='a'&&key!=='A'&&key!=='f'&&key!=='F'&&key!=='s'&&key!=='S'&&key!=='['&&key!==']')return;
   if(event.altKey||mod)return;
   if(key==='['||key===']'){if(!row.children.length)return;event.preventDefault();const closed=this.foldClosed(row,'');if(key==='['?!closed:closed)this.toggleFold(row,'steps-toggle-'+row.id);return;}
   if(key==='p'||key==='P'){if(row.problem||this.goalReadOnly)return;event.preventDefault();this.showPriorityMenu(title,row);return;}
+  if(key==='w'||key==='W'){if(row.problem||this.goalReadOnly)return;event.preventDefault();this.showScheduledMenu(title,row);return;}
   if(key==='d'||key==='D'){if(row.problem||this.goalReadOnly)return;event.preventDefault();this.showDueMenu(title,row);return;}
   if(key==='t'||key==='T'){if(row.problem||this.goalReadOnly)return;event.preventDefault();void this.togglePinned(row);return;}
   if(key==='a'||key==='A'){if(!this.canAddChildren(row))return;event.preventDefault();this.session.gate=undefined;this.session.stepAdd=row.id;this.session.collapsedSteps.delete(row.id);this.session.rowError=undefined;this.session.pendingFocus='step-add-'+row.id;void this.shell.render();return;}
@@ -2579,6 +2628,12 @@ export class TasksPane {
    button(batch.actions,'完成',()=>void this.batchState(this.batchChosen(),true),'wb-text-button');
    button(batch.actions,'暂停',()=>void this.batchPause(this.batchChosen()),'wb-text-button');
    button(batch.actions,'取消',()=>void this.batchAbandon(this.batchChosen()),'wb-text-button');
+   const sched=button(batch.actions,'设计划日',()=>{
+    const picked=this.batchChosen();
+    const dates=new Set(picked.map(row=>row.scheduled));
+    const current=dates.size===1?picked[0]?.scheduled:undefined;
+    showTaskScheduledMenu(sched,this.plugin.app,current,this.plugin.capture.environment.now(),'batch',date=>void this.batchScheduled(picked,date));
+   },'wb-text-button');sched.dataset.wbFocus='batch-scheduled';
    const due=button(batch.actions,'改期',()=>{
     const picked=this.batchChosen();
     const dates=new Set(picked.map(row=>row.due));
@@ -2626,6 +2681,14 @@ export class TasksPane {
   });
  }
  batchPause(rows:WorkbenchRecord[]){return this.runBatch(rows,async(row,collect)=>collect((await this.sourceFor(row).setPaused(row,true)).undo));}
+ batchScheduled(rows:WorkbenchRecord[],scheduled:string){
+  return this.runBatch(rows,async(row,collect)=>{
+   if(row.scheduled===scheduled)return;
+   const source=this.sourceFor(row);
+   const change=await source.edit(row,{...source.details(row),scheduled});
+   collect(change.undo);
+  });
+ }
  batchDue(rows:WorkbenchRecord[],due:string){
   return this.runBatch(rows,async(row,collect)=>{
    if(row.due===due)return;

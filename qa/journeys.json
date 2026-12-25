@@ -1069,6 +1069,14 @@
       "minimumAssertions": 18
     },
     {
+      "file": "test-task-scheduled.js",
+      "kind": "journey",
+      "features": ["tasks"],
+      "requires": ["test-workbench-fixture.js"],
+      "requiresVisible": true,
+      "minimumAssertions": 14
+    },
+    {
       "file": "capture-evolution.js",
       "kind": "capture",
       "features": ["visual"],

@@ -119,8 +119,8 @@ export class TaskTriageModal extends Modal {
     label='已加入今日聚焦';
    }else if(kind==='tomorrow'){
     const tomorrow=calendarDate(calendarShiftParts(now,1));
-    res=await this.plugin.workbench.edit(item.row,{...this.plugin.workbench.details(item.row),due:tomorrow});
-    label='已排期至明天（'+tomorrow+'）';
+    res=await this.plugin.workbench.edit(item.row,{...this.plugin.workbench.details(item.row),scheduled:tomorrow});
+    label='已计划到明天（'+tomorrow+'）';
    }else if(kind==='due'){
     res=await this.plugin.workbench.edit(item.row,{...this.plugin.workbench.details(item.row),due:explicitDue||''});
     label='已设截止日 '+explicitDue;

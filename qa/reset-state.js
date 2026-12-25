@@ -100,6 +100,7 @@
   if (view) {
    view.mode = 'dual';
    view.boardGroup = 'stage';
+   if (plugin && plugin.settings && plugin.settings.layout) delete plugin.settings.layout.recordsRailCollapsed;
    out.steps.push('layout-mode:dual');
   } else {
    out.skipped.push('layout-mode');

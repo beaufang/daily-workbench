@@ -1,9 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import { ancestorTrail, dailyTaskSummary, focusBoardRows, topLevelRows, queryRecords, smartRows, splitStates, subtreeDue } from '../src/workbench/query';
+import { taskScheduleBucket } from '../src/workbench/scheduling';
 import { emptyQuery, emptyTaskView, normalizeTaskViews, TASK_PAGE } from '../src/task-view-settings';
 import type { WorkbenchRecord } from '../src/workbench/parse';
 
-const row=(over:Partial<WorkbenchRecord>):WorkbenchRecord=>({path:'Daily/Workbench/2026-10-16.md',line:0,raw:'- [ ] x',text:'x',mark:' ',state:'pending',heading:'工作台',sections:['工作台','工作'],before:'',after:'',id:'x',list:'工作',depth:1,ancestors:[],children:[],version:'',title:'x',reference:'',priority:'normal',due:'',note:'',noteLines:[],invalidDate:false,completed:'',cancelled:'',paused:'',...over});
+const row=(over:Partial<WorkbenchRecord>):WorkbenchRecord=>({path:'Daily/Workbench/2026-10-16.md',line:0,raw:'- [ ] x',text:'x',mark:' ',state:'pending',heading:'工作台',sections:['工作台','工作'],before:'',after:'',id:'x',list:'工作',depth:1,ancestors:[],children:[],version:'',title:'x',reference:'',priority:'normal',due:'',scheduled:'',note:'',noteLines:[],invalidDate:false,invalidScheduled:false,completed:'',cancelled:'',paused:'',...over});
 const tree=()=>{
  const goal=row({id:'goal',line:10,title:'目标'});
  const mid=row({id:'mid',line:11,title:'阶段',parentId:'goal',ancestors:['goal'],depth:2});
@@ -193,5 +194,24 @@ describe('今日聚焦与进行中筛选',()=>{
   }
   expect(ids(queryRecords(items,{...emptyQuery(),sort:'due'},today,item=>item.title))).toEqual(['c','b','a']);
   expect(ids(queryRecords(items,{...emptyQuery(),sort:'completed'},today,item=>item.title))).toEqual(['a','c','b']);
+ });
+ it('计划日期（⏳）参与聚焦、排期归桶与 dated 筛选，且推迟计划日不掩盖真实截止逾期',()=>{
+  const items=[
+   row({id:'sched-today',title:'今日计划',scheduled:today,due:'2026-10-25'}),
+   row({id:'sched-past',title:'往期计划',scheduled:'2026-10-14'}),
+   row({id:'deferred-overdue',title:'逾期但延后计划',due:'2026-10-12',scheduled:'2026-10-18'}),
+   row({id:'undated',title:'无日期'}),
+  ];
+  expect(ids(smartRows(items,'focus',today))).toEqual(['sched-today','sched-past']);
+  expect(ids(smartRows(items,'today',today))).toEqual(['sched-today']);
+  expect(ids(smartRows(items,'overdue',today))).toEqual(['deferred-overdue']);
+  expect(ids(smartRows(items,'due',today))).toEqual(['sched-past','sched-today','deferred-overdue']);
+  expect(ids(queryRecords(items,{...emptyQuery(),date:'dated'},today,item=>item.title))).toEqual(['sched-today','sched-past','deferred-overdue']);
+  expect(ids(queryRecords(items,{...emptyQuery(),date:'undated'},today,item=>item.title))).toEqual(['undated']);
+  expect(ids(queryRecords(items,{...emptyQuery(),date:'overdue'},today,item=>item.title))).toEqual(['deferred-overdue']);
+  expect(taskScheduleBucket(items[0],today)).toBe('today');
+  expect(taskScheduleBucket(items[1],today)).toBe('today');
+  expect(taskScheduleBucket(items[2],today)).toBe('week');
+  expect(taskScheduleBucket(items[3],today)).toBe('undated');
  });
 });

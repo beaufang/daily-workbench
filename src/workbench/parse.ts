@@ -54,6 +54,7 @@ export function scanWorkbench(text:string,path:string,section:TaskSection='工�
   const row:WorkbenchRecord={...task,...taskMetadata(text,task),id:ownIds[0]??'line:'+task.line,list:parent?.list||section?.text||'',depth:(parent?.depth||0)+1,parentId:parent?.id,ancestors:parent?[...parent.ancestors,parent.id]:[],children:[],version:'',blockedBy:parent&&parent.state!=='pending'&&parent.state!=='doing'?parent.title||recordLabel(parent):parent?.blockedBy};
   const original=goal?'原笔记':'原日记';
   if(row.invalidDate)row.problem='截止日期格式无效，请在'+original+'中处理';
+  if(row.invalidScheduled)row.problem='计划日期格式无效，请在'+original+'中处理';
   if(row.metadataProblem)row.problem=goal?row.metadataProblem.replace('原日记',original):row.metadataProblem;
   if(task.state==='unknown')row.problem='此任务状态需在'+original+'中处理';
   if(/🔁|🔂|♻/u.test(task.text)&&!row.recurrenceRule)row.problem='重复任务需通过'+original+'与 Tasks 插件处理';

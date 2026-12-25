@@ -9,7 +9,7 @@ import type { WorkbenchService } from '../../workbench/service';
 import type { Priority } from '../../task-view-settings';
 import { button, errorText, isNodeTarget, modalGate, node, shortcutHint } from '../dom';
 import { attachLinkSuggest, attachTaskFormatKeys, detailFields, linkField } from '../task-parts';
-export interface TaskDraft {title:string;note:string;source:string;due?:string;priority?:Priority;list?:string;goalPath?:string;focused?:boolean;pinned?:boolean;state?:'pending'|'doing';recurrence?:string;parent?:WorkbenchRecord;hint?:string;modalTitle?:string}
+export interface TaskDraft {title:string;note:string;source:string;due?:string;scheduled?:string;priority?:Priority;list?:string;goalPath?:string;focused?:boolean;pinned?:boolean;state?:'pending'|'doing';recurrence?:string;parent?:WorkbenchRecord;hint?:string;modalTitle?:string}
 export class AddModal extends Modal {
  private target?:Target;private busy=false;private closed=false;
  private finished=false;private gate?:HTMLElement;private baseline='';private signature=()=>'';
@@ -44,7 +44,7 @@ export class AddModal extends Modal {
   const parent=this.draft?.parent;
   const stepsField=steps.closest<HTMLElement>('.wb-field');
   if(parent&&stepsField)stepsField.hidden=true;
-  const details=detailFields(el,this.app,calendarDate(localCalendar(this.plugin.workbench.capture.environment.now())),this.draft?{priority:this.draft.priority??'normal',due:this.draft.due??'',note:this.draft.note}:undefined);
+  const details=detailFields(el,this.app,calendarDate(localCalendar(this.plugin.workbench.capture.environment.now())),this.draft?{priority:this.draft.priority??'normal',due:this.draft.due??'',scheduled:this.draft.scheduled??'',note:this.draft.note}:undefined);
   if(this.draft)node('p',el,'wb-hint',this.draft.hint||('来源记录：'+this.draft.source+'。任务写入今天日记，备注保留来源链接，原记录不变。'));
   const destination=node('div',el,'wb-destination');
   const allowGoalPick=!this.taskSource.goal&&!parent;
@@ -71,7 +71,7 @@ export class AddModal extends Modal {
   let refreshBtn!:HTMLButtonElement;
   let refreshSeq=0;
   const submit=button(actions,this.draft?'创建任务':'添加任务',async()=>{
-   if(this.busy||!this.target)return;if(!title.value.trim()){status.textContent='请填写任务名称';title.focus();return;}this.busy=true;submit.disabled=true;cancel.disabled=true;refreshBtn.disabled=true;for(const control of [title,link,steps,details.priority,details.due,details.note,listPick])control.disabled=true;status.textContent='正在写入…';
+   if(this.busy||!this.target)return;if(!title.value.trim()){status.textContent='请填写任务名称';title.focus();return;}this.busy=true;submit.disabled=true;cancel.disabled=true;refreshBtn.disabled=true;for(const control of [title,link,steps,details.priority,details.scheduled,details.due,details.note,listPick])control.disabled=true;status.textContent='正在写入…';
    const goal=selectedGoal();
    const goalPath=goal?.path??pendingGoalPath;
    const goalName=goal?.title??(goalPath?goalPath.split('/').pop()?.replace(/\.md$/i,'')??'':'');
@@ -79,12 +79,12 @@ export class AddModal extends Modal {
    const list=goalPath?GOAL_TASK_SECTION.heading:listPick.value;let written=false;
    try{
     const added=parent
-     ?await source.addSubtask(parent,{title:title.value,reference:link.value,priority:details.priority.value as Priority,due:details.due.value,note:details.note.value,focused:this.focused,pinned:this.draft?.pinned,state:this.draft?.state,recurrence:this.draft?.recurrence})
-     :await source.add(list,{title:title.value,reference:link.value,steps:steps.value.split(/\r?\n/),priority:details.priority.value as Priority,due:details.due.value,note:details.note.value,focused:this.focused,pinned:this.draft?.pinned,state:this.draft?.state,recurrence:this.draft?.recurrence},this.target);
+     ?await source.addSubtask(parent,{title:title.value,reference:link.value,priority:details.priority.value as Priority,due:details.due.value,scheduled:details.scheduled.value,note:details.note.value,focused:this.focused,pinned:this.draft?.pinned,state:this.draft?.state,recurrence:this.draft?.recurrence})
+     :await source.add(list,{title:title.value,reference:link.value,steps:steps.value.split(/\r?\n/),priority:details.priority.value as Priority,due:details.due.value,scheduled:details.scheduled.value,note:details.note.value,focused:this.focused,pinned:this.draft?.pinned,state:this.draft?.state,recurrence:this.draft?.recurrence},this.target);
     written=true;this.created?.({list:parent?.list??(goalPath?goalName:list),...(goalPath?{goalPath}:{}),title:title.value.trim(),id:added.id,undo:added.undo});this.plugin.refresh();this.finish();
    }
    catch(error){status.textContent=errorText(error)+'。输入已保留。';}
-   finally{this.busy=false;submit.disabled=!this.target||!title.value.trim();cancel.disabled=false;if(!written){refreshBtn.disabled=false;for(const control of [title,link,steps,details.priority,details.due,details.note,listPick])control.disabled=false;}}
+   finally{this.busy=false;submit.disabled=!this.target||!title.value.trim();cancel.disabled=false;if(!written){refreshBtn.disabled=false;for(const control of [title,link,steps,details.priority,details.scheduled,details.due,details.note,listPick])control.disabled=false;}}
   },'wb-primary');submit.disabled=true;
   title.addEventListener('input',()=>{if(!this.busy)submit.disabled=!this.target||!title.value.trim();});
   const refresh=async()=>{
@@ -122,7 +122,7 @@ export class AddModal extends Modal {
    void refresh();
   });
   refreshBtn=button(destination,'刷新写入位置',()=>{if(!this.busy)void refresh();},'wb-text-button');
-  this.signature=()=>JSON.stringify([title.value,link.value,steps.value,details.priority.value,details.due.value,details.note.value,listPick.value]);this.baseline=this.signature();
+  this.signature=()=>JSON.stringify([title.value,link.value,steps.value,details.priority.value,details.scheduled.value,details.due.value,details.note.value,listPick.value]);this.baseline=this.signature();
   if(allowGoalPick){
    void this.plugin.goals.list(false).then(all=>{
     if(this.closed)return;

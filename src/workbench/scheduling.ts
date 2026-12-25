@@ -2,9 +2,9 @@ import { calendarDate, calendarDay, calendarShiftParts } from '../capture-servic
 import type { Priority } from '../task-view-settings';
 import { RECURRENCE_PRESETS } from './recurrence';
 
-export interface QuickTaskInput {title:string;priority?:Priority;due?:string;list?:string;focused?:true;pinned?:true;state?:'doing';recurrence?:string}
+export interface QuickTaskInput {title:string;priority?:Priority;due?:string;scheduled?:string;list?:string;focused?:true;pinned?:true;state?:'doing';recurrence?:string}
 export interface QuickTaskCompletion {kind:'link'|'list'|'priority'|'at'|'parent';start:number;end:number;query:string}
-export interface QuickAtOption {token:string;label:string;detail:string;kind:'date'|'flag'|'recurrence';keywords:string[]}
+export interface QuickAtOption {token:string;label:string;detail:string;kind:'date'|'scheduled'|'flag'|'recurrence';keywords:string[]}
 
 const priorityTokens:Record<string,Priority>={
  '最高':'highest',urgent:'highest',p0:'highest',
@@ -89,6 +89,9 @@ export function quickAtOptions(now:Date,today:string):QuickAtOption[] {
   {token:'@下周一',label:'下周一',detail:fmt(nextMon),kind:'date',keywords:['下周一','周一','mon','xiazhouyi']},
   {token:'@下周',label:'一周后',detail:fmt(shift(now,7)),kind:'date',keywords:['下周','一周后','nextweek','xz','+7d']},
   {token:'@月底',label:'月底',detail:fmt(endMonth),kind:'date',keywords:['月底','yd','yuedi']},
+  {token:'@计划今天',label:'计划今天',detail:fmt(today),kind:'scheduled',keywords:['计划今天','计划','jh','jihua','scheduled','plan','today']},
+  {token:'@计划明天',label:'计划明天',detail:fmt(shift(now,1)),kind:'scheduled',keywords:['计划明天','计划','jhmt','jihuamingtian','scheduled','plan','tomorrow']},
+  {token:'@计划下周一',label:'计划下周一',detail:fmt(nextMon),kind:'scheduled',keywords:['计划下周一','计划','jhxzy','scheduled','plan','mon']},
   {token:'@聚焦',label:'今日聚焦',detail:'加入今日聚焦',kind:'flag',keywords:['聚焦','focus','jj','jujiao','star']},
   {token:'@置顶',label:'置顶任务',detail:'置顶显示在最前',kind:'flag',keywords:['置顶','pin','zd','zhiding']},
   {token:'@进行中',label:'进行中',detail:'创建后直接开始',kind:'flag',keywords:['进行中','doing','jxz','jinxingzhong','start']},
@@ -155,6 +158,11 @@ export function parseQuickTask(raw:string,now:Date,today:string,visibleLists:rea
   if(token==='置顶'||token==='pin'){result.pinned=true;removals.push({start,end});continue;}
   if(token==='进行中'||token==='doing'){result.state='doing';removals.push({start,end});continue;}
   if(!result.recurrence&&Object.hasOwn(recurrenceTokens,token)){result.recurrence=recurrenceTokens[token];removals.push({start,end});continue;}
+  const scheduledMatch=token.match(/^(?:计划|plan|sched|s)[:：]?(.+)$/i);
+  if(scheduledMatch&&!result.scheduled){
+   const date=tokenDate(scheduledMatch[1],now,today);
+   if(date){result.scheduled=date;removals.push({start,end});continue;}
+  }
   if(!result.due){
    const date=tokenDate(token,now,today);
    if(date){result.due=date;removals.push({start,end});}
@@ -179,6 +187,15 @@ export function scheduleColumns(now:Date,today:string){
   {key:'later',title:'以后',tone:'pending',due:shift(now,Math.max(daysToSunday+1,2))},
   {key:'undated',title:'无日期',tone:'pending',due:''},
  ] as const;
+}
+
+export function taskScheduleDate(row:{due:string;scheduled?:string}):string {
+ return row.scheduled||row.due||'';
+}
+
+export function taskScheduleBucket(row:{due:string;scheduled?:string},today:string):string {
+ if(row.scheduled)return row.scheduled<today?'today':scheduleColumn(row.scheduled,today);
+ return scheduleColumn(row.due,today);
 }
 
 export function scheduleColumn(due:string,today:string):string {

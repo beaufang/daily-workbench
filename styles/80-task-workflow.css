@@ -108,7 +108,7 @@ body .wb-slot-overflow-popup button.wb-text-button:hover { background:var(--wb-h
 .wb-quick-preview[hidden] { display:none; }
 .wb-step-add .wb-quick-preview,.wb-kcol-add-form .wb-quick-preview { margin:2px 0 0; }
 .wb-qp-pill { display:inline-flex; align-items:center; height:20px; padding:0 7px; border-radius:var(--wb-r-pill); background:var(--wb-soft); color:var(--wb-muted); font-size:11px; font-weight:500; line-height:1; white-space:nowrap; }
-.wb-qp-pill.is-parent,.wb-qp-pill.is-doing,.wb-qp-pill.is-goal { background:var(--wb-wash); color:var(--wb-accent); font-weight:600; }
+.wb-qp-pill.is-parent,.wb-qp-pill.is-doing,.wb-qp-pill.is-goal,.wb-qp-pill.is-scheduled { background:var(--wb-wash); color:var(--wb-accent); font-weight:600; }
 .wb-qp-pill.is-due,.wb-qp-pill.is-focus,.wb-qp-pill.is-prio-medium { background:var(--wb-warn-bg); color:var(--wb-warn); font-weight:600; }
 .wb-qp-pill.is-prio-highest,.wb-qp-pill.is-prio-high { background:var(--wb-alert-bg); color:var(--wb-alert); font-weight:600; }
 .wb-qp-pill.is-pin,.wb-qp-pill.is-recur { background:var(--wb-wash); color:var(--wb-accent); }
@@ -118,7 +118,7 @@ body .wb-slot-overflow-popup button.wb-text-button:hover { background:var(--wb-h
 .wb-qts-icon .wb-icon svg { width:13px; height:13px; }
 .wb-qts-row.is-prio-highest .wb-qts-icon,.wb-qts-row.is-prio-high .wb-qts-icon { color:var(--color-red,var(--text-error)); }
 .wb-qts-row.is-prio-medium .wb-qts-icon { color:var(--color-orange,var(--text-warning)); }
-.wb-qts-row.is-at-flag .wb-qts-icon,.wb-qts-row.is-parent .wb-qts-icon,.wb-qts-row.is-goal .wb-qts-icon { color:var(--interactive-accent); }
+.wb-qts-row.is-at-flag .wb-qts-icon,.wb-qts-row.is-at-scheduled .wb-qts-icon,.wb-qts-row.is-parent .wb-qts-icon,.wb-qts-row.is-goal .wb-qts-icon { color:var(--interactive-accent); }
 .wb-qts-main { flex:1; min-width:0; display:flex; flex-direction:column; gap:1px; }
 .wb-qts-title { font-size:13px; font-weight:500; color:var(--text-normal); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .wb-qts-sub { font-size:11px; color:var(--text-muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }

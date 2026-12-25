@@ -8,7 +8,7 @@ import { GoalReviewModal } from './goal-review';
 import { weeklyReview } from '../../workbench/goal-reviews';
 import { weeklyGoals, type LongTermGoal } from '../../workbench/long-term-goals';
 import { checkinCount, weeklyGoalLines, weeklyGoalMarkdown } from '../goal-summary';
-import { dueDisplay } from '../../workbench/metadata';
+import { dueDisplay, scheduledDisplay } from '../../workbench/metadata';
 import { subtreeProgress, unresolvedDescendants, type WorkbenchRecord } from '../../workbench/parse';
 import { dailyTaskSummary } from '../../workbench/query';
 import { buildWeeklySummary, formatWeeklyMarkdown, type WeeklySummary } from '../../workbench/triage';
@@ -17,8 +17,8 @@ import { button, copyText, errorText, icon, node } from '../dom';
 import { ProposalModal } from './confirm';
 import { RecordDistillModal } from './record-distill';
 
-type ReviewAction='complete'|'tomorrow'|'stop'|'unfocus'|'pause';
-const bulkActions:readonly {key:Exclude<ReviewAction,'complete'>; label:string; icon:string}[]=[
+type ReviewAction='complete'|'tomorrow'|'tomorrow-due'|'stop'|'unfocus'|'pause';
+const bulkActions:readonly {key:Exclude<ReviewAction,'complete'|'tomorrow-due'>; label:string; icon:string}[]=[
  {key:'tomorrow',label:'顺延到明天',icon:'calendar-arrow-up'},
  {key:'stop',label:'退出进行中',icon:'pause-circle'},
  {key:'unfocus',label:'移出聚焦',icon:'star-off'},
@@ -254,6 +254,10 @@ export class DailyReviewModal extends Modal {
     if(progress.total){
      node('span',meta,'wb-kcard-sub','子任务 '+progress.done+'/'+progress.total);
     }
+    if(row.scheduled){
+     const sched=scheduledDisplay(row.scheduled,today,false);
+     node('span',meta,'wb-badge wb-badge-sched',sched.phrase||sched.text);
+    }
     if(row.due){
      const due=dueDisplay(row.due,today,false);
      node('span',meta,'wb-badge wb-badge-due wb-due-'+due.level+(due.level==='overdue'?' is-overdue':''),due.phrase||due.text);
@@ -278,6 +282,8 @@ export class DailyReviewModal extends Modal {
     const controls=node('div',line,'wb-review-actions');
     for(const action of bulkActions)if(this.applicable(row,action.key,tomorrow))
      this.actionButton(controls,action.label,[row],action.key,tomorrow,'review-'+action.key+'-'+row.id,false);
+    if(this.applicable(row,'tomorrow-due',tomorrow))
+     this.actionButton(controls,'改截止至明天',[row],'tomorrow-due',tomorrow,'review-tomorrow-due-'+row.id,false);
    }
   }
 
@@ -441,16 +447,17 @@ export class DailyReviewModal extends Modal {
  private taskTitle(row:WorkbenchRecord){return this.plugin.workbench.display(row)||'未命名任务';}
  private recordText(row:RecordEntry){return recordExcerpt(this.plugin.data.sanitize(row.text,row.path).text)||'记录';}
  private applicable(row:WorkbenchRecord,action:ReviewAction,tomorrow:string){
-  if(action==='tomorrow')return row.due!==tomorrow||!!row.focused||row.state==='doing';
+  if(action==='tomorrow')return row.scheduled!==tomorrow||!!row.focused||row.state==='doing';
+  if(action==='tomorrow-due')return !!row.due&&row.due<tomorrow;
   if(action==='stop')return row.state==='doing';
   if(action==='unfocus')return row.focused;
   return true;
  }
  private actionButton(parent:HTMLElement,label:string,rows:WorkbenchRecord[],action:ReviewAction,tomorrow:string,key:string,bulk:boolean){
-  const cls=bulk?'wb-review-pill is-bulk'+(action==='pause'?' is-quiet':''):'wb-review-pill';
+  const cls=bulk?'wb-review-pill is-bulk'+(action==='pause'?' is-quiet':''):action==='tomorrow-due'?'wb-review-pill is-quiet':'wb-review-pill';
   const control=button(parent,label,()=>{
    if(bulk&&rows.length>1){
-    const hint=action==='tomorrow'?'顺延至明天、移出今日聚焦并退出进行中，可通过撤销恢复。':'批量更新后可通过撤销恢复。';
+    const hint=action==='tomorrow'?'将计划日期顺延至明天（保留原截止日期）、移出今日聚焦并退出进行中，可通过撤销恢复。':'批量更新后可通过撤销恢复。';
     new ProposalModal(this.plugin,{
      title:'确认批量处理',body:'将对 '+rows.length+' 项待收尾任务执行「'+label.replace(/ \(\d+\)$/,'')+'」。',hint,confirm:'确认执行',
      onConfirm:()=>this.apply(rows,action,tomorrow)
@@ -461,7 +468,7 @@ export class DailyReviewModal extends Modal {
   },cls);
   control.dataset.wbFocus=key;
   if(rows.length===1)control.setAttribute('aria-label',label+' '+this.taskTitle(rows[0]));
-  if(action==='tomorrow')control.setAttribute('aria-description','同时移出今日聚焦并退出进行中');
+  if(action==='tomorrow')control.setAttribute('aria-description','将计划日期顺延至明天（保留原截止日期），同时移出今日聚焦并退出进行中');
  }
  private completeWithGate(row:WorkbenchRecord,tomorrow:string){
   const openSubs=unresolvedDescendants(row);
@@ -477,6 +484,7 @@ export class DailyReviewModal extends Modal {
  private async writeTask(row:WorkbenchRecord,action:ReviewAction,tomorrow:string){
   if(action==='complete')return this.plugin.workbench.setStage(row,'done');
   if(action==='tomorrow')return this.plugin.workbench.postpone(row,tomorrow);
+  if(action==='tomorrow-due')return this.plugin.workbench.postpone(row,tomorrow,{moveDue:true});
   if(action==='unfocus')return this.plugin.workbench.setFocused(row,false);
   return this.plugin.workbench.setStage(row,action==='stop'?'pending':'paused');
  }

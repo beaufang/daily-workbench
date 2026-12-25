@@ -6,7 +6,7 @@ import { hasControlChars, SourceError, normalizePath } from '../source';
 import type { Target } from '../settings';
 import { cleanListName } from './lists';
 import { composeTask, FOCUS_MARK, idComment, insertTaskField, missingIdInsertions, normalizeTaskLine, PIN_MARK, priorities, taskInlineContent, taskSpan, type TaskDetails } from './metadata';
-import { nextRecurrenceDate, parseRecurrenceRule } from './recurrence';
+import { nextRecurrenceDates, parseRecurrenceRule } from './recurrence';
 import { GOAL_TASK_SECTION, sameChain, scanWorkbench, type WorkbenchRecord, type WorkbenchSnapshot } from './parse';
 import { assertSubtree, insertSubtree, maxRelativeDepth, moveSubtree, removeSubtree, reorderSiblingBlock, siblingsOf, type StructurePlan } from './structure';
 import { appendEntry, assertSpanCovers, replaceLine, subtreeSpan } from './text';
@@ -37,6 +37,7 @@ function cloneWorkbenchTree(row:WorkbenchRecord,counts?:Map<string,number>,recur
   reference:row.reference,
   priority:row.priority,
   due:row.due,
+  scheduled:row.scheduled,
   note:row.note,
   focused:row.focused,
   pinned:row.pinned,
@@ -44,6 +45,7 @@ function cloneWorkbenchTree(row:WorkbenchRecord,counts?:Map<string,number>,recur
   recordedAt:row.recordedAt,
   noteLines:row.noteLines.length?row.noteLines.slice():[],
   invalidDate:row.invalidDate,
+  invalidScheduled:row.invalidScheduled,
   completed:row.completed,
   cancelled:row.cancelled,
   paused:row.paused,
@@ -111,7 +113,7 @@ interface WorkbenchEnvironment {isDaily(relative:string,format:string):boolean;i
 interface DetailChildDraft {id:string;state:'pending'|'doing'|'done'|'abandoned'|'paused'|'unknown';removed?:boolean}
 export interface TaskDetailDraft extends TaskDetails {list:string;children:DetailChildDraft[]}
 export interface TaskCreationInput {
- title:string;reference?:string;steps?:string[];priority?:TaskDetails['priority'];due?:string;note?:string;focused?:boolean;pinned?:boolean;state?:'pending'|'doing';recurrence?:string;
+ title:string;reference?:string;steps?:string[];priority?:TaskDetails['priority'];due?:string;scheduled?:string;note?:string;focused?:boolean;pinned?:boolean;state?:'pending'|'doing';recurrence?:string;
 }
 interface WorkbenchFile {items:WorkbenchRecord[];allIds:string[];sections:string[];hasRecurrence:boolean}
 interface CachedWorkbenchCanonical {
@@ -385,7 +387,7 @@ export interface GoalTaskFile {path:string; owns():boolean; status(text:string):
     const name=validListName(list);
     const details=this.validateDetails({
      title:input.title,reference:input.reference||'',priority:input.priority||'normal',
-     due:input.due||'',note:input.note||'',focused:input.focused,pinned:input.pinned,recurrence:input.recurrence,
+     due:input.due||'',scheduled:input.scheduled||'',note:input.note||'',focused:input.focused,pinned:input.pinned,recurrence:input.recurrence,
     },!!input.reference?.trim());
     const content=details.reference?await this.reference(details.reference,details.title):cleanInput(details.title);
     const steps=parseStepOutline(input.steps||[]);
@@ -407,6 +409,7 @@ export interface GoalTaskFile {path:string; owns():boolean; status(text:string):
     head+=steps.length;
     const metadata=created+(details.priority!=='normal'?' '+priorities[details.priority].mark:'')+
      (details.recurrence?' 🔁 '+details.recurrence:'')+
+     (details.scheduled?' ⏳ '+details.scheduled:'')+
      (details.due?' 📅 '+details.due:'')+(details.focused?' '+FOCUS_MARK:'')+(details.pinned?' '+PIN_MARK:'');
     const title=normalizeTaskLine(`- [${mark}] ${content}${metadata}${recorded} <!-- wb:id=${root} -->`);
     const outline=steps.map((step,index)=>'\n'+'  '.repeat(step.depth-1)+
@@ -443,15 +446,16 @@ export interface GoalTaskFile {path:string; owns():boolean; status(text:string):
   try{const url=new URL(row.reference);return !url.username&&!url.password?{kind:'url',path:url.href}:null;}catch{return null;}
  }
  display(row:WorkbenchRecord){return this.data.sanitize(row.title,row.path).text;}
- details(row:WorkbenchRecord):TaskDetails{return {title:row.title,reference:row.reference,priority:row.priority,due:row.due,note:row.note,focused:!!row.focused,pinned:!!row.pinned};}
+ details(row:WorkbenchRecord):TaskDetails{return {title:row.title,reference:row.reference,priority:row.priority,due:row.due,scheduled:row.scheduled,note:row.note,focused:!!row.focused,pinned:!!row.pinned};}
  private validateDetails(input:TaskDetails,optionalTitle=false):TaskDetails{
   const title=optionalTitle&&!input.title.trim()?'':cleanInput(input.title);const reference=input.reference.trim();
   if(!Object.hasOwn(priorities,input.priority))throw new WorkbenchError('优先级无效');
   if(input.due&&!calendarDay(input.due))throw new WorkbenchError('请输入有效的截止日期');
+  if(input.scheduled&&!calendarDay(input.scheduled))throw new WorkbenchError('请输入有效的计划日期');
   const note=input.note.replace(/\r\n/g,'\n').trim();if(note.length>10000||hasControlChars(note,true)||/<!--|-->/u.test(note))throw new WorkbenchError('备注最多 10000 字，不能含隐藏标记');
   const recurrence=input.recurrence===undefined?undefined:input.recurrence.trim();
   if(recurrence&&!parseRecurrenceRule(recurrence))throw new WorkbenchError('重复规则无效');
-  return {title,reference,priority:input.priority,due:input.due,note,focused:input.focused,pinned:input.pinned,...(recurrence!==undefined?{recurrence}:{})};
+  return {title,reference,priority:input.priority,due:input.due,scheduled:input.scheduled||'',note,focused:input.focused,pinned:input.pinned,...(recurrence!==undefined?{recurrence}:{})};
  }
  private noteBlock(note:string,indentation:string){return note?'\n'+note.split('\n').map(line=>indentation+'> '+line).join('\n'):'';}
  async edit(original:WorkbenchRecord,input:TaskDetails):Promise<{undo:()=>Promise<void>}>{return this.run(async readSnapshot=>{
@@ -549,7 +553,7 @@ export interface GoalTaskFile {path:string; owns():boolean; status(text:string):
   const row=await this.fresh(original,readSnapshot);if(row.depth>=3)throw new WorkbenchError('孙任务不能再添加子任务');
   const details=this.validateDetails({
    title:input.title,reference:input.reference||'',priority:input.priority||'normal',
-   due:input.due||'',note:input.note||'',focused:input.focused,pinned:input.pinned,recurrence:input.recurrence,
+   due:input.due||'',scheduled:input.scheduled||'',note:input.note||'',focused:input.focused,pinned:input.pinned,recurrence:input.recurrence,
   },!!input.reference?.trim());
   const content=details.reference?await this.reference(details.reference,details.title):cleanInput(details.title);
   const snapshot=await readSnapshot();if(snapshot.failures)throw new WorkbenchError('部分日记读取失败，暂不写入');
@@ -559,6 +563,7 @@ export interface GoalTaskFile {path:string; owns():boolean; status(text:string):
   const mark=input.state==='doing'?'/':' ';
   const metadata=created+(details.priority!=='normal'?' '+priorities[details.priority].mark:'')+
    (details.recurrence?' 🔁 '+details.recurrence:'')+
+   (details.scheduled?' ⏳ '+details.scheduled:'')+
    (details.due?' 📅 '+details.due:'')+(details.focused?' '+FOCUS_MARK:'')+(details.pinned?' '+PIN_MARK:'');
   const markdown=normalizeTaskLine(`- [${mark}] ${content}${metadata}${recorded} <!-- wb:id=${newId} -->`)+this.noteBlock(details.note,'  ');
   const heading=this.section();
@@ -723,12 +728,18 @@ export interface GoalTaskFile {path:string; owns():boolean; status(text:string):
   await this.write(row.path,text=>{const current=this.locate(text,row);before=text;
    const date=calendarDate(localCalendar(this.capture.environment.now()));
    if(state==='done'&&current.recurrenceRule&&nextId){
-    const nextDue=nextRecurrenceDate(current.recurrenceRule,current.due,date);
+    const next=nextRecurrenceDates(current.recurrenceRule,current.due,current.scheduled,date);
     const nl=text.includes('\r\n')?'\r\n':'\n';
     const source=current.recurrenceSeriesId?current.raw:current.raw.replace(idComment,'<!-- wb:series='+nextId+' --> $&');
     let nextLine=source.replace(CHECKBOX_PATTERN,'$1 $2').replace(COMPLETION_PATTERN,'').replace(/\s*<!--\s*wb:focus\s*-->/g,'').replace(/\s*<!--\s*wb:pin\s*-->/g,'').replace(/\s*<!--\s*wb:created=[^\s>]+?\s*-->/g,'').replace(/\s*➕\uFE0F?\s*\d{4}-\d{2}-\d{2}/gu,'').replace(/\s+\^[a-zA-Z0-9-]+(?=[ \t]*$)/,'');
-    if(/[📅📆🗓]\uFE0F?\s*\d{4}-\d{2}-\d{2}/u.test(nextLine))nextLine=nextLine.replace(/[📅📆🗓]\uFE0F?\s*\d{4}-\d{2}-\d{2}/u,'📅 '+nextDue);
-    else nextLine=insertTaskField(nextLine,'📅 '+nextDue);
+    if(next.scheduled){
+     if(/[⏳⌛]\uFE0F?\s*\d{4}-\d{2}-\d{2}/u.test(nextLine))nextLine=nextLine.replace(/[⏳⌛]\uFE0F?\s*\d{4}-\d{2}-\d{2}/u,'⏳ '+next.scheduled);
+     else nextLine=insertTaskField(nextLine,'⏳ '+next.scheduled);
+    }
+    if(next.due){
+     if(/[📅📆🗓]\uFE0F?\s*\d{4}-\d{2}-\d{2}/u.test(nextLine))nextLine=nextLine.replace(/[📅📆🗓]\uFE0F?\s*\d{4}-\d{2}-\d{2}/u,'📅 '+next.due);
+     else nextLine=insertTaskField(nextLine,'📅 '+next.due);
+    }
     nextLine=nextLine.replace(idComment,(recordedMark?recordedMark.trimStart()+' ':'')+'<!-- wb:id='+nextId+' -->');
     after=replaceLine(text,current.line,normalizeTaskLine(insertTaskField(nextLine,'➕ '+date))+nl+writeTaskState(source,state,date));
    }else{
@@ -748,9 +759,12 @@ export interface GoalTaskFile {path:string; owns():boolean; status(text:string):
   }
   return this.writeState(row,target);
  });}
- async postpone(original:WorkbenchRecord,due:string):Promise<{undo:()=>Promise<void>}>{return this.run(async readSnapshot=>{
+ async postpone(original:WorkbenchRecord,targetDate:string,options?:{moveDue?:boolean}):Promise<{undo:()=>Promise<void>}>{return this.run(async readSnapshot=>{
   const row=await this.fresh(original,readSnapshot);
-  const details=this.validateDetails({...this.details(row),due,focused:false},!!row.reference.trim());
+  const moveDue=!!options?.moveDue;
+  const due=moveDue?targetDate:row.due;
+  const scheduled=moveDue?(row.scheduled&&row.scheduled>targetDate?targetDate:row.scheduled):targetDate;
+  const details=this.validateDetails({...this.details(row),due,scheduled,focused:false},!!row.reference.trim());
   const heading=this.section();
   let before='';let after='';
   await this.write(row.path,text=>{

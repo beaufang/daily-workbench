@@ -73,7 +73,12 @@ it('快捷录入支持全角符号、多 @ 令牌、相对日期、进行中与�
  expect(parseQuickTask('周会准备 @本周五',now,today,[]).due).toBe('2026-12-11');
  expect(parseQuickTask('安排排期 @12/25',now,today,[]).due).toBe('2026-12-25');
  expect(parseQuickTask('常规巡检 @工作日 @聚焦',now,today,[])).toEqual({title:'常规巡检',recurrence:'every weekday',focused:true});
+ expect(parseQuickTask('拆解方案 @计划明天 @本周五',now,today,[])).toEqual({title:'拆解方案',scheduled:'2026-12-11',due:'2026-12-11'});
+ expect(parseQuickTask('整理材料 @计划本周五',now,today,[])).toEqual({title:'整理材料',scheduled:'2026-12-11'});
+ expect(parseQuickTask('专项复盘 @计划2026-12-30',now,today,[])).toEqual({title:'专项复盘',scheduled:'2026-12-30'});
+ expect(parseQuickTask('英文语法 @plan:tomorrow',now,today,[])).toEqual({title:'英文语法',scheduled:'2026-12-11'});
  expect(quickAtOptions(now,today).some(item=>item.token==='@进行中')).toBe(true);
+ expect(quickAtOptions(now,today).some(item=>item.token==='@计划明天'&&item.kind==='scheduled')).toBe(true);
 });
 
 it('快捷录入自动补全准确识别 # ! @ > [[ 触发与全角符号',()=>{

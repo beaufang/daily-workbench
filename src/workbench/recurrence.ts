@@ -129,6 +129,19 @@ export function nextRecurrenceDate(rule:RecurrenceRule,due:string,today:string):
  return toIso(addMonths(base,12*rule.interval));
 }
 
+export function nextRecurrenceDates(rule:RecurrenceRule,due:string,scheduled:string,today:string):{due?:string;scheduled?:string} {
+ const hasDue=!!calendarDay(due);
+ const hasScheduled=!!calendarDay(scheduled);
+ if(hasDue&&hasScheduled){
+  const nextDue=nextRecurrenceDate(rule,due,today);
+  const offset=Math.round((Date.parse(scheduled+'T00:00:00Z')-Date.parse(due+'T00:00:00Z'))/86400000);
+  const [y,m,d]=nextDue.split('-').map(Number);
+  return {due:nextDue,scheduled:toIso(addDays(new Date(Date.UTC(y,m-1,d)),offset))};
+ }
+ if(hasScheduled&&!hasDue)return {scheduled:nextRecurrenceDate(rule,scheduled,today)};
+ return {due:nextRecurrenceDate(rule,due,today)};
+}
+
 export function formatRecurrenceLabel(rule:RecurrenceRule):string {
  if(rule.unit==='weekday')return '工作日';
  if(rule.weekday!==undefined){

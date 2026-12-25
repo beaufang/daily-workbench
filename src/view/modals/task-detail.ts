@@ -5,13 +5,13 @@ import { SourceError } from '../../source';
 import type { WorkbenchService } from '../../workbench/service';
 import { subtreeProgress, unresolvedDescendants, type TaskState, type WorkbenchRecord } from '../../workbench/parse';
 import { calendarDate, localCalendar } from '../../capture-service';
-import { dueDisplay, priorities } from '../../workbench/metadata';
+import { dueDisplay, priorities, scheduledDisplay } from '../../workbench/metadata';
 import { formatRecurrenceLabel } from '../../workbench/recurrence';
 import { parseQuickTask } from '../../workbench/scheduling';
 import { descendants, sortSubtasks } from '../../workbench/tree';
 import { button, errorText, icon, isNodeTarget, node, showMenuAt } from '../dom';
 import type { ProgressKind } from '../../workbench/goal-checkins';
-import { taskCaptureMenu, attachLinkSuggest, attachLinkTitlePaste, attachQuickTaskSuggest, attachTaskFormatKeys, canHostChildren, openSource, showMoveMenu, showTaskDueMenu, showTaskPriorityMenu, showTaskRecurrenceMenu, structureReason } from '../task-parts';
+import { taskCaptureMenu, attachLinkSuggest, attachLinkTitlePaste, attachQuickTaskSuggest, attachTaskFormatKeys, canHostChildren, openSource, showMoveMenu, showTaskDueMenu, showTaskPriorityMenu, showTaskRecurrenceMenu, showTaskScheduledMenu, structureReason } from '../task-parts';
 import type { UndoDeletion } from '../session';
 import { DeleteModal, ProposalModal } from './confirm';
 import { NotePickerModal } from './pickers';
@@ -251,6 +251,11 @@ export class DetailModal extends Modal {
    void this.runInstant(value==='normal'?'已清除优先级':'优先级已设为「'+priorities[value].label+'」',()=>this.source.edit(this.row,{...this.source.details(this.row),priority:value}));
   });
  }
+ private scheduledMenu(anchor:HTMLElement){
+  showTaskScheduledMenu(anchor,this.app,this.row.scheduled,this.source.capture.environment.now(),'task',(scheduled,label)=>{
+   void this.runInstant(scheduled?'计划日期已设为 '+label:'已清除计划日期',()=>this.source.edit(this.row,{...this.source.details(this.row),scheduled}));
+  });
+ }
  private dueMenu(anchor:HTMLElement){
   showTaskDueMenu(anchor,this.app,this.row.due,this.source.capture.environment.now(),'task',(due,label)=>{
    void this.runInstant(due?'截止日期已设为 '+label:'已清除截止日期',()=>this.source.edit(this.row,{...this.source.details(this.row),due}));
@@ -344,6 +349,13 @@ export class DetailModal extends Modal {
   pinChip.setAttribute('aria-label','置顶：'+(this.row.pinned?'已置顶':'未置顶'));
 
   const today=calendarDate(localCalendar(this.source.capture.environment.now()));
+  const schedProp=addProp('scheduled','计划日期');
+  const schedInfo=this.row.scheduled?scheduledDisplay(this.row.scheduled,today,this.row.state==='done'):undefined;
+  const schedText=schedInfo?schedInfo.text:'设置计划';
+  const schedChip=button(schedProp.slot,'',()=>this.scheduledMenu(schedChip),'wb-insp-chip'+(schedInfo?' is-active':''));
+  icon(schedChip,'calendar-clock');node('span',schedChip,'',schedText);schedChip.disabled=this.locked;schedChip.dataset.wbFocus='detail-scheduled';
+  schedChip.setAttribute('aria-haspopup','menu');schedChip.setAttribute('aria-label','计划日期：'+schedText);
+
   const dueProp=addProp('due','截止日期');
   const dueInfo=this.row.due?dueDisplay(this.row.due,today,this.row.state==='done'):undefined;
   const dueText=dueInfo?dueInfo.text:'设置日期';
@@ -466,7 +478,7 @@ export class DetailModal extends Modal {
      event.preventDefault();this.draftChild=addInput.value;
      void this.runInstant('已添加'+childTerm,async()=>{
       const change=await this.source.addSubtask(this.row,{
-       title:parsed.title,priority:parsed.priority,due:parsed.due,focused:parsed.focused,pinned:parsed.pinned,state:parsed.state,recurrence:parsed.recurrence,
+       title:parsed.title,priority:parsed.priority,due:parsed.due,scheduled:parsed.scheduled,focused:parsed.focused,pinned:parsed.pinned,state:parsed.state,recurrence:parsed.recurrence,
       });
       if(this.draftChild.trim()===raw)this.draftChild='';
       return change;

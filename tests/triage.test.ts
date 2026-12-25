@@ -33,7 +33,7 @@ function dataFixture(files:Record<string,string>){
 
 describe('静置任务分拣、周复盘与扩展回顾',()=>{
  it('准确识别超过阈值天数的无日期未聚焦任务并按静置时长排序',()=>{
-  const old=scanWorkbench('## 工作台\n### 工作\n- [ ] 老任务 <!-- wb:id=t1 -->\n- [ ] 已设期 📅 2026-12-10 <!-- wb:id=t2 -->\n- [ ] 已聚焦 <!-- wb:focus --> <!-- wb:id=t3 -->\n','Daily/2026-10-01.md').items;
+  const old=scanWorkbench('## 工作台\n### 工作\n- [ ] 老任务 <!-- wb:id=t1 -->\n- [ ] 已设期 📅 2026-12-10 <!-- wb:id=t2 -->\n- [ ] 已聚焦 <!-- wb:focus --> <!-- wb:id=t3 -->\n- [ ] 已计划 ⏳ 2026-12-05 <!-- wb:id=t5 -->\n','Daily/2026-10-01.md').items;
   const fresh=scanWorkbench('## 工作台\n### 工作\n- [ ] 新任务 <!-- wb:id=t4 -->\n','Daily/2026-11-28.md').items;
   const items=[...old,...fresh];
   expect(taskAgeDays(old[0],'2026-12-01')).toBe(61);

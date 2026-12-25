@@ -40,6 +40,7 @@
 .wb-modal .wb-due-hint:empty { display:none; }
 .wb-modal .wb-due-hint.is-overdue { color:var(--wb-alert); font-weight:600; }
 .wb-modal .wb-due-hint.is-today,.wb-modal .wb-due-hint.is-tomorrow { color:var(--wb-warn); font-weight:600; }
+.wb-modal .wb-due-hint.is-scheduled { color:var(--wb-accent); font-weight:500; }
 .wb-modal .wb-destination { display:flex; align-items:center; flex-wrap:wrap; justify-content:space-between; gap:8px 12px; margin:14px 0 0; }
 .wb-modal .wb-destination .wb-hint { margin:0; }
 .wb-form-status { font-size:12px; color:var(--wb-alert); margin:6px 0 0; }
