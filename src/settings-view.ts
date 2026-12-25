@@ -216,6 +216,12 @@ export function renderHomeSettings(el:HTMLElement,p:HomePlugin,redisplay:()=>voi
      void editor.commit(()=>{const before=p.settings.projectGoalTasks;p.settings.projectGoalTasks=value;return()=>{p.settings.projectGoalTasks=before;};},undefined,'project-goal-tasks');
     });
    });
+   new Setting(common).setName(p.t('settingsFocusChime')).setDesc(p.t('settingsFocusChimeDesc')).addToggle(x=>{
+    settingsKey(x.toggleEl,'focus-chime',p.t('settingsFocusChime'));
+    x.setValue(p.settings.focusChime).onChange(value=>{
+     void editor.commit(()=>{const before=p.settings.focusChime;p.settings.focusChime=value;return()=>{p.settings.focusChime=before;};},undefined,'focus-chime');
+    });
+   });
 
    section(parent,p.t('settingsSecDaily'));
    const dailyGroup=rows(parent);

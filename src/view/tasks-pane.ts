@@ -13,6 +13,8 @@ import { BOARD_GROUPS, emptyQuery, emptyTaskView, TASK_PAGE, type BoardGroup, ty
 import { BOARD_GROUP_LABELS } from '../workbench/layout';
 import { GOAL_TASK_SECTION, subtreeProgress, unresolvedDescendants, type WorkbenchRecord, type WorkbenchSnapshot } from '../workbench/parse';
 import { projectGoalTasks, taskKey, type GoalStatus, type LongTermGoal } from '../workbench/long-term-goals';
+import { activeElapsedMs, clampCountdownMinutes, convertFocusToGoalMetric, DEFAULT_COUNTDOWN_MINUTES, displayClock, FOCUS_PRESETS, focusMinutes, focusTaskKey, MAX_COUNTDOWN_MINUTES, MIN_COUNTDOWN_MINUTES, SETTLE_MIN_MS, type FocusState } from '../workbench/focus-timer';
+import { currentCheckin, type ProgressKind } from '../workbench/goal-checkins';
 import type { WorkbenchService } from '../workbench/service';
 import { maxRelativeDepth } from '../workbench/structure';
 import { descendants, scopedDescendants, sortSubtasks, walk } from '../workbench/tree';
@@ -31,7 +33,6 @@ import { GoalNameModal } from './modals/goal-name';
 import { GoalPanel, type GoalPanelHost } from './goal-panel';
 import { GoalFolderPickerModal } from './modals/pickers';
 import type { ViewSession } from './session';
-import type { ProgressKind } from '../workbench/goal-checkins';
 import { taskCaptureMenu, attachLinkTitlePaste, attachQuickTaskSuggest, attachTaskFormatKeys, canHostChildren, openSource, showMoveMenu, showTaskDueMenu, showTaskPriorityMenu, showTaskRecurrenceMenu, showTaskScheduledMenu, structureReason, type QuickTaskParentOption } from './task-parts';
 import { TaskHoverCard } from './task-hover-card';
 import { DeferredSave } from './deferred-save';
@@ -44,7 +45,7 @@ interface TasksShell extends Omit<GoalPanelHost,'addGoalTask'> {
  switchView(scope:TaskScope,focus:string):void;
  addTask(draft?:TaskDraft):void;
  openTagSearch(tag:string):void;
- logProgress(row:WorkbenchRecord,kind:ProgressKind):void;
+ logProgress(row:WorkbenchRecord,kind:ProgressKind,focusMinutes?:number):Promise<boolean>|void;
  renderRelatedRecords(host:HTMLElement,row:WorkbenchRecord,open:(record:RecordEntry)=>void):void;
  getBoardGroup():BoardGroup;
  setBoardGroup(group:BoardGroup):void;
@@ -91,8 +92,7 @@ export class TasksPane {
  private goalFilterText='';
  private goalFilterComposing=false;
  private goalFilterTimer?:number;
- private nowTimer?:number;
- private nowTimerWin?:Window;
+ private unsubscribeFocusTick?:()=>void;
  private overviewScroll=0;
  private resumeLastGoal=false;
  get scopeKey(){return this.goalSelection?'goal:'+this.goalSelection:viewKey(this.taskScope);}
@@ -203,12 +203,12 @@ export class TasksPane {
    void this.shell.render();
   },false,this.plugin.goalTasks(goal.path)).open();
  }
- private clearNowTimer(){this.nowTimerWin?.clearInterval(this.nowTimer);this.nowTimer=undefined;this.nowTimerWin=undefined;}
+ private clearFocusTick(){this.unsubscribeFocusTick?.();this.unsubscribeFocusTick=undefined;}
  private clearGoalFilterTimer(){window.clearTimeout(this.goalFilterTimer);this.goalFilterTimer=undefined;}
  private clearSourceSession(){
-  this.clearNowTimer();
+  this.clearFocusTick();
   this.dropSelection();this.session.clipboard=undefined;this.session.gate=undefined;this.session.echo=undefined;
-  this.session.stepAdd=undefined;this.session.rowError=undefined;this.session.nowTask=undefined;this.session.crossDrag=undefined;
+  this.session.stepAdd=undefined;this.session.rowError=undefined;this.session.crossDrag=undefined;
   this.session.quickError=undefined;this.session.quickFocusUntil=0;this.boardAddCol=undefined;this.boardDragId=undefined;this.taskDragId=undefined;
   this.receiptFlash.clear();this.detailReturnId=undefined;
  }
@@ -626,7 +626,7 @@ export class TasksPane {
  dispose(){
   this.closeFilterPopup(false);
   this.boardDragId=undefined;this.taskDragId=undefined;this.goalFilterComposing=false;
-  this.clearGoalFilterTimer();this.clearNowTimer();
+  this.clearGoalFilterTimer();this.clearFocusTick();
   window.clearTimeout(this.justAddedTimer);this.justAddedTimer=undefined;
   this.hoverCard.dispose();this.receiptFlash.clear();this.receiptFlash.dispose();
   this.detailObserver?.disconnect();this.detailObserver=undefined;this.clearDetailScope();
@@ -638,7 +638,7 @@ export class TasksPane {
  unmount(){
   this.closeFilterPopup(false);
   this.boardDragId=undefined;this.taskDragId=undefined;this.goalFilterComposing=false;
-  this.clearGoalFilterTimer();this.clearNowTimer();
+  this.clearGoalFilterTimer();this.clearFocusTick();
   this.detailObserver?.disconnect();this.detailObserver=undefined;this.clearDetailScope();this.batch=undefined;
   this.renderAbort?.abort();this.renderAbort=undefined;
   this.hoverCard.close();
@@ -981,11 +981,9 @@ export class TasksPane {
     const more=button(band.querySelector('.wb-now-actions')??band,'+'+overflow.length,()=>this.openTaskPopup(more,'wb-slot-overflow-popup','更多任务状态',popup=>{
      for(const key of overflow){
       const el=strips[key]!;
-      const started=el.dataset.wbStartedAt;
-      if(started){
+      if(el.classList.contains('wb-now-bar')&&this.plugin.focus.state&&this.plugin.focus.state.phase!=='settling'){
        const elapsed=el.querySelector<HTMLElement>('.wb-now-elapsed');
-       const mins=Math.max(0,Math.floor((Date.now()-Number(started))/60000));
-       if(elapsed)elapsed.textContent=mins?mins+' 分钟':'刚开始';
+       if(elapsed)elapsed.textContent=displayClock(this.plugin.focus.state,Date.now());
       }
       popup.append(el);
      }
@@ -2358,7 +2356,7 @@ export class TasksPane {
    source:this.sourceFor(row),readonly:this.goalReadOnly,
    goalTitle:row.goalTitle,
    openGoal:row.goalPath?(path,id)=>this.selectGoal(path,false,'title-'+id):undefined,
-   logProgress:this.goalReadOnly?undefined:(task,kind)=>this.shell.logProgress(task,kind),
+   logProgress:this.goalReadOnly?undefined:(task,kind)=>{void this.shell.logProgress(task,kind);},
    renderRelatedRecords:(host,task,open)=>this.shell.renderRelatedRecords(host,task,open),
    revealRecord:record=>this.shell.revealRecord(record),
    undo:()=>void this.runUndo()
@@ -2407,7 +2405,7 @@ export class TasksPane {
   menu.addItem(item=>item.setTitle('编辑详情').setIcon('pencil').onClick(()=>this.details(row)));
   menu.addItem(item=>{
    item.setTitle(this.plugin.t('taskCapture')).setIcon('notebook-pen').setDisabled(locked);
-   const select=(kind:ProgressKind)=>this.shell.logProgress(row,kind);
+   const select=(kind:ProgressKind)=>{void this.shell.logProgress(row,kind);};
    const submenu=(item as typeof item&{setSubmenu?:()=>Menu}).setSubmenu?.();
    if(submenu)taskCaptureMenu(this.plugin,select,submenu);
    else item.onClick(()=>showMenuAt(anchor,taskCaptureMenu(this.plugin,select)));
@@ -2863,6 +2861,7 @@ export class TasksPane {
   let ok=false;
   try{
    const token=await this.sourceFor(row).setStage(row,target);ok=true;
+   if((target==='done'||target==='paused')&&this.isFocusedTask(row))this.plugin.focus.clear();
    this.afterRowChange(row,'已移至「'+labels[target]+'」：'+name,()=>token.undo(),'title-'+row.id);
   }catch(error){this.failRow(row.id,error);}
   finally{this.session.busy.delete(row.id);await this.shell.render();}
@@ -2875,6 +2874,7 @@ export class TasksPane {
   let ok=false;
   try{
    const token=await this.sourceFor(row).setStage(row,done?'done':'pending');ok=true;
+   if(done&&this.isFocusedTask(row))this.plugin.focus.clear();
    this.afterRowChange(row,text,()=>token.undo());
   }catch(error){this.failRow(row.id,error);}
   finally{this.session.busy.delete(row.id);await this.shell.render();}
@@ -2887,6 +2887,7 @@ export class TasksPane {
   let ok=false;
   try{
    const change=await this.sourceFor(row).setAbandoned(row,abandoned);ok=true;
+   if(abandoned&&this.isFocusedTask(row))this.plugin.focus.clear();
    this.afterRowChange(row,text,change.undo);
   }catch(error){this.failRow(row.id,error);}
   finally{this.session.busy.delete(row.id);await this.shell.render();}
@@ -2898,6 +2899,7 @@ export class TasksPane {
   const text=(paused?'已暂停':'已恢复')+'：'+name;
   try{
    const change=await this.sourceFor(row).setPaused(row,paused);
+   if(paused&&this.isFocusedTask(row))this.plugin.focus.clear();
    this.afterRowChange(row,text,change.undo);
   }catch(error){this.failRow(row.id,error);}
   finally{this.session.busy.delete(row.id);await this.shell.render();}
@@ -2942,48 +2944,222 @@ export class TasksPane {
   this.session.echo=undefined;this.session.selecting=undefined;this.session.gate=undefined;this.rememberView(key,view);
   this.session.pendingFocus='filters-toggle';
  }
+ private isFocusedTask(row:Pick<WorkbenchRecord,'path'|'id'>):boolean {
+  const active=this.plugin.focus.state;
+  return !!active&&focusTaskKey(active)===taskKey(row);
+ }
+ private findFocusRow(state:FocusState):WorkbenchRecord|undefined {
+  const key=focusTaskKey(state);
+  const direct=this.rowByKey.get(key);
+  if(direct)return direct;
+  const cachedDaily=this.snapshotCache?.byId.get(state.taskId);
+  if(cachedDaily&&cachedDaily.path===state.taskPath)return cachedDaily;
+  const goal=this.goalsCache.find(item=>item.path===state.taskPath&&item.status==='active');
+  if(goal?.tasks){
+   for(const root of goal.tasks)for(const row of walk(root)){
+    if(row.id===state.taskId)return {...row,goalPath:goal.path,goalTitle:goal.title};
+   }
+  }
+  return undefined;
+ }
+ private findFocusGoal(state:FocusState):LongTermGoal|undefined {
+  const path=state.goalPath??state.taskPath;
+  return this.goalsCache.find(item=>item.path===path&&item.status==='active');
+ }
+ async revealFocusedTask(state:FocusState){
+  const isGoal=!!state.goalPath||this.plugin.goals.owns(state.taskPath);
+  if(isGoal){
+   if(!this.goalsOpen&&this.findRow(focusTaskKey(state))){
+    this.highlightAdded(state.taskId);
+    this.session.pendingFocus='title-'+state.taskId;
+    await this.shell.render();
+    return;
+   }
+   this.selectGoal(state.taskPath,false,'title-'+state.taskId);
+   this.highlightAdded(state.taskId);
+   await this.shell.render();
+   return;
+  }
+  if(this.goalsOpen)this.leaveGoals();
+  const row=this.findFocusRow(state);
+  if(row)await this.revealRow(row.id,this.sourceFor(row));
+  this.highlightAdded(state.taskId);
+  this.session.pendingFocus='title-'+state.taskId;
+  await this.shell.render();
+  if(!this.shell.contentEl.querySelector('[data-wb-focus="title-'+state.taskId+'"]')){
+   this.taskScope={scope:'smart',smart:'all'};
+   this.viewDisplay='list';
+   this.session.pendingFocus='title-'+state.taskId;
+   await this.shell.render();
+  }
+ }
+ async logFocusedProgress(){
+  const active=this.plugin.focus.state;
+  if(!active)return;
+  const row=this.findFocusRow(active);
+  if(!row||row.problem)return;
+  const now=Date.now();
+  const mins=activeElapsedMs(active,now)>=SETTLE_MIN_MS?focusMinutes(active,now):undefined;
+  const ok=await this.shell.logProgress(row,'progress',mins);
+  if(ok&&active.phase==='settling')this.plugin.focus.markProgressLogged();
+ }
  private async startNowFocus(row:WorkbenchRecord){
-  const prev=this.session.nowTask;
-  this.session.nowTask={id:taskKey(row),startedAt:Date.now()};
+  const prev=this.plugin.focus.state;
+  const title=this.plugin.workbench.display(row)||'未命名任务';
+  this.plugin.focus.start({taskId:row.id,taskPath:row.path,title,goalPath:row.goalPath});
   const ok=await this.mutateStage(row,'doing');
-  if(!ok){this.session.nowTask=prev;await this.shell.render();}
+  if(!ok){this.plugin.focus.restoreState(prev);await this.shell.render();}
+ }
+ private openFocusTimerPopover(anchor:HTMLElement,active:FocusState){
+  this.openTaskPopup(anchor,'wb-now-timer-popup',this.plugin.t('focusTimerSwitch'),popup=>{
+   const swBtn=button(popup,this.plugin.t('focusModeStopwatch'),()=>{
+    this.closeFilterPopup(false);
+    this.plugin.focus.switchMode('stopwatch');
+   },'wb-tfp-pill'+(active.mode==='stopwatch'?' is-active':''));
+   swBtn.dataset.wbFocus='now-mode-stopwatch';
+   node('span',popup,'wb-hint',this.plugin.t('focusModeCountdown'));
+   const presetWrap=node('div',popup,'wb-now-timer-presets');
+   const currentMin=active.mode==='countdown'?Math.round(active.durationMs/60_000):0;
+   for(const mins of FOCUS_PRESETS){
+    const b=button(presetWrap,this.plugin.t('focusPresetMin').replace('{n}',String(mins)),()=>{
+     this.closeFilterPopup(false);
+     this.plugin.focus.switchMode('countdown',mins);
+    },'wb-tfp-pill'+(active.mode==='countdown'&&currentMin===mins?' is-active':''));
+    b.dataset.wbFocus='now-preset-'+mins;
+   }
+   const customForm=node('form',popup,'wb-now-timer-custom');
+   const input=node('input',customForm,'wb-now-custom-input');
+   input.type='number';input.min=String(MIN_COUNTDOWN_MINUTES);input.max=String(MAX_COUNTDOWN_MINUTES);input.step='1';
+   input.value=String(currentMin||DEFAULT_COUNTDOWN_MINUTES);
+   input.placeholder=this.plugin.t('focusCustomPlaceholder');
+   input.setAttribute('aria-label',this.plugin.t('focusCustomPlaceholder'));
+   input.dataset.wbFocus='now-custom-min';
+   const applyCustom=()=>{
+    const parsed=clampCountdownMinutes(input.valueAsNumber);
+    this.closeFilterPopup(false);
+    this.plugin.focus.switchMode('countdown',parsed);
+   };
+   const submit=button(customForm,this.plugin.t('focusCustomStart'),applyCustom,'wb-review-pill is-accent');
+   submit.type='submit';
+   submit.dataset.wbFocus='now-custom-start';
+   customForm.addEventListener('submit',event=>{event.preventDefault();applyCustom();});
+  },'left');
  }
  private renderNowBar(parent:HTMLElement){
-  this.clearNowTimer();
-  const active=this.session.nowTask;
+  this.clearFocusTick();
+  const active=this.plugin.focus.state;
   if(!active)return;
-  const row=this.findRow(active.id);
-  if(this.goalReadOnly||!row||row.problem||(row.state!=='doing'&&row.state!=='pending')){this.session.nowTask=undefined;return;}
-  const elapsedLabel=()=>{const mins=Math.max(0,Math.floor((Date.now()-active.startedAt)/60000));return mins?mins+' 分钟':'刚开始';};
-  const bar=node('div',parent,'wb-now-bar');
+  const row=this.findFocusRow(active);
+  const isGoalTask=!!active.goalPath||this.plugin.goals.owns(active.taskPath);
+  if(this.goalReadOnly||!row||row.problem||(row.state!=='doing'&&row.state!=='pending')){
+   const cacheReady=isGoalTask?this.goalsCache.length>0||this.goalsOpen:!!this.snapshotCache;
+   if(cacheReady&&!this.goalReadOnly)this.plugin.focus.clear();
+   return;
+  }
+  const now=Date.now();
+  const settling=active.phase==='settling';
+  const paused=active.phase==='paused';
+  const bar=node('div',parent,'wb-now-bar'+(paused?' is-paused':'')+(settling?' is-settling':''));
   bar.dataset.wbStartedAt=String(active.startedAt);
   bar.setAttribute('role','region');bar.setAttribute('aria-label','正在专注的任务');
   const left=node('div',bar,'wb-now-left');
-  node('span',left,'wb-doing-dot');
+  if(settling)icon(left,'check-circle-2');
+  else node('span',left,'wb-doing-dot'+(paused?' is-paused':''));
   const title=button(left,this.plugin.workbench.display(row)||'未命名任务',()=>this.details(row),'wb-now-title');
   title.dataset.wbFocus='now-title';
   title.setAttribute('aria-description',this.plugin.t('nowWorking'));
-  const elapsed=node('span',left,'wb-now-elapsed',elapsedLabel());
-  const win=bar.ownerDocument.defaultView??window;
-  this.nowTimerWin=win;
-  this.nowTimer=win.setInterval(()=>{
-   if(!elapsed.isConnected||this.session.nowTask?.id!==active.id){this.clearNowTimer();return;}
-   elapsed.textContent=elapsedLabel();
-  },60000);
   const acts=node('div',bar,'wb-now-actions');
+  if(settling){
+   const mins=focusMinutes(active,now);
+   const msgKey=active.expired?'focusSettlingExpired':'focusSettlingElapsed';
+   node('span',left,'wb-now-elapsed is-settling',this.plugin.t(msgKey).replace('{n}',String(mins)));
+   const progBtn=button(acts,this.plugin.t(active.progressLogged?'focusSettleProgressDone':'focusSettleProgress'),()=>{
+    void (async()=>{
+     const ok=await this.shell.logProgress(row,'progress',mins);
+     if(ok)this.plugin.focus.markProgressLogged();
+    })();
+   },'wb-review-pill'+(active.progressLogged?' is-done':''));
+   progBtn.dataset.wbFocus='now-settle-progress';
+   const goal=this.findFocusGoal(active);
+   const converted=goal?.checkinEnabled?convertFocusToGoalMetric(activeElapsedMs(active,now),goal.metric):null;
+   if(goal&&converted){
+    const checkinBtn=button(acts,this.plugin.t(active.checkinLogged?'focusSettleCheckinDone':'focusSettleCheckin')+' ('+converted.label+')',()=>{
+     if(active.checkinLogged)return;
+     checkinBtn.disabled=true;
+     void (async()=>{
+      try{
+       const freshGoal=(await this.plugin.goals.list()).find(item=>item.path===goal.path);
+       if(!freshGoal||freshGoal.status!=='active'||!freshGoal.checkinEnabled)throw Error('目标已归档或未开启打卡');
+       const freshConv=convertFocusToGoalMetric(activeElapsedMs(active,Date.now()),freshGoal.metric);
+       if(!freshConv)throw Error('目标指标不支持时长换算');
+       const entry=await this.plugin.goals.addCheckin(freshGoal,{
+        ...currentCheckin(this.plugin.capture.environment.now()),
+        metric:freshConv.metric,
+        note:this.plugin.workbench.display(row)||active.title,
+       });
+       this.plugin.focus.markCheckinLogged();
+       const text=this.plugin.t('focusCheckinSuccess').replace('{goal}',freshGoal.title).replace('{label}',freshConv.label);
+       const undo=async()=>{await this.plugin.goals.removeCheckin(freshGoal,entry);await this.shell.render();};
+       if(this.shell.notifyUndo)this.shell.notifyUndo(text,undo);
+       else this.shell.notify(text);
+       this.plugin.refresh(freshGoal.path);
+      }catch(error){
+       checkinBtn.disabled=false;
+       this.shell.notify(errorText(error),'error');
+      }
+     })();
+    },'wb-review-pill'+(active.checkinLogged?' is-done':''));
+    checkinBtn.dataset.wbFocus='now-settle-checkin';
+    checkinBtn.disabled=!!active.checkinLogged;
+   }
+   const doneBtn=button(acts,this.plugin.t('focusSettleDone'),()=>{void this.toggleCheckbox(row,true);},'wb-review-pill is-accent');
+   doneBtn.dataset.wbFocus='now-settle-done';
+   const clearBtn=button(acts,this.plugin.t('focusSettleClear'),()=>{
+    void (async()=>{
+     const prev=this.plugin.focus.state;
+     this.plugin.focus.clear();
+     if(row.state==='doing'){
+      const ok=await this.mutateStage(row,'pending');
+      if(!ok){this.plugin.focus.restoreState(prev);await this.shell.render();}
+     }
+    })();
+   },'wb-text-button');
+   clearBtn.dataset.wbFocus='now-settle-clear';
+   return;
+  }
+  const timerBtn=button(left,'',()=>this.openFocusTimerPopover(timerBtn,active),'wb-now-timer-btn');
+  timerBtn.dataset.wbFocus='now-timer-mode';
+  timerBtn.setAttribute('aria-haspopup','dialog');
+  timerBtn.setAttribute('aria-expanded','false');
+  setTooltip(timerBtn,this.plugin.t('focusTimerSwitch'));
+  icon(timerBtn,active.mode==='countdown'?'hourglass':'timer');
+  const elapsed=node('span',timerBtn,'wb-now-elapsed',displayClock(active,now));
+  this.unsubscribeFocusTick=this.plugin.focus.subscribeTick(state=>{
+   if(!elapsed.isConnected||this.plugin.focus.state?.phase!=='running'){this.clearFocusTick();return;}
+   elapsed.textContent=displayClock(state,Date.now());
+  });
+  const pauseBtn=button(acts,'',()=>{this.plugin.focus.togglePause();},'wb-review-pill wb-now-pause');
+  icon(pauseBtn,paused?'play':'pause');
+  pauseBtn.setAttribute('aria-label',this.plugin.t(paused?'focusResume':'focusPause'));
+  setTooltip(pauseBtn,this.plugin.t(paused?'focusResume':'focusPause'));
+  pauseBtn.dataset.wbFocus='now-pause';
   const doneBtn=button(acts,this.plugin.t('nowDone'),()=>{void this.toggleCheckbox(row,true);},'wb-review-pill is-accent');
   doneBtn.dataset.wbFocus='now-done';
-  const progBtn=button(acts,this.plugin.t('taskCapture')+' ▾',()=>showMenuAt(progBtn,taskCaptureMenu(this.plugin,kind=>this.shell.logProgress(row,kind))),'wb-review-pill');
+  const progBtn=button(acts,this.plugin.t('taskCapture')+' ▾',()=>showMenuAt(progBtn,taskCaptureMenu(this.plugin,kind=>{
+   const cur=Date.now();
+   const mins=activeElapsedMs(active,cur)>=SETTLE_MIN_MS?focusMinutes(active,cur):undefined;
+   void this.shell.logProgress(row,kind,mins);
+  })),'wb-review-pill');
   progBtn.dataset.wbFocus='now-progress';
   progBtn.setAttribute('aria-haspopup','menu');
   const stopBtn=button(acts,this.plugin.t('nowStop'),()=>{
    void (async()=>{
-    const prev=this.session.nowTask;
-    this.session.nowTask=undefined;
+    const prev=this.plugin.focus.state;
+    const next=this.plugin.focus.stop();
     if(row.state==='doing'){
      const ok=await this.mutateStage(row,'pending');
-     if(!ok){this.session.nowTask=prev;await this.shell.render();}
-    }else{
+     if(!ok){this.plugin.focus.restoreState(prev);await this.shell.render();}
+    }else if(!next){
      await this.shell.render();
     }
    })();

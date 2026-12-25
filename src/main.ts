@@ -28,7 +28,10 @@ import type { RecordSelection } from './view/record-input';
 import { RecordDrag } from './view/record-drag';
 import { recordEditState } from './record-edit-state';
 import { WorkbenchAgentGateway, type WorkbenchAgentApi } from './agent-gateway';
-import { DEFAULT_GOAL_FOLDER, LongTermGoals } from './workbench/long-term-goals';
+import { DEFAULT_GOAL_FOLDER, LongTermGoals, taskKey } from './workbench/long-term-goals';
+import { FOCUS_STORAGE_KEY, FocusTimer, focusTaskKey, type FocusState } from './workbench/focus-timer';
+import { walk } from './workbench/tree';
+import { FocusStatusBar, playSoftChime } from './view/focus-status';
 import { NoteAnnotationManager } from './note-annotation-overlay';
 import { projectMarkdown, rawRangeToProjected, extractReadingSelectionContext, extractSelectionContext, type NoteAnnotation, type PendingNoteQuote } from './note-annotations';
 import { NoteAnnotateModal, type NoteAnnotateResult } from './view/modals/note-annotate';
@@ -42,6 +45,8 @@ export default class HomePlugin extends Plugin implements FeatureHost {
  settings:HomeSettings=defaultSettings();data!:HomeDataService;
  workbench!:WorkbenchService;capture!:CaptureService;records!:RecordService;distill!:DistillService;
  goals!:LongTermGoals;
+ focus!:FocusTimer;
+ private focusStatusBar?:FocusStatusBar;
  agentApi!:WorkbenchAgentApi;
  noteAnnotations!:NoteAnnotationManager;
  actions=new Map<string,{label:string;action:()=>unknown}>();
@@ -120,6 +125,19 @@ export default class HomePlugin extends Plugin implements FeatureHost {
   if(typeof localFolder==='string')this.goals.localFolder=normalizePath(localFolder)??undefined;
   this.records=new RecordService(this.data,this.capture,{isDaily:(relative,format)=>relative.endsWith('.md')&&parseMoment(relative.slice(0,-3),format,true).isValid(),date:(relative,format)=>{const parsed=parseMoment(relative.replace(/\.md$/i,''),format,true);return parsed.isValid()?parsed.format('YYYY-MM-DD'):null;}});
   this.distill=new DistillService(this.data,this.records,this.capture);
+  this.focus=new FocusTimer({
+   now:()=>Date.now(),
+   setInterval:(fn,ms)=>window.setInterval(fn,ms),
+   clearInterval:id=>window.clearInterval(id),
+   load:()=>{const value:unknown=this.app.loadLocalStorage(FOCUS_STORAGE_KEY);return value;},
+   save:value=>this.app.saveLocalStorage(FOCUS_STORAGE_KEY,value),
+   onExpire:state=>this.handleFocusExpire(state),
+   onChange:state=>this.handleFocusChange(state),
+   onTick:state=>this.focusStatusBar?.tick(state,Date.now()),
+  });
+  if(!Platform.isMobile)this.focusStatusBar=new FocusStatusBar(this);
+  this.focus.restore();
+  this.focusStatusBar?.update(this.focus.state,Date.now());
   const agentGateway=new WorkbenchAgentGateway(this,async drafts=>{
    (await this.agentHome()).openAgentTaskReview(drafts);
   },async text=>{
@@ -176,13 +194,82 @@ export default class HomePlugin extends Plugin implements FeatureHost {
   this.registerEvent(this.app.vault.on('modify',file=>{if(this.data.allowed(file.path)){this.data.invalidateContent(file.path);this.workbench.markDirty(file.path);this.records.markDirty(file.path);this.refresh(file.path);}}));
   this.registerEvent(this.app.vault.on('create',file=>{if(this.data.allowed(file.path)){this.data.invalidate(file.path);this.workbench.markDirty(file.path);this.records.markDirty(file.path);this.refresh(file.path);}}));
   registerWorkbenchIds(this);
-  this.registerEvent(this.app.vault.on('rename',(file,oldPath)=>{const changed=this.data.onRename(oldPath,file.path);this.workbench.dropPath(oldPath);this.workbench.markDirty(file.path);this.records.dropPath(oldPath);this.records.markDirty(file.path);for(const leaf of this.app.workspace.getLeavesOfType(HOME_VIEW))if(leaf.view instanceof HomeView)leaf.view.renameGoal(oldPath,file.path);if(changed)void this.save();else if(this.workbench.isDaily(oldPath)||this.workbench.isDaily(file.path)||this.records.isDaily(oldPath)||this.records.isDaily(file.path)||this.goals.owns(oldPath)||this.goals.owns(file.path))this.refresh();}));
-  this.registerEvent(this.app.vault.on('delete',file=>{const changed=this.data.onDelete(file.path);this.workbench.dropPath(file.path);this.records.dropPath(file.path);if(changed)void this.save();else if(this.workbench.isDaily(file.path)||this.records.isDaily(file.path)||this.goals.owns(file.path))this.refresh();}));
+  this.registerEvent(this.app.vault.on('rename',(file,oldPath)=>{const changed=this.data.onRename(oldPath,file.path);this.workbench.dropPath(oldPath);this.workbench.markDirty(file.path);this.records.dropPath(oldPath);this.records.markDirty(file.path);if(this.focus.state?.taskPath===oldPath)this.focus.syncTask({taskPath:file.path,...(this.focus.state.goalPath===oldPath?{goalPath:file.path}:{})});for(const leaf of this.app.workspace.getLeavesOfType(HOME_VIEW))if(leaf.view instanceof HomeView)leaf.view.renameGoal(oldPath,file.path);if(changed)void this.save();else if(this.workbench.isDaily(oldPath)||this.workbench.isDaily(file.path)||this.records.isDaily(oldPath)||this.records.isDaily(file.path)||this.goals.owns(oldPath)||this.goals.owns(file.path))this.refresh();}));
+  this.registerEvent(this.app.vault.on('delete',file=>{const changed=this.data.onDelete(file.path);this.workbench.dropPath(file.path);this.records.dropPath(file.path);if(this.focus.state?.taskPath===file.path)this.focus.clear();if(changed)void this.save();else if(this.workbench.isDaily(file.path)||this.records.isDaily(file.path)||this.goals.owns(file.path))this.refresh();}));
   this.registerEvent(this.app.workspace.on('file-open',file=>{if(file&&this.data.allowed(file.path)){this.data.recordOpen(file.path);void this.persistHistory();}}));
   this.app.workspace.onLayoutReady(()=>{
    this.app.workspace.detachLeavesOfType('daily-workbench-long-term-goals');
+   void this.validateFocusTask();
    if(this.settings.openOnStartup)void this.openHome();
   });
+ }
+ private handleFocusExpire(state:FocusState){
+  new Notice(this.t('focusExpiredNotice').replace('{title}',state.title||'未命名任务'));
+  if(this.settings.focusChime)playSoftChime();
+ }
+ private handleFocusChange(state:FocusState|null){
+  this.focusStatusBar?.update(state,Date.now());
+  for(const leaf of this.app.workspace.getLeavesOfType(HOME_VIEW)){
+   if(leaf.view instanceof HomeView)void leaf.view.render(['tasks']);
+  }
+ }
+ async validateFocusTask(){
+  const state=this.focus.state;
+  if(!state)return;
+  if(!this.data.allowed(state.taskPath)){this.focus.clear();return;}
+  try{
+   const isGoal=this.goals.owns(state.taskPath);
+   if(isGoal){
+    const goals=await this.goals.list();
+    const goal=goals.find(item=>item.path===state.taskPath);
+    if(!goal||goal.status!=='active'){this.focus.clear();return;}
+    let foundTitle:string|undefined;
+    let valid=false;
+    for(const root of goal.tasks??[])for(const row of walk(root)){
+     if(row.id===state.taskId&&!row.problem&&(row.state==='pending'||row.state==='doing')){
+      valid=true;foundTitle=this.workbench.display(row)||state.title;
+     }
+    }
+    if(!valid){this.focus.clear();return;}
+    this.focus.syncTask({title:foundTitle,goalPath:goal.path});
+   }else{
+    const snap=await this.workbench.snapshot();
+    const row=snap.byId.get(state.taskId);
+    if(!row||row.path!==state.taskPath||row.problem||(row.state!=='pending'&&row.state!=='doing')){
+     if(!snap.failures)this.focus.clear();
+     return;
+    }
+    this.focus.syncTask({title:this.workbench.display(row)||state.title});
+   }
+  }catch{void 0;}
+ }
+ async revealFocusedTask(){
+  const state=this.focus.state;
+  if(!state)return;
+  await this.openHome();
+  const home=await this.agentHome();
+  await home.revealFocusedTask(state);
+ }
+ async logFocusedProgressFromStatus(){
+  const state=this.focus.state;
+  if(!state)return;
+  await this.openHome();
+  const home=await this.agentHome();
+  await home.logFocusedProgress();
+ }
+ async stopFocusedFromStatus(){
+  const state=this.focus.state;
+  if(!state)return;
+  const key=focusTaskKey(state);
+  const isGoal=this.goals.owns(state.taskPath);
+  const source=isGoal?this.goalTasks(state.taskPath):this.workbench;
+  const next=this.focus.stop();
+  try{
+   const snap=await source.snapshot();
+   const row=snap.byId.get(state.taskId);
+   if(row&&taskKey(row)===key&&row.state==='doing')await source.setStage(row,'pending');
+  }catch{void 0;}
+  if(next)await this.revealFocusedTask();
  }
  async openHome(){let leaf=this.app.workspace.getLeavesOfType(HOME_VIEW)[0];if(!leaf){leaf=this.app.workspace.getLeaf('tab');await leaf.setViewState({type:HOME_VIEW,active:true});}await this.app.workspace.revealLeaf(leaf);}
  async openLongTermGoals(){
@@ -330,7 +417,7 @@ export default class HomePlugin extends Plugin implements FeatureHost {
   if(policyChanged||indexChanged){this.indexFingerprint=nextIndex;this.workbench.resetIndex();this.records.resetIndex();}
  }
  async save(){this.reconcileIndex();await this.persistSettings();void this.persistHistory();this.refresh();}
- onunload(){this.recordDrag?.end();this.noteAnnotations?.dispose();}
+ onunload(){this.focus?.dispose();this.focusStatusBar?.dispose();this.focusStatusBar=undefined;this.recordDrag?.end();this.noteAnnotations?.dispose();}
  async savePrefs(){
   const snapshot=viewStateSnapshot(this.settings);
   const write=this.viewWriteTail.catch(()=>{}).then(async()=>{

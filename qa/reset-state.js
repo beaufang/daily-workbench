@@ -104,7 +104,12 @@
     delete plugin.settings.layout.recordsRailCollapsed;
     delete plugin.settings.layout.includeGoalTasks;
    }
-   if (plugin && plugin.settings) plugin.settings.projectGoalTasks = true;
+   if (plugin && plugin.settings) {
+    plugin.settings.projectGoalTasks = true;
+    plugin.settings.focusChime = false;
+   }
+   if (plugin && plugin.focus && typeof plugin.focus.clear === 'function') plugin.focus.clear();
+   try { app.saveLocalStorage('daily-workbench:focus-session', null); } catch {}
    out.steps.push('layout-mode:dual');
   } else {
    out.skipped.push('layout-mode');

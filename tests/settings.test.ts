@@ -137,3 +137,11 @@ it('长期目标任务投影开关默认开启并归属共享设置',()=>{
  expect(sharedSettingsSnapshot(settings).projectGoalTasks).toBe(false);
  expect(viewStateSnapshot(settings)).not.toHaveProperty('projectGoalTasks');
 });
+it('专注倒计时提示音开关默认关闭并归属共享设置',()=>{
+ expect(defaultSettings().focusChime).toBe(false);
+ expect(restoreSettings({}).focusChime).toBe(false);
+ expect(restoreSettings({focusChime:true}).focusChime).toBe(true);
+ const settings=restoreSettings({focusChime:true});
+ expect(sharedSettingsSnapshot(settings).focusChime).toBe(true);
+ expect(viewStateSnapshot(settings)).not.toHaveProperty('focusChime');
+});

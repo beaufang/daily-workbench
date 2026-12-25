@@ -5,6 +5,7 @@ import type { BoardGroup, Priority } from './task-view-settings';
 import type { WorkbenchRecord, WorkbenchSnapshot } from './workbench/parse';
 import { dailyTaskSummary, type TaskScope } from './workbench/query';
 import { projectGoalTasks, type LongTermGoal } from './workbench/long-term-goals';
+import type { FocusState } from './workbench/focus-timer';
 import { calendarDate, localCalendar } from './capture-service';
 import type { RecordEntry, RecordSnapshot } from './record-service';
 import type { ProgressKind } from './workbench/goal-checkins';
@@ -91,7 +92,7 @@ export class HomeView extends ItemView {
    render:()=>this.render(['top','tasks']),scheduleSearchRender:()=>this.scheduleSearchRender('tasks'),
    switchView:(scope,focus)=>this.switchView(scope,focus),addTask:draft=>this.addTask(draft),
    openTagSearch:tag=>this.openTagSearch(tag),
-   logProgress:(row,kind)=>{void this.logProgress(row,kind);},
+   logProgress:(row,kind,focusMinutes)=>{return this.logProgress(row,kind,focusMinutes);},
    goalRecords:()=>this.records.recordError?undefined:this.records.recordCache,
    focusAfterRender:key=>{this.session.pendingFocus=key;},
    previewProgress:(el,row,text)=>this.records.previewProgress(el,row,text),
@@ -387,23 +388,34 @@ export class HomeView extends ItemView {
   try{await this.records.revealRecord(row);}
   catch(error){this.notify(errorText(error),'error');}
  }
- private async logProgress(row:WorkbenchRecord,kind:ProgressKind){
+ private async logProgress(row:WorkbenchRecord,kind:ProgressKind,focusMins?:number):Promise<boolean>{
   try{
    const {plugin}=this;
    const goal=plugin.goals.owns(row.path);
    const source=goal?plugin.goalTasks(row.path):plugin.workbench;
    const current=await source.reload(row);
-   if(goal&&plugin.goals.taskFile(row.path).status(await plugin.data.read(row.path))!=='active')return;
+   if(goal&&plugin.goals.taskFile(row.path).status(await plugin.data.read(row.path))!=='active')return false;
    const file=await plugin.data.shortestLinkPath(current.path);
    const reference=goal?null:await source.referenceTarget(current);
    const linked=reference&&(reference.kind==='note'||reference.kind==='heading')&&plugin.data.allowed(reference.path)
     ?await plugin.data.shortestLinkPath(reference.path):undefined;
-   const lead=taskCapture(kind,plugin.resolvedLocale(),file,source.sectionHeading(),source.display(current),linked);
+   const duration=focusMins&&focusMins>0?plugin.t('focusDurationText').replace('{n}',String(focusMins)):undefined;
+   const lead=taskCapture(kind,plugin.resolvedLocale(),file,source.sectionHeading(),source.display(current),linked,duration);
    const hadDraft=!!this.records.captureText.trim();
    this.ensureRecordsVisible();
    await this.records.appendCapture(lead);
    if(hadDraft)this.notify(plugin.t('captureAppended'));
-  }catch(error){this.notify(errorText(error),'error');}
+   return true;
+  }catch(error){this.notify(errorText(error),'error');return false;}
+ }
+ async revealFocusedTask(state:FocusState){
+  this.ensureTasksVisible();
+  await this.render(['shell','top','tasks']);
+  await this.tasks.revealFocusedTask(state);
+ }
+ async logFocusedProgress(){
+  await this.render(['top','tasks']);
+  await this.tasks.logFocusedProgress();
  }
  private togglePulse(kind:'records'|'doing'|'completed'){
   if(kind==='records'){

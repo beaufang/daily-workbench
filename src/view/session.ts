@@ -71,7 +71,6 @@ export class ViewSession {
  quickFocusUntil=0;
  batchBusy=false;
  batchProgress?:{done:number;total:number};
- nowTask?:{id:string;startedAt:number};
  daySlice?:string;
  recordSelecting?:Set<string>;
  crossDrag?:{kind:'record';key:string}|{kind:'task';id:string};
@@ -81,6 +80,6 @@ export class ViewSession {
   this.selecting=undefined;this.selectAnchor=undefined;this.clipboard=undefined;this.gate=undefined;this.echo=undefined;
   this.undoStack=[];this.undoVisible=false;this.collapsedSteps.clear();this.stepAdd=undefined;
   this.quickAdding=false;this.quickError=undefined;this.quickFocusUntil=0;this.batchBusy=false;this.batchProgress=undefined;
-  this.nowTask=undefined;this.daySlice=undefined;this.recordSelecting=undefined;this.crossDrag=undefined;
+  this.daySlice=undefined;this.recordSelecting=undefined;this.crossDrag=undefined;
  }
 }

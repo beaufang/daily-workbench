@@ -313,7 +313,13 @@
     "wb-meta-due",
     "wb-meta-goal",
     "wb-goal-include-toggle",
-    "wb-pulse-num"
+    "wb-pulse-num",
+    "wb-status-focus",
+    "wb-status-focus-time",
+    "wb-now-timer-btn",
+    "wb-now-timer-popup",
+    "wb-now-elapsed",
+    "wb-now-pause"
   ],
   "styleOnlySelectors": [
     "wb-md-highlight",
