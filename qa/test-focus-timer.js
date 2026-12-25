@@ -91,7 +91,7 @@
   assert(isStatusVisible()&&getComputedStyle(statusBar()).filter==='none','隐私模式下任务专注胶囊保持可见且不模糊');
   p.setRecordPrivacy(false);
   statusBar().click();
-  await wait(()=>app.workspace.getActiveFile()?.path!==notePath&&view.contentEl.getClientRects().length>0&&!!ctrl(view,'title-qa-focus-daily'),'点击状态栏胶囊回到工作台并定位任务');
+  await wait(()=>app.workspace.getMostRecentLeaf()?.view===view&&view.contentEl.getClientRects().length>0&&!!ctrl(view,'title-qa-focus-daily'),'点击状态栏胶囊回到工作台并定位任务');
   await noteLeaf.detach();
 
   const persisted=app.loadLocalStorage(storageKey);

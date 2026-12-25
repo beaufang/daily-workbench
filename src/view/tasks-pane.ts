@@ -3004,11 +3004,10 @@ export class TasksPane {
   if(ok&&active.phase==='settling')this.plugin.focus.markProgressLogged();
  }
  private async startNowFocus(row:WorkbenchRecord){
-  const prev=this.plugin.focus.state;
+  const ok=await this.mutateStage(row,'doing');
+  if(!ok)return;
   const title=this.plugin.workbench.display(row)||'未命名任务';
   this.plugin.focus.start({taskId:row.id,taskPath:row.path,title,goalPath:row.goalPath});
-  const ok=await this.mutateStage(row,'doing');
-  if(!ok){this.plugin.focus.restoreState(prev);await this.shell.render();}
  }
  private openFocusTimerPopover(anchor:HTMLElement,active:FocusState){
   this.openTaskPopup(anchor,'wb-now-timer-popup',this.plugin.t('focusTimerSwitch'),popup=>{
@@ -3092,10 +3091,11 @@ export class TasksPane {
        if(!freshGoal||freshGoal.status!=='active'||!freshGoal.checkinEnabled)throw Error('目标已归档或未开启打卡');
        const freshConv=convertFocusToGoalMetric(activeElapsedMs(active,Date.now()),freshGoal.metric);
        if(!freshConv)throw Error('目标指标不支持时长换算');
+       const note=(this.plugin.workbench.display(row)||active.title).replace(/[\r\n\u2028\u2029]+/g,' ').trim().slice(0,120);
        const entry=await this.plugin.goals.addCheckin(freshGoal,{
         ...currentCheckin(this.plugin.capture.environment.now()),
         metric:freshConv.metric,
-        note:this.plugin.workbench.display(row)||active.title,
+        note,
        });
        this.plugin.focus.markCheckinLogged();
        const text=this.plugin.t('focusCheckinSuccess').replace('{goal}',freshGoal.title).replace('{label}',freshConv.label);
@@ -3115,13 +3115,13 @@ export class TasksPane {
    const doneBtn=button(acts,this.plugin.t('focusSettleDone'),()=>{void this.toggleCheckbox(row,true);},'wb-review-pill is-accent');
    doneBtn.dataset.wbFocus='now-settle-done';
    const clearBtn=button(acts,this.plugin.t('focusSettleClear'),()=>{
+    clearBtn.disabled=true;
     void (async()=>{
-     const prev=this.plugin.focus.state;
-     this.plugin.focus.clear();
      if(row.state==='doing'){
       const ok=await this.mutateStage(row,'pending');
-      if(!ok){this.plugin.focus.restoreState(prev);await this.shell.render();}
+      if(!ok){clearBtn.disabled=false;return;}
      }
+     this.plugin.focus.clear();
     })();
    },'wb-text-button');
    clearBtn.dataset.wbFocus='now-settle-clear';
@@ -3153,15 +3153,14 @@ export class TasksPane {
   progBtn.dataset.wbFocus='now-progress';
   progBtn.setAttribute('aria-haspopup','menu');
   const stopBtn=button(acts,this.plugin.t('nowStop'),()=>{
+   stopBtn.disabled=true;
    void (async()=>{
-    const prev=this.plugin.focus.state;
-    const next=this.plugin.focus.stop();
     if(row.state==='doing'){
      const ok=await this.mutateStage(row,'pending');
-     if(!ok){this.plugin.focus.restoreState(prev);await this.shell.render();}
-    }else if(!next){
-     await this.shell.render();
+     if(!ok){stopBtn.disabled=false;return;}
     }
+    const next=this.plugin.focus.stop();
+    if(!next)await this.shell.render();
    })();
   },'wb-text-button');
   stopBtn.dataset.wbFocus='now-stop';

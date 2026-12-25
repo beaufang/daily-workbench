@@ -263,12 +263,12 @@ export default class HomePlugin extends Plugin implements FeatureHost {
   const key=focusTaskKey(state);
   const isGoal=this.goals.owns(state.taskPath);
   const source=isGoal?this.goalTasks(state.taskPath):this.workbench;
-  const next=this.focus.stop();
   try{
    const snap=await source.snapshot();
    const row=snap.byId.get(state.taskId);
    if(row&&taskKey(row)===key&&row.state==='doing')await source.setStage(row,'pending');
   }catch{void 0;}
+  const next=this.focus.stop();
   if(next)await this.revealFocusedTask();
  }
  async openHome(){let leaf=this.app.workspace.getLeavesOfType(HOME_VIEW)[0];if(!leaf){leaf=this.app.workspace.getLeaf('tab');await leaf.setViewState({type:HOME_VIEW,active:true});}await this.app.workspace.revealLeaf(leaf);}
