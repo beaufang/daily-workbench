@@ -260,8 +260,8 @@
   const dailyModal=await wait(()=>document.querySelector('.wb-daily-review'),'打开今日收口核验今日专注统计');
   await wait(()=>dailyModal.querySelector('[data-wb-focus="review-today-spent"]'),'今日收口显示今日专注总计');
   assert(dailyModal.querySelector('[data-wb-focus="review-today-spent"]').textContent.includes('17 分钟')&&!!dailyModal.querySelector('[data-wb-focus="review-today-spent-list"]'),'今日收口准确汇总今日专注 17 分钟并列出任务');
-  document.querySelector('.modal-container .modal-close-button')?.click();
-  await wait(()=>!document.querySelector('.modal-container'),'关闭今日收口弹窗');
+  dailyModal.closest('.modal-container')?.querySelector('.modal-close-button')?.click();
+  await wait(()=>!document.querySelector('.wb-daily-review'),'关闭今日收口弹窗');
 
   if(!app.vault.getAbstractFileByPath(goalDir))await app.vault.createFolder(goalDir);
   await app.vault.create(goalPath,[
