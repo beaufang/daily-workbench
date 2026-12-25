@@ -2,10 +2,32 @@ import type { HomeDataService } from './data-service';
 import { fenceClose, fenceOpen, findHighlightSpans, markdownLines, maskHighlightText, splitRawLines } from './markdown';
 import type { RecordEntry } from './record-service';
 
+export const ANNOTATION_KINDS=['quote','question','disagree','action'] as const;
+export type AnnotationKind=typeof ANNOTATION_KINDS[number];
+export function isAnnotationKind(value:unknown):value is AnnotationKind {
+ return typeof value==='string'&&(ANNOTATION_KINDS as readonly string[]).includes(value);
+}
+export const ANNOTATION_KIND_META:Record<AnnotationKind,{zh:string;en:string;icon:string}>={
+ quote:{zh:'金句',en:'Quote',icon:'sparkles'},
+ question:{zh:'疑问',en:'Question',icon:'help-circle'},
+ disagree:{zh:'商榷',en:'Disagree',icon:'scale'},
+ action:{zh:'待实践',en:'Action',icon:'check-square'},
+};
+
 export interface QuoteAnchorMeta {
  pre?:string;
  suf?:string;
  end?:string;
+ kind?:AnnotationKind;
+}
+
+export function withQuoteKind(meta:QuoteAnchorMeta|undefined,kind:AnnotationKind|undefined):QuoteAnchorMeta|undefined {
+ const next:QuoteAnchorMeta={};
+ if(meta?.pre)next.pre=meta.pre;
+ if(meta?.suf)next.suf=meta.suf;
+ if(meta?.end)next.end=meta.end;
+ if(isAnnotationKind(kind))next.kind=kind;
+ return next.pre||next.suf||next.end||next.kind?next:undefined;
 }
 
 export interface NoteAnnotation {
@@ -15,6 +37,7 @@ export interface NoteAnnotation {
  rawLink:string;
  quote:string;
  comment:string;
+ kind?:AnnotationKind;
  quoteMeta?:QuoteAnchorMeta;
 }
 
@@ -35,6 +58,7 @@ export interface PendingNoteQuote {
  noteName:string;
  heading?:string;
  quote:string;
+ kind?:AnnotationKind;
  quoteMeta?:QuoteAnchorMeta;
  from?:number;
  to?:number;
@@ -55,7 +79,7 @@ export const QUOTE_MAX_LENGTH=600;
 export const QUOTE_CONTEXT_LEN=24;
 export const QUOTE_END_TAIL_LEN=32;
 export const QUOTE_META_COMMENT_PATTERN=/(?:^|\n)[ \t]*<!--\s*wb:quote\s+([^\r\n]*?)\s*-->[ \t]*(?=\n|$)|[ \t]*<!--\s*wb:quote\s+([^\r\n]*?)\s*-->/g;
-const QUOTE_META_ATTR_PATTERN=/\b(pre|suf|end)="((?:\\.|[^"\\])*)"/g;
+const QUOTE_META_ATTR_PATTERN=/\b(pre|suf|end|kind)="((?:\\.|[^"\\])*)"/g;
 
 function escapeMetaValue(value:string):string {
  return value
@@ -81,6 +105,7 @@ export function formatQuoteMetaComment(meta?:QuoteAnchorMeta):string {
  if(meta.pre)attrs.push('pre="'+escapeMetaValue(meta.pre)+'"');
  if(meta.suf)attrs.push('suf="'+escapeMetaValue(meta.suf)+'"');
  if(meta.end)attrs.push('end="'+escapeMetaValue(meta.end)+'"');
+ if(isAnnotationKind(meta.kind))attrs.push('kind="'+meta.kind+'"');
  return attrs.length?'<!-- wb:quote '+attrs.join(' ')+' -->':'';
 }
 
@@ -97,10 +122,12 @@ export function parseQuoteMetaComment(text:string):QuoteAnchorMeta|undefined {
  while((attr=QUOTE_META_ATTR_PATTERN.exec(rawAttrs))){
   const key=attr[1] as keyof QuoteAnchorMeta;
   const val=unescapeMetaValue(attr[2]);
-  if(val)result[key]=val;
+  if(key==='kind'){
+   if(isAnnotationKind(val))result.kind=val;
+  }else if(val)result[key]=val;
  }
  QUOTE_META_ATTR_PATTERN.lastIndex=0;
- return result.pre||result.suf||result.end?result:undefined;
+ return result.pre||result.suf||result.end||result.kind?result:undefined;
 }
 
 function highlightMarkerIndices(text:string):Set<number> {
@@ -475,7 +502,7 @@ export function adjustedQuote(prepared:PreparedNoteSource,annotation:NoteAnnotat
  const {quote,truncated,endTail}=sanitizeQuoteForRecord(text);
  if(!quote)return null;
  const heading=headingAtOffset(source,projected.map[from]);
- const quoteMeta=buildQuoteMetaForSpan(projected.text,from,to,truncated,endTail);
+ const quoteMeta=withQuoteKind(buildQuoteMetaForSpan(projected.text,from,to,truncated,endTail),annotation.kind??annotation.quoteMeta?.kind);
  const hit=locateAnnotationInPrepared(prepared,{...annotation,heading,quote,quoteMeta});
  if(hit.confidence!=='exact'||hit.projFrom!==from||hit.projTo!==to)return null;
  return {quote,heading,quoteMeta};
@@ -723,6 +750,7 @@ export function parseNoteAnnotation(
   rawLink:rawTarget,
   quote,
   comment,
+  ...(row.quoteMeta?.kind?{kind:row.quoteMeta.kind}:{}),
   ...(row.quoteMeta?{quoteMeta:row.quoteMeta}:{}),
  };
 }
@@ -761,4 +789,199 @@ export function sortLocatedAnnotations(items:readonly LocatedAnnotation[],order:
    ?b.annotation.row.time.localeCompare(a.annotation.row.time)||b.annotation.row.line-a.annotation.row.line
    :a.annotation.row.time.localeCompare(b.annotation.row.time)||a.annotation.row.line-b.annotation.row.line;
  });
+}
+
+export type AnnotationDigestOrder='document'|'time';
+
+export interface NoteAnnotationDigestItem {
+ annotation:NoteAnnotation;
+ located?:LocatedAnnotation;
+ section:string;
+ sectionLevel?:1|2|3;
+ quote:string;
+ comment:string;
+ kind?:AnnotationKind;
+ date:string;
+ time:string;
+ citation?:string;
+}
+
+export interface NoteAnnotationDigestSection {
+ title:string;
+ level?:1|2|3;
+ items:NoteAnnotationDigestItem[];
+}
+
+export interface NoteAnnotationDigest {
+ notePath:string;
+ noteTitle:string;
+ sourceUrl?:string;
+ order:AnnotationDigestOrder;
+ kindFilter:AnnotationKind[];
+ totalCount:number;
+ filteredCount:number;
+ kindCounts:Record<AnnotationKind,number>;
+ uncategorizedCount:number;
+ sections:NoteAnnotationDigestSection[];
+ items:NoteAnnotationDigestItem[];
+}
+
+function resolveDigestSection(
+ source:string,
+ headings:readonly {start:number;level:1|2|3;text:string}[],
+ ann:NoteAnnotation,
+ located:LocatedAnnotation
+):{title:string;level?:1|2|3}{
+ if(located.from!==undefined){
+  let hit:{level:1|2|3;text:string}|undefined;
+  for(const heading of headings){
+   if(heading.start>located.from)break;
+   hit=heading;
+  }
+  if(hit)return {title:hit.text,level:hit.level};
+ }
+ if(ann.heading){
+  const scope=findHeadingScope(source,ann.heading);
+  if(scope){
+   let hit:{level:1|2|3;text:string}|undefined;
+   for(const heading of headings){
+    if(heading.start>scope.start)break;
+    hit=heading;
+   }
+   if(hit)return {title:hit.text,level:hit.level};
+  }
+  return {title:ann.heading};
+ }
+ return {title:''};
+}
+
+export function buildNoteAnnotationDigest(input:{
+ notePath:string;
+ noteTitle?:string;
+ sourceText:string;
+ sourceUrl?:string;
+ annotations:readonly NoteAnnotation[];
+ order?:AnnotationDigestOrder;
+ kinds?:readonly AnnotationKind[];
+ citations?:ReadonlyMap<string,string>;
+}):NoteAnnotationDigest {
+ const order=input.order??'document';
+ const kindFilter=(input.kinds??[]).filter((kind,idx,arr)=>isAnnotationKind(kind)&&arr.indexOf(kind)===idx);
+ const kindCounts:Record<AnnotationKind,number>={quote:0,question:0,disagree:0,action:0};
+ let uncategorizedCount=0;
+ for(const ann of input.annotations){
+  const kind=ann.kind??ann.quoteMeta?.kind;
+  if(isAnnotationKind(kind))kindCounts[kind]++;
+  else uncategorizedCount++;
+ }
+ const prepared=prepareNoteSource(input.sourceText);
+ const headings=markdownLines(input.sourceText)
+  .filter(line=>line.active&&line.heading&&line.heading.level>=1&&line.heading.level<=3)
+  .map(line=>({start:line.start,level:line.heading!.level as 1|2|3,text:line.heading!.text}));
+ const filterSet=kindFilter.length?new Set(kindFilter):undefined;
+ const locatedAll=input.annotations
+  .filter(ann=>{
+   if(!filterSet)return true;
+   const kind=ann.kind??ann.quoteMeta?.kind;
+   return isAnnotationKind(kind)&&filterSet.has(kind);
+  })
+  .map(ann=>locateAnnotationInPrepared(prepared,ann));
+ const sorted=order==='document'
+  ?sortLocatedAnnotations(locatedAll,'document')
+  :[...locatedAll].sort((a,b)=>{
+   if(a.annotation.row.date!==b.annotation.row.date)return a.annotation.row.date.localeCompare(b.annotation.row.date);
+   return a.annotation.row.time.localeCompare(b.annotation.row.time)||a.annotation.row.line-b.annotation.row.line;
+  });
+ const items:NoteAnnotationDigestItem[]=sorted.map(located=>{
+  const ann=located.annotation;
+  const sec=resolveDigestSection(input.sourceText,headings,ann,located);
+  const kind=ann.kind??ann.quoteMeta?.kind;
+  const key=ann.row.path+'#'+ann.row.line;
+  const citation=input.citations?.get(key);
+  return {
+   annotation:ann,
+   located,
+   section:sec.title,
+   ...(sec.level?{sectionLevel:sec.level}:{}),
+   quote:ann.quote,
+   comment:ann.comment,
+   ...(isAnnotationKind(kind)?{kind}:{}),
+   date:ann.row.date,
+   time:ann.row.time,
+   ...(citation?{citation}:{}),
+  };
+ });
+ const sections:NoteAnnotationDigestSection[]=[];
+ if(order==='time'){
+  if(items.length)sections.push({title:'',items});
+ }else{
+  const byTitle=new Map<string,NoteAnnotationDigestSection>();
+  for(const item of items){
+   let section=byTitle.get(item.section);
+   if(!section){
+    section={title:item.section,...(item.sectionLevel?{level:item.sectionLevel}:{}),items:[]};
+    byTitle.set(item.section,section);
+    sections.push(section);
+   }
+   section.items.push(item);
+  }
+ }
+ const noteTitle=input.noteTitle||input.notePath.replace(/\.md$/i,'').split('/').pop()||input.notePath;
+ return {
+  notePath:input.notePath,
+  noteTitle,
+  ...(input.sourceUrl?{sourceUrl:input.sourceUrl}:{}),
+  order,
+  kindFilter,
+  totalCount:input.annotations.length,
+  filteredCount:items.length,
+  kindCounts,
+  uncategorizedCount,
+  sections,
+  items,
+ };
+}
+
+export function formatAnnotationDigestMarkdown(
+ digest:NoteAnnotationDigest,
+ options?:{includeHeader?:boolean;includeSourceLink?:boolean;noteLink?:string;headingLevel?:2|3;locale?:'zh'|'en'}
+):string {
+ const locale=options?.locale??'zh';
+ const includeHeader=options?.includeHeader!==false;
+ const includeSourceLink=options?.includeSourceLink!==false;
+ const headingPrefix='#'.repeat(options?.headingLevel??2);
+ const noteLink=options?.noteLink||digest.notePath.replace(/\.md$/i,'');
+ const parts:string[]=[];
+ if(includeHeader){
+  const label=locale==='zh'?'原文：':'Source: ';
+  const ext=digest.sourceUrl?' · ['+(locale==='zh'?'外链原文':'Original link')+']('+digest.sourceUrl+')':'';
+  parts.push('> '+label+'[['+noteLink+']]'+ext);
+ }
+ for(const section of digest.sections){
+  if(digest.order==='document'&&section.title){
+   parts.push(headingPrefix+' '+section.title);
+  }
+  for(const item of section.items){
+   const blockLines:string[]=[];
+   blockLines.push(item.quote.split('\n').map(line=>line.trim()?'> '+line:'>').join('\n'));
+   const kindLabel=item.kind?ANNOTATION_KIND_META[item.kind][locale]:'';
+   const comment=item.comment.trim();
+   if(kindLabel&&comment){
+    blockLines.push('');
+    blockLines.push('**'+kindLabel+'**：'+comment);
+   }else if(kindLabel){
+    blockLines.push('');
+    blockLines.push('**'+kindLabel+'**');
+   }else if(comment){
+    blockLines.push('');
+    blockLines.push(comment);
+   }
+   if(includeSourceLink&&item.citation){
+    blockLines.push('');
+    blockLines.push('— '+item.citation);
+   }
+   parts.push(blockLines.join('\n'));
+  }
+ }
+ return parts.join('\n\n').trim();
 }

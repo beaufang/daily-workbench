@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { CaptureService } from '../src/capture-service';
 import { HomeDataService } from '../src/data-service';
 import { DistillService } from '../src/distill-service';
+import { formatAnnotationDigestMarkdown, parseNoteAnnotation } from '../src/note-annotations';
 import { RecordService } from '../src/record-service';
 import { defaultSettings } from '../src/settings';
 import type { SafeStore } from '../src/source';
@@ -153,5 +154,32 @@ describe('沉淀到笔记服务',()=>{
   expect(f.files['Daily/2026-12-01.md']).toContain('需要整理到同日总结的记录');
   await res.undo();
   expect(f.files['Daily/2026-12-01.md']).toBe(initial);
+ });
+ it('buildAnnotationDigest 与自定义 markdown 沉淀支持重名保护、wb:distilled 标记与版本校验撤销',async()=>{
+  const notePath='Notes/方法论.md';
+  const f=fixture({
+   [notePath]:'# 方法论\n\n## 核心观点\n聚焦单件事能显著降低切换损耗。\n',
+  });
+  const annRow=await f.records.annotateNote({notePath,heading:'核心观点',quote:'聚焦单件事能显著降低切换损耗',comment:'本周试验',kind:'action'});
+  await f.data.ensureLinkCandidates();
+  const ann=parseNoteAnnotation(annRow.row,f.data,path=>path.startsWith('Daily/'))!;
+  const built=await f.distill.buildAnnotationDigest({notePath,annotations:[ann],order:'document'});
+  expect(built.digest.filteredCount).toBe(1);
+  expect(built.digest.sections[0].title).toBe('核心观点');
+  const markdown=formatAnnotationDigestMarkdown(built.digest,{noteLink:built.noteLink,locale:'zh'});
+  const created=await f.distill.createNote([ann.row],{folder:'Notes',title:'方法论精读',markdown,markOriginal:true});
+  expect(f.files[created.path]).toContain('## 核心观点');
+  expect(f.files[created.path]).toContain('**待实践**：本周试验');
+  expect(f.files[ann.row.path]).toContain('<!-- wb:distilled=[[方法论精读]] -->');
+  await expect(f.distill.createNote([ann.row],{folder:'Notes',title:'方法论精读',markdown})).rejects.toThrow('已存在同名笔记');
+  await created.undo();
+  expect(f.files[created.path]).toBeUndefined();
+  expect(f.files[ann.row.path]).not.toContain('wb:distilled');
+ });
+ it('自定义 markdown 沉淀拒绝空正文并遵守排除路径防线',async()=>{
+  const f=fixture({'Daily/2026-12-01.md':'## 记录\n### 09:00:00\n一条记录\n'});
+  const [row]=(await f.records.snapshot()).items;
+  await expect(f.distill.createNote([row],{folder:'Notes',title:'空沉淀',markdown:'   '})).rejects.toThrow('沉淀内容不能为空');
+  await expect(f.distill.createNote([row],{folder:'Private',title:'禁写',markdown:'内容'})).rejects.toThrow();
  });
 });

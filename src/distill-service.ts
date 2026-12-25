@@ -1,13 +1,15 @@
 import { calendarDate, localCalendar, type CaptureService } from './capture-service';
 import type { HomeDataService } from './data-service';
 import { appendSection, markdownLines } from './markdown';
+import { buildNoteAnnotationDigest, type AnnotationDigestOrder, type AnnotationKind, type NoteAnnotation, type NoteAnnotationDigest } from './note-annotations';
 import { RecordError, type RecordEntry, type RecordService } from './record-service';
 import { recordMentionPaths } from './record-topics';
+import { evaluateNoteFrontmatter } from './review-frontmatter';
 import { normalizePath, SourceError } from './source';
 
 export interface DistillSuggestion { path:string; name:string; count:number }
-export interface DistillAppendOptions { targetPath:string; heading?:string; includeSourceLink?:boolean; markOriginal?:boolean }
-export interface DistillCreateOptions { folder?:string; title:string; includeSourceLink?:boolean; markOriginal?:boolean }
+export interface DistillAppendOptions { targetPath:string; heading?:string; includeSourceLink?:boolean; markOriginal?:boolean; markdown?:string }
+export interface DistillCreateOptions { folder?:string; title:string; includeSourceLink?:boolean; markOriginal?:boolean; markdown?:string }
 export interface DistillResult { path:string; undo:()=>Promise<void> }
 
 function normalizeNotePath(raw:string):string|null {
@@ -92,13 +94,58 @@ export class DistillService {
   return blocks.join('\n\n---\n\n');
  }
 
+ async buildAnnotationDigest(input:{
+  notePath:string;
+  annotations:readonly NoteAnnotation[];
+  order?:AnnotationDigestOrder;
+  kinds?:readonly AnnotationKind[];
+ }):Promise<{digest:NoteAnnotationDigest;noteLink:string}>{
+  const notePath=normalizeNotePath(input.notePath);
+  if(!notePath||!this.data.allowed(notePath))throw new SourceError('forbidden');
+  const [sourceText,fm,noteLink]=await Promise.all([
+   this.data.read(notePath),
+   this.data.metadata(notePath).catch(()=>({})),
+   this.data.shortestLinkPath(notePath),
+  ]);
+  const today=calendarDate(localCalendar(this.capture.environment.now()));
+  const info=evaluateNoteFrontmatter(fm,this.data.settings.reviewFrontmatter,today);
+  const citations=new Map<string,string>();
+  for(const ann of input.annotations){
+   const row=ann.row;
+   const key=row.path+'#'+row.line;
+   try{
+    const citation=await this.records.citation(row);
+    citations.set(key,citation.link);
+   }catch{
+    const name=row.path.replace(/\.md$/i,'').split('/').pop()||row.date;
+    citations.set(key,'[['+name+'|'+row.date+' '+row.time.slice(0,5)+']]');
+   }
+  }
+  const digest=buildNoteAnnotationDigest({
+   notePath,
+   sourceText,
+   ...(info.sourceUrl?{sourceUrl:info.sourceUrl}:{}),
+   annotations:input.annotations,
+   order:input.order,
+   kinds:input.kinds,
+   citations,
+  });
+  return {digest,noteLink:noteLink||notePath.replace(/\.md$/i,'')};
+ }
+
  async appendToNote(rows:readonly RecordEntry[],options:DistillAppendOptions):Promise<DistillResult> {
   if(!rows.length)throw new RecordError('请至少选择一条记录');
   const targetPath=normalizeNotePath(options.targetPath);
   if(!targetPath||!this.data.allowed(targetPath))throw new SourceError('forbidden');
   const stat=await this.data.stat(targetPath);
   if(!stat||stat.folder)throw new RecordError('目标笔记不存在');
-  const block=await this.formatBlocks(rows,options.includeSourceLink!==false);
+  let block:string;
+  if(options.markdown!==undefined){
+   block=options.markdown.trim();
+   if(!block)throw new RecordError('沉淀内容不能为空');
+  }else{
+   block=await this.formatBlocks(rows,options.includeSourceLink!==false);
+  }
   const heading=options.heading?.trim()||'';
   let before='',after='';
   await this.data.process(targetPath,text=>{
@@ -172,7 +219,13 @@ export class DistillService {
    }
   }
   const today=calendarDate(localCalendar(this.capture.environment.now()));
-  const body=await this.formatBlocks(rows,options.includeSourceLink!==false);
+  let body:string;
+  if(options.markdown!==undefined){
+   body=options.markdown.trim();
+   if(!body)throw new RecordError('沉淀内容不能为空');
+  }else{
+   body=await this.formatBlocks(rows,options.includeSourceLink!==false);
+  }
   const content=`---\ncreated: ${today}\ntags:\n---\n\n${body}\n`;
   await this.data.create(targetPath,content);
   this.data.invalidate(targetPath);

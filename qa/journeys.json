@@ -1101,6 +1101,14 @@
       "minimumAssertions": 22
     },
     {
+      "file": "test-reading-loop.js",
+      "kind": "journey",
+      "features": ["records"],
+      "requires": ["test-workbench-fixture.js"],
+      "requiresVisible": true,
+      "minimumAssertions": 22
+    },
+    {
       "file": "capture-evolution.js",
       "kind": "capture",
       "features": ["visual"],

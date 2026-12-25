@@ -118,7 +118,7 @@ Illustrate capture → annotate → task → review for chapter two. [[Writing a
 <summary>Expand all features across 8 modules</summary>
 
 - **Capture:** dual-pane workbench, live Markdown preview, `[[` / `#` / `@` completion, drag-and-drop attachments, quick-log popup, auto-linked reading sidebar composer, splittable dedicated writing tab, heatmap calendar, saved filters, and one-click distill to notes.
-- **Annotate & Revisit:** non-intrusive offshore reading annotations with dashed underlines, hover preview cards, adjustable selection ranges, threaded record comments, random walk, this day in history, `==highlight==` sampler, and frontmatter-driven reading queue.
+- **Annotate & Revisit:** non-intrusive offshore reading annotations with optional intent markers (quote / question / disagree / action), dashed underlines, hover preview cards, adjustable selection ranges, sidebar digest status bar, one-click Reading Synthesis, threaded record comments, random walk, this day in history, `==highlight==` sampler, and frontmatter-driven reading queue.
 - **Tasks:** one-click / drag conversion with source backlinks, `#list !high @tomorrow >parent *` quick syntax, three-level task trees, five states, recurring tasks, single-slot focus timer, progress logging, stale-task triage, Kanban board, and optional vault-wide checkbox aggregation.
 - **Long-term goals:** dedicated goal notes, pinned quick check-in bar, calendar backfill, metric trends (week / month / 90 days), weekly/monthly plans, and evidence-backed stage reviews.
 - **Reviews & Share as Image:** daily wrap-up, weekly review with one-click note synthesis, and six local 1600 px PNG share styles with table & Mermaid rendering.

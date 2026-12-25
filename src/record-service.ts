@@ -3,7 +3,7 @@ import type { HomeDataService } from './data-service';
 import { IndexedSource } from './indexed-source';
 import { fenceClose, fenceOpen, markdownLines, appendSection, splitRawLines } from './markdown';
 import { SourceError } from './source';
-import { adjustedQuote, prepareNoteSource, type NoteAnnotation, QUOTE_META_COMMENT_PATTERN, formatNoteAnnotationBody, formatQuoteMetaComment, parseQuoteMetaComment, sanitizeQuoteForRecord, type QuoteAnchorMeta } from './note-annotations';
+import { adjustedQuote, prepareNoteSource, withQuoteKind, type AnnotationKind, type NoteAnnotation, QUOTE_META_COMMENT_PATTERN, formatNoteAnnotationBody, formatQuoteMetaComment, parseQuoteMetaComment, sanitizeQuoteForRecord, type QuoteAnchorMeta } from './note-annotations';
 import type { Target } from './settings';
 
 export interface RecordEntry {path:string;date:string;time:string;heading:string;text:string;line:number;lastLine:number;version:string;ambiguous?:true;starred?:true;distilled?:string[];quoteMeta?:QuoteAnchorMeta}
@@ -279,7 +279,7 @@ export class RecordService {
    return {target,text:content,undo};
   });
  }
- async annotateNote(input:{notePath:string;heading?:string;quote:string;comment:string;quoteMeta?:QuoteAnchorMeta}):Promise<{row:RecordEntry;target:Target;text:string;undo:()=>Promise<void>}>{
+ async annotateNote(input:{notePath:string;heading?:string;quote:string;comment:string;kind?:AnnotationKind;quoteMeta?:QuoteAnchorMeta}):Promise<{row:RecordEntry;target:Target;text:string;undo:()=>Promise<void>}>{
   if(!this.data.allowed(input.notePath)||this.inDaily(input.notePath))throw new SourceError('forbidden');
   const comment=this.validate(input.comment,true);
   const {quote:cleanQuote}=sanitizeQuoteForRecord(input.quote);
@@ -292,7 +292,8 @@ export class RecordService {
    const link=await this.data.shortestLinkPath(input.notePath);
    const body=formatNoteAnnotationBody({link,heading:input.heading,quote:cleanQuote,comment});
    if(body.length>10000)throw new RecordError('批注内容过长，请精简引文或批注');
-   const full=composeRecordMeta(body,false,[],input.quoteMeta);
+   const quoteMeta=withQuoteKind(input.quoteMeta,input.kind);
+   const full=composeRecordMeta(body,false,[],quoteMeta);
    const expectedBody=stripRecordMeta(body);
    let createdHeading='';
    const written=await this.capture.writeDaily(write=>{
@@ -321,11 +322,13 @@ export class RecordService {
    if(!next)throw new RecordError('无法唯一定位选区，请多选几个字后重试。');
    const link=annotation.rawLink.split('#')[0];
    const text=formatNoteAnnotationBody({...next,link,comment:annotation.comment});
-   return this.writeEdit(row,text,next.quoteMeta,remember);
+   const quoteMeta=withQuoteKind(next.quoteMeta,annotation.kind??row.quoteMeta?.kind);
+   return this.writeEdit(row,text,quoteMeta,remember);
   });
  }
- async edit(original:RecordEntry,input:{text:string},remember?:(undo:()=>Promise<void>)=>void):Promise<RecordEntry>{
-  return this.run(()=>this.writeEdit(original,input.text,original.quoteMeta,remember));
+ async edit(original:RecordEntry,input:{text:string;quoteMeta?:QuoteAnchorMeta|null},remember?:(undo:()=>Promise<void>)=>void):Promise<RecordEntry>{
+  const quoteMeta=input.quoteMeta===undefined?original.quoteMeta:(input.quoteMeta??undefined);
+  return this.run(()=>this.writeEdit(original,input.text,quoteMeta,remember));
  }
  private async writeEdit(original:RecordEntry,text:string,quoteMeta:QuoteAnchorMeta|undefined,remember?:(undo:()=>Promise<void>)=>void):Promise<RecordEntry>{
   const value=this.validate(text);if(!this.inDaily(original.path))throw new SourceError('forbidden');

@@ -17,6 +17,7 @@ import type { WorkbenchRecord } from '../workbench/parse';
 import type { Priority } from '../task-view-settings';
 import { button, copyText, docId, errorText, icon, isNodeTarget, modKey, node, ringStep, showMenuAt, syncExpandButton } from './dom';
 import { deleteAnnotation } from './annotation-actions';
+import { renderAnnotationKindBadge } from './annotation-kind';
 import { DeleteModal } from './modals/confirm';
 import { RecordAnnotateModal } from './modals/record-annotate';
 import { NoteAnnotateModal } from './modals/note-annotate';
@@ -1212,6 +1213,7 @@ export class RecordsPane {
   icon(badge,'quote');
   node('span',badge,'wb-record-noteref-title',name);
   if(ann.heading)node('span',badge,'wb-record-annref-src',ann.heading);
+  if(ann.kind)renderAnnotationKindBadge(badge,this.plugin,ann.kind);
   icon(badge,'arrow-up-right');
   badge.setAttribute('aria-description','跳转到原文章片段');
   setTooltip(badge,'打开文章并定位到批注片段：'+ann.notePath+(ann.heading?' #'+ann.heading:''));

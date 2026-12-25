@@ -1,7 +1,8 @@
 import { ItemView, Menu, Platform, setTooltip, TFile, type ViewStateResult, type WorkspaceLeaf } from 'obsidian';
 import type HomePlugin from '../main';
-import { CaptureDraft, RecordTimeError } from '../capture-service';
+import { CaptureDraft, RecordTimeError, calendarDate, calendarShiftParts, localCalendar } from '../capture-service';
 import {
+ isAnnotationKind,
  locateAnnotationInPrepared,
  parseNoteAnnotation,
  prepareNoteSource,
@@ -13,9 +14,13 @@ import {
 import { RECORD_INPUT_HEIGHT_MAX, RECORD_INPUT_HEIGHT_MIN, recordDraftState, type RecordDraftState } from '../record-draft';
 import { recordExcerpt, type RecordEntry } from '../record-service';
 import { recordMentionPaths } from '../record-topics';
+import { evaluateNoteFrontmatter, updateVaultNoteDigest } from '../review-frontmatter';
 import { deleteAnnotation, annotationNotice } from './annotation-actions';
+import { renderAnnotationKindBadge, renderAnnotationKindPicker } from './annotation-kind';
 import { button, errorText, icon, modKey, node, showMenuAt } from './dom';
 import { RecordEditor } from './record-editor';
+import { maskPrivacyToast } from './record-compose-parts';
+import { NoteAnnotationSynthesisModal } from './modals/record-distill';
 import { RecordEditModal } from './modals/record-edit';
 import { RecordInput } from './record-input';
 import { saveRecordFiles } from './record-files';
@@ -30,10 +35,14 @@ export class RecordSidebarView extends ItemView {
  private status?:HTMLElement;
  private resizer?:HTMLElement;
  private contextWrap?:HTMLElement;
+ private digestWrap?:HTMLElement;
  private quoteWrap?:HTMLElement;
  private historyWrap?:HTMLElement;
  private activeNotePath?:string;
  private pendingQuote?:PendingNoteQuote;
+ private digestSeq=0;
+ private digestBusy=false;
+ private lastDigestUndo?:{path:string;undo:()=>Promise<void>};
  private historyExpanded=true;
  private historyLimit=24;
  private historySort:'recent'|'document'='recent';
@@ -93,6 +102,7 @@ export class RecordSidebarView extends ItemView {
    noteName:q.noteName,
    ...(typeof q.heading==='string'&&q.heading?{heading:q.heading}:{}),
    quote:q.quote,
+   ...(isAnnotationKind(q.kind)?{kind:q.kind}:{}),
    ...(q.quoteMeta?{quoteMeta:q.quoteMeta}:{}),
   };
  }
@@ -103,6 +113,7 @@ export class RecordSidebarView extends ItemView {
   this.syncPrivacy(this.plugin.recordPrivacy);
   const form=node('section',el,'wb-sidebar-composer');node('h2',form,'wb-sidebar-title','随手记录');
   this.contextWrap=node('div',form,'wb-sidebar-context');
+  this.digestWrap=node('div',form,'wb-sidebar-digest-host');
   this.quoteWrap=node('div',form,'wb-sidebar-quote-host');
   const field=node('div',form,'wb-sidebar-field');
   this.input=new RecordInput(this.app,this.plugin.data,field,{label:'侧边栏记录内容',placeholder:'边读边记，支持双链与标签…',value:this.state.text,
@@ -130,6 +141,7 @@ export class RecordSidebarView extends ItemView {
   this.historyWrap=node('section',el,'wb-sidebar-history');
   this.registerEvent(this.app.workspace.on('file-open',file=>this.updateActiveNote(file)));
   this.registerEvent(this.app.workspace.on('active-leaf-change',()=>this.updateActiveNote(this.app.workspace.getActiveFile())));
+  this.registerEvent(this.app.metadataCache.on('changed',file=>{if(!this.closed&&file.path===this.activeNotePath)void this.paintDigestBar();}));
   this.updateActiveNote(this.app.workspace.getActiveFile());
   this.paintQuote();
   void this.selectTarget();
@@ -146,8 +158,10 @@ export class RecordSidebarView extends ItemView {
   if(notePath&&/\.md$/i.test(notePath)&&this.plugin.data.allowed(notePath)&&!this.plugin.workbench.isDaily(notePath)&&notePath!==this.activeNotePath){
    if(this.inlineEditor&&!this.inlineEditor.dirty)this.closeInlineEditor();
    this.activeNotePath=notePath;
+   this.lastDigestUndo=undefined;
    this.historyLimit=24;
    this.paintContext();
+   void this.paintDigestBar();
   }
   this.historyExpanded=true;
   this.focusedRecordId=recordId;
@@ -193,10 +207,17 @@ export class RecordSidebarView extends ItemView {
   dismiss.setAttribute('aria-label','移除引文');
   setTooltip(dismiss,'移除引文');
   node('blockquote',box,'wb-sidebar-quote-body',recordExcerpt(quote.quote)||quote.quote);
+  renderAnnotationKindPicker(box,this.plugin,quote.kind,next=>{
+   if(!this.pendingQuote)return;
+   if(next)this.pendingQuote.kind=next;
+   else delete this.pendingQuote.kind;
+   this.changed();
+  },true);
   if(this.submitButton)this.submitButton.textContent='批注';
  }
  refreshHistory(path?:string){
   if(this.closed)return;
+  if(path===undefined||path===this.activeNotePath)void this.paintDigestBar();
   if(path!==undefined&&!this.plugin.workbench.isDaily(path)&&!this.plugin.records.isDaily(path)&&path!==this.activeNotePath)return;
   void this.paintHistory();
  }
@@ -217,10 +238,107 @@ export class RecordSidebarView extends ItemView {
    if(this.inlineEditor&&!this.inlineEditor.dirty)this.closeInlineEditor();
    this.historyLimit=24;
    this.inlinePrev=undefined;
+   this.lastDigestUndo=undefined;
   }
   this.activeNotePath=path;
   this.paintContext();
+  void this.paintDigestBar();
   void this.paintHistory();
+ }
+ private async paintDigestBar(){
+  const host=this.digestWrap;
+  if(!host)return;
+  const seq=++this.digestSeq;
+  const path=this.activeNotePath;
+  const rule=this.plugin.settings.reviewFrontmatter;
+  if(!path||!rule.enabled||!this.plugin.data.allowed(path)){
+   host.replaceChildren();
+   return;
+  }
+  try{
+   const fm=await this.plugin.data.metadata(path).catch(()=>({}));
+   if(this.closed||this.activeNotePath!==path||this.digestSeq!==seq)return;
+   const today=calendarDate(localCalendar(this.plugin.capture.environment.now()));
+   const info=evaluateNoteFrontmatter(fm,rule,today);
+   host.replaceChildren();
+   if(info.state==='untracked')return;
+   const bar=node('div',host,'wb-sidebar-digest is-state-'+info.state);
+   const stateLabel=info.state==='digested'
+    ?this.plugin.t('vaultReviewDigested')
+    :info.state==='deferred'&&info.deferredUntil
+     ?this.plugin.t('vaultReviewDeferred').replace('{d}',info.deferredUntil)
+     :this.plugin.t('vaultReviewFilterUndigested');
+   node('span',bar,'wb-sidebar-digest-state',stateLabel);
+   const actions=node('div',bar,'wb-sidebar-digest-actions');
+   const runAction=(label:string,focus:string,action:{kind:'digest'}|{kind:'undigest'}|{kind:'defer';days:number},primary=false)=>{
+    const btn=button(actions,label,()=>void this.mutateDigest(path,action),'wb-text-button'+(primary?' is-primary':''));
+    btn.dataset.wbFocus=focus;
+    btn.disabled=this.digestBusy;
+   };
+   if(info.state==='undigested'){
+    runAction(this.plugin.t('vaultReviewDigest'),'sidebar-digest-done',{kind:'digest'},true);
+    if(rule.deferProperty)runAction(this.plugin.t('vaultReviewDefer7'),'sidebar-digest-defer',{kind:'defer',days:7});
+   }else if(info.state==='deferred'){
+    runAction(this.plugin.t('vaultReviewDigest'),'sidebar-digest-done',{kind:'digest'},true);
+    runAction(this.plugin.t('vaultReviewUndigest'),'sidebar-digest-restore',{kind:'undigest'});
+   }else{
+    runAction(this.plugin.t('vaultReviewUndigest'),'sidebar-digest-restore',{kind:'undigest'});
+   }
+   if(this.lastDigestUndo?.path===path){
+    const undoBtn=button(actions,this.plugin.t('toastUndo'),()=>void this.undoDigest(),'wb-text-button');
+    undoBtn.dataset.wbFocus='sidebar-digest-undo';
+    undoBtn.disabled=this.digestBusy;
+   }
+  }catch{
+   if(!this.closed&&this.activeNotePath===path&&this.digestSeq===seq)host.replaceChildren();
+  }
+ }
+ private async mutateDigest(path:string,action:{kind:'digest'}|{kind:'undigest'}|{kind:'defer';days:number}){
+  if(this.digestBusy||this.activeNotePath!==path)return;
+  this.digestBusy=true;
+  const rule=this.plugin.settings.reviewFrontmatter;
+  void this.paintDigestBar();
+  try{
+   const until=action.kind==='defer'?calendarDate(calendarShiftParts(this.plugin.capture.environment.now(),action.days)):'';
+   const req=action.kind==='defer'?{kind:'defer' as const,until}:action;
+   const res=await updateVaultNoteDigest(this.plugin.data,path,rule,req);
+   if(this.closed)return;
+   this.lastDigestUndo={path,undo:res.undo};
+   const msg=action.kind==='digest'
+    ?this.plugin.t('vaultReviewMarkedDone').replace('{prop}',rule.property).replace('{val}',String(res.writtenValue??'done'))
+    :action.kind==='defer'
+     ?this.plugin.t('vaultReviewDeferredMsg').replace('{d}',until)
+     :this.plugin.t('vaultReviewRestored');
+   this.feedback.set(msg);
+   annotationNotice(this.plugin,path,this.contentEl.ownerDocument,msg,async()=>{
+    await res.undo();
+    if(this.lastDigestUndo?.undo===res.undo)this.lastDigestUndo=undefined;
+    void this.paintDigestBar();
+   });
+  }catch(error){
+   if(!this.closed)this.sync(errorText(error));
+  }finally{
+   this.digestBusy=false;
+   if(!this.closed)void this.paintDigestBar();
+  }
+ }
+ private async undoDigest(){
+  const entry=this.lastDigestUndo;
+  if(!entry||this.digestBusy)return;
+  this.digestBusy=true;
+  try{
+   await entry.undo();
+   if(this.lastDigestUndo===entry)this.lastDigestUndo=undefined;
+   if(!this.closed){
+    this.feedback.set(this.plugin.t('toastUndo'));
+    this.plugin.refresh(entry.path);
+   }
+  }catch(error){
+   if(!this.closed)this.sync(errorText(error));
+  }finally{
+   this.digestBusy=false;
+   if(!this.closed)void this.paintDigestBar();
+  }
  }
  private paintContext(){
   const host=this.contextWrap;
@@ -411,8 +529,22 @@ export class RecordSidebarView extends ItemView {
    icon(head,this.historyExpanded?'chevron-down':'chevron-right');
    node('span',head,'','此笔记的历史记录（'+related.length+'）');
    if(noteAnns.length){
+    const headActions=node('div',headRow,'wb-sidebar-history-head-actions');
+    const synthBtn=button(headActions,'',()=>{
+     new NoteAnnotationSynthesisModal(this.plugin,path,noteAnns,{
+      onDistilled:result=>{
+       const msg='已汇总沉淀到 '+result.path.replace(/\.md$/i,'');
+       this.feedback.set(this.plugin.recordPrivacy?maskPrivacyToast(msg):msg);
+       void this.paintHistory();
+      },
+     }).open();
+    },'wb-sidebar-synthesize');
+    synthBtn.dataset.wbFocus='sidebar-synthesize';
+    icon(synthBtn,'layers');
+    node('span',synthBtn,'',this.plugin.t('annSynthesizeBtn'));
+    setTooltip(synthBtn,this.plugin.t('annSynthesizeTitle'));
     const sortLabel=this.historySort==='document'?this.plugin.t('noteAnnotateSortDocument'):this.plugin.t('noteAnnotateSortRecent');
-    const sortBtn=button(headRow,'',()=>{
+    const sortBtn=button(headActions,'',()=>{
      this.historySort=this.historySort==='document'?'recent':'document';
      void this.paintHistory();
     },'wb-sidebar-history-sort'+(this.historySort==='document'?' is-active':''));
@@ -449,11 +581,12 @@ export class RecordSidebarView extends ItemView {
     this.paintHistoryCardMeta(card,row,false,ann);
     if(ann){
      const loc=locatedByRecord.get(row);
-     const quoteBtn=button(card,'',()=>void this.plugin.jumpToNoteAnnotation(ann),'wb-sidebar-quote-ref');
+     const quoteBtn=button(card,'',()=>void this.plugin.jumpToNoteAnnotation(ann),'wb-sidebar-quote-ref'+(ann.kind?' is-kind-'+ann.kind:''));
      quoteBtn.setAttribute('aria-description','跳转到原文片段');
      node('span',quoteBtn,'wb-sidebar-quote-ref-text',recordExcerpt(ann.quote)||ann.quote);
-     if(ann.heading||loc?.confidence==='orphaned'){
+     if(ann.kind||ann.heading||loc?.confidence==='orphaned'){
       const quoteMeta=node('span',quoteBtn,'wb-sidebar-quote-ref-meta');
+      if(ann.kind)renderAnnotationKindBadge(quoteMeta,this.plugin,ann.kind);
       if(ann.heading)node('span',quoteMeta,'wb-sidebar-quote-ref-sec',ann.heading);
       if(loc?.confidence==='orphaned')node('span',quoteMeta,'wb-sidebar-quote-ref-warn','原文已变更');
      }
@@ -561,6 +694,7 @@ export class RecordSidebarView extends ItemView {
      heading:quote.heading,
      quote:quote.quote,
      comment:input.value,
+     ...(quote.kind?{kind:quote.kind}:{}),
      quoteMeta:quote.quoteMeta,
     });
     if(this.closed)return;

@@ -319,7 +319,16 @@
     "wb-now-timer-btn",
     "wb-now-timer-popup",
     "wb-now-elapsed",
-    "wb-now-pause"
+    "wb-now-pause",
+    "wb-sidebar-digest",
+    "wb-sidebar-digest-state",
+    "wb-sidebar-synthesize",
+    "wb-ann-kind-picker",
+    "wb-ann-kind-chip",
+    "wb-ann-kind-badge",
+    "wb-synthesis-modal",
+    "wb-synthesis-preview",
+    "wb-synthesis-filter"
   ],
   "styleOnlySelectors": [
     "wb-md-highlight",

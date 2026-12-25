@@ -7,8 +7,11 @@ import { RecordService, parseAnnotationLink, scanRecords } from '../src/record-s
 import {
  QUOTE_MAX_LENGTH,
  annotationChoices,
+ buildNoteAnnotationDigest,
+ formatAnnotationDigestMarkdown,
  replaceAnnotationComment,
  prepareNoteSource,
+ withQuoteKind,
  extractReadingSelectionContext,
  extractSelectionContext,
  formatQuoteMetaComment,
@@ -437,5 +440,101 @@ describe('文章批注的单独编辑和删除',()=>{
   await expect(second.undo()).rejects.toThrow('原日记已继续编辑');
   expect(f.files[path]).toContain('后来的修改');
   expect(f.files[notePath]).toBe(article);
+ });
+});
+
+describe('批注意图标记 kind 与 NoteAnnotationDigest',()=>{
+ it('quoteMeta 编解码支持单独 kind、组合属性、忽略未知值并兼容旧版无 kind',()=>{
+  expect(formatQuoteMetaComment({kind:'question'})).toBe('<!-- wb:quote kind="question" -->');
+  expect(parseQuoteMetaComment('<!-- wb:quote kind="question" -->')).toEqual({kind:'question'});
+  expect(formatQuoteMetaComment({pre:'前',suf:'后',end:'尾',kind:'action'})).toBe('<!-- wb:quote pre="前" suf="后" end="尾" kind="action" -->');
+  expect(parseQuoteMetaComment('<!-- wb:quote pre="前" suf="后" end="尾" kind="disagree" -->')).toEqual({pre:'前',suf:'后',end:'尾',kind:'disagree'});
+  expect(parseQuoteMetaComment('<!-- wb:quote pre="前" kind="unknown" -->')).toEqual({pre:'前'});
+  expect(parseQuoteMetaComment('<!-- wb:quote kind="invalid" -->')).toBeUndefined();
+  expect(parseQuoteMetaComment('<!-- wb:quote pre="旧版" -->')).toEqual({pre:'旧版'});
+  expect(withQuoteKind({pre:'前'},undefined)).toEqual({pre:'前'});
+  expect(withQuoteKind({kind:'quote'},undefined)).toBeUndefined();
+ });
+
+ it('annotateNote、adjustAnnotation 与 edit 全链路保留、更新与清除 kind 并支持撤销',async()=>{
+  const notePath='Notes/精读样张.md';
+  const article='## 概念\n这是一句用于验证意图标记完整保留的原文句子。继续扩展上下文。\n';
+  const f=fixture({[notePath]:article});
+  const created=await f.records.annotateNote({notePath,heading:'概念',quote:'用于验证意图标记',comment:'初始疑问',kind:'question'});
+  expect(f.files[created.row.path]).toContain('kind="question"');
+  expect(f.files[notePath]).toBe(article);
+  await f.data.ensureLinkCandidates();
+  const parsed=parseNoteAnnotation(created.row,f.data,f.isDailyPath)!;
+  expect(parsed.kind).toBe('question');
+
+  const prepared=prepareNoteSource(article);
+  const start=prepared.projected.text.indexOf('这是一句');
+  const end=start+'这是一句用于验证意图标记'.length;
+  await f.records.adjustAnnotation(parsed,article,start,end);
+  const afterAdjust=parseNoteAnnotation((await f.records.snapshot(true)).items[0],f.data,f.isDailyPath)!;
+  expect(afterAdjust.kind).toBe('question');
+  expect(afterAdjust.quote).toContain('这是一句用于验证意图标记');
+
+  let undoEdit:(()=>Promise<void>)|undefined;
+  const switched=await f.records.edit(afterAdjust.row,{text:replaceAnnotationComment(afterAdjust,'转为金句'),quoteMeta:withQuoteKind(afterAdjust.row.quoteMeta,'quote')??null},u=>{undoEdit=u;});
+  expect(switched.quoteMeta?.kind).toBe('quote');
+  await undoEdit!();
+  expect((await f.records.snapshot(true)).items[0].quoteMeta?.kind).toBe('question');
+
+  const reloaded=parseNoteAnnotation((await f.records.snapshot(true)).items[0],f.data,f.isDailyPath)!;
+  const cleared=await f.records.edit(reloaded.row,{text:reloaded.row.text,quoteMeta:withQuoteKind(reloaded.row.quoteMeta,undefined)??null});
+  expect(cleared.quoteMeta?.kind).toBeUndefined();
+ });
+
+ it('buildNoteAnnotationDigest 支持原文 H1–H3 分组、时间序、意图统计筛选及干净 Markdown 输出',async()=>{
+  const notePath='Notes/阅读汇总.md';
+  const article=[
+   '# 全文标题',
+   '',
+   '## 第一节',
+   '第一句关键定义保持简洁清晰。',
+   '第一句之后的延伸质疑。',
+   '',
+   '## 第二节',
+   '第二节的行动建议值得本周试跑。',
+   '',
+   '未归类引文片段不在小节内？',
+  ].join('\n');
+  const f=fixture({[notePath]:article});
+  f.setNow(new Date('2026-12-09T09:00:00Z'));
+  const a1=await f.records.annotateNote({notePath,heading:'第二节',quote:'第二节的行动建议值得本周试跑',comment:'周五落地',kind:'action'});
+  f.setNow(new Date('2026-12-09T09:05:00Z'));
+  const a2=await f.records.annotateNote({notePath,heading:'第一节',quote:'第一句关键定义保持简洁清晰',comment:'',kind:'quote'});
+  f.setNow(new Date('2026-12-09T09:10:00Z'));
+  const a3=await f.records.annotateNote({notePath,heading:'第一节',quote:'第一句之后的延伸质疑',comment:'是否过于绝对',kind:'question'});
+  f.setNow(new Date('2026-12-09T09:15:00Z'));
+  const a4=await f.records.annotateNote({notePath,quote:'完全找不到的旧引文',comment:'历史孤立批注'});
+
+  await f.data.ensureLinkCandidates();
+  const anns=[a1,a2,a3,a4].map(item=>parseNoteAnnotation(item.row,f.data,f.isDailyPath)!);
+  const citations=new Map(anns.map(ann=>[ann.row.path+'#'+ann.row.line,`[[2026-12-09#${ann.row.heading}|2026-12-09 ${ann.row.time.slice(0,5)}]]`]));
+
+  const docDigest=buildNoteAnnotationDigest({notePath,sourceText:article,sourceUrl:'https://example.com/article',annotations:anns,order:'document',citations});
+  expect(docDigest.totalCount).toBe(4);
+  expect(docDigest.filteredCount).toBe(4);
+  expect(docDigest.kindCounts).toEqual({quote:1,question:1,disagree:0,action:1});
+  expect(docDigest.uncategorizedCount).toBe(1);
+  expect(docDigest.sections.map(s=>s.title)).toEqual(['第一节','第二节','']);
+  expect(docDigest.sections[0].items.map(i=>i.kind)).toEqual(['quote','question']);
+
+  const md=formatAnnotationDigestMarkdown(docDigest,{noteLink:'阅读汇总',locale:'zh'});
+  expect(md).toContain('> 原文：[[阅读汇总]] · [外链原文](https://example.com/article)');
+  expect(md).toContain('## 第一节');
+  expect(md).toContain('## 第二节');
+  expect(md).toContain('**金句**');
+  expect(md).toContain('**疑问**：是否过于绝对');
+  expect(md).toContain('**待实践**：周五落地');
+  expect(md).toContain('— [[2026-12-09#');
+  expect(md).not.toContain('<!-- wb:');
+
+  const timeFiltered=buildNoteAnnotationDigest({notePath,sourceText:article,annotations:anns,order:'time',kinds:['action','question'],citations});
+  expect(timeFiltered.filteredCount).toBe(2);
+  expect(timeFiltered.sections).toHaveLength(1);
+  expect(timeFiltered.items.map(i=>i.kind)).toEqual(['action','question']);
  });
 });

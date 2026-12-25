@@ -9,6 +9,7 @@ import {
  parseNoteAnnotation,
  prepareNoteSource,
  rawRangeToProjected,
+ type AnnotationKind,
  type PreparedNoteSource,
  type LocatedAnnotation,
  type NoteAnnotation,
@@ -19,6 +20,7 @@ import { hardenRendered } from './render-safe';
 import { button, errorText, icon, isNodeTarget, node } from './view/dom';
 import { offerAnnotationUpdate } from './view/modals/annotation-range';
 import { AnnotationEditModal, deleteAnnotation } from './view/annotation-actions';
+import { renderAnnotationKindBadge } from './view/annotation-kind';
 
 const PULSE_MS=1600;
 const HOVER_SHOW_MS=300;
@@ -31,15 +33,16 @@ const setAnnotationsEffect=StateEffect.define<LocatedAnnotation[]>();
 const flashAnnotationEffect=StateEffect.define<{from:number;to:number}|null>();
 
 class AnnotationBadgeWidget extends WidgetType {
- constructor(readonly ids:readonly string[],readonly count:number){super();}
+ constructor(readonly ids:readonly string[],readonly count:number,readonly kind?:AnnotationKind){super();}
  eq(other:AnnotationBadgeWidget):boolean {
-  return this.count===other.count&&this.ids.length===other.ids.length&&this.ids.every((id,i)=>id===other.ids[i]);
+  return this.count===other.count&&this.kind===other.kind&&this.ids.length===other.ids.length&&this.ids.every((id,i)=>id===other.ids[i]);
  }
  toDOM(view:EditorView):HTMLElement {
   const doc=view.dom.ownerDocument;
   const btn=doc.defaultView!.createEl('button');
   btn.type='button';
-  btn.className='wb-note-ann-badge';
+  btn.className='wb-note-ann-badge'+(this.kind?' is-kind-'+this.kind:'');
+  if(this.kind)btn.dataset.wbAnnKind=this.kind;
   btn.dataset.wbAnnIds=this.ids.join('\n');
   btn.tabIndex=-1;
   btn.setAttribute('aria-label',this.count>1?'查看 '+this.count+' 条工作台批注':'查看工作台批注');
@@ -56,24 +59,27 @@ class AnnotationBadgeWidget extends WidgetType {
 
 function buildAnnotationDecorations(items:readonly LocatedAnnotation[],flash:{from:number;to:number}|null,docLength:number):DecorationSet {
  const ranges:ReturnType<Decoration['range']>[]=[];
- const endClusters=new Map<number,string[]>();
+ const endClusters=new Map<number,{ids:string[];kind?:AnnotationKind}>();
  for(const item of items){
   if(item.from===undefined||item.to===undefined)continue;
   const from=Math.max(0,Math.min(item.from,docLength));
   const to=Math.max(from,Math.min(item.to,docLength));
   if(from>=to)continue;
   const id=noteRecordId(item.annotation.row);
-  const cls='wb-note-ann-mark'+(item.confidence==='fuzzy'?' is-fuzzy':'');
-  ranges.push(Decoration.mark({class:cls,attributes:{'data-wb-ann-id':id}}).range(from,to));
-  let bucket:string[]|undefined;
+  const kind=item.annotation.kind;
+  const cls='wb-note-ann-mark'+(item.confidence==='fuzzy'?' is-fuzzy':'')+(kind?' is-kind-'+kind:'');
+  const attributes:Record<string,string>={'data-wb-ann-id':id,...(kind?{'data-wb-ann-kind':kind}:{})};
+  ranges.push(Decoration.mark({class:cls,attributes}).range(from,to));
+  let bucket:{ids:string[];kind?:AnnotationKind}|undefined;
   for(const [pos,existing] of endClusters){
    if(Math.abs(pos-to)<=2){bucket=existing;if(to>pos){endClusters.delete(pos);endClusters.set(to,bucket);}break;}
   }
-  if(!bucket){bucket=[];endClusters.set(to,bucket);}
-  if(!bucket.includes(id))bucket.push(id);
+  if(!bucket){bucket={ids:[],...(kind?{kind}:{})};endClusters.set(to,bucket);}
+  else if(!bucket.kind&&kind)bucket.kind=kind;
+  if(!bucket.ids.includes(id))bucket.ids.push(id);
  }
- for(const [pos,ids] of endClusters){
-  ranges.push(Decoration.widget({widget:new AnnotationBadgeWidget(ids,ids.length),side:1}).range(pos));
+ for(const [pos,cluster] of endClusters){
+  ranges.push(Decoration.widget({widget:new AnnotationBadgeWidget(cluster.ids,cluster.ids.length,cluster.kind),side:1}).range(pos));
  }
  if(flash&&flash.from<flash.to){
   const from=Math.max(0,Math.min(flash.from,docLength));
@@ -238,6 +244,7 @@ const annotationStateField=StateField.define<AnnotationStateValue>({
     const sec=node('span',meta,'wb-ann-popover-heading',ann.heading);
     setTooltip(sec,ann.heading);
    }
+   if(ann.kind)renderAnnotationKindBadge(meta,this.plugin,ann.kind);
    const home=button(meta,'在工作台查看',()=>{
     this.close();
     return this.plugin.revealAnnotationInHome(ann.row);
@@ -735,13 +742,13 @@ export class NoteAnnotationManager {
    this.readingSigs.set(el,{sig,len:el.textContent?.length??0,hadMarks:false});
    return;
   }
-  const matches:{id:string;start:number;end:number}[]=[];
+  const matches:{id:string;start:number;end:number;kind?:AnnotationKind}[]=[];
   const start=index?this.sectionOffset(el,initial.text,index):undefined;
   if(start!==undefined&&index){
    const end=start+initial.text.length;
    for(const hit of index.hits){
     if(hit.projFrom===undefined||hit.projTo===undefined||hit.projFrom>=end||hit.projTo<=start)continue;
-    matches.push({id:noteRecordId(hit.annotation.row),start:Math.max(hit.projFrom-start,0),end:Math.min(hit.projTo,end)-start});
+    matches.push({id:noteRecordId(hit.annotation.row),start:Math.max(hit.projFrom-start,0),end:Math.min(hit.projTo,end)-start,...(hit.annotation.kind?{kind:hit.annotation.kind}:{})});
    }
   }else for(const ann of annotations){
    const queries=this.candidateReadingQueries(ann.quote,ann.quoteMeta?.end);
@@ -750,7 +757,7 @@ export class NoteAnnotationManager {
     const idx=initial.text.indexOf(query);
     if(idx>=0){hit={start:idx,end:idx+query.length};break;}
    }
-   if(hit)matches.push({id:noteRecordId(ann.row),start:hit.start,end:hit.end});
+   if(hit)matches.push({id:noteRecordId(ann.row),start:hit.start,end:hit.end,...(ann.kind?{kind:ann.kind}:{})});
   }
   let hadMarks=false;
   const bounds=[...new Set(matches.flatMap(hit=>[hit.start,hit.end]))].sort((a,b)=>b-a);
@@ -758,11 +765,12 @@ export class NoteAnnotationManager {
    const left=bounds[i],right=bounds[i-1];
    const active=matches.filter(hit=>hit.start<=left&&hit.end>=right);
    if(!active.length)continue;
-   const lastSpan=this.wrapSegmentRange(initial.spans,left,right,active.map(hit=>hit.id),path);
+   const primaryKind=active.find(hit=>hit.kind)?.kind;
+   const lastSpan=this.wrapSegmentRange(initial.spans,left,right,active.map(hit=>hit.id),path,primaryKind);
    if(!lastSpan)continue;
    hadMarks=true;
-   const ending=active.filter(hit=>hit.end===right).map(hit=>hit.id);
-   if(ending.length)lastSpan.after(this.createReadingBadge(el.ownerDocument,path,ending));
+   const ending=active.filter(hit=>hit.end===right);
+   if(ending.length)lastSpan.after(this.createReadingBadge(el.ownerDocument,path,ending.map(hit=>hit.id),ending.find(hit=>hit.kind)?.kind));
   }
   this.readingSigs.set(el,{sig,len:el.textContent?.length??0,hadMarks});
  }
@@ -777,10 +785,11 @@ export class NoteAnnotationManager {
   return queries;
  }
 
- private createReadingBadge(doc:Document,path:string,ids:string[]):HTMLButtonElement {
+ private createReadingBadge(doc:Document,path:string,ids:string[],kind?:AnnotationKind):HTMLButtonElement {
   const badge=doc.defaultView!.createEl('button');
   badge.type='button';
-  badge.className='wb-note-ann-badge';
+  badge.className='wb-note-ann-badge'+(kind?' is-kind-'+kind:'');
+  if(kind)badge.dataset.wbAnnKind=kind;
   badge.dataset.wbAnnIds=ids.join('\n');
   badge.tabIndex=-1;
   const label=ids.length>1?'查看 '+ids.length+' 条工作台批注':'查看工作台批注';
@@ -849,7 +858,8 @@ export class NoteAnnotationManager {
   start:number,
   end:number,
   ids:string[],
-  path:string
+  path:string,
+  kind?:AnnotationKind
  ):HTMLElement|null {
   const overlapping=spans.filter(s=>s.normEnd>start&&s.normStart<end);
   if(!overlapping.length)return null;
@@ -873,7 +883,8 @@ export class NoteAnnotationManager {
    const target=chunk.rawFrom>0?chunk.node.splitText(chunk.rawFrom):chunk.node;
    const len=chunk.rawTo-chunk.rawFrom;
    if(len<target.data.length)target.splitText(len);
-   const wrap=target.ownerDocument.defaultView!.createSpan('wb-note-ann-mark');
+   const wrap=target.ownerDocument.defaultView!.createSpan('wb-note-ann-mark'+(kind?' is-kind-'+kind:''));
+   if(kind)wrap.dataset.wbAnnKind=kind;
    wrap.dataset.wbAnnId=ids[0];
    wrap.dataset.wbAnnIds=ids.join('\n');
    if(!Platform.isMobile){

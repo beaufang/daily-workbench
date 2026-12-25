@@ -1,8 +1,9 @@
 import type HomePlugin from '../main';
-import { normalizeQueryText, replaceAnnotationComment, type NoteAnnotation } from '../note-annotations';
+import { normalizeQueryText, replaceAnnotationComment, withQuoteKind, type AnnotationKind, type NoteAnnotation } from '../note-annotations';
 import type { RecordEntry } from '../record-service';
 import { SourceError } from '../source';
 import type { RecordEditState } from '../record-edit-state';
+import { renderAnnotationKindPicker } from './annotation-kind';
 import { button, errorText, modalGate, node, shortcutHint } from './dom';
 import { RecordInput } from './record-input';
 import { saveRecordFiles } from './record-files';
@@ -20,14 +21,18 @@ export class RecordEditor {
  private busy=false;
  private receiving=0;
  private destroyed=false;
+ private kind?:AnnotationKind;
+ private kindPicker?:{el:HTMLElement;sync(next:AnnotationKind|undefined):void};
  private lastWrite?:{row:RecordEntry;undo:()=>Promise<void>};
  constructor(readonly plugin:HomePlugin,public row:RecordEntry,parent:HTMLElement,readonly options:RecordEditorOptions){
   const el=this.el=node('section',parent,'wb-record-editor'+(options.seamless?' is-seamless':''));el.setAttribute('aria-label','编辑记录');
   if(!options.seamless){const context=node('div',el,'wb-record-editor-context');node('span',context,'',row.date+(row.time?' '+row.time:''));node('span',context,'wb-record-editor-source',row.path);}
   const {annotation}=options;
   if(annotation){
+   this.kind=annotation.kind;
    el.setAttribute('aria-label','编辑批注');
    node('blockquote',el,'wb-note-quote-preview is-clamped',normalizeQueryText(annotation.quote)||annotation.quote);
+   this.kindPicker=renderAnnotationKindPicker(el,plugin,this.kind,next=>{this.kind=next;this.changed();},true);
   }
   const textLabel=node('div',el,'wb-field');if(!options.seamless)node('span',textLabel,'wb-field-label','内容');
   this.input=new RecordInput(plugin.app,plugin.data,textLabel,{label:annotation?'批注内容':'记录内容',placeholder:annotation?'写下你的想法…':undefined,value:options.state?.text??annotation?.comment??row.text,onChange:()=>this.changed(),onSubmit:()=>this.save.click(),onUndoWrite:()=>void this.undoLast(),onPasteFiles:async files=>{
@@ -42,7 +47,7 @@ export class RecordEditor {
   if(options.escape!==false)el.addEventListener('keydown',event=>{if(event.key==='Escape'&&!event.isComposing&&!this.input.isComposing){event.preventDefault();event.stopPropagation();this.requestClose();}});
   this.sync();
  }
- get dirty(){return this.input.value!==(this.options.annotation?.comment??this.row.text);}
+ get dirty(){return this.input.value!==(this.options.annotation?.comment??this.row.text)||(!!this.options.annotation&&this.kind!==this.options.annotation.kind);}
  get state():RecordEditState{return {row:{...this.row},text:this.input.value,attachments:this.input.attachmentPaths};}
  mount(parent:HTMLElement){parent.append(this.el);}
  focus(){if(!this.destroyed&&this.el.isConnected)this.input.inputEl.focus({preventScroll:true});}
@@ -51,8 +56,9 @@ export class RecordEditor {
   if(this.destroyed)return;
   this.dirtyLabel.textContent=this.dirty?'有未保存的修改':'';
   const empty=!this.input.value.trim();
+  const kindChanged=!!this.options.annotation&&this.kind!==this.options.annotation.kind;
   if(this.options.annotation)this.save.textContent=empty&&this.options.annotation.comment?'仅保留引文':'保存批注';
-  this.save.disabled=this.busy||this.receiving>0||!this.dirty||(!this.options.annotation?.comment&&empty);this.cancel.disabled=this.busy||this.receiving>0;this.reload.disabled=this.busy||this.receiving>0;
+  this.save.disabled=this.busy||this.receiving>0||!this.dirty||(!this.options.annotation?.comment&&!kindChanged&&empty);this.cancel.disabled=this.busy||this.receiving>0;this.reload.disabled=this.busy||this.receiving>0;
   this.input.setDisabled(this.busy);
  }
  requestClose(after=this.options.close){
@@ -75,10 +81,12 @@ export class RecordEditor {
    let undo:(()=>Promise<void>)|undefined;
    const previous=this.row;
    const text=this.options.annotation?replaceAnnotationComment(this.options.annotation,this.input.value):this.input.value;
-   const row=await this.plugin.records.edit(previous,{text},action=>{undo=action;});
+   const quoteMeta=this.options.annotation?(withQuoteKind(previous.quoteMeta,this.kind)??null):undefined;
+   const row=await this.plugin.records.edit(previous,{text,...(this.options.annotation?{quoteMeta}:{})},action=>{undo=action;});
    this.row=row;this.lastWrite=undo?{row:previous,undo}:undefined;
    if(this.destroyed)return;
-   if(!this.options.annotation)this.input.commitValue(row.text);
+   if(this.options.annotation){this.kind=row.quoteMeta?.kind;this.kindPicker?.sync(this.kind);}
+   else this.input.commitValue(row.text);
    this.reload.hidden=true;this.status.textContent='已保存';this.status.classList.add('is-ok');this.options.changed?.();this.options.saved(row,undo);this.plugin.refresh();
   }catch(error){if(!this.destroyed){this.reload.hidden=!(error instanceof SourceError&&error.code==='stale');this.status.textContent=error instanceof SourceError&&error.code==='stale'?'正本已变化，草稿已保留；请重新读取或到原日记核对。':errorText(error)+'。草稿已保留。';}}
   finally{this.busy=false;this.sync();if(this.options.continuous)this.focus();}
@@ -91,6 +99,7 @@ export class RecordEditor {
    await last.undo();
    if(this.destroyed)return;
    this.row=(await this.plugin.records.reload(last.row)).row??last.row;
+   if(this.options.annotation){this.kind=this.row.quoteMeta?.kind;this.kindPicker?.sync(this.kind);}
    this.input.commitValue(this.row.text);
    this.status.textContent='已撤销记录修改';
    this.options.changed?.();this.options.saved(this.row);

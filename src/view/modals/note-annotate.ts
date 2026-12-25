@@ -1,8 +1,9 @@
 import { Modal } from 'obsidian';
 import type HomePlugin from '../../main';
-import type { PendingNoteQuote } from '../../note-annotations';
+import type { AnnotationKind, PendingNoteQuote } from '../../note-annotations';
 import type { RecordEntry } from '../../record-service';
 import type { Target } from '../../settings';
+import { renderAnnotationKindPicker } from '../annotation-kind';
 import { button, errorText, modalGate, node } from '../dom';
 import { saveRecordFiles } from '../record-files';
 import { RecordInput } from '../record-input';
@@ -22,6 +23,7 @@ export class NoteAnnotateModal extends Modal {
  private busy=false;
  private receiving=0;
  private finished=false;
+ private kind?:AnnotationKind;
  private gate?:HTMLElement;
  private focusTimer?:number;
  private unbindPrivacy?:()=>void;
@@ -37,7 +39,7 @@ export class NoteAnnotateModal extends Modal {
   readonly quote:PendingNoteQuote,
   readonly saved:(result:NoteAnnotateResult)=>void,
   readonly options?:{fromHighlight?:boolean}
- ){super(plugin.app);}
+ ){super(plugin.app);this.kind=quote.kind;}
 
  close(){
   if(this.busy||this.receiving||this.input?.isComposing)return;
@@ -70,6 +72,8 @@ export class NoteAnnotateModal extends Modal {
    },'wb-text-button wb-note-quote-toggle');
    toggle.tabIndex=-1;
   }
+
+  renderAnnotationKindPicker(this.contentEl,this.plugin,this.kind,next=>{this.kind=next;});
 
   const field=node('div',this.contentEl,'wb-field','批注内容');
   this.input=new RecordInput(this.plugin.app,this.plugin.data,field,{
@@ -135,6 +139,7 @@ export class NoteAnnotateModal extends Modal {
     heading:this.quote.heading,
     quote:this.quote.quote,
     comment:this.input.value,
+    ...(this.kind?{kind:this.kind}:{}),
     quoteMeta:this.quote.quoteMeta,
    });
    this.saved(result);
