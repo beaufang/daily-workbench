@@ -94,6 +94,8 @@
 .wb-now-timer-presets { display:flex; align-items:center; flex-wrap:wrap; gap:6px; }
 .wb-now-timer-custom { display:flex; align-items:center; gap:6px; }
 .wb-now-custom-input { width:100px; height:28px; padding:0 8px; font-size:12px; font-variant-numeric:tabular-nums; }
+.wb-now-spent-input { width:72px; height:26px; }
+.wb-chip .wb-icon svg { width:11px; height:11px; }
 .wb-now-extend-pill { align-self:flex-start; }
 .wb-detail-quick-actions { display:flex; align-items:center; flex-wrap:wrap; gap:6px; }
 .wb-detail-focus-btn.is-paused { border-style:dashed; color:var(--wb-muted); background:var(--wb-soft); }

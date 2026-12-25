@@ -4,7 +4,8 @@ import type { RecordEntry } from '../record-service';
 import { recordTopics } from '../record-topics';
 import { goalRangeMetricStats } from './goal-checkins';
 import { evaluateGoalPlan } from './goal-reviews';
-import type { LongTermGoal } from './long-term-goals';
+import { taskKey, type LongTermGoal } from './long-term-goals';
+import { formatSpentDuration } from './metadata';
 import type { WorkbenchRecord } from './parse';
 import { dailyTaskSummary, weekStartOf } from './query';
 import { staleTasks, taskOriginDate, type StaleTaskItem } from './triage';
@@ -36,8 +37,15 @@ export interface PeriodHeatmapCell {
  date:string;
  records:number;
  completed:number;
+ spent?:number;
  level:0|1|2|3|4;
  future:boolean;
+}
+
+export interface PeriodSpentBucket {
+ label:string;
+ minutes:number;
+ kind:'list'|'goal';
 }
 
 export interface PeriodMonthBucket {
@@ -79,6 +87,9 @@ export interface PeriodSummary {
  starredCount:number;
  longestActiveWeekStreak:number;
  longestActiveDayStreak:number;
+ spentMinutes:number;
+ spentDays:number;
+ spentBySource:PeriodSpentBucket[];
  heatmap:PeriodHeatmapCell[];
  monthlyBreakdown:PeriodMonthBucket[];
  topTags:[string,number][];
@@ -255,7 +266,25 @@ export function buildPeriodSummary(input:{
  const completed:WorkbenchRecord[]=[];
  const byList=new Map<string,number>();
  const completedByDate=new Map<string,number>();
+ const spentByDate=new Map<string,number>();
+ const spentSourceMap=new Map<string,PeriodSpentBucket>();
+ const seenSpentKeys=new Set<string>();
+ let spentTotal=0;
  let createdCount=0;
+ const collectSpent=(row:WorkbenchRecord,sourceKey:string,sourceLabel:string,kind:'list'|'goal')=>{
+  if(row.depth>3||row.problem||!row.spent)return;
+  const key=taskKey(row);
+  if(seenSpentKeys.has(key))return;
+  seenSpentKeys.add(key);
+  for(const [date,mins] of Object.entries(row.spent.byDate)){
+   if(date<from||date>to||mins<=0)continue;
+   spentTotal+=mins;
+   spentByDate.set(date,(spentByDate.get(date)??0)+mins);
+   const existing=spentSourceMap.get(sourceKey);
+   if(existing)existing.minutes+=mins;
+   else spentSourceMap.set(sourceKey,{label:sourceLabel,minutes:mins,kind});
+  }
+ };
  for(const root of tasks){
   for(const row of walk(root)){
    if(row.depth>3||row.problem)continue;
@@ -264,8 +293,17 @@ export function buildPeriodSummary(input:{
     byList.set(row.list,(byList.get(row.list)??0)+1);
     completedByDate.set(row.completed,(completedByDate.get(row.completed)??0)+1);
    }
+   if(data.allowed(row.path))collectSpent(row,'list:'+row.list,row.list,'list');
    const origin=taskOriginDate(row);
    if(origin&&origin>=from&&origin<=to)createdCount++;
+  }
+ }
+ for(const goal of goals){
+  if(goal.status==='invalid'||!goal.tasks?.length||!data.allowed(goal.path))continue;
+  for(const root of goal.tasks){
+   for(const row of walk(root)){
+    collectSpent(row,'goal:'+goal.path,goal.title,'goal');
+   }
   }
  }
  completed.sort((a,b)=>b.completed.localeCompare(a.completed)||a.title.localeCompare(b.title,'zh-CN'));
@@ -294,11 +332,13 @@ export function buildPeriodSummary(input:{
   const future=date>to;
   const recCount=future?0:(recordsByDate.get(date)??0);
   const compCount=future?0:(completedByDate.get(date)??0);
+  const daySpent=future?0:(spentByDate.get(date)??0);
   heatmap.push({
    date,
    records:recCount,
    completed:compCount,
-   level:future?0:heatLevel(recCount+compCount),
+   ...(daySpent?{spent:daySpent}:{}),
+   level:future?0:heatLevel(recCount+compCount+(daySpent>0&&recCount+compCount===0?1:0)),
    future,
   });
  }
@@ -384,6 +424,9 @@ export function buildPeriodSummary(input:{
   starredCount,
   longestActiveWeekStreak:streaks.weekStreak,
   longestActiveDayStreak:streaks.dayStreak,
+  spentMinutes:spentTotal,
+  spentDays:spentByDate.size,
+  spentBySource:[...spentSourceMap.values()].sort((a,b)=>b.minutes-a.minutes||a.label.localeCompare(b.label,'zh-CN')),
   heatmap,
   monthlyBreakdown,
   topTags:topics.tags.slice(0,topicLimit),
@@ -422,6 +465,14 @@ export function formatPeriodMarkdown(
    ?`- 记录输出：${summary.recordCount} 条（活跃 ${summary.activeDays} 天${summary.starredCount?` · 星标 ${summary.starredCount} 条`:''}）`
    :`- Records: ${summary.recordCount} (${summary.activeDays} active days${summary.starredCount?` · ${summary.starredCount} starred`:''})`,
  ];
+ if(summary.spentMinutes>0){
+  lines.push(locale==='zh'
+   ?`- 专注投入：${formatSpentDuration(summary.spentMinutes,'zh')}（${summary.spentDays} 天）`
+   :`- Focus time: ${formatSpentDuration(summary.spentMinutes,'en')} (${summary.spentDays} days)`);
+ }
+ if(summary.spentBySource.length){
+  lines.push((locale==='zh'?'- 专注去向：':'- Focus breakdown: ')+summary.spentBySource.map(b=>`${b.label} ${formatSpentDuration(b.minutes,locale,true)}`).join(' / '));
+ }
  if(summary.period==='year'){
   lines.push(locale==='zh'
    ?`- 连续节奏：最长连续活跃 ${summary.longestActiveWeekStreak} 周（${summary.longestActiveDayStreak} 天）`

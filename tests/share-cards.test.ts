@@ -58,7 +58,7 @@ function makeData() {
 describe('7A 三类新分享图构建与渲染', () => {
  it('复盘战报卡覆盖周/月/年三周期并在全部 6 款样式 × 3 比例下稳定渲染且保留水印', () => {
   const data = makeData();
-  const tasks = scanWorkbench('## 工作台\n### 工作\n- [x] 交付版本 ✅ 2026-12-25 <!-- wb:id=t1 -->\n', 'Daily/2026-12-25.md').items;
+  const tasks = scanWorkbench('## 工作台\n### 工作\n- [x] 交付版本 ✅ 2026-12-25 <!-- wb:spent=2026-12-25:75 --> <!-- wb:id=t1 -->\n', 'Daily/2026-12-25.md').items;
   const records: RecordEntry[] = [
    { path: 'Daily/2026-12-25.md', date: '2026-12-25', time: '10:00:00', heading: '10:00:00', text: '复盘思考 #release', line: 1, lastLine: 2, version: 'r1', starred: true },
   ];
@@ -74,6 +74,7 @@ describe('7A 三类新分享图构建与渲染', () => {
    expect(spec.reflectionPlaceholder).toBeTruthy();
    expect(spec.blocks.some(b => b.kind === 'metrics')).toBe(true);
    expect(spec.blocks.some(b => b.kind === 'visual')).toBe(true);
+   expect(spec.blocks.some(b => b.runs.some(r => r.text.includes('专注投入：')))).toBe(true);
    for (const theme of themes) for (const { height } of formats) {
     const pages = paginate(spec.title, spec.blocks, theme, height, fontMeasure, new Map(), { headerLabel: spec.headerLabel });
     expect(pages.length).toBeGreaterThanOrEqual(1);

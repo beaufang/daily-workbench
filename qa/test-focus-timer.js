@@ -155,6 +155,8 @@
   await click(()=>rowEl(view,'qa-focus-doing')?.querySelector('[aria-label="专注此任务"]'),'再次点击进行中任务专注');
   await click(()=>ctrl(view,'now-guard-switch'),'确认直接切换到进行中任务');
   await wait(()=>p.focus.state?.taskId==='qa-focus-doing'&&!view.contentEl.querySelector('.wb-now-bar.is-guard'),'成功切换到已在进行的任务专注');
+  await wait(async()=>(await read(target.path)).includes('wb:spent='+today+':5')&&!!rowEl(view,'qa-focus-daily')?.querySelector('.wb-meta-spent'),'直接切换自动将上一段 5 分钟写入原任务行并显示胶囊');
+  assert((await read(target.path)).includes('wb:spent='+today+':5')&&!!rowEl(view,'qa-focus-daily')?.querySelector('.wb-meta-spent'),'原任务行写入 wb:spent 且列表显示累计时长胶囊');
   assert(p.focus.state?.mode==='countdown'&&p.focus.state?.durationMs===18*60000,'新任务自动沿用记住的 18 分钟倒计时习惯');
   await click(()=>ctrl(view,'now-stop'),'结束进行中任务的短时专注');
   await wait(()=>!p.focus.state&&!view.contentEl.querySelector('.wb-now-bar'),'短时专注直接收起');
@@ -183,9 +185,16 @@
   app.saveLocalStorage(storageKey,overdue);
   await restartPlugin();
   view=await openWorkbench();
-  const settleBar=await wait(()=>view.contentEl.querySelector('.wb-now-bar.is-settling'),'关闭期间超时的倒计时自动进入待结算态');
-  assert(settleBar.textContent.includes('25 分钟')&&!document.querySelector('.modal-container .modal'),'超时恢复为无弹窗轻结算条并显示 25 分钟');
+  await wait(()=>view.contentEl.querySelector('.wb-now-bar.is-settling'),'关闭期间超时的倒计时自动进入待结算态');
+  await wait(()=>p.focus.state?.spentLogged===25&&!!ctrl(view,'now-settle-undo-spent'),'超时到期重载后自动补记 25 分钟并展示撤销按钮');
+  const freshSettle=view.contentEl.querySelector('.wb-now-bar.is-settling');
+  assert(!!freshSettle&&freshSettle.textContent.includes('25 分钟')&&!document.querySelector('.modal-container .modal'),'超时恢复为无弹窗轻结算条并显示 25 分钟');
+  assert((await read(target.path)).includes(today+':30'),'超时 25 分钟与此前 5 分钟累计为 30 分钟');
   assert(!!ctrl(view,'now-settle-doing')&&!!ctrl(view,'now-settle-again'),'待开始任务结算条提供标为进行中与再来一轮');
+
+  await click(()=>ctrl(view,'now-settle-undo-spent'),'点击不计入此次精确撤回 25 分钟');
+  await wait(async()=>p.focus.state?.spentDismissed===true&&(await read(target.path)).includes(today+':5')&&!(await read(target.path)).includes(today+':30'),'撤回此次专注时长后精确回退至 5 分钟');
+  assert((await read(target.path)).includes(today+':5'),'撤销仅撤回本次 25 分钟，不影响之前 5 分钟');
 
   const captureInput=await wait(()=>ctrl(view,'capture-input'),'记录输入框就绪');
   type(captureInput,'保留草稿内容');
@@ -206,14 +215,53 @@
   await wait(()=>p.focus.state?.taskId==='qa-focus-complete'&&ctrl(view,'now-title')?.textContent?.includes('QA 待完成专注任务'),'待完成任务专注就绪');
   p.focus.restoreState({...p.focus.state,elapsedMs:12*60000,resumedAt:Date.now()});
   await click(()=>ctrl(view,'now-done'),'直接完成专注中的任务');
-  const doneSettle=await wait(()=>view.contentEl.querySelector('.wb-now-bar.is-settling'),'完成后转入保留时长结算条');
-  assert(doneSettle.textContent.includes('已完成')&&doneSettle.textContent.includes('12 分钟')&&!ctrl(view,'now-settle-done'),'完成结算条保留时长且隐藏完成任务按钮');
+  await wait(()=>view.contentEl.querySelector('.wb-now-bar.is-settling'),'完成后转入保留时长结算条');
+  await wait(async()=>(await read(target.path)).includes('wb:spent='+today+':12'),'完成任务原子写入 12 分钟专注时长');
+  const freshDone=view.contentEl.querySelector('.wb-now-bar.is-settling');
+  assert(!!freshDone&&freshDone.textContent.includes('已完成')&&freshDone.textContent.includes('12 分钟')&&!ctrl(view,'now-settle-done'),'完成结算条保留时长且隐藏完成任务按钮');
   await restartPlugin();
   view=await openWorkbench();
   await wait(()=>view.contentEl.querySelector('.wb-now-bar.is-settling'),'重载后仍保留已完成任务的待结算条');
   assert(p.focus.state?.completedDuringFocus===true&&!!view.contentEl.querySelector('.wb-now-bar.is-settling'),'重载未误清除已完成任务结算态');
   await click(()=>ctrl(view,'now-settle-clear'),'关闭完成结算条');
   await wait(()=>!view.contentEl.querySelector('.wb-now-bar')&&!isStatusVisible(),'完成后结算条与状态栏同步收起');
+
+  await click(()=>rowEl(view,'qa-focus-doing')?.querySelector('[aria-label="专注此任务"]'),'测试 3 小时忘关正计时保护');
+  await wait(()=>p.focus.state?.taskId==='qa-focus-doing'&&ctrl(view,'now-title')?.textContent?.includes('QA 并行进行中任务'),'进行中任务专注条就绪');
+  p.focus.restoreState({...p.focus.state,mode:'stopwatch',durationMs:0,elapsedMs:195*60000,resumedAt:Date.now()});
+  await click(()=>ctrl(view,'now-stop'),'结束超过 3 小时的正计时');
+  const confirmInput=await wait(()=>ctrl(view,'now-settle-spent-input'),'超 3 小时正计时进入确认态并显示分钟输入框');
+  const doingLineBefore=(await read(target.path)).split('\n').find(line=>line.includes('qa-focus-doing'))||'';
+  assert(!doingLineBefore.includes('wb:spent='),'超过 3 小时正计时未自动盲写文件');
+  type(confirmInput,'40');
+  await click(()=>ctrl(view,'now-settle-spent-confirm'),'修改为 40 分钟并确认计入');
+  await wait(async()=>(await read(target.path)).includes('qa-focus-doing')&&(await read(target.path)).split('\n').some(line=>line.includes('qa-focus-doing')&&line.includes(today+':40')),'确认后写入修改的 40 分钟');
+  await click(()=>ctrl(view,'now-settle-clear'),'清除确认后结算条');
+  await wait(()=>!view.contentEl.querySelector('.wb-now-bar'),'结算条已清除');
+
+  await click(()=>ctrl(view,'title-qa-focus-doing'),'打开详情验证手动校准专注时长');
+  const spentChip=await wait(()=>ctrl(view,'detail-spent'),'详情面板显示专注时长属性');
+  assert(spentChip.textContent.includes('40 分钟'),'详情显示当前累计 40 分钟');
+  await click(()=>ctrl(view,'detail-spent'),'打开专注时长菜单');
+  await click(()=>Array.from(document.querySelectorAll('.menu .menu-item')).find(item=>item.textContent?.includes('补记 +15 分钟')),'选择补记 +15 分钟');
+  await wait(async()=>(await read(target.path)).split('\n').some(line=>line.includes('qa-focus-doing')&&line.includes(today+':55')),'补记 +15 分钟落盘为 55 分钟');
+  await click(()=>ctrl(view,'detail-spent'),'再次打开专注时长菜单修改总时长');
+  await click(()=>Array.from(document.querySelectorAll('.menu .menu-item')).find(item=>item.textContent?.includes('修改总时长')),'进入内联编辑总时长');
+  const detailInput=await wait(()=>ctrl(view,'detail-spent-input'),'总时长输入框可见');
+  type(detailInput,'70');
+  await click(()=>ctrl(view,'detail-spent-save'),'保存总时长 70 分钟');
+  await wait(async()=>(await read(target.path)).split('\n').some(line=>line.includes('qa-focus-doing')&&line.includes(today+':70')),'自定义总时长写回为 70 分钟');
+  await click(()=>ctrl(view,'detail-spent'),'打开专注时长菜单清零');
+  await click(()=>Array.from(document.querySelectorAll('.menu .menu-item')).find(item=>item.textContent?.includes('清零专注时长')),'点击清零专注时长');
+  await wait(async()=>(await read(target.path)).split('\n').some(line=>line.includes('qa-focus-doing')&&!line.includes('wb:spent=')),'清零后任务行移除 wb:spent');
+  await click(()=>ctrl(view,'detail-close'),'关闭任务详情');
+
+  await p.openDailyReview('daily');
+  const dailyModal=await wait(()=>document.querySelector('.wb-daily-review'),'打开今日收口核验今日专注统计');
+  await wait(()=>dailyModal.querySelector('[data-wb-focus="review-today-spent"]'),'今日收口显示今日专注总计');
+  assert(dailyModal.querySelector('[data-wb-focus="review-today-spent"]').textContent.includes('17 分钟')&&!!dailyModal.querySelector('[data-wb-focus="review-today-spent-list"]'),'今日收口准确汇总今日专注 17 分钟并列出任务');
+  document.querySelector('.modal-container .modal-close-button')?.click();
+  await wait(()=>!document.querySelector('.modal-container'),'关闭今日收口弹窗');
 
   if(!app.vault.getAbstractFileByPath(goalDir))await app.vault.createFolder(goalDir);
   await app.vault.create(goalPath,[
@@ -236,6 +284,7 @@
   p.focus.restoreState({...p.focus.state,mode:'stopwatch',durationMs:0,elapsedMs:30*60000,resumedAt:Date.now()});
   await click(()=>ctrl(view,'now-stop'),'结束 30 分钟目标专注进入结算态');
   const checkinBtn=await wait(()=>ctrl(view,'now-settle-checkin'),'时长指标目标出现计入目标打卡入口');
+  await wait(async()=>p.focus.state?.spentLogged===30&&(await read(goalPath)).includes('wb:spent='+today+':30'),'目标任务专注 30 分钟自动沉淀至目标笔记');
   assert(checkinBtn.textContent.includes('30 分钟'),'计入打卡按钮显示换算后的 30 分钟');
   await click(()=>ctrl(view,'now-settle-checkin'),'点击计入目标打卡');
   await wait(async()=>(await read(goalPath)).includes('[时长:: 30 分钟]'),'目标笔记写入时长打卡记录');

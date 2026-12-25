@@ -7,10 +7,11 @@ import type { Priority } from '../../task-view-settings';
 import { applyTaskBatch } from '../../workbench/batch';
 import { GoalReviewModal } from './goal-review';
 import { planProgress, weeklyReview } from '../../workbench/goal-reviews';
-import { projectGoalTasks, type LongTermGoal } from '../../workbench/long-term-goals';
+import { projectGoalTasks, taskKey, type LongTermGoal } from '../../workbench/long-term-goals';
 import { checkinCount, metricSummary } from '../goal-summary';
-import { dueDisplay, scheduledDisplay } from '../../workbench/metadata';
+import { dueDisplay, formatSpentDuration, scheduledDisplay } from '../../workbench/metadata';
 import { subtreeProgress, unresolvedDescendants, type WorkbenchRecord } from '../../workbench/parse';
+import { walk } from '../../workbench/tree';
 import { dailyTaskSummary } from '../../workbench/query';
 import { buildPeriodSummary, formatPeriodMarkdown, type PeriodGoalItem, type PeriodSummary, type ReviewModalMode, type ReviewPeriod } from '../../workbench/period-review';
 import { scopedDescendants } from '../../workbench/tree';
@@ -59,6 +60,8 @@ export class DailyReviewModal extends Modal {
  private mode:ReviewModalMode;
  private anchors:Record<ReviewPeriod,string>;
  private checkedGoals:{goal:LongTermGoal;count:number}[]=[];
+ private todaySpentTotal=0;
+ private todaySpentTasks:{row:WorkbenchRecord;minutes:number}[]=[];
  private goalsByPath=new Map<string,LongTermGoal>();
  private readonly promoted=new Set<string>();
  private readonly distilled=new Set<string>();
@@ -147,6 +150,28 @@ export class DailyReviewModal extends Modal {
    const projected=this.plugin.settings.projectGoalTasks?projectGoalTasks(tasks.items,goals):[];
    const dailyItems=projected.length?[...tasks.items,...projected]:tasks.items;
    const summary=dailyTaskSummary(dailyItems,today);
+   const spentMap=new Map<string,{row:WorkbenchRecord;minutes:number}>();
+   let spentTotal=0;
+   const collectTodaySpent=(root:WorkbenchRecord,goal?:LongTermGoal)=>{
+    for(const row of walk(root)){
+     if(row.depth>3||row.problem||!row.spent||!this.plugin.data.allowed(row.path))continue;
+     const mins=row.spent.byDate[today]??0;
+     if(mins<=0)continue;
+     const key=taskKey(row);
+     if(spentMap.has(key))continue;
+     spentMap.set(key,{row:goal?{...row,goalPath:goal.path,goalTitle:goal.title}:row,minutes:mins});
+     spentTotal+=mins;
+    }
+   };
+   for(const root of tasks.items)collectTodaySpent(root);
+   for(const goal of goals){
+    if(goal.status==='invalid'||!goal.tasks?.length||!this.plugin.data.allowed(goal.path))continue;
+    for(const root of goal.tasks){
+     collectTodaySpent(root,goal);
+    }
+   }
+   this.todaySpentTotal=spentTotal;
+   this.todaySpentTasks=[...spentMap.values()].sort((a,b)=>b.minutes-a.minutes||this.taskTitle(a.row).localeCompare(this.taskTitle(b.row),'zh-CN'));
    const locale=this.plugin.resolvedLocale();
    const cached=new Map<string,PeriodSummary>();
    const getPeriod=(period:ReviewPeriod)=>{
@@ -232,12 +257,19 @@ export class DailyReviewModal extends Modal {
   const doneTitle=node('div',doneHead,'wb-review-sec-title');
   node('h3',doneTitle,'','今日达成');
   const stats=node('div',doneTitle,'wb-review-stats');
+  const locale=this.plugin.resolvedLocale();
   node('span',stats,'wb-review-stat','已记 '+records.length+' 条');
   node('span',stats,'wb-review-stat'+(summary.completed.length?' is-accent':''),'完成 '+summary.completed.length+' 项');
+  if(this.todaySpentTotal>0){
+   const spentStat=node('span',stats,'wb-review-stat is-accent',this.plugin.t('reviewFocusLabel').replace('{duration}',formatSpentDuration(this.todaySpentTotal,locale)));
+   spentStat.dataset.wbFocus='review-today-spent';
+  }
   const copy=button(doneHead,'',async()=>{
-   const lines=['## 今日小结','已记 '+records.length+' 条，完成 '+summary.completed.length+' 项。'];
+   const spentPart=this.todaySpentTotal>0?'，'+this.plugin.t('reviewFocusLabel').replace('{duration}',formatSpentDuration(this.todaySpentTotal,locale)):'';
+   const lines=['## 今日小结','已记 '+records.length+' 条，完成 '+summary.completed.length+' 项'+spentPart+'。'];
    const contributions=this.checkedGoals.filter(({goal})=>this.plugin.goals.owns(goal.path));
    if(contributions.length)lines.push(this.plugin.t('goalReview')+' · '+contributions.map(({goal,count})=>goal.title+' '+checkinCount(this.plugin,count)).join(' · '));
+   if(this.todaySpentTasks.length)lines.push('','### 今日专注',...this.todaySpentTasks.map(item=>'- '+this.taskTitle(item.row)+' · '+formatSpentDuration(item.minutes,locale,true)+(item.row.goalTitle?'（'+item.row.goalTitle+'）':'')));
    if(summary.completed.length)lines.push('','### 已完成',...summary.completed.map(row=>'- '+this.taskTitle(row)+(row.goalTitle?'（'+row.goalTitle+'）':'')));
    if(records.length){
     const shown=records.slice(0,10);
@@ -249,6 +281,14 @@ export class DailyReviewModal extends Modal {
   },'wb-review-pill');
   icon(copy,'copy');node('span',copy,'','复制今日小结');
   copy.dataset.wbFocus='review-copy';
+  if(this.todaySpentTasks.length){
+   const spentRow=node('div',done,'wb-weekly-chips');
+   spentRow.dataset.wbFocus='review-today-spent-list';
+   node('span',spentRow,'wb-hint',this.plugin.t('reviewTodayFocus'));
+   for(const item of this.todaySpentTasks.slice(0,5)){
+    node('span',spentRow,'wb-chip',this.taskTitle(item.row)+' · '+formatSpentDuration(item.minutes,locale,true));
+   }
+  }
   if(this.checkedGoals.length){
    const goals=node('div',done,'wb-goal-review');
    node('span',goals,'wb-hint',this.plugin.t('goalReview'));
@@ -588,6 +628,17 @@ export class DailyReviewModal extends Modal {
   }
  }
  private renderTopicsAndLists(parent:HTMLElement,summary:PeriodSummary){
+  const locale=this.plugin.resolvedLocale();
+  if(summary.spentBySource.length){
+   const spent=node('div',parent,'wb-weekly-chips');
+   spent.dataset.wbFocus='review-spent-breakdown';
+   node('span',spent,'wb-hint',this.plugin.t('reviewFocusBreakdown'));
+   for(const bucket of summary.spentBySource.slice(0,6)){
+    const chip=node('span',spent,'wb-chip');
+    if(bucket.kind==='goal')icon(chip,'target');
+    node('span',chip,'',bucket.label+' · '+formatSpentDuration(bucket.minutes,locale,true));
+   }
+  }
   if(summary.completedByList.length){
    const dist=node('div',parent,'wb-weekly-chips');
    node('span',dist,'wb-hint','清单分布：');
@@ -617,9 +668,13 @@ export class DailyReviewModal extends Modal {
   );
 
   const stats=node('div',pulse,'wb-review-stats');
+  const locale=this.plugin.resolvedLocale();
   node('span',stats,'wb-review-stat'+(weekly.completed.length?' is-accent':''),'完成 '+weekly.completed.length+' 项');
   node('span',stats,'wb-review-stat','新增 '+weekly.createdCount+' 项');
   node('span',stats,'wb-review-stat','记录 '+weekly.recordCount+' 条（活跃 '+weekly.activeDays+' 天）');
+  if(weekly.spentMinutes>0){
+   node('span',stats,'wb-review-stat is-accent',this.plugin.t('reviewFocusLabel').replace('{duration}',formatSpentDuration(weekly.spentMinutes,locale))).dataset.wbFocus='review-period-spent';
+  }
   if(weekly.stale.length)node('span',stats,'wb-review-stat','静置 '+weekly.stale.length+' 项');
   this.renderTopicsAndLists(pulse,weekly);
 
@@ -677,6 +732,9 @@ export class DailyReviewModal extends Modal {
   node('span',stats,'wb-review-stat','新增 '+monthly.createdCount+' 项');
   node('span',stats,'wb-review-stat','记录 '+monthly.recordCount+' 条');
   node('span',stats,'wb-review-stat','活跃 '+monthly.activeDays+'/'+monthly.totalElapsedDays+' 天');
+  if(monthly.spentMinutes>0){
+   node('span',stats,'wb-review-stat is-accent',this.plugin.t('reviewFocusLabel').replace('{duration}',formatSpentDuration(monthly.spentMinutes,locale))).dataset.wbFocus='review-period-spent';
+  }
   if(monthly.starredCount)node('span',stats,'wb-review-stat','星标 '+monthly.starredCount+' 条');
   this.renderTopicsAndLists(pulse,monthly);
 
@@ -692,7 +750,10 @@ export class DailyReviewModal extends Modal {
    const box=node('div',cal,'wb-period-cal-cell'+(cell.future?' is-future':cell.level?' is-heat-'+cell.level:''));
    box.dataset.date=cell.date;
    node('span',box,'wb-period-cal-num',String(+cell.date.slice(8,10)));
-   if(!cell.future)setTooltip(box,`${cell.date} · 记录 ${cell.records} 条 · 完成 ${cell.completed} 项`);
+   if(!cell.future){
+    const spentTip=cell.spent?` · 专注 ${formatSpentDuration(cell.spent,locale)}`:'';
+    setTooltip(box,`${cell.date} · 记录 ${cell.records} 条 · 完成 ${cell.completed} 项${spentTip}`);
+   }
   }
 
   this.renderMilestonesSection(el,monthly.achievedMilestones);
@@ -729,6 +790,10 @@ export class DailyReviewModal extends Modal {
   addKpi(t('periodYearActiveDays'),String(yearly.activeDays),'/ '+yearly.totalElapsedDays+' 天');
   addKpi(t('periodYearCompleted'),String(yearly.completed.length),'新增 '+yearly.createdCount);
   addKpi(t('periodYearLongestStreak'),yearly.longestActiveWeekStreak+' 周',yearly.longestActiveDayStreak+' 天');
+  if(yearly.spentMinutes>0){
+   const spentRow=node('div',headSec,'wb-review-stats');
+   node('span',spentRow,'wb-review-stat is-accent',t('reviewYearFocus').replace('{duration}',formatSpentDuration(yearly.spentMinutes,locale)).replace('{days}',String(yearly.spentDays))).dataset.wbFocus='review-period-spent';
+  }
   this.renderTopicsAndLists(headSec,yearly);
 
   const heatSec=node('section',el,'wb-review-section wb-review-panel');
@@ -746,7 +811,10 @@ export class DailyReviewModal extends Modal {
   for(const cell of yearly.heatmap){
    const box=node('span',heatGrid,'wb-period-heat-cell'+(cell.future?' is-future':cell.level?' is-heat-'+cell.level:''));
    box.dataset.date=cell.date;
-   if(!cell.future)setTooltip(box,`${cell.date} · 记录 ${cell.records} 条 · 完成 ${cell.completed} 项`);
+   if(!cell.future){
+    const spentTip=cell.spent?` · 专注 ${formatSpentDuration(cell.spent,locale)}`:'';
+    setTooltip(box,`${cell.date} · 记录 ${cell.records} 条 · 完成 ${cell.completed} 项${spentTip}`);
+   }
   }
 
   const barSec=node('section',el,'wb-review-section wb-review-panel');

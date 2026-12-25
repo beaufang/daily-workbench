@@ -40,6 +40,121 @@ export const FOCUS_MARK='<!-- wb:focus -->';
 export const pinComment=/<!--\s*wb:pin\s*-->/g;
 export const PIN_MARK='<!-- wb:pin -->';
 export const createdComment=/<!--\s*wb:created=([^\s>]+)\s*-->/g;
+export const spentComment=/<!--\s*wb:spent=([^\s>]+)\s*-->/g;
+export const SPENT_MAX_DATES=14;
+export const SPENT_MAX_TOTAL=999_999;
+export interface TaskSpent {base:number;byDate:Record<string,number>;total:number}
+export function foldTaskSpent(input:{base:number;byDate:Record<string,number>},maxDates=SPENT_MAX_DATES):TaskSpent|undefined {
+ let base=Number.isFinite(input.base)?Math.max(0,Math.round(input.base)):0;
+ const byDate:Record<string,number>={};
+ for(const [date,rawMins] of Object.entries(input.byDate)){
+  if(!calendarDay(date))continue;
+  const mins=Number.isFinite(rawMins)?Math.round(rawMins):0;
+  if(mins<=0)continue;
+  byDate[date]=(byDate[date]??0)+mins;
+ }
+ const dates=Object.keys(byDate).sort();
+ while(dates.length>maxDates){
+  const oldest=dates.shift()!;
+  base+=byDate[oldest];
+  delete byDate[oldest];
+ }
+ const total=Math.min(SPENT_MAX_TOTAL,base+Object.values(byDate).reduce((sum,value)=>sum+value,0));
+ if(total<=0)return undefined;
+ return {base,byDate,total};
+}
+export function parseTaskSpent(raw:string):TaskSpent|undefined {
+ let base=0;
+ const byDate:Record<string,number>={};
+ let found=false;
+ for(const match of raw.matchAll(spentComment)){
+  found=true;
+  for(const token of match[1].split(',')){
+   const part=token.trim();
+   if(!part)continue;
+   const numMatch=part.match(/^\+?(\d+)$/);
+   if(numMatch){base+=Number(numMatch[1]);continue;}
+   const dayMatch=part.match(/^(\d{4}-\d{2}-\d{2}):(\d+)$/);
+   if(dayMatch&&calendarDay(dayMatch[1])){
+    const mins=Number(dayMatch[2]);
+    if(mins>0)byDate[dayMatch[1]]=(byDate[dayMatch[1]]??0)+mins;
+   }
+  }
+ }
+ if(!found)return undefined;
+ const total=Math.min(SPENT_MAX_TOTAL,base+Object.values(byDate).reduce((sum,value)=>sum+value,0));
+ if(total<=0)return undefined;
+ return {base,byDate,total};
+}
+export function formatTaskSpentComment(spent:TaskSpent|undefined):string {
+ if(!spent||spent.total<=0)return '';
+ const folded=foldTaskSpent(spent);
+ if(!folded)return '';
+ const dates=Object.keys(folded.byDate).sort();
+ const tokens:string[]=[];
+ if(folded.base>0)tokens.push(dates.length?'+'+folded.base:String(folded.base));
+ for(const date of dates)tokens.push(date+':'+folded.byDate[date]);
+ return tokens.length?'<!-- wb:spent='+tokens.join(',')+' -->':'';
+}
+export function addTaskSpent(current:TaskSpent|undefined,date:string,deltaMinutes:number):TaskSpent|undefined {
+ if(!Number.isFinite(deltaMinutes))return current;
+ const delta=Math.round(deltaMinutes);
+ if(delta===0)return current;
+ let base=current?.base??0;
+ const byDate:Record<string,number>={...(current?.byDate??{})};
+ if(delta>0){
+  if(calendarDay(date))byDate[date]=(byDate[date]??0)+delta;
+  else base+=delta;
+ }else{
+  let rem=-delta;
+  if(calendarDay(date)&&byDate[date]){
+   const take=Math.min(byDate[date],rem);
+   byDate[date]-=take;
+   if(byDate[date]<=0)delete byDate[date];
+   rem-=take;
+  }
+  if(rem>0){
+   const dates=Object.keys(byDate).sort().reverse();
+   for(const day of dates){
+    if(rem<=0)break;
+    const take=Math.min(byDate[day],rem);
+    byDate[day]-=take;
+    if(byDate[day]<=0)delete byDate[day];
+    rem-=take;
+   }
+  }
+  if(rem>0)base=Math.max(0,base-rem);
+ }
+ return foldTaskSpent({base,byDate});
+}
+export function setTaskSpentTotal(current:TaskSpent|undefined,totalMinutes:number,today:string):TaskSpent|undefined {
+ const target=Number.isFinite(totalMinutes)?Math.max(0,Math.min(SPENT_MAX_TOTAL,Math.round(totalMinutes))):0;
+ if(target<=0)return undefined;
+ if(!current){
+  return calendarDay(today)
+   ?foldTaskSpent({base:0,byDate:{[today]:target}})
+   :foldTaskSpent({base:target,byDate:{}});
+ }
+ const diff=target-current.total;
+ if(diff===0)return current;
+ return addTaskSpent(current,today,diff);
+}
+export function spentInRange(spent:TaskSpent|undefined,from:string,to:string):number {
+ if(!spent)return 0;
+ let sum=0;
+ for(const [date,mins] of Object.entries(spent.byDate)){
+  if(date>=from&&date<=to&&mins>0)sum+=mins;
+ }
+ return sum;
+}
+export function formatSpentDuration(minutes:number,locale:'zh'|'en'='zh',compact=false):string {
+ const m=Math.max(0,Math.round(minutes));
+ const h=Math.floor(m/60);
+ const rem=m%60;
+ if(compact)return m<60?`${m}m`:rem?`${h}h ${rem}m`:`${h}h`;
+ if(locale==='en')return m<60?`${m} min`:rem?`${h}h ${rem}m`:`${h}h`;
+ return m<60?`${m} 分钟`:rem?`${h} 小时 ${rem} 分`:`${h} 小时`;
+}
 const priorityToken=/(?:^|\s)(🔺|⏫|🔼|🔽|⏬)\uFE0F?(?=\s|$)/gu;
 const scheduledToken=/\s*[⏳⌛]\uFE0F?\s*\d{4}-\d{2}-\d{2}/gu;
 const dueToken=/\s*[📅📆🗓]\uFE0F?\s*\d{4}-\d{2}-\d{2}/gu;
@@ -48,7 +163,7 @@ const otherDates=/\s*(?:🛫|➕|✅|❌|⏸)\uFE0F?\s*\d{4}-\d{2}-\d{2}/gu;
 const taskLineEnd=/(?:[ \t]+\^[a-zA-Z0-9-]+)?[ \t]*$/u;
 const nativeDate=/(?:🛫|[⏳⌛📅📆🗓➕✅❌])\uFE0F? *\d{4}-\d{2}-\d{2}/u;
 const nativeField=/(?:[🔺⏫🔼🔽⏬]\uFE0F?|🔁\uFE0F? *[a-zA-Z0-9, !]+|🏁\uFE0F? *[a-zA-Z]+|🆔\uFE0F? *[a-zA-Z0-9_-]+|⛔\uFE0F? *[a-zA-Z0-9_-]+(?: *, *[a-zA-Z0-9_-]+)*)/u;
-const workbenchField=/(?:<!--\s*wb:(?:(?:id|series)=[a-zA-Z0-9_-]{1,100}|created=[^\s>]+|focus|pin)\s*-->|⏸\uFE0F? *\d{4}-\d{2}-\d{2})/u;
+const workbenchField=/(?:<!--\s*wb:(?:(?:id|series)=[a-zA-Z0-9_-]{1,100}|created=[^\s>]+|spent=[^\s>]+|focus|pin)\s*-->|⏸\uFE0F? *\d{4}-\d{2}-\d{2})/u;
 const taskTag=/#[^\s!@#$%^&*(),.?":{}|<>]+/u;
 const taskFieldAtEnd=new RegExp(
  '(?:[ \\t]*('+nativeDate.source+')|[ \\t]+(?:('+nativeField.source+')|('+workbenchField.source+')|('+taskTag.source+')))$','u'
@@ -83,8 +198,8 @@ export function normalizeTaskLine(raw:string):string {
  const tasks=data.filter(field=>field.kind!=='workbench');
  return raw.slice(0,data[0].start)+' '+[...workbench,...tasks].map(field=>field.text).join(' ')+raw.slice(end);
 }
-export interface TaskDetails {title:string;reference:string;priority:Priority;due:string;scheduled?:string;note:string;focused?:boolean;pinned?:boolean;recurrence?:string}
-export interface TaskMetadata extends TaskDetails {scheduled:string;recordedAt?:string;noteLines:number[];invalidDate:boolean;invalidScheduled:boolean;completed:string;cancelled:string;paused:string;metadataProblem?:string;recurrenceRule?:RecurrenceRule;recurrenceSeriesId?:string}
+export interface TaskDetails {title:string;reference:string;priority:Priority;due:string;scheduled?:string;note:string;focused?:boolean;pinned?:boolean;recurrence?:string;spent?:TaskSpent}
+export interface TaskMetadata extends TaskDetails {scheduled:string;recordedAt?:string;noteLines:number[];invalidDate:boolean;invalidScheduled:boolean;completed:string;cancelled:string;paused:string;metadataProblem?:string;recurrenceRule?:RecurrenceRule;recurrenceSeriesId?:string;spent?:TaskSpent;spentMinutes:number}
 export interface TaskSpan {start:number;end:number;text:string;lastLine:number}
 export function taskSpan(text:string,row:Pick<TaskRecord,'line'|'raw'>):TaskSpan {
  const lines=markdownLines(text);const first=lines[row.line];const base=row.raw.match(/^\s*/)?.[0].replace(/\t/g,'    ').length||0;let last=row.line;
@@ -104,14 +219,15 @@ export function taskSpan(text:string,row:Pick<TaskRecord,'line'|'raw'>):TaskSpan
  return {start:first.start,end:lines[last].end,text:text.slice(first.start,lines[last].end),lastLine:last};
 }
 export function taskInlineContent(text:string):string {
- const clean=text.replace(idComment,'').replace(recurrenceSeriesComment,'').replace(focusComment,'').replace(pinComment,'').replace(createdComment,'').replace(/\s+\^[a-zA-Z0-9-]+\s*$/,'').trim();
+ const clean=text.replace(idComment,'').replace(recurrenceSeriesComment,'').replace(focusComment,'').replace(pinComment,'').replace(createdComment,'').replace(spentComment,'').replace(/\s+\^[a-zA-Z0-9-]+\s*$/,'').trim();
  return stripRecurrence(clean).replace(priorityToken,'').replace(scheduledToken,'').replace(dueToken,'').replace(otherDates,'').trim();
 }
 export function taskMetadata(text:string,row:TaskRecord):TaskMetadata {
  const stamp=[...row.text.matchAll(createdComment)][0]?.[1];const recordedAt=stamp&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(stamp)&&Number.isFinite(Date.parse(stamp))&&new Date(stamp).toISOString()===stamp?stamp:undefined;
  const focused=!!row.text.match(focusComment);const pinned=!!row.text.match(pinComment);
  const recurrenceSeriesId=[...row.text.matchAll(recurrenceSeriesComment)][0]?.[1];
- const clean=row.text.replace(idComment,'').replace(recurrenceSeriesComment,'').replace(focusComment,'').replace(pinComment,'').replace(createdComment,'').replace(/\s+\^[a-zA-Z0-9-]+\s*$/,'').trim();
+ const spent=parseTaskSpent(row.text);const spentMinutes=spent?.total??0;
+ const clean=row.text.replace(idComment,'').replace(recurrenceSeriesComment,'').replace(focusComment,'').replace(pinComment,'').replace(createdComment,'').replace(spentComment,'').replace(/\s+\^[a-zA-Z0-9-]+\s*$/,'').trim();
  const markers=[...clean.matchAll(priorityToken)];const priority=(Object.keys(priorities) as Priority[]).find(key=>priorities[key].mark===markers[0]?.[1])||'normal';
  const scheduledMatches=[...clean.matchAll(/[⏳⌛]\uFE0F?\s*(\d{4}-\d{2}-\d{2})/gu)];
  const scheduled=scheduledMatches[0]?.[1]||'';
@@ -127,7 +243,7 @@ export function taskMetadata(text:string,row:TaskRecord):TaskMetadata {
  const lines=markdownLines(text);const indentation=(row.raw.match(/^\s*/)?.[0]||'')+'  ';const noteLines:number[]=[];const parts:string[]=[];
  for(let i=row.line+1;i<lines.length;i++){const line=lines[i];if(!line.active||!line.text.startsWith(indentation+'>'))break;const value=line.text.slice(indentation.length);if(!/^>(?: |$)/.test(value))break;noteLines.push(i);parts.push(value.replace(/^> ?/,''));}
  const metadataProblem=markers.length>1||[...clean.matchAll(/[📅📆🗓]\uFE0F?\s*\d{4}-\d{2}-\d{2}/gu)].length>1?'优先级或截止日期标记重复，请在原日记中处理':scheduledMatches.length>1?'计划日期标记重复，请在原日记中处理':undefined;
- return {title,reference,priority,due:date,scheduled,note:parts.join('\n'),noteLines,invalidDate:!!date&&!calendarDay(date),invalidScheduled:!!scheduled&&!calendarDay(scheduled),completed,cancelled,paused,metadataProblem,focused,pinned,recordedAt,...(recurrence?{recurrence}:{}),...(recurrenceRule?{recurrenceRule}:{}),...(recurrenceSeriesId?{recurrenceSeriesId}:{})};
+ return {title,reference,priority,due:date,scheduled,note:parts.join('\n'),noteLines,invalidDate:!!date&&!calendarDay(date),invalidScheduled:!!scheduled&&!calendarDay(scheduled),completed,cancelled,paused,metadataProblem,focused,pinned,recordedAt,...(spent?{spent}:{}),spentMinutes,...(recurrence?{recurrence}:{}),...(recurrenceRule?{recurrenceRule}:{}),...(recurrenceSeriesId?{recurrenceSeriesId}:{})};
 }
 export function composeTask(row:TaskRecord,details:TaskDetails,referenceContent:string):string {
  const block=row.raw.match(/\s+\^[a-zA-Z0-9-]+\s*$/)?.[0]||'';const marker=row.raw.match(idComment)?.[0];if(!marker)throw Error('Missing task ID');
@@ -139,7 +255,8 @@ export function composeTask(row:TaskRecord,details:TaskDetails,referenceContent:
  const recMark=recText?' 🔁 '+recText:'';
  const scheduled=details.scheduled!==undefined?details.scheduled:(row.text.match(/[⏳⌛]\uFE0F?\s*(\d{4}-\d{2}-\d{2})/u)?.[1]||'');
  const series=row.text.match(recurrenceSeriesComment)?.[0];
- return normalizeTaskLine(prefix+referenceContent+retained.join('')+(details.priority!=='normal'?' '+priorities[details.priority].mark:'')+recMark+(scheduled?' ⏳ '+scheduled:'')+(details.due?' 📅 '+details.due:'')+(focused?' '+FOCUS_MARK:'')+(pinned?' '+PIN_MARK:'')+(row.text.match(createdComment)||[]).map(mark=>' '+mark).join('')+(series?' '+series:'')+' '+marker+block);
+ const spentMark=details.spent!==undefined?formatTaskSpentComment(details.spent):(row.text.match(spentComment)||[]).join(' ');
+ return normalizeTaskLine(prefix+referenceContent+retained.join('')+(details.priority!=='normal'?' '+priorities[details.priority].mark:'')+recMark+(scheduled?' ⏳ '+scheduled:'')+(details.due?' 📅 '+details.due:'')+(focused?' '+FOCUS_MARK:'')+(pinned?' '+PIN_MARK:'')+(row.text.match(createdComment)||[]).map(mark=>' '+mark).join('')+(spentMark?' '+spentMark:'')+(series?' '+series:'')+' '+marker+block);
 }
 
 export function missingIdInsertions(text:string,id:()=>string,existing:Iterable<string>=[],workbenchHeading='工作台'):{line:number;ch:number;text:string}[]{

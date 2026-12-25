@@ -31,7 +31,9 @@ import { WorkbenchAgentGateway, type WorkbenchAgentApi } from './agent-gateway';
 import { DEFAULT_GOAL_FOLDER, LongTermGoals } from './workbench/long-term-goals';
 import { PeriodNoteService } from './workbench/period-notes';
 import type { ReviewModalMode } from './workbench/period-review';
-import { FOCUS_PREF_STORAGE_KEY, FOCUS_STORAGE_KEY, FocusTimer, type FocusState } from './workbench/focus-timer';
+import { FOCUS_PREF_STORAGE_KEY, FOCUS_STORAGE_KEY, FocusTimer, focusTaskKey, MAX_MANUAL_SPENT_MINUTES, needsSpentConfirm, pendingSpentDelta, type FocusState } from './workbench/focus-timer';
+import type { WorkbenchRecord } from './workbench/parse';
+import { calendarDate, localCalendar } from './capture-service';
 import { walk } from './workbench/tree';
 import { FocusStatusBar, playSoftChime } from './view/focus-status';
 import { NoteAnnotationManager } from './note-annotation-overlay';
@@ -51,6 +53,7 @@ export default class HomePlugin extends Plugin implements FeatureHost {
  periodNotes!:PeriodNoteService;
  focus!:FocusTimer;
  private focusStatusBar?:FocusStatusBar;
+ private focusSpentTail:Promise<unknown>=Promise.resolve();
  agentApi!:WorkbenchAgentApi;
  noteAnnotations!:NoteAnnotationManager;
  protocol!:ProtocolDispatcher;
@@ -260,6 +263,96 @@ export default class HomePlugin extends Plugin implements FeatureHost {
  private handleFocusExpire(state:FocusState){
   new Notice(this.t('focusExpiredNotice').replace('{title}',state.title||'未命名任务'));
   if(this.settings.focusChime)playSoftChime();
+  void this.commitFocusSpent(state);
+ }
+ waitForFocusSpent():Promise<void>{
+  return this.focusSpentTail.then(()=>undefined,()=>undefined);
+ }
+ private enqueueFocusSpent<T>(fn:()=>Promise<T>):Promise<T>{
+  const run=this.focusSpentTail.catch(()=>undefined).then(fn);
+  this.focusSpentTail=run.catch(()=>undefined);
+  return run;
+ }
+ private async locateFocusRow(state:Pick<FocusState,'taskId'|'taskPath'|'goalPath'>):Promise<{source:WorkbenchService;row:WorkbenchRecord}|null>{
+  if(!this.data.allowed(state.taskPath))return null;
+  const isGoal=!!state.goalPath||this.goals.owns(state.taskPath);
+  if(isGoal){
+   const source=this.goalTasks(state.taskPath);
+   const text=await this.data.read(state.taskPath);
+   if(this.goals.taskFile(state.taskPath).status(text)!=='active')return null;
+   const snap=await source.snapshot();
+   const row=snap.byId.get(state.taskId);
+   if(!row||row.path!==state.taskPath||row.problem)return null;
+   return {source,row};
+  }
+  const snap=await this.workbench.snapshot();
+  const row=snap.byId.get(state.taskId);
+  if(!row||row.path!==state.taskPath||row.problem)return null;
+  return {source:this.workbench,row};
+ }
+ commitFocusSpent(expected?:FocusState|null,options?:{overrideMinutes?:number;ignoreConfirm?:boolean}):Promise<{logged:number;total:number;date:string}|null>{
+  return this.enqueueFocusSpent(async()=>{
+   const cur=this.focus.state;
+   if(!cur||cur.phase!=='settling')return null;
+   if(expected&&(cur.startedAt!==expected.startedAt||focusTaskKey(cur)!==focusTaskKey(expected)))return null;
+   const now=Date.now();
+   if(!options?.ignoreConfirm&&(cur.spentNeedsConfirm||needsSpentConfirm(cur,now)))return null;
+   const override=options?.overrideMinutes;
+   const delta=override!==undefined&&Number.isFinite(override)&&override>0
+    ?Math.max(1,Math.min(MAX_MANUAL_SPENT_MINUTES,Math.round(override)))
+    :pendingSpentDelta(cur,now);
+   if(delta<=0)return null;
+   try{
+    const found=await this.locateFocusRow(cur);
+    if(!found)return null;
+    const today=calendarDate(localCalendar(this.capture.environment.now()));
+    const res=await found.source.addSpent(found.row,delta,today);
+    const after=this.focus.state;
+    if(after&&after.phase==='settling'&&after.startedAt===cur.startedAt&&focusTaskKey(after)===focusTaskKey(cur)){
+     const totalLogged=override!==undefined?delta:(cur.spentLogged??0)+delta;
+     this.focus.markSpentLogged(totalLogged,today);
+    }
+    this.refresh(found.row.path);
+    return {logged:delta,total:res.spent?.total??delta,date:today};
+   }catch(error){
+    if(options?.ignoreConfirm)throw error;
+    return null;
+   }
+  });
+ }
+ logDetachedFocusSpent(prev:FocusState,minutes:number):Promise<{logged:number;total:number;undo:()=>Promise<void>}|null>{
+  const delta=Math.max(1,Math.min(MAX_MANUAL_SPENT_MINUTES,Math.round(minutes)));
+  return this.enqueueFocusSpent(async()=>{
+   try{
+    const found=await this.locateFocusRow(prev);
+    if(!found)return null;
+    const today=calendarDate(localCalendar(this.capture.environment.now()));
+    const res=await found.source.addSpent(found.row,delta,today);
+    this.refresh(found.row.path);
+    return {
+     logged:delta,
+     total:res.spent?.total??delta,
+     undo:async()=>{await res.undo();this.refresh(found.row.path);},
+    };
+   }catch{
+    return null;
+   }
+  });
+ }
+ undoFocusSpent():Promise<boolean>{
+  return this.enqueueFocusSpent(async()=>{
+   const cur=this.focus.state;
+   if(!cur?.spentLogged||cur.spentLogged<=0)return false;
+   const found=await this.locateFocusRow(cur);
+   if(!found)return false;
+   await found.source.addSpent(found.row,-cur.spentLogged,cur.spentLoggedDate);
+   const after=this.focus.state;
+   if(after&&after.startedAt===cur.startedAt&&focusTaskKey(after)===focusTaskKey(cur)){
+    this.focus.markSpentUndone();
+   }
+   this.refresh(found.row.path);
+   return true;
+  });
  }
  private handleFocusChange(state:FocusState|null){
   this.focusStatusBar?.update(state,Date.now());
@@ -297,6 +390,10 @@ export default class HomePlugin extends Plugin implements FeatureHost {
     }
     this.focus.syncTask({title:this.workbench.display(row)||state.title});
    }
+   const cur=this.focus.state;
+   if(cur&&cur.phase==='settling'&&!cur.spentNeedsConfirm&&!cur.spentDismissed&&pendingSpentDelta(cur,Date.now())>0){
+    await this.commitFocusSpent(cur);
+   }
   }catch{void 0;}
  }
  async revealFocusedTask(options?:{immersive?:boolean}){
@@ -317,7 +414,10 @@ export default class HomePlugin extends Plugin implements FeatureHost {
   const state=this.focus.state;
   if(!state)return;
   const next=this.focus.stop();
-  if(next)await this.revealFocusedTask();
+  if(next){
+   await this.commitFocusSpent(next);
+   await this.revealFocusedTask();
+  }
  }
  async openHome(){let leaf=this.app.workspace.getLeavesOfType(HOME_VIEW)[0];if(!leaf){leaf=this.app.workspace.getLeaf('tab');await leaf.setViewState({type:HOME_VIEW,active:true});}await this.app.workspace.revealLeaf(leaf);}
  handleProtocol(params:ObsidianProtocolData):Promise<ProtocolResult>{return this.protocol.handle(params);}

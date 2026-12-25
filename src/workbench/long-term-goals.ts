@@ -68,6 +68,7 @@ function cloneGoalNode(row:WorkbenchRecord,goalPath:string,goalTitle:string,used
   noteLines:row.noteLines.slice(),
   ancestors:row.ancestors.slice(),
   recurrenceRule:row.recurrenceRule?{...row.recurrenceRule}:undefined,
+  ...(row.spent?{spent:{base:row.spent.base,byDate:{...row.spent.byDate},total:row.spent.total}}:{}),
   children:row.children.map(child=>cloneGoalNode(child,goalPath,goalTitle,usedIds)),
   problem,
   goalPath,

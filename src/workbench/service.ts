@@ -5,7 +5,7 @@ import { markdownLines } from '../markdown';
 import { hasControlChars, SourceError, normalizePath } from '../source';
 import type { Target } from '../settings';
 import { cleanListName } from './lists';
-import { composeTask, FOCUS_MARK, idComment, insertTaskField, missingIdInsertions, normalizeTaskLine, PIN_MARK, priorities, taskInlineContent, taskSpan, type TaskDetails } from './metadata';
+import { addTaskSpent, composeTask, FOCUS_MARK, formatTaskSpentComment, idComment, insertTaskField, missingIdInsertions, normalizeTaskLine, PIN_MARK, priorities, setTaskSpentTotal, taskInlineContent, taskSpan, type TaskDetails, type TaskSpent } from './metadata';
 import { nextRecurrenceDates, parseRecurrenceRule } from './recurrence';
 import { GOAL_TASK_SECTION, sameChain, scanWorkbench, type WorkbenchRecord, type WorkbenchSnapshot } from './parse';
 import { assertSubtree, insertSubtree, maxRelativeDepth, moveSubtree, removeSubtree, reorderSiblingBlock, siblingsOf, type StructurePlan } from './structure';
@@ -43,6 +43,8 @@ function cloneWorkbenchTree(row:WorkbenchRecord,counts?:Map<string,number>,recur
   pinned:row.pinned,
   recurrence:row.recurrence,
   recordedAt:row.recordedAt,
+  ...(row.spent?{spent:{base:row.spent.base,byDate:{...row.spent.byDate},total:row.spent.total}}:{}),
+  spentMinutes:row.spentMinutes,
   noteLines:row.noteLines.length?row.noteLines.slice():[],
   invalidDate:row.invalidDate,
   invalidScheduled:row.invalidScheduled,
@@ -87,6 +89,14 @@ function cleanInput(input:string):string {
 }
 const CHECKBOX_PATTERN=/^(\s*(?:[-+*]|\d+[.)])\s+\[)[^\]](\])/;
 const COMPLETION_PATTERN=/\s*[✅❌⏸]\uFE0F?\s*\d{4}-\d{2}-\d{2}/g;
+const SPENT_PATTERN=/\s*<!--\s*wb:spent=[^\s>]+?\s*-->/g;
+function applySpentComment(raw:string,spent:TaskSpent|undefined):string {
+ const stripped=raw.replace(SPENT_PATTERN,'');
+ const mark=formatTaskSpentComment(spent);
+ if(!mark)return normalizeTaskLine(stripped);
+ const inserted=/<!--\s*wb:id=/.test(stripped)?stripped.replace(/\s*(<!--\s*wb:id=)/,' '+mark+' $1'):insertTaskField(stripped,mark);
+ return normalizeTaskLine(inserted);
+}
 type WritableTaskState='pending'|'doing'|'done'|'abandoned'|'paused';
 function writeTaskState(raw:string,state:WritableTaskState,date:string):string {
  const check={pending:' ',doing:'/',done:'x',abandoned:'-',paused:'='}[state];
@@ -731,7 +741,7 @@ export interface GoalTaskFile {path:string; owns():boolean; status(text:string):
   const index=siblings.findIndex(sibling=>sibling.id===host.id)+1;
   return {apply:(text,current)=>moveSubtree(text,current,parent?{kind:'node',row:parent}:{kind:'list',name:host.list},index,heading),expected:{ancestors:parent?[...parent.ancestors,parent.id]:[],list:host.list}};
  },readSnapshot));}
- private async writeState(row:WorkbenchRecord,state:WritableTaskState,nextId?:string,recordedMark=''):Promise<{undo:()=>Promise<void>}>{
+ private async writeState(row:WorkbenchRecord,state:WritableTaskState,nextId?:string,recordedMark='',addSpentMinutes?:number):Promise<{undo:()=>Promise<void>}>{
   let before='';let after='';
   await this.write(row.path,text=>{const current=this.locate(text,row);before=text;
    const date=calendarDate(localCalendar(this.capture.environment.now()));
@@ -739,7 +749,7 @@ export interface GoalTaskFile {path:string; owns():boolean; status(text:string):
     const next=nextRecurrenceDates(current.recurrenceRule,current.due,current.scheduled,date);
     const nl=text.includes('\r\n')?'\r\n':'\n';
     const source=current.recurrenceSeriesId?current.raw:current.raw.replace(idComment,'<!-- wb:series='+nextId+' --> $&');
-    let nextLine=source.replace(CHECKBOX_PATTERN,'$1 $2').replace(COMPLETION_PATTERN,'').replace(/\s*<!--\s*wb:focus\s*-->/g,'').replace(/\s*<!--\s*wb:pin\s*-->/g,'').replace(/\s*<!--\s*wb:created=[^\s>]+?\s*-->/g,'').replace(/\s*➕\uFE0F?\s*\d{4}-\d{2}-\d{2}/gu,'').replace(/\s+\^[a-zA-Z0-9-]+(?=[ \t]*$)/,'');
+    let nextLine=source.replace(CHECKBOX_PATTERN,'$1 $2').replace(COMPLETION_PATTERN,'').replace(/\s*<!--\s*wb:focus\s*-->/g,'').replace(/\s*<!--\s*wb:pin\s*-->/g,'').replace(/\s*<!--\s*wb:created=[^\s>]+?\s*-->/g,'').replace(SPENT_PATTERN,'').replace(/\s*➕\uFE0F?\s*\d{4}-\d{2}-\d{2}/gu,'').replace(/\s+\^[a-zA-Z0-9-]+(?=[ \t]*$)/,'');
     if(next.scheduled){
      if(/[⏳⌛]\uFE0F?\s*\d{4}-\d{2}-\d{2}/u.test(nextLine))nextLine=nextLine.replace(/[⏳⌛]\uFE0F?\s*\d{4}-\d{2}-\d{2}/u,'⏳ '+next.scheduled);
      else nextLine=insertTaskField(nextLine,'⏳ '+next.scheduled);
@@ -749,23 +759,49 @@ export interface GoalTaskFile {path:string; owns():boolean; status(text:string):
      else nextLine=insertTaskField(nextLine,'📅 '+next.due);
     }
     nextLine=nextLine.replace(idComment,(recordedMark?recordedMark.trimStart()+' ':'')+'<!-- wb:id='+nextId+' -->');
-    after=replaceLine(text,current.line,normalizeTaskLine(insertTaskField(nextLine,'➕ '+date))+nl+writeTaskState(source,state,date));
+    const completedSource=addSpentMinutes&&addSpentMinutes>0?applySpentComment(source,addTaskSpent(current.spent,date,addSpentMinutes)):source;
+    after=replaceLine(text,current.line,normalizeTaskLine(insertTaskField(nextLine,'➕ '+date))+nl+writeTaskState(completedSource,state,date));
    }else{
-    after=replaceLine(text,current.line,writeTaskState(current.raw,state,date));
+    const baseRaw=state==='done'&&addSpentMinutes&&addSpentMinutes>0?applySpentComment(current.raw,addTaskSpent(current.spent,date,addSpentMinutes)):current.raw;
+    after=replaceLine(text,current.line,writeTaskState(baseRaw,state,date));
    }
    return after;
   });this.invalidate(row.path);return this.undoWrite(row.path,before,after);
  }
- async setStage(original:WorkbenchRecord,target:'pending'|'doing'|'done'|'paused'|'abandoned'):Promise<{undo:()=>Promise<void>}>{return this.run(async readSnapshot=>{
+ async addSpent(original:WorkbenchRecord,deltaMinutes:number,date?:string):Promise<{spent:TaskSpent|undefined;undo:()=>Promise<void>}>{return this.run(async readSnapshot=>{
+  const row=await this.fresh(original,readSnapshot);
+  const targetDate=date&&calendarDay(date)?date:calendarDate(localCalendar(this.capture.environment.now()));
+  let before='';let after='';let nextSpent:TaskSpent|undefined;
+  await this.write(row.path,text=>{
+   const current=this.locate(text,row);before=text;
+   nextSpent=addTaskSpent(current.spent,targetDate,deltaMinutes);
+   after=replaceLine(text,current.line,applySpentComment(current.raw,nextSpent));
+   return after;
+  });this.invalidate(row.path);
+  return {spent:nextSpent,undo:this.undoWrite(row.path,before,after).undo};
+ });}
+ async setSpent(original:WorkbenchRecord,totalMinutes:number,date?:string):Promise<{spent:TaskSpent|undefined;undo:()=>Promise<void>}>{return this.run(async readSnapshot=>{
+  const row=await this.fresh(original,readSnapshot);
+  const targetDate=date&&calendarDay(date)?date:calendarDate(localCalendar(this.capture.environment.now()));
+  let before='';let after='';let nextSpent:TaskSpent|undefined;
+  await this.write(row.path,text=>{
+   const current=this.locate(text,row);before=text;
+   nextSpent=setTaskSpentTotal(current.spent,totalMinutes,targetDate);
+   after=replaceLine(text,current.line,applySpentComment(current.raw,nextSpent));
+   return after;
+  });this.invalidate(row.path);
+  return {spent:nextSpent,undo:this.undoWrite(row.path,before,after).undo};
+ });}
+ async setStage(original:WorkbenchRecord,target:'pending'|'doing'|'done'|'paused'|'abandoned',options?:{addSpentMinutes?:number}):Promise<{undo:()=>Promise<void>}>{return this.run(async readSnapshot=>{
   const row=await this.fresh(original,readSnapshot);
   if(row.state===target)throw new SourceError('conflict');
   if(target==='done'&&row.recurrenceRule){
    const snapshot=await readSnapshot();
    if(snapshot.failures)throw new WorkbenchError('部分日记读取失败，暂不写入');
    const [nextId]=await this.newIds(1,snapshot);
-   return this.writeState(row,target,nextId,this.creationMark(snapshot,row.path));
+   return this.writeState(row,target,nextId,this.creationMark(snapshot,row.path),options?.addSpentMinutes);
   }
-  return this.writeState(row,target);
+  return this.writeState(row,target,undefined,'',options?.addSpentMinutes);
  });}
  async postpone(original:WorkbenchRecord,targetDate:string,options?:{moveDue?:boolean}):Promise<{undo:()=>Promise<void>}>{return this.run(async readSnapshot=>{
   const row=await this.fresh(original,readSnapshot);

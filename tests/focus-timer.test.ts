@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  AUTO_LOG_MAX_MINUTES,
   DEFAULT_COUNTDOWN_MINUTES,
   FocusTimer,
   activeElapsedMs,
@@ -15,7 +16,9 @@ import {
   focusTaskKey,
   formatClock,
   isCountdownExpired,
+  needsSpentConfirm,
   pauseFocus,
+  pendingSpentDelta,
   remainingMs,
   resumeFocus,
   serializeFocusPreference,
@@ -308,5 +311,47 @@ describe('专注计时纯状态机', () => {
 
     timer2.resetPreference();
     expect(timer2.preference).toEqual({ mode: 'stopwatch', minutes: DEFAULT_COUNTDOWN_MINUTES });
+  });
+
+  it('3 小时忘关阈值、增量防重与 spent 元数据序列化恢复', () => {
+    expect(AUTO_LOG_MAX_MINUTES).toBe(180);
+
+    const sw180 = { ...startFocus({ taskId: 's1', taskPath: 'd.md', title: '长专注' }, 0), elapsedMs: 180 * 60_000, resumedAt: 0 };
+    expect(needsSpentConfirm(sw180, 0)).toBe(false);
+    expect(stopFocus(sw180, 0)?.spentNeedsConfirm).toBeUndefined();
+
+    const sw181 = { ...startFocus({ taskId: 's1', taskPath: 'd.md', title: '忘关' }, 0), elapsedMs: 181 * 60_000, resumedAt: 0 };
+    expect(needsSpentConfirm(sw181, 0)).toBe(true);
+    const settledLong = stopFocus(sw181, 0)!;
+    expect(settledLong.spentNeedsConfirm).toBe(true);
+    const restoredLong = deserializeFocusState(serializeFocusState(settledLong), 0)!.state;
+    expect(restoredLong.spentNeedsConfirm).toBe(true);
+
+    const cd240 = { ...startFocus({ taskId: 'c1', taskPath: 'd.md', title: '超长倒计时', mode: 'countdown', minutes: 240 }, 0), elapsedMs: 240 * 60_000, resumedAt: 0 };
+    expect(needsSpentConfirm(cd240, 0)).toBe(false);
+    expect(pendingSpentDelta(cd240, 0)).toBe(240);
+
+    const fake = createFakeHost(null, 0);
+    const timer = new FocusTimer(fake.host);
+    timer.start({ taskId: 't1', taskPath: 'd.md', title: '增量', mode: 'countdown', minutes: 10 });
+    timer.restoreState({ ...timer.state!, elapsedMs: 10 * 60_000, resumedAt: 0 });
+    timer.stop(true);
+    expect(pendingSpentDelta(timer.state!, 0)).toBe(10);
+    timer.markSpentLogged(10, '2026-12-25');
+    expect(pendingSpentDelta(timer.state!, 0)).toBe(0);
+    expect(timer.state?.spentLogged).toBe(10);
+    expect(timer.state?.spentLoggedDate).toBe('2026-12-25');
+
+    timer.extend(5);
+    expect(timer.state?.spentLogged).toBe(10);
+    expect(pendingSpentDelta(timer.state!, 5 * 60_000)).toBe(5);
+
+    timer.markSpentUndone();
+    expect(timer.state?.spentDismissed).toBe(true);
+    expect(timer.state?.spentLogged).toBeUndefined();
+    expect(pendingSpentDelta(timer.state!, 5 * 60_000)).toBe(0);
+
+    const restoredDismissed = deserializeFocusState(serializeFocusState(timer.state!), 5 * 60_000)!.state;
+    expect(restoredDismissed.spentDismissed).toBe(true);
   });
 });

@@ -4,7 +4,7 @@ import { taskScheduleBucket } from '../src/workbench/scheduling';
 import { emptyQuery, emptyTaskView, normalizeTaskViews, TASK_PAGE } from '../src/task-view-settings';
 import type { WorkbenchRecord } from '../src/workbench/parse';
 
-const row=(over:Partial<WorkbenchRecord>):WorkbenchRecord=>({path:'Daily/Workbench/2026-10-16.md',line:0,raw:'- [ ] x',text:'x',mark:' ',state:'pending',heading:'工作台',sections:['工作台','工作'],before:'',after:'',id:'x',list:'工作',depth:1,ancestors:[],children:[],version:'',title:'x',reference:'',priority:'normal',due:'',scheduled:'',note:'',noteLines:[],invalidDate:false,invalidScheduled:false,completed:'',cancelled:'',paused:'',...over});
+const row=(over:Partial<WorkbenchRecord>):WorkbenchRecord=>({path:'Daily/Workbench/2026-10-16.md',line:0,raw:'- [ ] x',text:'x',mark:' ',state:'pending',heading:'工作台',sections:['工作台','工作'],before:'',after:'',id:'x',list:'工作',depth:1,ancestors:[],children:[],version:'',title:'x',reference:'',priority:'normal',due:'',scheduled:'',note:'',noteLines:[],invalidDate:false,invalidScheduled:false,completed:'',cancelled:'',paused:'',spentMinutes:0,...over});
 const tree=()=>{
  const goal=row({id:'goal',line:10,title:'目标'});
  const mid=row({id:'mid',line:11,title:'阶段',parentId:'goal',ancestors:['goal'],depth:2});

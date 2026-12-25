@@ -7,6 +7,8 @@ export const DEFAULT_COUNTDOWN_MINUTES=25;
 export const MIN_COUNTDOWN_MINUTES=1;
 export const MAX_COUNTDOWN_MINUTES=240;
 export const SETTLE_MIN_MS=60_000;
+export const AUTO_LOG_MAX_MINUTES=180;
+export const MAX_MANUAL_SPENT_MINUTES=1440;
 
 export type FocusMode='stopwatch'|'countdown';
 export type FocusPhase='running'|'paused'|'settling';
@@ -31,6 +33,10 @@ export interface FocusState {
  completedDuringFocus?:boolean;
  checkinLogged?:boolean;
  progressLogged?:boolean;
+ spentLogged?:number;
+ spentLoggedDate?:string;
+ spentDismissed?:boolean;
+ spentNeedsConfirm?:boolean;
 }
 
 export interface FocusStartInput {
@@ -94,6 +100,22 @@ export function shouldSettleOnStop(state:FocusState,now:number):boolean {
  return !!state.expired||activeElapsedMs(state,now)>=SETTLE_MIN_MS;
 }
 
+export function needsSpentConfirm(state:FocusState,now:number):boolean {
+ return state.mode==='stopwatch'&&activeElapsedMs(state,now)>=SETTLE_MIN_MS&&focusMinutes(state,now)>AUTO_LOG_MAX_MINUTES;
+}
+
+export function pendingSpentDelta(state:FocusState,now:number):number {
+ if(state.spentDismissed)return 0;
+ if(activeElapsedMs(state,now)<SETTLE_MIN_MS)return 0;
+ return Math.max(0,focusMinutes(state,now)-(state.spentLogged??0));
+}
+
+function finalizeSettling(state:FocusState,now:number):FocusState {
+ const confirm=!state.spentDismissed&&needsSpentConfirm(state,now)&&pendingSpentDelta(state,now)>0;
+ const {spentNeedsConfirm:_,...rest}=state;
+ return confirm?{...rest,spentNeedsConfirm:true}:rest;
+}
+
 export function formatClock(ms:number,ceil=false):string {
  const clamped=Math.max(0,ms);
  const totalSeconds=ceil?Math.ceil(clamped/1000):Math.floor(clamped/1000);
@@ -143,6 +165,7 @@ export function switchFocusMode(state:FocusState,mode:FocusMode,minutes:number,n
   };
  }
  const elapsedMs=state.phase==='settling'?0:activeElapsedMs(state,now);
+ const keepSpent=state.phase!=='settling';
  return {
   taskId:state.taskId,
   taskPath:state.taskPath,
@@ -154,6 +177,8 @@ export function switchFocusMode(state:FocusState,mode:FocusMode,minutes:number,n
   startedAt:state.phase==='settling'?now:state.startedAt,
   elapsedMs,
   resumedAt:now,
+  ...(keepSpent&&state.spentLogged?{spentLogged:state.spentLogged}:{}),
+  ...(keepSpent&&state.spentLoggedDate?{spentLoggedDate:state.spentLoggedDate}:{}),
  };
 }
 
@@ -162,7 +187,7 @@ export function pauseFocus(state:FocusState,now:number):FocusState {
  const elapsedMs=activeElapsedMs(state,now);
  if(state.mode==='countdown'&&state.durationMs>0&&elapsedMs>=state.durationMs){
   const {resumedAt:_,...rest}=state;
-  return {...rest,phase:'settling',elapsedMs:state.durationMs,expired:true};
+  return finalizeSettling({...rest,phase:'settling',elapsedMs:state.durationMs,expired:true},now);
  }
  const {resumedAt:_,...rest}=state;
  return {...rest,phase:'paused',elapsedMs};
@@ -178,7 +203,7 @@ export function tickFocus(state:FocusState,now:number):{state:FocusState;justExp
  if(state.mode==='countdown'&&state.durationMs>0&&activeElapsedMs(state,now)>=state.durationMs){
   const {resumedAt:_,...rest}=state;
   return {
-   state:{...rest,phase:'settling',elapsedMs:state.durationMs,expired:true},
+   state:finalizeSettling({...rest,phase:'settling',elapsedMs:state.durationMs,expired:true},now),
    justExpired:true,
   };
  }
@@ -218,7 +243,7 @@ export function extendFocus(state:FocusState,minutes:number,now:number):FocusSta
  const durationMs=state.mode==='countdown'
   ?Math.min(maxMs,Math.max(state.durationMs,elapsedMs)+addMs)
   :Math.min(maxMs,elapsedMs+addMs);
- const {expired:_,completedDuringFocus:__,...rest}=state;
+ const {expired:_,completedDuringFocus:__,spentDismissed:___,spentNeedsConfirm:____,...rest}=state;
  return {
   ...rest,
   mode:'countdown',
@@ -234,12 +259,12 @@ export function completeFocus(state:FocusState,now:number):FocusState|null {
  const elapsedMs=activeElapsedMs(state,now);
  if(elapsedMs<SETTLE_MIN_MS)return null;
  const {resumedAt:_,expired:__,...rest}=state;
- return {
+ return finalizeSettling({
   ...rest,
   phase:'settling',
   elapsedMs,
   completedDuringFocus:true,
- };
+ },now);
 }
 
 export function stopFocus(state:FocusState,now:number,forceSettle=false):FocusState|null {
@@ -248,12 +273,12 @@ export function stopFocus(state:FocusState,now:number,forceSettle=false):FocusSt
  const elapsedMs=activeElapsedMs(state,now);
  const expired=state.expired||(state.mode==='countdown'&&state.durationMs>0&&elapsedMs>=state.durationMs);
  const {resumedAt:_,...rest}=state;
- return {
+ return finalizeSettling({
   ...rest,
   phase:'settling',
   elapsedMs,
   ...(expired?{expired:true}:{}),
- };
+ },now);
 }
 
 export function serializeFocusState(state:FocusState|null):string|null {
@@ -296,6 +321,10 @@ export function deserializeFocusState(raw:unknown,now:number):{state:FocusState;
   ...(rec.completedDuringFocus===true?{completedDuringFocus:true}:{}),
   ...(rec.checkinLogged===true?{checkinLogged:true}:{}),
   ...(rec.progressLogged===true?{progressLogged:true}:{}),
+  ...(typeof rec.spentLogged==='number'&&Number.isFinite(rec.spentLogged)&&rec.spentLogged>0?{spentLogged:Math.round(rec.spentLogged)}:{}),
+  ...(typeof rec.spentLoggedDate==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(rec.spentLoggedDate)?{spentLoggedDate:rec.spentLoggedDate}:{}),
+  ...(rec.spentDismissed===true?{spentDismissed:true}:{}),
+  ...(rec.spentNeedsConfirm===true?{spentNeedsConfirm:true}:{}),
  };
  const ticked=tickFocus(base,now);
  return {state:ticked.state,recoveredExpired:ticked.justExpired};
@@ -461,6 +490,18 @@ export class FocusTimer {
  markProgressLogged(){
   if(!this.current||this.current.progressLogged)return;
   this.commit({...this.current,progressLogged:true});
+ }
+
+ markSpentLogged(totalLoggedMinutes:number,date:string){
+  if(!this.current)return;
+  const {spentDismissed:_,spentNeedsConfirm:__,...rest}=this.current;
+  this.commit({...rest,spentLogged:Math.max(1,Math.round(totalLoggedMinutes)),spentLoggedDate:date});
+ }
+
+ markSpentUndone(){
+  if(!this.current)return;
+  const {spentLogged:_,spentLoggedDate:__,spentNeedsConfirm:___,...rest}=this.current;
+  this.commit({...rest,spentDismissed:true});
  }
 
  tick(){

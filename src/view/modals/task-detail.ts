@@ -3,9 +3,9 @@ import type HomePlugin from '../../main';
 import type { RecordEntry } from '../../record-service';
 import { SourceError } from '../../source';
 import type { WorkbenchService } from '../../workbench/service';
-import { subtreeProgress, unresolvedDescendants, type TaskState, type WorkbenchRecord } from '../../workbench/parse';
+import { subtreeProgress, subtreeSpentMinutes, unresolvedDescendants, type TaskState, type WorkbenchRecord } from '../../workbench/parse';
 import { calendarDate, localCalendar } from '../../capture-service';
-import { dueDisplay, priorities, scheduledDisplay } from '../../workbench/metadata';
+import { dueDisplay, formatSpentDuration, priorities, scheduledDisplay, SPENT_MAX_TOTAL } from '../../workbench/metadata';
 import { formatRecurrenceLabel } from '../../workbench/recurrence';
 import { parseQuickTask } from '../../workbench/scheduling';
 import { descendants, sortSubtasks } from '../../workbench/tree';
@@ -28,7 +28,7 @@ interface DetailHost {
  logProgress?:(row:WorkbenchRecord,kind:ProgressKind)=>void;
  focusState?:()=>FocusState|null;
  requestFocus?:(row:WorkbenchRecord)=>void;
- runStage?:(row:WorkbenchRecord,stage:'pending'|'doing'|'done'|'paused'|'abandoned',write:()=>Promise<UndoDeletion>)=>Promise<UndoDeletion>;
+ runStage?:(row:WorkbenchRecord,stage:'pending'|'doing'|'done'|'paused'|'abandoned',write:(options?:{addSpentMinutes?:number})=>Promise<UndoDeletion>)=>Promise<UndoDeletion>;
  renderRelatedRecords?:(host:HTMLElement,row:WorkbenchRecord,open:(record:RecordEntry)=>void)=>void;
  revealRecord?:(row:RecordEntry)=>void;
  undo?:()=>void;
@@ -52,6 +52,8 @@ export class DetailModal extends Modal {
  private draftReference:string;
  private draftNote:string;
  private draftChild='';
+ private editingSpent=false;
+ private draftSpent='';
  private subSuggest?:{justSelected():boolean;dismiss():void;dispose():void};
  private linkSuggests:{dispose():void}[]=[];
  constructor(readonly plugin:HomePlugin,public row:WorkbenchRecord,readonly lists:string[],readonly deleted:(undo:UndoDeletion)=>void,readonly options:DetailHost={}){
@@ -105,7 +107,7 @@ export class DetailModal extends Modal {
   }).catch(()=>undefined);
   this.dispose();
  }
- private finish(){if(this.finished)return;this.finished=true;if(this.host){this.contentEl.remove();this.onClose();}else super.close();}
+ private finish(){if(this.finished)return;this.finished=true;this.editingSpent=false;this.draftSpent='';if(this.host){this.contentEl.remove();this.onClose();}else super.close();}
  private keys=(event:KeyboardEvent)=>{
   if(event.isComposing)return;
   const target=event.target;
@@ -119,6 +121,7 @@ export class DetailModal extends Modal {
   const keepTitle=this.draftTitle.trim()!==this.row.title;
   const keepRef=this.draftReference.trim()!==this.row.reference;
   const keepNote=this.draftNote.replace(/\r\n/g,'\n').trim()!==this.row.note;
+  if(next.id!==this.row.id||next.path!==this.row.path){this.editingSpent=false;this.draftSpent='';}
   this.row=next;
   if(!keepTitle)this.draftTitle=next.title;
   if(!keepRef)this.draftReference=next.reference;
@@ -223,7 +226,7 @@ export class DetailModal extends Modal {
   after();
  }
  private setStage(target:WorkbenchRecord,stage:'pending'|'doing'|'done'|'paused'|'abandoned'):Promise<UndoDeletion>{
-  const write=()=>this.source.setStage(target,stage);
+  const write=(options?:{addSpentMinutes?:number})=>this.source.setStage(target,stage,options);
   return this.options.runStage?this.options.runStage(target,stage,write):write();
  }
  private completeRowWithGate(target:WorkbenchRecord,label:string){
@@ -437,6 +440,66 @@ export class DetailModal extends Modal {
   const prioChip=button(prioProp.slot,'',()=>this.priorityMenu(prioChip),'wb-insp-chip'+(prioHigh?' is-high':this.row.priority==='medium'?' is-starred':this.row.priority!=='normal'?' is-active':''));
   icon(prioChip,'flag');node('span',prioChip,'',prioText);prioChip.disabled=this.locked;prioChip.dataset.wbFocus='detail-priority';
   prioChip.setAttribute('aria-haspopup','menu');prioChip.setAttribute('aria-label','优先级：'+prioText);
+
+  const locale=this.plugin.resolvedLocale();
+  const spentProp=addProp('spent',this.plugin.t('detailSpentLabel'));
+  if(this.editingSpent&&!this.locked){
+   const form=node('form',spentProp.slot,'wb-detail-spent-form');
+   const input=node('input',form,'wb-detail-spent-input');
+   input.type='number';input.min='0';input.max=String(SPENT_MAX_TOTAL);input.step='1';
+   input.value=this.draftSpent;
+   input.placeholder='0';
+   input.setAttribute('aria-label',this.plugin.t('detailSpentLabel'));
+   input.dataset.wbFocus='detail-spent-input';
+   input.addEventListener('input',()=>{this.draftSpent=input.value;});
+   const apply=()=>{
+    const rawVal=input.value.trim();
+    const parsed=rawVal===''?0:Math.max(0,Math.min(SPENT_MAX_TOTAL,Math.round(Number(rawVal))));
+    if(!Number.isFinite(parsed)){this.editingSpent=false;this.build();return;}
+    this.editingSpent=false;
+    void this.runInstant(parsed>0?'已更新专注时长':'已清零专注时长',()=>this.source.setSpent(this.row,parsed));
+   };
+   const save=button(form,this.plugin.t('goalSave'),apply,'wb-review-pill is-accent');
+   save.type='submit';
+   save.dataset.wbFocus='detail-spent-save';
+   const cancel=button(form,this.plugin.t('goalCancel'),()=>{this.editingSpent=false;this.draftSpent='';this.build();},'wb-text-button');
+   cancel.dataset.wbFocus='detail-spent-cancel';
+   form.addEventListener('submit',event=>{event.preventDefault();apply();});
+   input.addEventListener('keydown',event=>{if(event.key==='Escape'&&!event.isComposing){event.preventDefault();event.stopPropagation();this.editingSpent=false;this.draftSpent='';this.build();}});
+  }else{
+   const spentText=this.row.spentMinutes>0?formatSpentDuration(this.row.spentMinutes,locale):this.plugin.t('detailSpentNone');
+   const spentChip=button(spentProp.slot,'',()=>{
+    const menu=new Menu();
+    menu.addItem(item=>item.setTitle(this.plugin.t('detailSpentAdd15')).setIcon('plus').onClick(()=>void this.runInstant('已补记 15 分钟',()=>this.source.addSpent(this.row,15))));
+    menu.addItem(item=>item.setTitle(this.plugin.t('detailSpentAdd30')).setIcon('plus').onClick(()=>void this.runInstant('已补记 30 分钟',()=>this.source.addSpent(this.row,30))));
+    menu.addItem(item=>item.setTitle(this.plugin.t('detailSpentAdd60')).setIcon('plus').onClick(()=>void this.runInstant('已补记 1 小时',()=>this.source.addSpent(this.row,60))));
+    menu.addSeparator();
+    menu.addItem(item=>item.setTitle(this.plugin.t('detailSpentEdit')).setIcon('pencil').onClick(()=>{
+     this.editingSpent=true;
+     this.draftSpent=this.row.spentMinutes>0?String(this.row.spentMinutes):'';
+     this.build();
+     this.contentEl.querySelector<HTMLInputElement>('[data-wb-focus="detail-spent-input"]')?.focus();
+    }));
+    if(this.row.spentMinutes>0){
+     menu.addItem(item=>item.setTitle(this.plugin.t('detailSpentClear')).setIcon('rotate-ccw').onClick(()=>void this.runInstant('已清零专注时长',()=>this.source.setSpent(this.row,0))));
+    }
+    showMenuAt(spentChip,menu);
+   },'wb-insp-chip'+(this.row.spentMinutes>0?' is-active':''));
+   icon(spentChip,'clock');node('span',spentChip,'',spentText);
+   spentChip.disabled=this.locked;spentChip.dataset.wbFocus='detail-spent';
+   spentChip.setAttribute('aria-haspopup','menu');
+   spentChip.setAttribute('aria-label',this.plugin.t('detailSpentLabel')+'：'+spentText);
+   if(this.row.spent){
+    const tipLines:string[]=[];
+    for(const day of Object.keys(this.row.spent.byDate).sort().reverse().slice(0,5))tipLines.push(`${day} · ${formatSpentDuration(this.row.spent.byDate[day],locale)}`);
+    if(this.row.spent.base>0)tipLines.push((locale==='zh'?'更早 · ':'Earlier · ')+formatSpentDuration(this.row.spent.base,locale));
+    if(tipLines.length)spentChip.setAttribute('title',tipLines.join('\n'));
+   }
+   const treeSpent=subtreeSpentMinutes(this.row);
+   if(treeSpent>this.row.spentMinutes){
+    node('span',spentProp.slot,'wb-hint',this.plugin.t('detailSpentSubtree').replace('{duration}',formatSpentDuration(treeSpent,locale)));
+   }
+  }
 
   const linkWrap=node('div',body,'wb-insp-section');
   node('div',linkWrap,'wb-insp-section-title','链接或笔记');

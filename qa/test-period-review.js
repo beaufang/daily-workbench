@@ -74,7 +74,7 @@
    'closed_on: '+today,
    '---',
    '## 任务',
-   '- [x] QA 里程碑收官任务 ✅ '+today+' <!-- wb:id=qa-ms-1 -->',
+   '- [x] QA 里程碑收官任务 ✅ '+today+' <!-- wb:spent='+prevMonthDay+':30 --> <!-- wb:id=qa-ms-1 -->',
    '',
   ].join('\n'));
   await ensureFile(periodicNotePath,initialPeriodic);
@@ -87,7 +87,7 @@
    '',
    '## 工作台',
    '### 工作',
-   '- [x] QA 上周完成任务 ✅ '+lastWeekDay+' <!-- wb:id=qa-lw-1 -->',
+   '- [x] QA 上周完成任务 ✅ '+lastWeekDay+' <!-- wb:spent='+lastWeekDay+':45 --> <!-- wb:id=qa-lw-1 -->',
    '',
   ].join('\n'));
   await write(dailyPath(prevMonthDay),[
@@ -114,7 +114,7 @@
    '',
    '## 工作台',
    '### 工作',
-   '- [x] QA 本周完成任务 ✅ '+today+' <!-- wb:id=qa-tw-1 -->',
+   '- [x] QA 本周完成任务 ✅ '+today+' <!-- wb:spent='+today+':50 --> <!-- wb:id=qa-tw-1 -->',
    '',
   ].join('\n'));
 
@@ -136,10 +136,12 @@
   await wait(()=>modal.querySelector('.wb-period-nav'),'周复盘渲染周期切换条');
   assert(modal.querySelector('[data-wb-focus="period-next"]')?.disabled,'本周禁止跳向未来空周');
   assert(modal.textContent.includes('本周脉搏'),'当前周保持本周脉搏标题');
+  assert(modal.querySelector('[data-wb-focus="review-period-spent"]')?.textContent?.includes('50 分钟')&&modal.querySelector('[data-wb-focus="review-spent-breakdown"]')?.textContent?.includes('工作'),'周复盘展示专注总计与专注去向');
 
   await click(()=>modal.querySelector('[data-wb-focus="period-prev"]'),'切到上一周');
   await wait(()=>modal.querySelector('.wb-period-range')?.textContent?.includes(lastWeekDay.slice(0,4))&&!modal.textContent.includes('本周脉搏'),'上一周区间切换生效');
   assert(modal.textContent.includes('上周回望专属记录')&&modal.textContent.includes('完成 1 项'),'上一周准确汇总记录与完成任务');
+  assert(modal.querySelector('[data-wb-focus="review-period-spent"]')?.textContent?.includes('45 分钟'),'上一周准确汇总 45 分钟专注');
   assert(!modal.querySelector('[data-wb-focus="period-next"]')?.disabled,'历史周可点击下一周返回');
   await click(()=>modal.querySelector('[data-wb-focus="period-today"]'),'回到当前周');
   await wait(()=>modal.textContent.includes('本周脉搏'),'回到本周恢复本周脉搏');
@@ -157,6 +159,7 @@
   await click(()=>modal.querySelector('[data-wb-focus="review-period-yearly"]'),'切换到年度回望');
   await wait(()=>modal.querySelector('.wb-period-year-heat'),'年度热力图渲染');
   assert(modal.querySelectorAll('.wb-period-kpi-grid > div').length===4,'年度回望展示 4 个核心数字卡');
+  assert(!!modal.querySelector('[data-wb-focus="review-period-spent"]')&&!!modal.querySelector('[data-wb-focus="review-spent-breakdown"]'),'年度回望独立展示全年专注与去向且不破坏 4 卡结构');
   assert(modal.querySelectorAll('.wb-period-heat-cell[data-date]').length>=365,'年度热力图覆盖全年 365+ 天');
   assert(modal.querySelectorAll('.wb-period-heat-cell.is-heat-1,.wb-period-heat-cell.is-heat-2,.wb-period-heat-cell.is-heat-3,.wb-period-heat-cell.is-heat-4').length>=2,'年度热力图标记活跃日期');
   assert(modal.querySelectorAll('.wb-period-month-bars .wb-period-bar-col').length===12,'年度节奏柱状图包含 12 个月');
@@ -198,6 +201,7 @@
   await wait(async()=>!writeModal.isConnected&&(await read(periodicNotePath)).includes('## 周期复盘'),'复盘安全追加到周期笔记');
   const written=await read(periodicNotePath);
   assert(written.includes('这段手写正文绝不能被覆盖。')&&written.includes('### 月度回望'),'周期笔记保留原有手写正文并写入三级月度回望标题');
+  assert(written.includes('专注投入：')&&written.includes('专注去向：'),'写入周期笔记包含专注投入与专注去向');
 
   await click(()=>modal.querySelector('[data-wb-focus="review-undo"]'),'撤销周期笔记写入');
   await wait(async()=>(await read(periodicNotePath))===initialPeriodic,'撤销恢复周期笔记字节原状');

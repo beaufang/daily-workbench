@@ -240,6 +240,48 @@ describe('buildPeriodSummary 与 formatPeriodMarkdown', () => {
   expect(sectionMd).not.toContain('年度高光记录');
  });
 
+ it('聚合日常任务与目标任务的专注时长并过滤排除目录与越界日期', async () => {
+  const { store } = createStore({ 'Notes/Excluded.md': 'secret' });
+  const settings = defaultSettings();
+  settings.policy.excludePaths = ['Notes/Excluded.md', 'Private'];
+  const data = new HomeDataService(store, settings);
+
+  const tasks = scanWorkbench(
+   '## 工作台\n### 工作\n- [ ] 写稿 <!-- wb:spent=+100,2026-12-20:20,2026-12-25:45 --> <!-- wb:id=s1 -->\n',
+   'Daily/2026-12-25.md',
+  ).items;
+  const blockedTasks = scanWorkbench(
+   '## 工作台\n### 工作\n- [ ] 隐私任务 <!-- wb:spent=2026-12-25:999 --> <!-- wb:id=s2 -->\n',
+   'Private/secret.md',
+  ).items;
+  const goalTasks = scanWorkbench(
+   '## 任务\n- [ ] 阅读第三章 <!-- wb:spent=2026-12-25:30 --> <!-- wb:id=g1 -->\n',
+   'Notes/长期目标/阅读.md',
+   { heading: '任务' },
+  ).items;
+  const goal = goalFixture({ tasks: goalTasks });
+  const summary = buildPeriodSummary({
+   period: 'week', anchorDate: '2026-12-25', today: '2026-12-25',
+   tasks: [...tasks, ...blockedTasks], records: [], goals: [goal], staleDays: 14, data,
+  });
+  expect(summary.spentMinutes).toBe(75);
+  expect(summary.spentDays).toBe(1);
+  expect(summary.spentBySource).toEqual([
+   { label: '工作', minutes: 45, kind: 'list' },
+   { label: '阅读', minutes: 30, kind: 'goal' },
+  ]);
+  const md = formatPeriodMarkdown(summary, r => r.title);
+  expect(md).toContain('专注投入：1 小时 15 分（1 天）');
+  expect(md).toContain('专注去向：工作 45m / 阅读 30m');
+
+  const emptySummary = buildPeriodSummary({
+   period: 'week', anchorDate: '2026-12-10', today: '2026-12-25',
+   tasks, records: [], goals: [goal], staleDays: 14, data,
+  });
+  expect(emptySummary.spentMinutes).toBe(0);
+  expect(formatPeriodMarkdown(emptySummary, r => r.title)).not.toContain('专注投入');
+ });
+
  it('千条记录聚合完全走内存快照，零磁盘读取', async () => {
   const { store } = createStore({});
   const data = new HomeDataService(store, defaultSettings());

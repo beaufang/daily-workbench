@@ -2,6 +2,7 @@ import { ANNOTATION_KIND_META, type NoteAnnotationDigest } from '../note-annotat
 import type { RecordEntry } from '../record-service';
 import type { GoalRange, goalMetricStats } from '../workbench/goal-checkins';
 import type { LongTermGoal } from '../workbench/long-term-goals';
+import { formatSpentDuration } from '../workbench/metadata';
 import type { WorkbenchRecord } from '../workbench/parse';
 import type { PeriodSummary } from '../workbench/period-review';
 import { shareContent, type Block, type ShareHeatmapCell, type ShareMetric } from './content';
@@ -110,6 +111,14 @@ export function buildPeriodShareCard(
   blocks.push({
    kind:'text',
    runs:[{text:zh?'清单分布：':'Lists: ',bold:true},{text:summary.completedByList.map(([list,n])=>`${list} ${n}`).join(' / ')}],
+  });
+ }
+ if(summary.spentMinutes>0){
+  const parts=summary.spentBySource.slice(0,4).map(b=>`${b.label} ${formatSpentDuration(b.minutes,locale,true)}`).join(' / ');
+  const summaryText=formatSpentDuration(summary.spentMinutes,locale)+(parts?'（'+parts+'）':'');
+  blocks.push({
+   kind:'text',
+   runs:[{text:zh?'专注投入：':'Focus time: ',bold:true},{text:summaryText}],
   });
  }
  if(summary.topNotes.length||summary.topTags.length){

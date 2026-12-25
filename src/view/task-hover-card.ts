@@ -1,6 +1,7 @@
 import { Platform } from 'obsidian';
 import type HomePlugin from '../main';
-import type { WorkbenchRecord } from '../workbench/parse';
+import { formatSpentDuration } from '../workbench/metadata';
+import { subtreeSpentMinutes, type WorkbenchRecord } from '../workbench/parse';
 import { button, isNodeTarget, node } from './dom';
 import { openSource } from './task-parts';
 
@@ -45,6 +46,13 @@ export class TaskHoverCard{
   card.replaceChildren();
   node('div',card,'wb-hover-card-name',name);
   if(row.recordedAt)node('div',card,'wb-hover-card-meta','创建于 '+localStamp(row.recordedAt));
+  const treeSpent=subtreeSpentMinutes(row);
+  if(row.spentMinutes>0||treeSpent>0){
+   const locale=this.plugin.resolvedLocale();
+   const base=row.spentMinutes>0?this.plugin.t('focusSpentCumulative').replace('{duration}',formatSpentDuration(row.spentMinutes,locale)):'';
+   const sub=treeSpent>row.spentMinutes?this.plugin.t('detailSpentSubtree').replace('{duration}',formatSpentDuration(treeSpent,locale)):'';
+   node('div',card,'wb-hover-card-meta',[base,sub].filter(Boolean).join(' · '));
+  }
   const source=button(card,'来源：'+row.path,()=>{this.close();return openSource(this.plugin,row);},'wb-hover-card-source');
   source.tabIndex=-1;
   if(row.note)node('div',card,'wb-hover-card-note',row.note);
