@@ -57,7 +57,7 @@
   const secondEmbed=embedIn(field().textContent);assert(secondEmbed,'再次粘贴写入新的嵌入引用');made.push(secondEmbed[1]);
   root().querySelector('[data-wb-focus="capture-submit"]').click();
   await wait(async()=>{const f=app.vault.getAbstractFileByPath(todayPath);return f&&(await app.vault.read(f)).includes('![['+secondEmbed[1]+']]');},'记录连附件引用写回日记');
-  await wait(()=>!bar()?.querySelector('.wb-attachment-chip')&&field().textContent==='','提交成功后清空预览条与输入');
+  await wait(()=>!bar()?.querySelector('.wb-attachment-chip')&&field().textContent===''&&field().isContentEditable,'提交成功后清空预览条与输入');
   pasteImage(field());
   await wait(()=>bar()?.querySelectorAll('.wb-attachment-chip').length===1,'第三次粘贴保留单个预览片');
   made.push(embedIn(field().textContent)[1]);
@@ -67,7 +67,7 @@
   app.commands.executeCommandById(cmdId);
   const flash=()=>document.querySelector('.modal-container .wb-record-input[aria-label="记录内容"]');
   const flashBar=()=>document.querySelector('.modal-container .wb-attachment-bar');
-  await wait(()=>flash(),'闪记弹窗打开');assert(document.querySelectorAll('.modal-container .wb-capture-tools button').length===4&&document.querySelector('.modal-container .wb-hint')?.textContent.startsWith('写入：'),'闪记提供统一快捷工具栏与写入位置说明');
+  await wait(()=>flash()&&document.querySelector('.modal-container .wb-hint')?.textContent.startsWith('写入：'),'闪记弹窗打开');assert(document.querySelectorAll('.modal-container .wb-capture-tools button').length===4&&document.querySelector('.modal-container .wb-hint')?.textContent.startsWith('写入：'),'闪记提供统一快捷工具栏与写入位置说明');
   const relativeFolder=todayPath.slice(0,todayPath.lastIndexOf('/')+1)+'QA Record Attachments';
   if(!app.vault.getAbstractFileByPath(relativeFolder))createdFolder=relativeFolder;
   app.vault.setConfig('attachmentFolderPath','./QA Record Attachments');
