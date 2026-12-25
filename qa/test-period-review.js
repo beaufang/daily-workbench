@@ -94,6 +94,7 @@
    '## 记录',
    '### 10:15:00',
    '上月沉淀测试记录 #prevmonth',
+   '<!-- wb:star -->',
    '',
   ].join('\n'));
   if(earlyYearDay<prevMonthDay&&earlyYearDay.slice(0,4)===year){

@@ -472,6 +472,7 @@ export class DailyReviewModal extends Modal {
      ?this.plugin.t('periodWriteDone')
      :this.plugin.t('periodWriteDone')+' · '+res.path.replace(/\.md$/i,'');
     this.setStatus(label,'ok');
+    void this.load();
    },
   }).open();
  }
