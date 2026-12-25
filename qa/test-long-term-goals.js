@@ -182,10 +182,10 @@
   await app.vault.create(ordinary,'- [ ] 普通笔记复选框\n');
   await act('smart-focus');
   await wait(()=>control('smart-focus')?.getAttribute('aria-selected')==='true','回到今日聚焦');
-  assert(!title('今天核对样例'),'关注且今日到期的目标任务只留在目标范围');
+  assert(!!title('今天核对样例')&&!!row('今天核对样例')?.querySelector('.wb-meta-goal'),'关注且今日到期的目标任务投影进今日聚焦并显示目标徽章');
   await act('smart-due');
   await wait(()=>control('smart-due')?.getAttribute('aria-selected')==='true','进入日常排期');
-  assert(!title('验证副业需求')&&!title('今天核对样例'),'目标到期任务不进入日常排期');
+  assert(!!title('验证副业需求')&&!!title('今天核对样例'),'目标到期任务投影进日常排期');
   await act('smart-all');
   const aggregated=await wait(()=>{
    const details=root()?.querySelector('.wb-vault-tasks');
@@ -193,7 +193,7 @@
    const body=details?.querySelector('.wb-vault-tasks-body');
    return body?.textContent.includes('普通笔记复选框')&&body;
   },'其他笔记任务可见');
-  assert(!aggregated.textContent.includes('验证副业需求')&&!title('验证副业需求'),'长期目标任务与日常聚合独立');
+  assert(!aggregated.textContent.includes('验证副业需求')&&!title('验证副业需求'),'全部任务默认不混入目标任务且库内聚合独立');
   await act('smart-focus');
   await wait(()=>control('smart-focus')?.getAttribute('aria-selected')==='true'&&control('quick-list'),'日常聚焦快速添加栏目标入口');
   await act('quick-list');
@@ -208,7 +208,7 @@
    return false;
   },'日常快速添加直写长期目标');
   assert((await read(goal)).split('\n').some(line=>line.includes('日常直写目标任务')&&line.includes('⏫')&&line.includes('📅')),'日常直写保留优先级与日期');
-  assert(!title('日常直写目标任务'),'直写目标任务不出现在日常聚焦');
+  await wait(()=>!!title('日常直写目标任务')&&!!row('日常直写目标任务')?.querySelector('.wb-meta-goal'),'直写目标任务立即投影进今日聚焦并显示目标徽章');
   await wait(()=>control('quick-add')&&!control('quick-add').disabled&&control('quick-add').value==='','快速添加框已重置');
   await act('quick-add');
   const qInput=control('quick-add');

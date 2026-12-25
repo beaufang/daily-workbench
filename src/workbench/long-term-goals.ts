@@ -2,7 +2,7 @@ import { calendarDate, localCalendar } from '../capture-service';
 import { calendarDay } from '../calendar';
 import type { HomeDataService } from '../data-service';
 import { hasControlChars, normalizePath, SourceError } from '../source';
-import { GOAL_TASK_SECTION, scanWorkbench } from './parse';
+import { GOAL_TASK_SECTION, scanWorkbench, type WorkbenchRecord } from './parse';
 import type { GoalTaskFile, WorkbenchService } from './service';
 import { weekStartOf } from './query';
 import { walk } from './tree';
@@ -34,6 +34,7 @@ export interface LongTermGoal {
  completedDates:string[];
  taskDates:string[];
  focusedTasks?:{id:string;title:string}[];
+ tasks?:WorkbenchRecord[];
  checkinEnabled:boolean;
  checkins:GoalCheckinEntry[];
 }
@@ -51,6 +52,39 @@ function goalTitle(input:string){
  if(!title||title.length>120||hasControlChars(title)||/[\\/:*?"<>|#^[\]]/u.test(title)||title.startsWith('.')||title.endsWith('.')||/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(title))
   throw Error('请输入有效的目标名称（最多 120 字）');
  return title;
+}
+export function taskKey(row:Pick<WorkbenchRecord,'path'|'id'>):string {
+ return row.path+'\0'+row.id;
+}
+function cloneGoalNode(row:WorkbenchRecord,goalPath:string,goalTitle:string,usedIds:Set<string>):WorkbenchRecord {
+ let problem=row.problem;
+ if(!row.id.startsWith('line:')){
+  if(usedIds.has(row.id)){if(!problem)problem='任务 ID 与其他笔记重复，请在原笔记中处理';}
+  else usedIds.add(row.id);
+ }
+ return {
+  ...row,
+  sections:row.sections.slice(),
+  noteLines:row.noteLines.slice(),
+  ancestors:row.ancestors.slice(),
+  recurrenceRule:row.recurrenceRule?{...row.recurrenceRule}:undefined,
+  children:row.children.map(child=>cloneGoalNode(child,goalPath,goalTitle,usedIds)),
+  problem,
+  goalPath,
+  goalTitle,
+ };
+}
+export function projectGoalTasks(dailyItems:readonly WorkbenchRecord[],goals:readonly LongTermGoal[]):WorkbenchRecord[] {
+ const usedIds=new Set<string>();
+ for(const root of dailyItems)for(const row of walk(root)){
+  if(!row.id.startsWith('line:'))usedIds.add(row.id);
+ }
+ const projected:WorkbenchRecord[]=[];
+ for(const goal of goals){
+  if(goal.status!=='active'||!goal.tasks?.length)continue;
+  for(const root of goal.tasks)projected.push(cloneGoalNode(root,goal.path,goal.title,usedIds));
+ }
+ return projected;
 }
 export function weeklyGoals(goals:readonly LongTermGoal[],today:string){
  const from=weekStartOf(today);
@@ -151,7 +185,18 @@ export class LongTermGoals {
  private parseGoalFile(path:string,text:string):LongTermGoal|null{
   const header=this.header(text);
   if(!header)return null;
-  const nodes=scanWorkbench(text,path,GOAL_TASK_SECTION).items.flatMap(row=>[...walk(row)]).filter(row=>row.depth<=3);
+  const parsed=scanWorkbench(text,path,GOAL_TASK_SECTION);
+  const counts=new Map<string,number>();
+  for(const id of parsed.allIds)counts.set(id,(counts.get(id)??0)+1);
+  const completed=new Map<string,number>();
+  for(const root of parsed.items)for(const row of walk(root)){
+   if((counts.get(row.id)??0)>1)row.problem='任务 ID 重复，请在原笔记中处理';
+   if(row.recurrenceSeriesId&&row.state==='done')completed.set(row.recurrenceSeriesId,(completed.get(row.recurrenceSeriesId)??0)+1);
+  }
+  for(const root of parsed.items)for(const row of walk(root)){
+   if(row.recurrenceSeriesId)row.recurrenceCompletions=completed.get(row.recurrenceSeriesId)??0;
+  }
+  const nodes=parsed.items.flatMap(row=>[...walk(row)]).filter(row=>row.depth<=3);
   const pending=nodes.filter(row=>row.state==='pending'||row.state==='doing'||row.state==='paused').length;
   const doing=nodes.filter(row=>row.state==='doing').length;
   const done=nodes.filter(row=>row.state==='done').length;
@@ -166,6 +211,7 @@ export class LongTermGoals {
    created:goalDate(header.properties.created),
    closedOn:goalDate(header.properties.closed_on),
    focusedTasks:nodes.filter(row=>row.focused&&!row.problem&&(row.state==='pending'||row.state==='doing')).map(({id,title})=>({id,title})),
+   tasks:parsed.items,
    pending,doing,done,total:pending+done,version:text,
    plan:readGoalPlan(header.properties),reviews:parseGoalReviews(text,path),
    checkinEnabled:header.properties.checkin===true,checkins:parseGoalCheckins(text,path)

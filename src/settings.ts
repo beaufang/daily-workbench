@@ -170,6 +170,7 @@ export interface HomeSettings {
  onboardingDismissed:boolean; distill:DistillSettings;
  reviewVaultFolders:string[]; reviewFrontmatter:ReviewFrontmatterSettings; staleDays:number; staleDismissedDate?:string; vaultTasks:VaultTasksSettings; sidebarLinkActive:boolean; noteAnnotationDecorations:boolean; autoFetchLinkTitle:boolean;
  longTermGoalsFolder:string;
+ projectGoalTasks:boolean;
  linkedGoalPaths:string[];
  lastGoalPath?:string;
  navigation?:NavigationPrefs;
@@ -186,7 +187,7 @@ export function defaultSettings():HomeSettings {return {
  reviewFrontmatter:defaultReviewFrontmatter(),
  staleDays:14,
  vaultTasks:{enabled:false,folders:[]},
- longTermGoalsFolder:'',linkedGoalPaths:[],
+ longTermGoalsFolder:'',projectGoalTasks:true,linkedGoalPaths:[],
  sidebarLinkActive:true,
  noteAnnotationDecorations:true,
  autoFetchLinkTitle:true,
@@ -223,6 +224,7 @@ export function restoreSettings(raw:Partial<HomeSettings>|null):HomeSettings {
  value.vaultTasks=normalizeVaultTasks(raw.vaultTasks);
  value.linkedGoalPaths=normalizeFolderList(raw.linkedGoalPaths).filter(path=>/\.md$/i.test(path));
  value.longTermGoalsFolder=typeof raw.longTermGoalsFolder==='string'?normalizePath(raw.longTermGoalsFolder)??'':'';
+ value.projectGoalTasks=raw.projectGoalTasks!==false;
  value.lastGoalPath=typeof raw.lastGoalPath==='string'?normalizePath(raw.lastGoalPath)??undefined:undefined;
  value.sidebarLinkActive=raw.sidebarLinkActive!==false;
  value.noteAnnotationDecorations=raw.noteAnnotationDecorations!==false;

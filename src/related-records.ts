@@ -170,7 +170,7 @@ export class RelatedRecordIndex {
     return;
    }
    if(!Array.isArray(prev)){
-    if(prev.task.id===task.id){
+    if(prev.task.path===task.path&&prev.task.id===task.id){
      if(prev.relation==='mentioned'&&relation==='derived')prev.relation='derived';
      return;
     }
@@ -178,7 +178,7 @@ export class RelatedRecordIndex {
     return;
    }
    for(const item of prev){
-    if(item.task.id===task.id){
+    if(item.task.path===task.path&&item.task.id===task.id){
      if(item.relation==='mentioned'&&relation==='derived')item.relation='derived';
      return;
     }
@@ -325,7 +325,7 @@ export class RelatedRecordIndex {
    const sigParts:string[]=[];
    for(const slot of this.rawLinks.keys()){
     const {items}=this.materializeSlot(slot);
-    sigParts.push(slot+':'+items.map(({task,relation})=>task.id+'@'+task.state+'@'+task.due+'@'+task.priority+'@'+task.title+'@'+relation).join(','));
+    sigParts.push(slot+':'+items.map(({task,relation})=>task.path+'#'+task.id+'@'+task.state+'@'+task.due+'@'+task.priority+'@'+task.title+'@'+relation).join(','));
    }
    this.signature=sigParts.sort().join('|');
   }

@@ -300,6 +300,10 @@ body .wb-toast-wrap button:focus-visible { outline:2px solid var(--wb-toast-acce
 .wb-meta-sep { color:var(--wb-grip); user-select:none; }
 .home-workbench .wb-row-metadata .wb-meta-prio.wb-priority-medium { color:var(--wb-warn); }
 .wb-meta-list { max-width:100%; overflow-wrap:anywhere; }
+.home-workbench .wb-meta-goal,.wb-modal .wb-meta-goal { display:inline-flex; align-items:center; gap:3px; padding:1px 6px; margin:0; border-radius:var(--wb-r-pill); background:var(--wb-wash); color:var(--wb-accent); font-weight:500; }
+.home-workbench button.wb-meta-goal:hover:not(:disabled),.wb-modal button.wb-meta-goal:hover:not(:disabled) { background:color-mix(in srgb,var(--wb-accent) 16%,var(--wb-wash)); color:var(--wb-accent); }
+.wb-meta-goal .wb-icon svg { width:11px; height:11px; flex:none; }
+.wb-goal-include-toggle .wb-icon svg { width:13px; height:13px; flex:none; }
 .wb-meta-recur .wb-icon svg { width:11px; height:11px; }
 .wb-subtask-due-note.wb-due-today { color:var(--wb-warn); }
 .wb-subtask-due-note.is-overdue { color:var(--wb-alert); }

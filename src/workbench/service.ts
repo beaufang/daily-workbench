@@ -62,6 +62,8 @@ function cloneWorkbenchTree(row:WorkbenchRecord,counts?:Map<string,number>,recur
   problem,
   blockedBy:row.blockedBy,
   recurrenceCompletions,
+  ...(row.goalPath?{goalPath:row.goalPath}:{}),
+  ...(row.goalTitle?{goalTitle:row.goalTitle}:{}),
  };
 }
 function buildLazyById(items:WorkbenchRecord[]):()=>Map<string,WorkbenchRecord> {
@@ -313,6 +315,12 @@ export interface GoalTaskFile {path:string; owns():boolean; status(text:string):
   this.invalidate(original.path);
   const current=await snapshot();if(current.failures)throw new WorkbenchError('部分日记读取失败，暂不写入；请刷新后重试','stale');
   const matches=current.items.flatMap(r=>[...walk(r)]).filter(r=>r.id===original.id);const row=matches[0];
+  if(!row&&this.goal&&original.id.startsWith('line:')&&matches.length===0){
+   const stripId=new RegExp('\\s*'+idComment.source,'g');
+   const normalizedRaw=normalizeTaskLine(original.raw).replace(/\s+/g,' ').trim();
+   const fallback=current.items.flatMap(r=>[...walk(r)]).filter(r=>r.path===original.path&&r.line===original.line&&!r.problem&&r.list===original.list&&r.ancestors.length===original.ancestors.length&&r.note===original.note&&normalizeTaskLine(r.raw.replace(stripId,'')).replace(/\s+/g,' ').trim()===normalizedRaw);
+   if(fallback.length===1)return fallback[0];
+  }
   if(matches.length!==1||!row||row.path!==original.path||row.version!==original.version||row.list!==original.list||!sameChain(row.ancestors,original.ancestors))throw new SourceError('stale');
   if(row.problem)throw new WorkbenchError(row.problem);return row;
  }

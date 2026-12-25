@@ -16,6 +16,8 @@ export interface WorkbenchRecord extends TaskRecord, TaskMetadata {
  id:string;list:string;depth:number;parentId?:string;ancestors:string[];children:WorkbenchRecord[];version:string;problem?:string;
  blockedBy?:string;
  recurrenceCompletions?:number;
+ goalPath?:string;
+ goalTitle?:string;
 }
 export interface WorkbenchSnapshot {items:WorkbenchRecord[];failures:number;ids:string[];lists:string[];byId:Map<string,WorkbenchRecord>}
 export const GOAL_TASK_SECTION={heading:'任务'} as const;

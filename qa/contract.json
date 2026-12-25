@@ -310,7 +310,10 @@
     "wb-badge-due",
     "wb-due-overdue",
     "wb-meta-sched",
-    "wb-meta-due"
+    "wb-meta-due",
+    "wb-meta-goal",
+    "wb-goal-include-toggle",
+    "wb-pulse-num"
   ],
   "styleOnlySelectors": [
     "wb-md-highlight",

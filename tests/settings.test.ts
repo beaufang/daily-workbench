@@ -129,3 +129,11 @@ it('默认分享署名归一化并归属共享设置',()=>{
  expect(sharedSettingsSnapshot(restored).shareAuthor).toBe('默认署名 作者');
  expect(viewStateSnapshot(restored)).not.toHaveProperty('shareAuthor');
 });
+it('长期目标任务投影开关默认开启并归属共享设置',()=>{
+ expect(defaultSettings().projectGoalTasks).toBe(true);
+ expect(restoreSettings({}).projectGoalTasks).toBe(true);
+ expect(restoreSettings({projectGoalTasks:false}).projectGoalTasks).toBe(false);
+ const settings=restoreSettings({projectGoalTasks:false});
+ expect(sharedSettingsSnapshot(settings).projectGoalTasks).toBe(false);
+ expect(viewStateSnapshot(settings)).not.toHaveProperty('projectGoalTasks');
+});

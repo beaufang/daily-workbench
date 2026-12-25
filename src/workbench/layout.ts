@@ -1,6 +1,6 @@
 import { BOARD_GROUPS, type BoardGroup } from '../task-view-settings';
 export type WorkspaceMode='dual'|'records'|'tasks';
-export interface WorkbenchLayout {mode:WorkspaceMode;splitRatio:number;boardGroup:BoardGroup;recordsRailCollapsed?:boolean}
+export interface WorkbenchLayout {mode:WorkspaceMode;splitRatio:number;boardGroup:BoardGroup;recordsRailCollapsed?:boolean;includeGoalTasks?:boolean}
 export const DEFAULT_SPLIT=42;
 export const MIN_SPLIT=28;
 export const MAX_SPLIT=68;
@@ -24,11 +24,11 @@ function collectLegacyMods(node:unknown,depth:number):string[]{
 export function normalizeLayout(raw:unknown):WorkbenchLayout{
  const fallback=defaultLayout();
  if(!raw||typeof raw!=='object'||Array.isArray(raw))return fallback;
- const entry=raw as {mode?:unknown;splitRatio?:unknown;boardGroup?:unknown;recordsRailCollapsed?:unknown;tree?:unknown};
+ const entry=raw as {mode?:unknown;splitRatio?:unknown;boardGroup?:unknown;recordsRailCollapsed?:unknown;includeGoalTasks?:unknown;tree?:unknown};
  if(typeof entry.mode==='string'&&MODES.includes(entry.mode as WorkspaceMode)){
   const splitRatio=typeof entry.splitRatio==='number'?clampSplit(entry.splitRatio):DEFAULT_SPLIT;
   const boardGroup=BOARD_GROUPS.find(group=>group===entry.boardGroup)??'stage';
-  return {mode:entry.mode as WorkspaceMode,splitRatio,boardGroup,...(entry.recordsRailCollapsed===true?{recordsRailCollapsed:true}:{})};
+  return {mode:entry.mode as WorkspaceMode,splitRatio,boardGroup,...(entry.recordsRailCollapsed===true?{recordsRailCollapsed:true}:{}),...(entry.includeGoalTasks===true?{includeGoalTasks:true}:{})};
  }
  const legacySource='tree' in entry?entry.tree:raw;
  const mods=collectLegacyMods(legacySource,0);

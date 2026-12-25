@@ -210,6 +210,12 @@ export function renderHomeSettings(el:HTMLElement,p:HomePlugin,redisplay:()=>voi
       void editor.save(()=>p.setGoalFolder(folder),'long-term-goals-folder');
      }).load());
     });
+   new Setting(common).setName(p.t('settingsProjectGoalTasks')).setDesc(p.t('settingsProjectGoalTasksDesc')).addToggle(x=>{
+    settingsKey(x.toggleEl,'project-goal-tasks',p.t('settingsProjectGoalTasks'));
+    x.setValue(p.settings.projectGoalTasks).onChange(value=>{
+     void editor.commit(()=>{const before=p.settings.projectGoalTasks;p.settings.projectGoalTasks=value;return()=>{p.settings.projectGoalTasks=before;};},undefined,'project-goal-tasks');
+    });
+   });
 
    section(parent,p.t('settingsSecDaily'));
    const dailyGroup=rows(parent);

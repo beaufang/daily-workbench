@@ -54,7 +54,7 @@ export function dailyTaskSummary(items:WorkbenchRecord[],today:string){
 }
 export function ancestorTrail(row:WorkbenchRecord,resolve:(id:string)=>WorkbenchRecord|undefined){
  const names=row.ancestors.map(id=>(resolve(id)?.title||'').trim()||'未命名任务');
- return {text:names.length>2?'… › '+names.slice(-2).join(' › '):names.join(' › '),full:[row.list,...names].filter(Boolean).join(' › ')};
+ return {text:names.length>2?'… › '+names.slice(-2).join(' › '):names.join(' › '),full:[row.goalTitle??row.list,...names].filter(Boolean).join(' › ')};
 }
 export const sourceOrder=(a:WorkbenchRecord,b:WorkbenchRecord)=>b.path.localeCompare(a.path)||a.line-b.line;
 const recordedOrder=(a:WorkbenchRecord,b:WorkbenchRecord)=>b.path.localeCompare(a.path)||(b.recordedAt||'').localeCompare(a.recordedAt||'')||a.line-b.line;

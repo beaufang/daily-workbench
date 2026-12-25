@@ -6,7 +6,7 @@ import type { Priority } from '../../task-view-settings';
 import { applyTaskBatch } from '../../workbench/batch';
 import { GoalReviewModal } from './goal-review';
 import { weeklyReview } from '../../workbench/goal-reviews';
-import { weeklyGoals, type LongTermGoal } from '../../workbench/long-term-goals';
+import { projectGoalTasks, weeklyGoals, type LongTermGoal } from '../../workbench/long-term-goals';
 import { checkinCount, weeklyGoalLines, weeklyGoalMarkdown } from '../goal-summary';
 import { dueDisplay, scheduledDisplay } from '../../workbench/metadata';
 import { subtreeProgress, unresolvedDescendants, type WorkbenchRecord } from '../../workbench/parse';
@@ -46,6 +46,7 @@ export class DailyReviewModal extends Modal {
  private mode:'daily'|'weekly';
  private contributions:ReturnType<typeof weeklyGoals>=[];
  private checkedGoals:{goal:LongTermGoal;count:number}[]=[];
+ private goalsByPath=new Map<string,LongTermGoal>();
  private readonly promoted=new Set<string>();
  private readonly distilled=new Set<string>();
  private readonly expandedTasks=new Set<string>();
@@ -109,13 +110,17 @@ export class DailyReviewModal extends Modal {
    const today=calendarDate(localCalendar(now));
    const tomorrow=calendarDate(calendarShiftParts(now,1));
    const todayRecords=records.items.filter(record=>record.date===today&&this.plugin.data.allowed(record.path));
+   this.goalsByPath=new Map(goals.map(goal=>[goal.path,goal]));
    this.checkedGoals=goals.map(goal=>({goal,count:goal.checkins.filter(entry=>entry.date===today).length})).filter(item=>item.count&&item.goal.status!=='invalid');
-   const summary=dailyTaskSummary(tasks.items,today);
+   const projected=this.plugin.settings.projectGoalTasks?projectGoalTasks(tasks.items,goals):[];
+   const dailyItems=projected.length?[...tasks.items,...projected]:tasks.items;
+   const summary=dailyTaskSummary(dailyItems,today);
    let cachedWeekly:WeeklySummary|undefined;
    const getWeekly=()=>{
     if(!cachedWeekly){
      this.contributions=weeklyGoals(goals,today);
      cachedWeekly=buildWeeklySummary(tasks.items,records.items,today,this.plugin.settings.staleDays,this.plugin.data);
+     cachedWeekly.pendingFocus=summary.focus;
     }
     return cachedWeekly;
    };
@@ -174,7 +179,7 @@ export class DailyReviewModal extends Modal {
    const lines=['## 今日小结','已记 '+records.length+' 条，完成 '+summary.completed.length+' 项。'];
    const contributions=this.checkedGoals.filter(({goal})=>this.plugin.goals.owns(goal.path));
    if(contributions.length)lines.push(this.plugin.t('goalReview')+' · '+contributions.map(({goal,count})=>goal.title+' '+checkinCount(this.plugin,count)).join(' · '));
-   if(summary.completed.length)lines.push('','### 已完成',...summary.completed.map(row=>'- '+this.taskTitle(row)));
+   if(summary.completed.length)lines.push('','### 已完成',...summary.completed.map(row=>'- '+this.taskTitle(row)+(row.goalTitle?'（'+row.goalTitle+'）':'')));
    if(records.length){
     const shown=records.slice(0,10);
     lines.push('','### 记录摘要',...shown.map(row=>'- '+row.time.slice(0,5)+' '+this.recordText(row)));
@@ -199,7 +204,7 @@ export class DailyReviewModal extends Modal {
     const item=node('div',list,'wb-review-completed-row');
     icon(item,'check-circle-2');
     node('span',item,'wb-review-completed-name',this.taskTitle(row));
-    node('span',item,'wb-meta-list',row.list);
+    this.renderOriginBadge(item,row);
    }
   }else{
    node('p',done,'wb-review-empty-line','今天还没有已完成的任务。');
@@ -248,7 +253,7 @@ export class DailyReviewModal extends Modal {
      node('span',info,'wb-review-name',this.taskTitle(row));
     }
     const meta=node('div',info,'wb-review-meta');
-    node('span',meta,'wb-meta-list',row.list);
+    this.renderOriginBadge(meta,row);
     if(row.state==='doing')node('span',meta,'wb-badge wb-badge-doing','进行中');
     const progress=subtreeProgress(row);
     if(progress.total){
@@ -438,11 +443,23 @@ export class DailyReviewModal extends Modal {
     const r=node('div',list,'wb-review-completed-row');
     icon(r,'circle');
     node('span',r,'wb-review-completed-name',this.taskTitle(row));
-    node('span',r,'wb-meta-list',row.list);
+    this.renderOriginBadge(r,row);
    }
   }
   const controls=Array.from(el.querySelectorAll<HTMLElement>('[data-wb-focus]'));
   (controls.find(control=>control.dataset.wbFocus===focusKey)??(focusKey?copy:undefined))?.focus({preventScroll:true});
+ }
+ private sourceFor(row:WorkbenchRecord){return this.plugin.goals.owns(row.path)?this.plugin.goalTasks(row.path):this.plugin.workbench;}
+ private renderOriginBadge(parent:HTMLElement,row:WorkbenchRecord){
+  if(row.goalPath&&row.goalTitle){
+   const goal=this.goalsByPath.get(row.goalPath);
+   const badge=button(parent,'',()=>{if(goal){this.close();this.host.openGoal(goal);}},'wb-meta-list wb-meta-goal');
+   icon(badge,'target');node('span',badge,'',row.goalTitle);
+   badge.dataset.wbFocus='review-goal-badge-'+row.id;
+   badge.setAttribute('aria-label',this.plugin.t('openGoalDetail').replace('{title}',row.goalTitle));
+   return;
+  }
+  node('span',parent,'wb-meta-list',row.list);
  }
  private taskTitle(row:WorkbenchRecord){return this.plugin.workbench.display(row)||'未命名任务';}
  private recordText(row:RecordEntry){return recordExcerpt(this.plugin.data.sanitize(row.text,row.path).text)||'记录';}
@@ -482,11 +499,12 @@ export class DailyReviewModal extends Modal {
   }).open();
  }
  private async writeTask(row:WorkbenchRecord,action:ReviewAction,tomorrow:string){
-  if(action==='complete')return this.plugin.workbench.setStage(row,'done');
-  if(action==='tomorrow')return this.plugin.workbench.postpone(row,tomorrow);
-  if(action==='tomorrow-due')return this.plugin.workbench.postpone(row,tomorrow,{moveDue:true});
-  if(action==='unfocus')return this.plugin.workbench.setFocused(row,false);
-  return this.plugin.workbench.setStage(row,action==='stop'?'pending':'paused');
+  const source=this.sourceFor(row);
+  if(action==='complete')return source.setStage(row,'done');
+  if(action==='tomorrow')return source.postpone(row,tomorrow);
+  if(action==='tomorrow-due')return source.postpone(row,tomorrow,{moveDue:true});
+  if(action==='unfocus')return source.setFocused(row,false);
+  return source.setStage(row,action==='stop'?'pending':'paused');
  }
  private setBusy(busy:boolean){
   this.busy=busy;

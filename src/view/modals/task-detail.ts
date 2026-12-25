@@ -19,6 +19,8 @@ import { NotePickerModal } from './pickers';
 interface DetailHost {
  source?:WorkbenchService;
  readonly?:boolean;
+ goalTitle?:string;
+ openGoal?:(path:string,taskId:string)=>void;
  closed?:()=>void;
  mutated?:(message:string,undo?:UndoDeletion)=>void;
  openChild?:(row:WorkbenchRecord)=>void;
@@ -130,7 +132,7 @@ export class DetailModal extends Modal {
  private async refreshSelf(before:{title:string;reference:string;note:string}){
   const latest=(await this.source.snapshot()).byId.get(this.row.id);
   if(!latest)return;
-  this.row=latest;
+  this.row=this.row.goalPath||this.options.goalTitle?{...latest,goalPath:this.row.goalPath,goalTitle:this.row.goalTitle??this.options.goalTitle}:latest;
   if(this.draftTitle===before.title)this.draftTitle=latest.title;
   if(this.draftReference===before.reference)this.draftReference=latest.reference;
   if(this.draftNote===before.note)this.draftNote=latest.note;
@@ -334,6 +336,13 @@ export class DetailModal extends Modal {
   const listChip=button(listProp.slot,'',()=>showMoveMenu(listChip,this.lists.filter(item=>item!==this.row.list),target=>void this.runInstant('已移动到「'+target+'」',()=>this.source.move(this.row,target))),'wb-insp-chip');
   icon(listChip,'folder');node('span',listChip,'',this.row.list);const listReason=structureReason(this.row);listChip.disabled=!!this.row.problem||!!listReason||this.busy;listChip.dataset.wbFocus='detail-list';
   listChip.setAttribute('aria-haspopup','menu');listChip.setAttribute('aria-label',listReason?this.row.list+'，'+listReason:'清单：'+this.row.list);
+  }else if((this.row.goalTitle??this.options.goalTitle)&&this.options.openGoal){
+   const goalTitle=this.row.goalTitle??this.options.goalTitle!;
+   const goalProp=addProp('goal',this.plugin.t('detailGoalLabel'));
+   const goalChip=button(goalProp.slot,'',()=>this.requestClose(()=>this.options.openGoal!(this.row.path,this.row.id)),'wb-insp-chip wb-meta-goal');
+   icon(goalChip,'target');node('span',goalChip,'',goalTitle);
+   goalChip.dataset.wbFocus='detail-goal';
+   goalChip.setAttribute('aria-label',this.plugin.t('openGoalDetail').replace('{title}',goalTitle));
   }
 
   const focusProp=addProp('focus',this.source.goal?'关注':'聚焦');

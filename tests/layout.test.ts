@@ -32,3 +32,8 @@ it('记录侧栏折叠标记仅在为 true 时保留，默认与 false 均省略
  expect(normalizeLayout({mode:'records',splitRatio:42,boardGroup:'stage',recordsRailCollapsed:false})).toEqual({mode:'records',splitRatio:42,boardGroup:'stage'});
  expect(normalizeLayout({mode:'records',splitRatio:42,boardGroup:'stage',recordsRailCollapsed:'yes'})).toEqual({mode:'records',splitRatio:42,boardGroup:'stage'});
 });
+it('全部任务包含目标任务开关仅在为 true 时保留，默认与 false 均省略',()=>{
+ expect(normalizeLayout({mode:'tasks',splitRatio:42,boardGroup:'stage',includeGoalTasks:true})).toEqual({mode:'tasks',splitRatio:42,boardGroup:'stage',includeGoalTasks:true});
+ expect(normalizeLayout({mode:'tasks',splitRatio:42,boardGroup:'stage',includeGoalTasks:false})).toEqual({mode:'tasks',splitRatio:42,boardGroup:'stage'});
+ expect(normalizeLayout({mode:'tasks',splitRatio:42,boardGroup:'stage',includeGoalTasks:'yes'})).toEqual({mode:'tasks',splitRatio:42,boardGroup:'stage'});
+});

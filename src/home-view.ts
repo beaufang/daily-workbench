@@ -4,6 +4,7 @@ import type { RecordRange } from './settings';
 import type { BoardGroup, Priority } from './task-view-settings';
 import type { WorkbenchRecord, WorkbenchSnapshot } from './workbench/parse';
 import { dailyTaskSummary, type TaskScope } from './workbench/query';
+import { projectGoalTasks, type LongTermGoal } from './workbench/long-term-goals';
 import { calendarDate, localCalendar } from './capture-service';
 import type { RecordEntry, RecordSnapshot } from './record-service';
 import type { ProgressKind } from './workbench/goal-checkins';
@@ -56,7 +57,7 @@ export class HomeView extends ItemView {
  private shellOnboarding?:HTMLElement;private shellNarrow?:HTMLElement;
  private shellRecCol?:HTMLElement;private shellTaskCol?:HTMLElement;private shellHandle?:HTMLElement;
  private lastSoloRail=false;
- private lastRecordDate?:string;private relatedItems?:RecordEntry[];private relatedTasksSnap?:WorkbenchSnapshot;private relatedToday?:string;
+ private lastRecordDate?:string;private relatedItems?:RecordEntry[];private relatedTasksSnap?:WorkbenchSnapshot;private relatedToday?:string;private goalsCache?:LongTermGoal[];private relatedGoalsSig?:string;
  private viewId=crypto.randomUUID();
  private readonly featureMenu:NavigationMenu;
  private readonly dailyPicker=new DailyPicker();
@@ -235,7 +236,7 @@ export class HomeView extends ItemView {
   }catch(error){this.notify(errorText(error),'error');}
  }
  private async rescheduleTaskById(id:string,date:string){
-  const row=this.tasks.rowIndex.get(id);
+  const row=this.tasks.findRow(id);
   if(!row||row.problem)return;
   if(row.scheduled||(row.due&&row.due>date))await this.tasks.applyScheduled(row,date);
   else await this.tasks.applyDue(row,date);
@@ -250,7 +251,7 @@ export class HomeView extends ItemView {
  }
  private linkedTaskParent(task:WorkbenchRecord):string|undefined {
   if(!task.parentId)return undefined;
-  const parent=this.tasks.snapshotCache?.byId.get(task.parentId)??this.tasks.rowIndex.get(task.parentId);
+  const parent=this.tasks.findAncestor(task,task.parentId)??this.tasks.snapshotCache?.byId.get(task.parentId);
   if(!parent)return undefined;
   return this.plugin.workbench.display(parent)||undefined;
  }
@@ -313,7 +314,7 @@ export class HomeView extends ItemView {
   this.lastToastKey='';this.toastWrap?.remove();this.toastWrap=undefined;
   this.renders.close();this.dirtyTargets.clear();this.searchTargets.clear();
   this.shellPage?.remove();this.shellPage=this.shellTop=this.shellOnboarding=this.shellNarrow=this.shellStudio=undefined;
-  this.shellRecCol=this.shellHandle=this.shellTaskCol=undefined;this.lastSoloRail=false;this.relatedItems=undefined;this.relatedTasksSnap=undefined;this.relatedToday=undefined;this.relatedRecords=undefined;
+  this.shellRecCol=this.shellHandle=this.shellTaskCol=undefined;this.lastSoloRail=false;this.relatedItems=undefined;this.relatedTasksSnap=undefined;this.relatedToday=undefined;this.goalsCache=undefined;this.relatedGoalsSig=undefined;this.relatedRecords=undefined;
   this.contentEl.removeEventListener('keydown',this.viewKeys,true);
   this.contentEl.removeEventListener('compositionstart',this.onCompositionStart,true);
   this.contentEl.removeEventListener('compositionend',this.onCompositionEnd,true);
@@ -467,6 +468,7 @@ export class HomeView extends ItemView {
   if(paintTop||(renderRecordsNow&&this.featureMenu.phone))this.dailyPicker.close(false);
   let snapshot=this.tasks.snapshotCache;let error='';
   let records=this.records.recordCache;let recordError=this.records.recordError;
+  let goals=this.goalsCache;
   const draft=this.records.captureDraft();
   if(renderRecordsNow)this.records.syncCaptureTimer();
   const reads:Promise<unknown>[]=[];
@@ -475,6 +477,9 @@ export class HomeView extends ItemView {
     snapshot=undefined;error=this.plugin.t('errDailySourceUnavailable');
    }));
   }
+  if(this.plugin.settings.projectGoalTasks&&(paintTop||dirty.has('tasks')||!this.goalsCache)){
+   reads.push(this.plugin.goals.list().then(next=>{goals=next;},()=>{goals=[];}));
+  }
   if(paintTop||dirty.has('records')||!records){
    reads.push(this.plugin.records.snapshot().then(next=>{records=next;recordError=undefined;},caught=>{recordError=recordErrorText(caught);}));
   }
@@ -482,17 +487,22 @@ export class HomeView extends ItemView {
   await Promise.all(reads);
   if(renderRecordsNow)await this.records.readyToRender();
   if(!current())return;
+  this.goalsCache=goals;
+  const projectEnabled=this.plugin.settings.projectGoalTasks;
+  const projected=projectEnabled?projectGoalTasks(snapshot?.items??[],goals??[]):[];
+  const pulseItems=projected.length?[...(snapshot?.items??[]),...projected]:(snapshot?.items??[]);
+  const goalsSig=(projectEnabled?'1|':'0|')+(goals??[]).filter(g=>g.status==='active').map(g=>g.path+':'+g.version.length+':'+g.pending+':'+g.doing+':'+g.done).join('|');
   const now=this.plugin.workbench.capture.environment.now();const today=calendarDate(localCalendar(now));this.dayKey=today;
   if(records&&(showRecords||this.tasks.detail)){
    const previous=this.relatedItems;
-   if(!this.relatedRecords||!previous||!sameRecords(previous,records.items)||this.relatedTasksSnap!==snapshot||this.relatedToday!==today){
+   if(!this.relatedRecords||!previous||!sameRecords(previous,records.items)||this.relatedTasksSnap!==snapshot||this.relatedToday!==today||this.relatedGoalsSig!==goalsSig){
     await this.plugin.data.ensureLinkCandidates().catch(()=>undefined);
     if(!current())return;
     const task=this.tasks.detail?.row;
     const before=task&&this.relatedRecords?.forTask(task);
     const prevRecordSig=this.relatedRecords?.recordLinksSignature()??'';
-    this.relatedItems=records.items;this.relatedTasksSnap=snapshot;this.relatedToday=today;
-    this.relatedRecords=new RelatedRecordIndex(records.items,this.plugin.data,snapshot?.items,today);
+    this.relatedItems=records.items;this.relatedTasksSnap=snapshot;this.relatedToday=today;this.relatedGoalsSig=goalsSig;
+    this.relatedRecords=new RelatedRecordIndex(records.items,this.plugin.data,pulseItems,today);
     if(task&&!dirty.has('tasks')){
      const after=this.relatedRecords.forTask(task);
      if(!before||before.ambiguous!==after.ambiguous||before.missing!==after.missing||!sameRecords(before.sources,after.sources)||!sameRecords(before.progress,after.progress))dirty.add('tasks');
@@ -506,7 +516,7 @@ export class HomeView extends ItemView {
      if(!current())return;
     }
    }
-  }else{this.relatedItems=undefined;this.relatedTasksSnap=undefined;this.relatedToday=undefined;this.relatedRecords=undefined;}
+  }else{this.relatedItems=undefined;this.relatedTasksSnap=undefined;this.relatedToday=undefined;this.relatedGoalsSig=undefined;this.relatedRecords=undefined;}
   if(snapshot&&snapshot!==this.tasks.snapshotCache){this.plugin.syncDiscoveredLists(snapshot.lists);this.tasks.snapshotCache=snapshot;}
   this.records.recordCache=records;this.records.recordError=recordError;
   const incomplete=!!snapshot?.failures;
@@ -538,7 +548,7 @@ export class HomeView extends ItemView {
   const studio=this.shellStudio!;
   studio.dataset.wbMode=effectiveMode;studio.style.setProperty('--wb-split-ratio',layout.splitRatio+'%');
   if(paintTop){
-   this.shellTop!.replaceChildren();this.renderTop(this.shellTop!,now,today,records,snapshot,layout);
+   this.shellTop!.replaceChildren();this.renderTop(this.shellTop!,now,today,records,pulseItems,layout);
    this.shellOnboarding!.replaceChildren();this.renderOnboarding(this.shellOnboarding!,records,snapshot,error);
   }
   if(dirty.has('shell')){
@@ -734,7 +744,7 @@ export class HomeView extends ItemView {
    this.dailyPicker.toggle({host:this.shellPage!,anchor:dailyMore,today,noteDates,onPick:date=>this.plugin.openDaily(date)});
   });
  }
- private renderTop(top:HTMLElement,now:Date,today:string,records:RecordSnapshot|undefined,snapshot:WorkbenchSnapshot|undefined,layout:WorkbenchLayout){
+ private renderTop(top:HTMLElement,now:Date,today:string,records:RecordSnapshot|undefined,pulseItems:readonly WorkbenchRecord[],layout:WorkbenchLayout){
   const t=(key:Parameters<HomePlugin['t']>[0])=>this.plugin.t(key);
   if(this.narrow&&this.featureMenu.phone){
    const bar=this.renderNarrowSwitch(top);
@@ -755,7 +765,7 @@ export class HomeView extends ItemView {
   this.renderDateGroup(left,now,today,records);
 
   const todayRecs=(records?.items??[]).filter(item=>item.date===today&&this.plugin.data.allowed(item.path)).length;
-  const summary=dailyTaskSummary(snapshot?.items??[],today);
+  const summary=dailyTaskSummary([...pulseItems],today);
   const done=summary.completed.length;
   const total=done+summary.focus.length;
   const pulse=node('div',left,'wb-pulse');

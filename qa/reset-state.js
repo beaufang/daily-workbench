@@ -100,7 +100,11 @@
   if (view) {
    view.mode = 'dual';
    view.boardGroup = 'stage';
-   if (plugin && plugin.settings && plugin.settings.layout) delete plugin.settings.layout.recordsRailCollapsed;
+   if (plugin && plugin.settings && plugin.settings.layout) {
+    delete plugin.settings.layout.recordsRailCollapsed;
+    delete plugin.settings.layout.includeGoalTasks;
+   }
+   if (plugin && plugin.settings) plugin.settings.projectGoalTasks = true;
    out.steps.push('layout-mode:dual');
   } else {
    out.skipped.push('layout-mode');
