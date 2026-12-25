@@ -72,9 +72,11 @@
   input(compact,bold);
   await frame();
   compact.blur();
+  if(!document.hasFocus())compact.dispatchEvent(new FocusEvent('blur'));
   await frame();
   assert(getComputedStyle(syntax()).fontSize==='0px','失焦时收起边界标记');
   compact.focus();
+  if(!document.hasFocus())compact.dispatchEvent(new FocusEvent('focus'));
   await frame();
   assert(visibleAt(bold.length),'重新聚焦后光标仍在加粗末尾');
   const paste=new DataTransfer();
