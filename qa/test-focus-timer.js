@@ -200,10 +200,10 @@
   await click(()=>ctrl(view,'now-settle-again'),'点击再来一轮');
   await wait(()=>p.focus.state?.phase==='running'&&!view.contentEl.querySelector('.wb-now-bar.is-settling'),'再来一轮按偏好重新开始计时');
   await click(()=>ctrl(view,'now-stop'),'结束当前短时专注');
-  await wait(()=>!p.focus.state,'收起当前专注');
+  await wait(()=>!p.focus.state&&!view.contentEl.querySelector('.wb-now-bar'),'收起当前专注');
 
   await click(()=>rowEl(view,'qa-focus-complete')?.querySelector('[aria-label="专注此任务"]'),'启动待完成任务专注');
-  await wait(()=>p.focus.state?.taskId==='qa-focus-complete','待完成任务专注就绪');
+  await wait(()=>p.focus.state?.taskId==='qa-focus-complete'&&ctrl(view,'now-title')?.textContent?.includes('QA 待完成专注任务'),'待完成任务专注就绪');
   p.focus.restoreState({...p.focus.state,elapsedMs:12*60000,resumedAt:Date.now()});
   await click(()=>ctrl(view,'now-done'),'直接完成专注中的任务');
   const doneSettle=await wait(()=>view.contentEl.querySelector('.wb-now-bar.is-settling'),'完成后转入保留时长结算条');
@@ -232,7 +232,7 @@
   await view.render();
   await wait(()=>ctrl(view,'title-qa-focus-goal'),'进行中的目标投影任务就绪');
   await click(()=>rowEl(view,'qa-focus-goal')?.querySelector('[aria-label="专注此任务"]'),'直接专注已进行中的目标任务');
-  await wait(()=>view.contentEl.querySelector('.wb-now-bar'),'目标任务专注条出现');
+  await wait(()=>ctrl(view,'now-title')?.textContent?.includes('QA 目标专注任务'),'目标任务专注条出现');
   p.focus.restoreState({...p.focus.state,elapsedMs:30*60000,resumedAt:Date.now()});
   await click(()=>ctrl(view,'now-stop'),'结束 30 分钟目标专注进入结算态');
   const checkinBtn=await wait(()=>ctrl(view,'now-settle-checkin'),'时长指标目标出现计入目标打卡入口');
