@@ -463,6 +463,10 @@ export class HomeView extends ItemView {
  openLongTermGoals(){this.ensureTasksVisible();this.tasks.openGoals();void this.render(['shell','top','tasks']);}
  async openProtocolView(view:'dual'|'records'|'tasks',date?:string){
   this.setMode(view);
+  if(view==='tasks'||view==='dual'){
+   const scope=this.tasks.taskScope;
+   this.tasks.taskScope=scope;
+  }
   if(date)this.records.selectDate(date);
   await this.render(['shell','top','records','tasks']);
  }

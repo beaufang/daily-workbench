@@ -100,6 +100,7 @@
   if (view) {
    view.mode = 'dual';
    view.boardGroup = 'stage';
+   view.taskScope = { scope: 'smart', smart: 'focus' };
    if (plugin && plugin.settings && plugin.settings.layout) {
     delete plugin.settings.layout.recordsRailCollapsed;
     delete plugin.settings.layout.includeGoalTasks;

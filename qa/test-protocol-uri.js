@@ -212,6 +212,7 @@
   await closeStudioTabs();
   await p.handleProtocol({action:'daily-workbench',op:'open',view:'dual'});
   await wait(()=>view.mode==='dual'&&!!view.contentEl.querySelector('.wb-page.is-record-privacy'),'op=open dual 恢复双栏并维持隐私遮罩');
+  assert(!view.contentEl.querySelector('.wb-goal-heading'),'op=open dual 退出长期目标页');
   p.setRecordPrivacy(false);
 
   const access=window.qaHomeAccess?.summary();
