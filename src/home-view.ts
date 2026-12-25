@@ -13,14 +13,17 @@ import { taskCapture, RelatedRecordIndex } from './related-records';
 import { button, errorText, icon, isNodeTarget, modKey, node } from './view/dom';
 import { syncPrivacyButton, maskPrivacyToast } from './view/record-compose-parts';
 import { AddModal, type TaskDraft } from './view/modals/task-add';
+import { ProposalModal } from './view/modals/confirm';
 import { ShortcutsModal } from './view/modals/shortcuts';
 import { DailyReviewModal } from './view/modals/daily-review';
 import type { ReviewModalMode } from './workbench/period-review';
 import { TaskTriageModal } from './view/modals/task-triage';
 import { AgentTaskReviewModal } from './view/modals/agent-drafts';
+import { openCustomShare } from './view/modals/share-note';
+import { shareContent } from './share/content';
+import { SANDBOX_DEFAULT_FOLDER, cleanupOnboardingSandbox, createOnboardingSandbox } from './workbench/onboarding-sandbox';
 import { coreDailyConfig } from './features/capture';
 import { openSettings as openObsidianSettings } from './feature-api';
-import { readLists, visibleLists } from './workbench/lists';
 import type { AgentTaskDraft } from './agent-gateway';
 import { NavigationMenu } from './view/navigation-menu';
 import type { NavId } from './navigation';
@@ -71,6 +74,8 @@ export class HomeView extends ItemView {
  private dailyReview?:DailyReviewModal;
  private taskTriage?:TaskTriageModal;
  private agentTasks?:AgentTaskReviewModal;
+ private onboardingActive=false;
+ private sandboxBusy=false;
  private narrow=false;private narrowTab:'records'|'tasks'='records';private resizeObserver?:ResizeObserver;
  constructor(leaf:WorkspaceLeaf,readonly plugin:HomePlugin){
   super(leaf);
@@ -854,8 +859,10 @@ export class HomeView extends ItemView {
   const daily=coreDailyConfig(this.plugin.app,this.plugin.settings.dailySource);
   const dailyUsable=!!daily&&(!daily.folder.path||this.plugin.data.allowed(daily.folder.path))&&(!daily.template||this.plugin.data.allowed(daily.template.path));
   const emptyVault=(records?.items.length??0)===0&&(snapshot?.items.length??0)===0;
-  if(dailyUsable&&!error&&!emptyVault)return;
-  const compact=this.featureMenu.phone&&dailyUsable&&!error;
+  const sandbox=this.plugin.settings.onboardingSandbox;
+  if(dailyUsable&&!error&&!emptyVault&&!sandbox&&!this.onboardingActive)return;
+  if(emptyVault||sandbox)this.onboardingActive=true;
+  const compact=this.featureMenu.phone&&dailyUsable&&!error&&!sandbox;
   const card=node('section',page,'wb-onboarding');
   card.setAttribute('aria-label',this.plugin.t('onboardingTitle'));
   const head=node('div',card,'wb-onboarding-head');
@@ -872,44 +879,149 @@ export class HomeView extends ItemView {
   node('span',titleWrap,'wb-hint',this.plugin.t('onboardingLead'));
   const dismiss=button(head,this.plugin.t('onboardingDismiss'),()=>{
    this.plugin.settings.onboardingDismissed=true;
+   this.onboardingActive=false;
    void this.plugin.save();
   },'wb-text-button');
   dismiss.dataset.wbFocus='onboarding-dismiss';
 
-  const openParen=this.plugin.resolvedLocale()==='zh'?'（':' (';
-  const closeParen=this.plugin.resolvedLocale()==='zh'?'）':')';
-  const steps=node('div',card,'wb-onboarding-steps');
-  const s1=node('div',steps,'wb-onboarding-step'+(dailyUsable?' is-done':''));
-  icon(s1,dailyUsable?'check-circle-2':'circle');
-  const folderLabel=daily?daily.folder.path||this.plugin.t('vaultRoot'):'';
-  node('span',s1,'',daily?(dailyUsable?this.plugin.t('onboardingStepDaily')+openParen+folderLabel+closeParen:this.plugin.t('onboardingExcluded').replace('{folder}',folderLabel)):this.plugin.t('onboardingStepDaily'));
-  if(!daily)button(s1,this.plugin.t('onboardingOpenDaily'),()=>openObsidianSettings(this.plugin.app,'daily-notes'),'wb-text-button');
-  else if(!dailyUsable)button(s1,this.plugin.t('onboardingCheckExclude'),()=>this.plugin.openSettings(),'wb-text-button');
+  if(!dailyUsable||error){
+   const openParen=this.plugin.resolvedLocale()==='zh'?'（':' (';
+   const closeParen=this.plugin.resolvedLocale()==='zh'?'）':')';
+   const steps=node('div',card,'wb-onboarding-steps');
+   const s1=node('div',steps,'wb-onboarding-step'+(dailyUsable?' is-done':''));
+   icon(s1,dailyUsable?'check-circle-2':'circle');
+   const folderLabel=daily?daily.folder.path||this.plugin.t('vaultRoot'):'';
+   node('span',s1,'',daily?(dailyUsable?this.plugin.t('onboardingStepDaily')+openParen+folderLabel+closeParen:this.plugin.t('onboardingExcluded').replace('{folder}',folderLabel)):this.plugin.t('onboardingStepDaily'));
+   if(!daily)button(s1,this.plugin.t('onboardingOpenDaily'),()=>openObsidianSettings(this.plugin.app,'daily-notes'),'wb-text-button');
+   else if(!dailyUsable)button(s1,this.plugin.t('onboardingCheckExclude'),()=>this.plugin.openSettings(),'wb-text-button');
+   const s2=node('div',steps,'wb-onboarding-step is-done');
+   icon(s2,'check-circle-2');
+   node('span',s2,'',this.plugin.t('onboardingStepSections')+openParen+'## '+this.plugin.settings.sections.records+' / ## '+this.plugin.settings.sections.workbench+closeParen);
+   button(s2,this.plugin.t('onboardingOpenSettings'),()=>this.plugin.openSettings(),'wb-text-button');
+  }
 
-  const s2=node('div',steps,'wb-onboarding-step is-done');
-  icon(s2,'check-circle-2');
-  node('span',s2,'',this.plugin.t('onboardingStepSections')+openParen+'## '+this.plugin.settings.sections.records+' / ## '+this.plugin.settings.sections.workbench+closeParen);
-  button(s2,this.plugin.t('onboardingOpenSettings'),()=>this.plugin.openSettings(),'wb-text-button');
+  const hasRecord=(records?.items.length??0)>0;
+  const hasAnnotation=!!records?.items.some(row=>row.text.includes('<!-- wb:quote')||/^>\s+/m.test(row.text)&&/^\[\[[^\]\r\n]+#/.test(row.text.trim()));
+  const hasTask=(snapshot?.items.length??0)>0;
+  const hasGoal=(this.goalsCache?.length??0)>0;
+  const checklist=node('div',card,'wb-onboarding-checklist');
 
-  const s3=node('div',steps,'wb-onboarding-step');
-  icon(s3,'play-circle');
-  node('span',s3,'',this.plugin.t('onboardingStepSample'));
-  const sampleBtn=button(s3,this.plugin.t('onboardingSampleBtn'),async()=>{
-   sampleBtn.disabled=true;
-   try{
-    const targetList=visibleLists(readLists(this.plugin.settings))[0]?.name||'工作';
-    await this.plugin.capture.submit('daily',this.plugin.t('onboardingSampleRecord'));
-    await this.plugin.workbench.add(targetList,{title:this.plugin.t('onboardingSampleTask'),focused:true});
-    this.plugin.settings.onboardingDismissed=true;
-    await this.plugin.save();
-    this.notify(this.plugin.t('onboardingSampleDone'));
-   }catch(caught){
-    this.notify(errorText(caught),'error');
-    sampleBtn.disabled=false;
+  const c1=node('div',checklist,'wb-onboarding-step'+(hasRecord?' is-done':''));
+  icon(c1,hasRecord?'check-circle-2':'circle');
+  node('span',c1,'',this.plugin.t('onboardingCheck1'));
+  if(!hasRecord){
+   const goRec=button(c1,this.plugin.t('onboardingGoCapture'),()=>{
+    this.ensureRecordsVisible();
+    const input=this.contentEl.querySelector<HTMLElement>('[data-wb-focus="capture-input"]');
+    input?.focus();
+   },'wb-text-button');
+   goRec.dataset.wbFocus='onboarding-go-capture';
+  }
+
+  const c2=node('div',checklist,'wb-onboarding-step'+(hasTask||hasAnnotation?' is-done':''));
+  icon(c2,hasTask||hasAnnotation?'check-circle-2':'circle');
+  node('span',c2,'',this.plugin.t('onboardingCheck2'));
+  const goSide=button(c2,this.plugin.t('onboardingGoSidebar'),()=>void this.plugin.openRecordSidebar(),'wb-text-button');
+  goSide.dataset.wbFocus='onboarding-go-sidebar';
+
+  const step3Done=this.plugin.onboardingSharedPreviewed||hasGoal;
+  const c3=node('div',checklist,'wb-onboarding-step'+(step3Done?' is-done':''));
+  icon(c3,step3Done?'check-circle-2':'circle');
+  node('span',c3,'',this.plugin.t('onboardingCheck3'));
+  const goShare=button(c3,this.plugin.t('onboardingGoShare'),()=>{
+   const sample=shareContent(
+    this.plugin.resolvedLocale()==='zh'
+     ?'# 把每一天，过成一条线\n\n> 好工具不会抢走你的注意力，而是让散落的想法顺着同一天流成一条线。\n\n写下此刻，再让它自然长成任务、批注和回顾。'
+     :'# Turn each day into one line\n\n> Good tools never steal your focus; they let scattered thoughts flow through the same day.\n\nCapture now, then let ideas grow into tasks, annotations, and reviews.',
+    {title:this.plugin.resolvedLocale()==='zh'?'把每一天，过成一条线':'One continuous daily flow'}
+   );
+   openCustomShare(this.plugin,{
+    path:'',
+    title:sample.title,
+    blocks:sample.blocks,
+    annotation:false,
+    recordSensitive:false,
+   });
+  },'wb-text-button');
+  goShare.dataset.wbFocus='onboarding-go-share';
+  const goGoals=button(c3,this.plugin.t('onboardingGoGoals'),()=>void this.plugin.openLongTermGoals(),'wb-text-button');
+  goGoals.dataset.wbFocus='onboarding-go-goals';
+
+  const bar=node('div',card,'wb-onboarding-sandbox');
+  if(!sandbox){
+   node('span',bar,'wb-hint',this.plugin.t('onboardingSandboxLabel').replace('{folder}',SANDBOX_DEFAULT_FOLDER));
+   const createBtn=button(bar,this.plugin.t('onboardingSandboxCreate'),()=>{
+    new ProposalModal(this.plugin,{
+     title:this.plugin.t('onboardingSandboxConfirmTitle'),
+     body:this.plugin.t('onboardingSandboxConfirmBody').replace('{folder}',SANDBOX_DEFAULT_FOLDER),
+     confirm:this.plugin.t('onboardingSandboxConfirmBtn'),
+     onConfirm:async()=>{
+      if(this.sandboxBusy)return;
+      this.sandboxBusy=true;
+      try{
+       const today=calendarDate(localCalendar(this.plugin.capture.environment.now()));
+       const created=await createOnboardingSandbox({
+        data:this.plugin.data,
+        records:this.plugin.records,
+        settings:this.plugin.settings,
+        today,
+       });
+       this.plugin.settings.onboardingSandbox=created.state;
+       this.onboardingActive=true;
+       await this.plugin.save();
+       this.notify(this.plugin.t('onboardingSandboxCreated'));
+      }catch(caught){
+       this.notify(errorText(caught),'error');
+      }finally{
+       this.sandboxBusy=false;
+      }
+     },
+    }).open();
+   },'wb-primary');
+   createBtn.disabled=!dailyUsable||!!error||this.sandboxBusy;
+   createBtn.dataset.wbFocus='onboarding-sandbox-create';
+  }else{
+   node('span',bar,'wb-hint',this.plugin.t('onboardingSandboxLabel').replace('{folder}',sandbox.folder));
+   const acts=node('div',bar,'wb-onboarding-sandbox-actions');
+   const article=sandbox.files[0]?.path;
+   if(article){
+    const openArt=button(acts,this.plugin.t('onboardingSandboxOpenArticle'),()=>void this.plugin.openTarget({kind:'note',path:article}),'wb-text-button');
+    openArt.dataset.wbFocus='onboarding-sandbox-article';
    }
-  },'wb-primary');
-  sampleBtn.disabled=!dailyUsable||!!error;
-  sampleBtn.dataset.wbFocus='onboarding-sample';
+   if(sandbox.goalPath){
+    const openGoal=button(acts,this.plugin.t('onboardingSandboxOpenGoal'),()=>void this.plugin.openTarget({kind:'note',path:sandbox.goalPath!}),'wb-text-button');
+    openGoal.dataset.wbFocus='onboarding-sandbox-goal';
+   }
+   const cleanBtn=button(acts,this.plugin.t('onboardingSandboxClean'),async()=>{
+    if(this.sandboxBusy)return;
+    this.sandboxBusy=true;
+    cleanBtn.disabled=true;
+    try{
+     const res=await cleanupOnboardingSandbox({
+      data:this.plugin.data,
+      records:this.plugin.records,
+      settings:this.plugin.settings,
+      state:sandbox,
+     });
+     delete this.plugin.settings.onboardingSandbox;
+     await this.plugin.save();
+     const parts:string[]=[];
+     if(res.deleted.length)parts.push(this.plugin.t('onboardingSandboxCleaned').replace('{n}',String(res.deleted.length)));
+     if(res.preserved.length){
+      const names=res.preserved.map(item=>item.path.split('/').pop()||item.path).join('、');
+      parts.push(this.plugin.t('onboardingSandboxPreserved').replace('{n}',String(res.preserved.length)).replace('{names}',names));
+     }
+     this.notify(parts.join('；')||this.plugin.t('onboardingSandboxCleaned').replace('{n}','0'),res.preserved.length?'error':'ok');
+    }catch(caught){
+     this.notify(errorText(caught),'error');
+    }finally{
+     this.sandboxBusy=false;
+     if(cleanBtn.isConnected)cleanBtn.disabled=false;
+    }
+   },'wb-danger');
+   cleanBtn.disabled=this.sandboxBusy;
+   cleanBtn.dataset.wbFocus='onboarding-sandbox-clean';
+  }
  }
  openDailyReview(mode:ReviewModalMode='daily',anchorDate?:string){
   if(this.dailyReview)return;

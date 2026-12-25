@@ -3,8 +3,11 @@ import { fenceClose, fenceOpen } from '../markdown';
 
 export type Span={text:string;bold?:boolean;italic?:boolean;mark?:boolean;mono?:boolean;strike?:boolean};
 export type Table={rows:Span[][][];align:Tokens.Table['align']};
+export type ShareMetric={label:string;value:string;sub?:string};
+export type ShareHeatmapCell={level:0|1|2|3|4;future?:boolean;pad?:boolean};
+export type ShareVisual={kind:'heatmap';cells:ShareHeatmapCell[];columns:number;caption?:string}|{kind:'bars';items:{label:string;value:number}[];caption?:string};
 export type Block={runs:Span[];image?:string;bullet?:string}&(
- {kind:'text'|'heading'|'quote'|'code'|'rule'|'image'}|{kind:'table';table:Table}|{kind:'mermaid';source:string}
+ {kind:'text'|'heading'|'quote'|'code'|'rule'|'image'}|{kind:'table';table:Table}|{kind:'mermaid';source:string}|{kind:'metrics';metrics:ShareMetric[]}|{kind:'visual';visual:ShareVisual}
 );
 
 function inline(parts:Token[],push:(span:Span)=>void,image?:(path:string)=>void,style:Omit<Span,'text'>={}){
@@ -47,9 +50,9 @@ function stripDiagramComments(text:string){
  }).join('\n');
 }
 
-export type ShareOptions={title?:string;annotation?:'record'|'note'};
+export type ShareOptions={title?:string;annotation?:'record'|'note';headerLabel?:string};
 
-export function shareContent(markdown:string,{title:fallback='',annotation}:ShareOptions={}){
+export function shareContent(markdown:string,{title:fallback='',annotation,headerLabel}:ShareOptions={}){
  const blocks:Block[]=[];
  const clean=stripDiagramComments(markdown.replace(/\r\n?/g,'\n')
   .replace(/^\uFEFF?---[ \t]*\n(?:.*\n)*?(?:---|\.\.\.)[ \t]*(?:\n|$)/,''))
@@ -95,5 +98,5 @@ export function shareContent(markdown:string,{title:fallback='',annotation}:Shar
  };
  walk(marked.lexer(annotation==='record'?clean.replace(/^[^\n]*(?:\n|$)/,''):clean));
  const title=blocks[0]?.kind==='heading'?blocks.shift()!.runs.map(r=>r.mark?'=='+r.text+'==':r.text).join(''):fallback;
- return {title,blocks,annotation:!!annotation};
+ return {title,blocks,annotation:!!annotation,...(headerLabel?{headerLabel}:{})};
 }

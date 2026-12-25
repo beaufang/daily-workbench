@@ -1,4 +1,5 @@
-import { openShare } from './modals/share-note';
+import { openCustomShare, openShare } from './modals/share-note';
+import { buildRecordCollectionShareCard } from '../share/cards';
 import { Component, MarkdownRenderer, Menu, Notice, Platform, setTooltip, TFile } from 'obsidian';
 import { CaptureDraft, RecordTimeError, calendarDate, calendarShiftParts, composeRecord, localCalendar } from '../capture-service';
 import type HomePlugin from '../main';
@@ -639,6 +640,17 @@ export class RecordsPane {
    orderBtn.dataset.wbFocus='records-thread-order';
    button(right,'打开笔记',()=>{void this.plugin.openTarget({kind:'note',path:this.recordNote!});},'wb-text-button');
    if(items.length){
+    const shareThread=button(right,'',()=>{
+     openCustomShare(this.plugin,buildRecordCollectionShareCard(items,{
+      path:items[0].path,
+      title:noteName,
+      sanitize:row=>this.plugin.data.sanitize(row.text,row.path).text,
+      locale:this.plugin.resolvedLocale(),
+     }));
+    },'wb-review-pill is-quiet');
+    icon(shareThread,'image');
+    node('span',shareThread,'',this.plugin.t('shareCollectionBtn'));
+    shareThread.dataset.wbFocus='records-thread-share';
     const synth=button(right,'合成/沉淀',()=>this.distillRecords(items),'wb-review-pill');
     synth.dataset.wbFocus='records-thread-distill';
    }
@@ -650,6 +662,19 @@ export class RecordsPane {
    node('span',bar,'wb-hint','已选 '+selectedRows.length+' 条记录');
    const actions=node('div',bar,'wb-thread-actions');
    button(actions,'全选当前',()=>{for(const r of items.slice(0,this.recordLimit))this.session.recordSelecting!.add(recordId(r));void this.shell.render();},'wb-text-button');
+   const shareBatch=button(actions,'',()=>{
+    if(!selectedRows.length)return;
+    openCustomShare(this.plugin,buildRecordCollectionShareCard(selectedRows,{
+     path:selectedRows[0].path,
+     title:this.plugin.resolvedLocale()==='zh'?'记录合集':'Record collection',
+     sanitize:row=>this.plugin.data.sanitize(row.text,row.path).text,
+     locale:this.plugin.resolvedLocale(),
+    }));
+   },'wb-review-pill is-quiet');
+   icon(shareBatch,'image');
+   node('span',shareBatch,'',this.plugin.t('shareCollectionBtn'));
+   shareBatch.disabled=!selectedRows.length;
+   shareBatch.dataset.wbFocus='records-batch-share';
    const synth=button(actions,'合成笔记（'+selectedRows.length+'）',()=>this.distillRecords(selectedRows),'wb-primary');
    synth.disabled=!selectedRows.length;
    synth.dataset.wbFocus='records-batch-distill';

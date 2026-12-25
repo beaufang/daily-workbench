@@ -164,3 +164,20 @@ it('周期笔记设置归一化并归属共享设置',()=>{
  expect(sharedSettingsSnapshot(restored).periodNotes?.heading).toBe('我的复盘');
  expect(viewStateSnapshot(restored)).not.toHaveProperty('periodNotes');
 });
+it('首日体验沙盒状态归一化并归属共享设置',()=>{
+ const restored=restoreSettings({
+  onboardingSandbox:{
+   folder:'Daily Workbench 示例',
+   files:[
+    {path:'Daily Workbench 示例/示范.md',hash:'abc:10',marker:'daily-workbench-onboarding-v1'},
+    {path:'Other/越界.md',hash:'bad:1',marker:'daily-workbench-onboarding-v1'},
+   ],
+   goalPath:'Daily Workbench 示例/目标.md',
+   annotationPath:'Daily/2026-12-25.md',
+   annotationVersion:'v1',
+  },
+ });
+ expect(restored.onboardingSandbox?.files).toHaveLength(1);
+ expect(sharedSettingsSnapshot(restored).onboardingSandbox?.folder).toBe('Daily Workbench 示例');
+ expect(viewStateSnapshot(restored)).not.toHaveProperty('onboardingSandbox');
+});

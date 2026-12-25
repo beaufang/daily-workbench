@@ -21,6 +21,8 @@ import { button, errorText, icon, modKey, node, showMenuAt } from './dom';
 import { RecordEditor } from './record-editor';
 import { maskPrivacyToast } from './record-compose-parts';
 import { NoteAnnotationSynthesisModal } from './modals/record-distill';
+import { openCustomShare } from './modals/share-note';
+import { buildAnnotationDeckShareCard } from '../share/cards';
 import { RecordEditModal } from './modals/record-edit';
 import { RecordInput } from './record-input';
 import { saveRecordFiles } from './record-files';
@@ -530,6 +532,23 @@ export class RecordSidebarView extends ItemView {
    node('span',head,'','此笔记的历史记录（'+related.length+'）');
    if(noteAnns.length){
     const headActions=node('div',headRow,'wb-sidebar-history-head-actions');
+    const shareDeckBtn=button(headActions,'',async()=>{
+     if(this.plugin.recordPrivacy){this.feedback.set('请先关闭记录隐私模式');this.sync();return;}
+     try{
+      const {digest}=await this.plugin.distill.buildAnnotationDigest({
+       notePath:path,
+       annotations:noteAnns,
+       order:this.historySort==='document'?'document':'time',
+      });
+      openCustomShare(this.plugin,buildAnnotationDeckShareCard(digest,{locale:this.plugin.resolvedLocale()}));
+     }catch(error){
+      this.sync(errorText(error));
+     }
+    },'wb-sidebar-share-ann');
+    shareDeckBtn.dataset.wbFocus='sidebar-share-annotations';
+    icon(shareDeckBtn,'image');
+    node('span',shareDeckBtn,'',this.plugin.t('shareAnnotationDeck'));
+    setTooltip(shareDeckBtn,this.plugin.t('shareAnnotationDeck'));
     const synthBtn=button(headActions,'',()=>{
      new NoteAnnotationSynthesisModal(this.plugin,path,noteAnns,{
       onDistilled:result=>{

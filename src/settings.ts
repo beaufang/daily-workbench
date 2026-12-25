@@ -20,6 +20,8 @@ export interface SectionSettings { records:string; workbench:string; quickTask:s
 export interface DailySourceOverride { folder:string; format:string; template:string }
 export interface PeriodNoteTarget { folder:string; format:string; template:string }
 export interface PeriodNotesSettings { heading:string; weekly:PeriodNoteTarget; monthly:PeriodNoteTarget; yearly:PeriodNoteTarget }
+export interface SandboxFileRecord { path:string; hash:string; marker:string }
+export interface OnboardingSandboxState { folder:string; files:SandboxFileRecord[]; goalPath?:string; annotationPath?:string; annotationVersion?:string }
 export interface DistillSettings { defaultFolder:string; includeSourceLink:boolean; markOriginal:boolean }
 export interface VaultTasksSettings { enabled:boolean; folders:string[] }
 export interface ReviewFrontmatterSettings {
@@ -117,6 +119,28 @@ export function normalizePeriodNotes(raw:unknown):PeriodNotesSettings {
   yearly:normalizePeriodNoteTarget(value.yearly),
  };
 }
+export function normalizeOnboardingSandbox(raw:unknown):OnboardingSandboxState|undefined {
+ if(!raw||typeof raw!=='object'||Array.isArray(raw))return undefined;
+ const value=raw as Partial<OnboardingSandboxState>;
+ const folder=typeof value.folder==='string'?normalizePath(value.folder):null;
+ if(!folder)return undefined;
+ const rawFiles=Array.isArray(value.files)?value.files:[];
+ const files:SandboxFileRecord[]=[];
+ for(const item of rawFiles){
+  if(!item||typeof item!=='object')continue;
+  const entry=item as Partial<SandboxFileRecord>;
+  const path=typeof entry.path==='string'?normalizePath(entry.path):null;
+  const hash=typeof entry.hash==='string'?entry.hash.trim():'';
+  const marker=typeof entry.marker==='string'?entry.marker.trim():'';
+  if(!path||!hash||!marker||!path.startsWith(folder+'/'))continue;
+  files.push({path,hash,marker});
+ }
+ if(!files.length)return undefined;
+ const goalPath=typeof value.goalPath==='string'?normalizePath(value.goalPath)??undefined:undefined;
+ const annotationPath=typeof value.annotationPath==='string'?normalizePath(value.annotationPath)??undefined:undefined;
+ const annotationVersion=typeof value.annotationVersion==='string'&&value.annotationVersion?value.annotationVersion:undefined;
+ return {folder,files,...(goalPath?{goalPath}:{}),...(annotationPath&&annotationVersion?{annotationPath,annotationVersion}:{})};
+}
 export function normalizeDistillSettings(raw:unknown):DistillSettings {
  const value=(raw&&typeof raw==='object'&&!Array.isArray(raw)?raw:{}) as {defaultFolder?:unknown;includeSourceLink?:unknown;markOriginal?:unknown};
  const defaultFolder=typeof value.defaultFolder==='string'?normalizePath(value.defaultFolder)||'':'';
@@ -195,7 +219,7 @@ export interface HomeSettings {
  history:OpenHistory[]; recordLinks:RecordLink[]; savedRecordFilters:SavedRecordFilter[]; wipLimit:number;
  shareAuthor:string;
  sections:SectionSettings; dailySource:DailySourceOverride; periodNotes:PeriodNotesSettings;
- onboardingDismissed:boolean; distill:DistillSettings;
+ onboardingDismissed:boolean; onboardingSandbox?:OnboardingSandboxState; distill:DistillSettings;
  reviewVaultFolders:string[]; reviewFrontmatter:ReviewFrontmatterSettings; staleDays:number; staleDismissedDate?:string; vaultTasks:VaultTasksSettings; sidebarLinkActive:boolean; noteAnnotationDecorations:boolean; autoFetchLinkTitle:boolean;
  longTermGoalsFolder:string;
  projectGoalTasks:boolean;
@@ -248,6 +272,7 @@ export function restoreSettings(raw:Partial<HomeSettings>|null):HomeSettings {
  value.dailySource=normalizeDailySource(raw.dailySource);
  value.periodNotes=normalizePeriodNotes(raw.periodNotes);
  value.onboardingDismissed=!!raw.onboardingDismissed;
+ value.onboardingSandbox=normalizeOnboardingSandbox(raw.onboardingSandbox);
  value.distill=normalizeDistillSettings(raw.distill);
  value.reviewVaultFolders=normalizeFolderList(raw.reviewVaultFolders);
  value.reviewFrontmatter=normalizeReviewFrontmatter(raw.reviewFrontmatter);

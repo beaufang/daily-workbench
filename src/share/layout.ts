@@ -1,4 +1,4 @@
-import type { Block, Span, Table } from './content';
+import type { Block, ShareMetric, ShareVisual, Span, Table } from './content';
 import { mono, type Theme } from './art';
 
 export const WIDTH=1600;
@@ -8,10 +8,12 @@ const segmenter=typeof Intl.Segmenter==='function'?new Intl.Segmenter('zh',{gran
 type Glyph=Span&{font:string;width:number};
 export type Row={
  table?:{header:boolean;widths:number[];lines:Row[];repeat?:Row};
+ metrics?:ShareMetric[];
+ visual?:ShareVisual;
  kind:Block['kind']|'title';height:number;gap:number;runs:Glyph[];bullet?:string;indent:number;image?:HTMLCanvasElement;
  x:number;y:number;width:number;size:number;section?:number;drop?:number;dropSize?:number;inset:number;last:boolean;first:boolean;
 };
-export type Page={rows:Row[];annotation:boolean;divider?:number;columns?:{top:number;bottom:number};short:boolean;aphorism:boolean;vertical:boolean};
+export type Page={rows:Row[];annotation:boolean;headerLabel?:string;divider?:number;columns?:{top:number;bottom:number};short:boolean;aphorism:boolean;vertical:boolean};
 type Measure=(font:string,text:string)=>number;
 const closing=/^[，。？！、；：）》】”’…,.!?;:%)]/;
 const opening=/[（《【“‘(]$/;
@@ -174,9 +176,9 @@ function columnEnd(rows:Row[],start:number,limit:number){
  return {end:i,used};
 }
 
-type LayoutOptions={typeScale?:number;diagrams?:ReadonlyMap<string,HTMLCanvasElement>;annotation?:boolean};
+type LayoutOptions={typeScale?:number;diagrams?:ReadonlyMap<string,HTMLCanvasElement>;annotation?:boolean;headerLabel?:string};
 
-export function paginate(title:string,blocks:Block[],theme:Theme,height:number,measure:Measure,images:Map<string,HTMLCanvasElement>,{typeScale=1,diagrams=new Map<string,HTMLCanvasElement>(),annotation=false}:LayoutOptions={}){
+export function paginate(title:string,blocks:Block[],theme:Theme,height:number,measure:Measure,images:Map<string,HTMLCanvasElement>,{typeScale=1,diagrams=new Map<string,HTMLCanvasElement>(),annotation=false,headerLabel}:LayoutOptions={}){
  const widths=new Map<string,number>();
  const cached:Measure=(font,text)=>{
   const key=font+'|'+text;
@@ -189,7 +191,8 @@ export function paginate(title:string,blocks:Block[],theme:Theme,height:number,m
  const length=visible.reduce((sum,b)=>sum+b.runs.reduce((n,r)=>n+Array.from(r.text).length,0),0);
  const hasTable=visible.some(b=>b.kind==='table');
  const hasDiagram=visible.some(b=>b.kind==='mermaid');
- const fullWidth=hasTable||hasDiagram;
+ const hasStructured=visible.some(b=>b.kind==='metrics'||b.kind==='visual');
+ const fullWidth=hasTable||hasDiagram||hasStructured;
  const short=!fullWidth&&length<=115&&visible.length<=5&&!visible.some(b=>b.kind==='image'||b.kind==='code');
  const aphorism=!annotation&&short&&!title.trim()&&visible.length===1&&!visible[0].bullet&&
   (visible[0].kind==='text'||visible[0].kind==='quote');
@@ -229,6 +232,32 @@ export function paginate(title:string,blocks:Block[],theme:Theme,height:number,m
    const inset=quote?Math.round(base*theme.quoteInsetScale):code?Math.round(base*.64):0;
    const indent=bullet?(bullet==='☐'||bullet==='☑'?Math.round(size*1.35):bullet==='•'?Math.round(size*.82):Math.ceil(cached('600 '+size+'px '+theme.face,bullet)+size*.38)):0;
    const common={kind,indent,x:margin,y:0,width:column,size,inset};
+   if(block.kind==='metrics'){
+    const metrics=block.metrics.slice(0,8);
+    if(metrics.length){
+     const rowCount=metrics.length>4?2:1;
+     const h=Math.min(bottom-top,Math.round(base*(rowCount>1?5.8:3.1)));
+     rows.push({...common,metrics,gap:Math.round(base*.75),runs:[],height:h,first:true,last:true});
+    }
+    prevKind=kind;
+    continue;
+   }
+   if(block.kind==='visual'){
+    const vis=block.visual;
+    let h:number;
+    if(vis.kind==='bars'){
+     h=Math.min(bottom-top,Math.round(base*5.6));
+    }else{
+     const cols=Math.max(1,vis.columns);
+     const rowCount=Math.max(1,Math.ceil(vis.cells.length/cols));
+     const cellGap=6;
+     const cellSize=Math.max(10,Math.min(34,Math.floor((column-(cols-1)*cellGap)/cols)));
+     h=Math.min(bottom-top,Math.max(150,rowCount*(cellSize+cellGap)+(vis.caption?64:26)));
+    }
+    rows.push({...common,visual:vis,gap:Math.round(base*.75),runs:[],height:h,first:true,last:true});
+    prevKind=kind;
+    continue;
+   }
    if(kind==='rule'||image){
     const maxHeight=kind==='mermaid'&&image?Math.min(image.height,bottom-top):height*.44;
     const imageHeight=image?Math.max(1,Math.min(maxHeight,Math.round(column*image.height/image.width))):28;
@@ -323,7 +352,7 @@ export function paginate(title:string,blocks:Block[],theme:Theme,height:number,m
  }
  let cursor=0;
  do{
-  const page:Page={rows:[],annotation,short,aphorism,vertical};
+  const page:Page={rows:[],annotation,...(headerLabel?{headerLabel}:{}),short,aphorism,vertical};
   const first=!pages.length;
   const titles=first?headings:[];
   const gap=titles.length&&rows.length?(short?78:84):0;

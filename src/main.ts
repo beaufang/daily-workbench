@@ -54,6 +54,7 @@ export default class HomePlugin extends Plugin implements FeatureHost {
  agentApi!:WorkbenchAgentApi;
  noteAnnotations!:NoteAnnotationManager;
  protocol!:ProtocolDispatcher;
+ onboardingSharedPreviewed=false;
  actions=new Map<string,{label:string;action:()=>unknown}>();
  private dailyAction?:(date?:string)=>Promise<void>;
  private settingsWriteTail:Promise<void>=Promise.resolve();
@@ -419,6 +420,13 @@ export default class HomePlugin extends Plugin implements FeatureHost {
   for(const leaf of this.app.workspace.getLeavesOfType(HOME_VIEW)){if(leaf.view instanceof HomeView)void leaf.view.focusTask(kind);}
  }
  openSettings(){openSettingsTab(this.app,this.manifest.id);}
+ markOnboardingShared(){
+  if(this.onboardingSharedPreviewed)return;
+  this.onboardingSharedPreviewed=true;
+  for(const leaf of this.app.workspace.getLeavesOfType(HOME_VIEW)){
+   if(leaf.view instanceof HomeView)void leaf.view.render(['shell']);
+  }
+ }
  async openDaily(date?:string){if(this.dailyAction)await this.dailyAction(date);else new Notice(this.t('errDailyNotConfigured'));}
  private historyFile(){return this.app.vault.configDir+'/plugins/'+this.manifest.id+'/history.json';}
  private async readHistory():Promise<OpenHistory[]|null>{try{const file=this.historyFile();if(!await this.app.vault.adapter.exists(file))return null;return normalizeHistory(JSON.parse(await this.app.vault.adapter.read(file)));}catch{return null;}}

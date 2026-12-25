@@ -418,7 +418,7 @@ export function drawPage(canvas:HTMLCanvasElement,theme:Theme,height:number,page
  const short=page.aphorism;
  const vertical=page.vertical&&pages.length===1&&page.rows.flatMap(r=>r.runs);
  const upright=!!(vertical&&vertical.length>0&&vertical.length<=18&&vertical.every(g=>/^[\u3400-\u9fff，。！？、；：]$/.test(g.text)));
- const annotationLabel=page.annotation?'批   注':'';
+ const annotationLabel=page.headerLabel??(page.annotation?'批   注':'');
  renderer.header({c,theme,height,margin,full,annotationLabel,first,end,roomBelow,short,upright,signature,number,metaFont,label,folio,text});
  if(upright&&vertical){
   const glyphs=vertical;
@@ -482,6 +482,95 @@ export function drawPage(canvas:HTMLCanvasElement,theme:Theme,height:number,page
   }
   if(kind==='rule'){
    c.fillStyle=theme.rule;c.fillRect(x,middle,width,1.5);
+   continue;
+  }
+  if(kind==='metrics'&&row.metrics?.length){
+   const items=row.metrics.slice(0,8);
+   const cols=Math.min(4,items.length);
+   const rowCount=Math.ceil(items.length/cols);
+   const gap=18;
+   const cardW=(width-gap*(cols-1))/cols;
+   const cardH=(h-gap*(rowCount-1))/rowCount;
+   items.forEach((metric,idx)=>{
+    const rIdx=Math.floor(idx/cols);
+    const cIdx=idx%cols;
+    const cx=x+cIdx*(cardW+gap);
+    const cy=y+rIdx*(cardH+gap);
+    const rad=theme.chrome==='atelier'?6:14;
+    rounded(c,cx,cy,cardW,cardH,rad);
+    c.fillStyle=theme.wash;c.fill();
+    c.strokeStyle=theme.surfaceBorder;c.lineWidth=1.5;c.stroke();
+    const padX=22;
+    const innerW=Math.max(40,cardW-padX*2);
+    text(metric.label,cx+padX,cy+cardH*(metric.sub?0.24:0.29),'500 22px '+sans,theme.muted,'left',innerW);
+    text(metric.value,cx+padX,cy+cardH*(metric.sub?0.56:0.64),'700 44px '+theme.display,theme.accent,'left',innerW);
+    if(metric.sub)text(metric.sub,cx+padX,cy+cardH*0.81,'400 19px '+sans,theme.muted,'left',innerW);
+   });
+   continue;
+  }
+  if(kind==='visual'&&row.visual){
+   const vis=row.visual;
+   const capSpace=vis.caption?42:0;
+   if(vis.caption)text(vis.caption,x,y+16,'600 22px '+sans,theme.muted,'left',width);
+   const areaY=y+capSpace;
+   const areaH=Math.max(40,h-capSpace);
+   if(vis.kind==='heatmap'){
+    const cols=Math.max(1,vis.columns);
+    const rowCount=Math.max(1,Math.ceil(vis.cells.length/cols));
+    const cellGap=6;
+    const maxByW=Math.floor((width-(cols-1)*cellGap)/cols);
+    const maxByH=Math.floor((areaH-16-(rowCount-1)*cellGap)/rowCount);
+    const cellSize=Math.max(8,Math.min(34,maxByW,maxByH));
+    const gridW=cols*cellSize+(cols-1)*cellGap;
+    const gridH=rowCount*cellSize+(rowCount-1)*cellGap;
+    const startX=x+(width-gridW)/2;
+    const startY=areaY+(areaH-gridH)/2;
+    const rad=Math.max(3,Math.round(cellSize*0.22));
+    const alphas=[0,0.24,0.48,0.74,1];
+    vis.cells.forEach((cell,idx)=>{
+     if(cell.pad)return;
+     const rIdx=Math.floor(idx/cols);
+     const cIdx=idx%cols;
+     const cx=startX+cIdx*(cellSize+cellGap);
+     const cy=startY+rIdx*(cellSize+cellGap);
+     rounded(c,cx,cy,cellSize,cellSize,rad);
+     if(cell.future){
+      c.save();
+      if(typeof c.setLineDash==='function')c.setLineDash([4,4]);
+      c.strokeStyle=alphaColor(theme.rule,0.65);c.lineWidth=1.5;c.stroke();
+      if(typeof c.setLineDash==='function')c.setLineDash([]);
+      c.restore();
+      return;
+     }
+     c.fillStyle=cell.level===0?theme.wash:alphaColor(theme.accent,alphas[cell.level]);
+     c.fill();
+    });
+   }else if(vis.items.length){
+    const count=vis.items.length;
+    const maxVal=Math.max(1,...vis.items.map(item=>item.value));
+    const showValues=count<=12;
+    const topPad=showValues?32:12;
+    const labelSpace=34;
+    const barAreaH=Math.max(24,areaH-topPad-labelSpace);
+    const baseY=areaY+topPad+barAreaH;
+    const slotW=width/count;
+    const barW=Math.max(10,Math.min(44,slotW*0.58));
+    c.fillStyle=theme.rule;c.fillRect(x,baseY,width,1.5);
+    vis.items.forEach((item,idx)=>{
+     const cx=x+idx*slotW+slotW/2;
+     const bx=cx-barW/2;
+     const rad=Math.min(8,Math.round(barW/4));
+     rounded(c,bx,areaY+topPad,barW,barAreaH,rad);
+     c.fillStyle=theme.wash;c.fill();
+     if(item.value>0){
+      const fillH=Math.max(8,Math.round(item.value/maxVal*barAreaH));
+      rounded(c,bx,baseY-fillH,barW,fillH,rad);
+      c.fillStyle=alphaColor(theme.accent,0.85);c.fill();
+      if(showValues)text(String(item.value),cx,baseY-fillH-16,'600 18px '+sans,theme.muted,'center',slotW);
+     }
+     if(item.label)text(item.label,cx,baseY+20,'500 19px '+sans,theme.muted,'center',slotW+4);
+    });
+   }
    continue;
   }
   const heading=kind==='heading',title=kind==='title',quote=kind==='quote';

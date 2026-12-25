@@ -1513,9 +1513,17 @@ body .wb-slot-overflow-popup button.wb-text-button:hover { background:var(--wb-h
 .wb-onboarding-head { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; }
 .wb-onboarding-title-wrap { display:flex; align-items:center; flex-wrap:wrap; gap:8px; font-size:14px; color:var(--wb-ink); }
 .wb-onboarding-title-wrap .wb-icon { color:var(--wb-accent); }
-.wb-onboarding-steps { display:flex; flex-direction:column; gap:8px; }
+.wb-onboarding-steps,.wb-onboarding-checklist { display:flex; flex-direction:column; gap:8px; }
 .wb-onboarding-step { display:flex; align-items:center; flex-wrap:wrap; gap:8px; font-size:13px; color:var(--wb-ink); }
 .wb-onboarding-step.is-done .wb-icon { color:var(--wb-accent); }
+.wb-onboarding-step.is-done > span { color:var(--wb-muted); }
+.wb-onboarding-sandbox { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; padding:8px 10px; border:1px dashed var(--wb-line); border-radius:8px; background:var(--wb-paper); font-size:12px; color:var(--wb-muted); }
+.wb-onboarding-sandbox-actions { display:inline-flex; align-items:center; flex-wrap:wrap; gap:8px; }
+.wb-sidebar-share-ann { display:inline-flex; align-items:center; gap:4px; height:22px; padding:0 8px; border:1px solid var(--wb-line); border-radius:var(--wb-r-pill); background:var(--wb-card); color:var(--wb-muted); font-size:11px; cursor:pointer; }
+.wb-sidebar-share-ann:hover:not(:disabled) { border-color:var(--wb-accent); color:var(--wb-accent); background:var(--wb-wash); }
+.wb-sidebar-share-ann .wb-icon svg { width:11px; height:11px; }
+.wb-goal-share-btn { display:inline-flex; align-items:center; gap:4px; margin-left:auto; }
+.wb-goal-share-btn .wb-icon svg { width:12px; height:12px; }
 
 .wb-thread-bar,.wb-record-batch-bar { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; padding:8px 12px; margin:6px 0 10px; border:1px solid var(--wb-line); border-radius:10px; background:var(--wb-wash); font-size:12px; color:var(--wb-ink); }
 .wb-thread-info { display:flex; align-items:center; gap:6px; min-width:0; }

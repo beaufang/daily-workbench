@@ -1,6 +1,7 @@
 import { MarkdownView, Modal, Notice, Platform, TFile } from 'obsidian';
 import type HomePlugin from '../../main';
 import { preferredTheme, themes } from '../../share/art';
+import type { CustomShareSpec } from '../../share/cards';
 import { shareContent, type ShareOptions } from '../../share/content';
 import { externalImages, imageByteLimit, loadExternalImages } from '../../share/images';
 import { renderDiagrams } from '../../share/diagram';
@@ -69,7 +70,20 @@ export function registerShare(plugin:HomePlugin){
 export function openShare(plugin:HomePlugin,path:string,text:string,options?:ShareOptions){
  if(!plugin.data.allowed(path))return;
  if(plugin.recordPrivacy&&plugin.workbench.isDaily(path)){new Notice('请先关闭记录隐私模式');return;}
- new ShareModal(plugin,path,shareContent(text,options)).open();
+ plugin.markOnboardingShared();
+ new ShareModal(plugin,path,shareContent(text,options),plugin.workbench.isDaily(path)).open();
+}
+
+export function openCustomShare(plugin:HomePlugin,spec:CustomShareSpec){
+ if(spec.path&&!plugin.data.allowed(spec.path))return;
+ if(spec.recordSensitive&&plugin.recordPrivacy){new Notice('请先关闭记录隐私模式');return;}
+ plugin.markOnboardingShared();
+ new ShareModal(plugin,spec.path,{
+  title:spec.title,
+  blocks:spec.blocks,
+  annotation:!!spec.annotation,
+  ...(spec.headerLabel?{headerLabel:spec.headerLabel}:{}),
+ },spec.recordSensitive,spec.reflectionPlaceholder).open();
 }
 
 class ShareModal extends Modal{
@@ -81,7 +95,13 @@ class ShareModal extends Modal{
  private busy=false;
  private detail?:Modal;
 
- constructor(private plugin:HomePlugin,private path:string,private source:ReturnType<typeof shareContent>){
+ constructor(
+  private plugin:HomePlugin,
+  private path:string,
+  private source:ReturnType<typeof shareContent>,
+  private recordSensitive=false,
+  private reflectionPlaceholder?:string
+ ){
   super(plugin.app);
  }
  onOpen(){
@@ -89,7 +109,7 @@ class ShareModal extends Modal{
   this.titleEl.textContent=this.plugin.t('shareImage');
   this.titleEl.classList.add('wb-modal-title');
   this.contentEl.classList.add('wb-share');
-  this.unsubscribe=this.plugin.onRecordPrivacy(enabled=>{if(enabled&&this.plugin.workbench.isDaily(this.path))this.close();});
+  this.unsubscribe=this.plugin.onRecordPrivacy(enabled=>{if(enabled&&(this.recordSensitive||this.plugin.workbench.isDaily(this.path)))this.close();});
   this.contentEl.textContent='正在排版…';
   void this.load().catch(()=>{this.contentEl.textContent='图片生成失败，请尝试分享较短的选区。';});
  }
@@ -272,6 +292,13 @@ class ShareModal extends Modal{
   };
   author.addEventListener('input',syncAuthorBar);
   syncAuthorBar();
+  const reflection=this.reflectionPlaceholder
+   ?field('一句感悟','',this.reflectionPlaceholder,false)
+   :undefined;
+  if(reflection){
+   reflection.maxLength=120;
+   reflection.dataset.wbFocus='share-reflection';
+  }
   const paint=(target:HTMLCanvasElement,i:number)=>drawPage(target,theme,height,pages,i,author.value);
   if(skipped)node('div',panel,'wb-share-warning',skipped+' 个嵌入未显示（受限、过大或格式不支持）');
   const exportPage=(out:HTMLCanvasElement,i:number,previewFile:File)=>{
@@ -353,7 +380,7 @@ class ShareModal extends Modal{
   download.hidden=Platform.isMobile;
   copy.hidden=!nav.clipboard?.write||typeof ClipboardItem==='undefined';
   const controls=()=>{
-   for(const b of [...choices,...ratios,...sizeButtons,title,author,load])b.disabled=this.busy;
+   for(const b of [...choices,...ratios,...sizeButtons,title,author,...(reflection?[reflection]:[]),load])b.disabled=this.busy;
    authorAction.disabled=this.busy||savingAuthor;
    prev.disabled=this.busy||!file||!index;next.disabled=this.busy||!file||index+1>=pages.length;
    for(const b of [share,shareAll,save,copy,download,zoom])b.disabled=this.busy||!file;
@@ -402,9 +429,12 @@ class ShareModal extends Modal{
    const failed=sources.filter(source=>!diagrams.has(source)).length;
    warning.hidden=!failed;
    warning.textContent=failed?failed+' 张 Mermaid 图未能绘制，已改为显示源码。':'';
-   pages=paginate(title.value,this.source.blocks,active,height,(font,text)=>{
+   const blocks=reflection?.value.trim()
+    ?[...this.source.blocks,{kind:'quote' as const,runs:[{text:reflection.value.trim()}]}]
+    :this.source.blocks;
+   pages=paginate(title.value,blocks,active,height,(font,text)=>{
     brush.font=font;return brush.measureText(text).width;
-   },this.images,{typeScale,diagrams,annotation:this.source.annotation});
+   },this.images,{typeScale,diagrams,annotation:this.source.annotation,headerLabel:this.source.headerLabel});
    index=0;refresh();
   };
   return layout();

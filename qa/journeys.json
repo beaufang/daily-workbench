@@ -1117,6 +1117,14 @@
       "minimumAssertions": 22
     },
     {
+      "file": "test-growth-flywheel.js",
+      "kind": "journey",
+      "features": ["records", "tasks"],
+      "requires": ["test-workbench-fixture.js"],
+      "requiresVisible": true,
+      "minimumAssertions": 24
+    },
+    {
       "file": "capture-evolution.js",
       "kind": "capture",
       "features": ["visual"],

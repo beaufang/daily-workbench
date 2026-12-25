@@ -72,7 +72,7 @@ Step away from your desk without breaking flow. On mobile, top tabs keep **Log /
 
 ### Turn thoughts into editorial share-images
 
-Export any record, selection, or full note into crisp 1600 px PNG cards offline. Choose from **six curated illustration & editorial styles** (精装, 美术馆, 墨夜, 霜玫, 杏纱, 暮霭) with 4:5, 3:4, or 1:1 framing. Headings, quotes, code blocks, **Markdown tables, and Mermaid diagrams** render locally with automatic pagination.
+Export any record, selection, full note, **period/goal battle card**, **reading annotation deck**, or **record collection** into crisp 1600 px PNG cards offline. Choose from **six curated illustration & editorial styles** (精装, 美术馆, 墨夜, 霜玫, 杏纱, 暮霭) with 4:5, 3:4, or 1:1 framing. Headings, quotes, code blocks, **Markdown tables, and Mermaid diagrams** render locally with automatic pagination.
 
 ![Gallery of all six Share as Image styles rendering headings, blockquotes, Mermaid flowcharts, and Markdown tables locally.](https://raw.githubusercontent.com/beaufang/daily-workbench/main/docs/screenshots/share-showcase.png)
 

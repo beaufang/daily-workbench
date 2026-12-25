@@ -18,6 +18,8 @@ import { button, copyText, errorText, icon, node } from '../dom';
 import { ProposalModal } from './confirm';
 import { PeriodNoteWriteModal } from './period-note-write';
 import { RecordDistillModal } from './record-distill';
+import { openCustomShare } from './share-note';
+import { buildPeriodShareCard } from '../../share/cards';
 
 type ReviewAction='complete'|'tomorrow'|'tomorrow-due'|'stop'|'unfocus'|'pause';
 const bulkActions:readonly {key:Exclude<ReviewAction,'complete'|'tomorrow-due'>; label:string; icon:string}[]=[
@@ -478,6 +480,20 @@ export class DailyReviewModal extends Modal {
  }
  private renderPeriodActions(parent:HTMLElement,summary:PeriodSummary,copyFocus:string,copyLabel:string,onCopy:()=>Promise<boolean>,copyDoneMsg:string){
   const wrap=node('div',parent,'wb-review-actions');
+  const shareBtn=button(wrap,'',()=>{
+   const visibleGoals=summary.goals.filter(item=>this.plugin.goals.owns(item.goal.path));
+   const goalLines=visibleGoals.map(item=>({title:item.goal.title,summary:this.formatGoalLine(item)}));
+   const path=this.plugin.capture.environment.daily()?.folder.path||'';
+   openCustomShare(this.plugin,buildPeriodShareCard(summary,{
+    path:path&&!path.endsWith('.md')?path:'',
+    locale:this.plugin.resolvedLocale(),
+    goalLines,
+    display:row=>this.taskTitle(row),
+   }));
+  },'wb-review-pill is-quiet');
+  icon(shareBtn,'image');
+  node('span',shareBtn,'',this.plugin.t('shareBattleCard'));
+  shareBtn.dataset.wbFocus='period-share-card';
   const writeBtn=button(wrap,'',()=>void this.openWritePeriodNote(summary),'wb-review-pill is-quiet');
   icon(writeBtn,'file-plus-2');
   node('span',writeBtn,'',this.plugin.t('periodWriteNote'));

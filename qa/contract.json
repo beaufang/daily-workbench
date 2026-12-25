@@ -344,7 +344,17 @@
     "wb-period-write-preview",
     "wb-weekly-topics",
     "wb-review-rec-excerpt",
-    "wb-chip"
+    "wb-chip",
+    "wb-onboarding",
+    "wb-onboarding-checklist",
+    "wb-onboarding-sandbox",
+    "wb-onboarding-step",
+    "wb-record-batch-bar",
+    "wb-record-check",
+    "wb-record-select-toggle",
+    "wb-share-modal",
+    "wb-sidebar-share-ann",
+    "wb-goal-share-btn"
   ],
   "styleOnlySelectors": [
     "wb-md-highlight",

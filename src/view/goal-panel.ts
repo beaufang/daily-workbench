@@ -16,6 +16,8 @@ import { GoalPlanModal } from './modals/goal-plan';
 import { GoalReviewModal } from './modals/goal-review';
 import { ProposalModal } from './modals/confirm';
 import { canCheckin, GoalFormModal, goalValueInput } from './modals/goal-checkin';
+import { openCustomShare } from './modals/share-note';
+import { buildGoalShareCard } from '../share/cards';
 
 export interface GoalPanelHost {
  render():Promise<void>;
@@ -529,6 +531,15 @@ export class GoalPanel {
    tab.setAttribute('aria-pressed',String(this.range===range));
   }
   const stats=goalMetricStats(goal.checkins,this.range,today,goal.metric);
+  const shareBtn=button(ranges,'',()=>{
+   const planText=goal.plan?planProgress(evaluateGoalPlan(goal.checkins,goal.plan,{...planPeriodBounds(goal.plan.cadence,today),kind:goal.plan.cadence==='weekly'?'week':'month'},goal.metric,today),this.plugin.resolvedLocale(),true):'';
+   openCustomShare(this.plugin,buildGoalShareCard({
+    goal,range:this.range,today,stats,planText,locale:this.plugin.resolvedLocale(),
+   }));
+  },'wb-sub-pill wb-goal-share-btn');
+  shareBtn.dataset.wbFocus='goal-share-card';
+  icon(shareBtn,'image');
+  node('span',shareBtn,'',this.t('shareBattleCard'));
   const cards=node('div',panel,'wb-goal-cards');
   const card=(label:string,value:string)=>{
    const cell=node('div',cards,'wb-goal-card');
