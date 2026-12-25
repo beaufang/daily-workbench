@@ -12,6 +12,7 @@
  const view=await home();
  const {root,q,control,row}=definitions(view);
  const pulseNum=kind=>control('pulse-'+kind)?.querySelector('.wb-pulse-num')?.textContent?.trim();
+ const parsePulse=()=>{const [d,t]=(pulseNum('completed')||'0/0').split('/').map(Number);return {d,t};};
  const findByTitle=text=>[...root().querySelectorAll('.wb-item-title,.wb-subtask-title')].find(el=>el.textContent.trim()===text);
  const rowByTitle=text=>findByTitle(text)?.closest('[data-wb-id]');
  try{
@@ -33,6 +34,11 @@
    '- [ ] QA 日常对照任务 📅 '+today+' <!-- wb:id=qa-proj-daily -->',
    '',
   ].join('\n'));
+  view.mode='dual';
+  view.taskScope={scope:'smart',smart:'focus'};
+  await view.render();
+  await wait(()=>row('qa-proj-daily'),'日常对照任务就绪');
+  const basePulse=parsePulse();
   if(!app.vault.getAbstractFileByPath(goalDir))await app.vault.createFolder(goalDir);
   await app.vault.create(goalPath,[
    '---',
@@ -46,13 +52,11 @@
    '',
   ].join('\n'));
 
-  view.mode='dual';
-  view.taskScope={scope:'smart',smart:'focus'};
   await view.render();
   await wait(()=>row('qa-proj-daily')&&row('qa-proj-due'),'今日聚焦同时加载日常与目标投影任务');
   assert(!row('qa-proj-backlog'),'无日期未关注的目标积压任务不进入今日聚焦');
   assert(row('qa-proj-due')?.querySelector('.wb-meta-goal')?.textContent?.trim()===goalTitle,'投影任务显示所属目标徽章');
-  assert(pulseNum('completed')==='0/2','顶栏今日脉搏计入投影聚焦任务');
+  assert(pulseNum('completed')===`${basePulse.d}/${basePulse.t+1}`,'顶栏今日脉搏计入投影聚焦任务');
 
   await click(()=>control('quick-list'),'切换快添目标为长期目标');
   await menu(goalTitle);
@@ -63,7 +67,7 @@
   const addedId=rowByTitle('QA 快添投影任务')?.dataset.wbId;
   assert(!!addedId&&rowByTitle('QA 快添投影任务')?.querySelector('.wb-meta-goal')?.textContent?.trim()===goalTitle,'新增投影任务带目标徽章');
   assert((await read(goalPath)).includes('QA 快添投影任务')&&!(await read(target.path)).includes('QA 快添投影任务'),'正本仅写入目标笔记，原日记零副本');
-  assert(pulseNum('completed')==='0/3','快添投影任务同步更新今日脉搏');
+  assert(pulseNum('completed')===`${basePulse.d}/${basePulse.t+2}`,'快添投影任务同步更新今日脉搏');
 
   await click(()=>control('smart-due'),'切到排期列表');
   await wait(()=>row('qa-proj-due')&&!row('qa-proj-backlog'),'排期列表纳入目标到期任务且排除无日期积压');
@@ -103,7 +107,7 @@
   await click(()=>control('check-'+addedId),'原地勾选投影任务');
   await wait(async()=>(await read(goalPath)).includes('- [x] QA 快添投影任务'),'勾选直接写回目标笔记');
   assert(!(await read(target.path)).includes('QA 快添投影任务'),'勾选后原日记无副本');
-  await wait(()=>pulseNum('completed')==='1/3','完成后今日脉搏分子同步加一');
+  await wait(()=>pulseNum('completed')===`${basePulse.d+1}/${basePulse.t+2}`,'完成后今日脉搏分子同步加一');
   await click(()=>q('.wb-toast-undo'),'点击撤销勾选');
   await wait(async()=>(await read(goalPath)).includes('- [ ] QA 快添投影任务'),'撤销恢复目标笔记');
 
@@ -135,8 +139,8 @@
 
   const goalFile=app.vault.getAbstractFileByPath(goalPath);
   await app.vault.modify(goalFile,(await read(goalPath)).replace('status: active','status: completed'));
-  await wait(()=>!row('qa-proj-due')&&pulseNum('completed')==='0/1','归档目标后其任务立即退出今日聚焦与脉搏');
-  assert(!row('qa-proj-due')&&pulseNum('completed')==='0/1','归档目标后聚焦与今日脉搏同步清零');
+  await wait(()=>!row('qa-proj-due')&&pulseNum('completed')===`${basePulse.d}/${basePulse.t}`,'归档目标后其任务立即退出今日聚焦与脉搏');
+  assert(!row('qa-proj-due')&&pulseNum('completed')===`${basePulse.d}/${basePulse.t}`,'归档目标后聚焦与今日脉搏同步清零');
   await click(()=>control('smart-due'),'检查排期无归档目标残留');
   await wait(()=>control('smart-due')?.getAttribute('aria-selected')==='true'&&!row('qa-proj-due'),'归档目标任务退出排期');
   assert(!row('qa-proj-due'),'归档目标任务不再出现在排期');
