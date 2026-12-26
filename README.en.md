@@ -14,7 +14,7 @@ Daily Workbench brings **live-preview capture, non-intrusive reading annotations
 
 > ▶ **[Watch Demo Video (Bilibili)][demo]** · ⚡ **[Quick Install](#installation)** · 🌐 **[简体中文 README](https://github.com/beaufang/daily-workbench/blob/main/README.md)**
 
-[demo]: https://www.bilibili.com/video/BV1snywzkEsL
+[demo]: https://www.bilibili.com/video/BV1LAS5z3EiW
 
 > **About the interface language:** Daily Workbench is Chinese-first. English currently covers the top bar, core actions, settings, and shortcuts. Screenshots below are captured using the community **Things** theme with Daily Workbench's default **Follow Obsidian** setting.
 

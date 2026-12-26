@@ -12,7 +12,7 @@ Daily Workbench 在 Obsidian 里把**随手记录、无污染阅读批注、任�
 >
 > *本文全部实拍均使用 Obsidian 社区主题 **Things** + Daily Workbench 默认「跟随 Obsidian 主题」。*
 
-[demo]: https://www.bilibili.com/video/BV1snywzkEsL
+[demo]: https://www.bilibili.com/video/BV1LAS5z3EiW
 
 <details>
 <summary>English · Quick start</summary>
