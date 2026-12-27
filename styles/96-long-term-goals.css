@@ -1297,7 +1297,7 @@ body .wb-goal-switch-popup button.wb-tfp-act .wb-icon svg {
 }
 .wb-goal-wizard .wb-goal-preview h3 {
  margin:0 0 10px;
- font-size:15px;
+ font-size:var(--wb-fs-lg);
  font-weight:650;
  line-height:1.4;
  color:var(--wb-ink);

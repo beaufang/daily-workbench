@@ -7,7 +7,7 @@
 .wb-nav-menu { display:flex; flex-direction:column; width:min(390px,100%); max-height:100%; min-width:0; pointer-events:auto; color:var(--wb-ink); background:var(--wb-card); border:1px solid var(--wb-line); border-radius:var(--wb-r-lg); box-shadow:var(--wb-shadow-float); font-size:var(--wb-fs-base); overflow:hidden; outline:none; }
 .wb-nav-head,.wb-nav-field,.wb-nav-recent,.wb-nav-group { display:flex; align-items:center; gap:6px; }
 .wb-nav-head { padding:8px 10px 0 17px; flex:none; }
-.wb-nav-head .wb-nav-title { font-size:15px; font-weight:600; flex:1; }
+.wb-nav-head .wb-nav-title { font-size:var(--wb-fs-lg); font-weight:600; flex:1; }
 .home-workbench .wb-nav-head button,.home-workbench .wb-nav-clear { display:inline-flex; align-items:center; justify-content:center; gap:5px; height:32px; min-width:32px; padding:0 6px; color:var(--wb-muted); font-size:var(--wb-fs-sm); }
 .home-workbench .wb-nav-head .wb-nav-edit { color:var(--wb-accent); }
 .home-workbench .wb-nav-head .wb-nav-done,.home-workbench .wb-nav-head .wb-nav-done:hover:not(:disabled) { background:var(--wb-accent); color:var(--wb-accent-ink); padding:0 12px; font-weight:600; height:28px; }

@@ -794,10 +794,7 @@ export class TasksPane {
   if(activeGoalCount)node('span',goalsTab,'wb-tab-count',String(activeGoalCount));
   goalsTab.dataset.wbFocus='long-term-goals';goalsTab.id='wb-smart-tab-'+this.shell.viewId+'-goals';
   goalsTab.setAttribute('role','tab');goalsTab.setAttribute('aria-selected',String(goalMode));goalsTab.setAttribute('aria-controls',controlsId);
-  goalsTab.setAttribute('aria-label','目标'+(activeGoalCount?'：进行中 '+activeGoalCount+' 个':''));
-  const goalTabHint='打开目标总览，右键快速切换目标';
-  goalsTab.setAttribute('aria-description',goalTabHint);
-  setTooltip(goalsTab,goalTabHint);
+  setTooltip(goalsTab,'目标'+(activeGoalCount?'：进行中 '+activeGoalCount+' 个':'')+' · 打开总览，右键快速切换目标');
   goalsTab.addEventListener('contextmenu',event=>{event.preventDefault();void this.openGoalTabMenu(goalsTab,event);});
   goalsTab.tabIndex=goalMode?0:-1;
   tabs.addEventListener('keydown',event=>{
@@ -1559,7 +1556,7 @@ export class TasksPane {
   anchor.append(content);
   return anchor;
  }
- private async renderRowSignals(body:HTMLElement,main:HTMLElement,row:WorkbenchRecord,today:string,name:string,needle:string,component:Component,smart=false,flat=false,nested=false,inDoingGroup=false){
+ private async renderRowSignals(body:HTMLElement,main:HTMLElement,row:WorkbenchRecord,today:string,name:string,needle:string,component:Component,{smart=false,flat=false,nested=false,inDoingGroup=false}:{smart?:boolean;flat?:boolean;nested?:boolean;inDoingGroup?:boolean}){
   const locked=!!row.problem||this.goalReadOnly;
   const badges=node('div',main,'wb-task-badges');
   const metadata=node('div',body,'wb-row-metadata');
@@ -1573,7 +1570,7 @@ export class TasksPane {
    node('span',focusBadge,'wb-badge-focusing-time',focusPaused?this.plugin.t('focusStatusPaused'):displayClock(focusState,Date.now()));
    setTooltip(focusBadge,this.plugin.t(focusPaused?'focusResume':'focusImmersive'));
   }
-  if(row.state==='doing'&&(!inDoingGroup||nested)){
+  if(row.state==='doing'&&!inDoingGroup){
    const doingBadge=button(metadata,'',()=>void this.mutateStage(row,'pending'),'wb-meta-doing');
    doingBadge.tabIndex=-1;doingBadge.disabled=locked||this.session.busy.has(row.id);doingBadge.setAttribute('aria-label','进行中，点击退出进行中');
    node('span',doingBadge,'wb-doing-dot');node('span',doingBadge,'','进行中');
@@ -1695,7 +1692,7 @@ export class TasksPane {
   title.dataset.wbFocus='title-'+row.id;
 
   this.renderHoverActions(titleSlot,row,name,!!row.problem||this.goalReadOnly,'wb-source-button');
-  await this.renderRowSignals(body,mainLine,row,today,name,needle,component,smart,flat,false,inDoingGroup);
+  await this.renderRowSignals(body,mainLine,row,today,name,needle,component,{smart,flat,inDoingGroup});
   if(this.taskRender!==component)return;
 
   const gate=this.session.gate?.id===row.id?this.gateConfig(row):undefined;
@@ -1784,7 +1781,7 @@ export class TasksPane {
   title.dataset.wbFocus='title-'+row.id;
 
   this.renderHoverActions(titleSlot,row,name,locked,'wb-step-menu');
-  await this.renderRowSignals(body,mainLine,row,today,name,needle,component,false,false,true,false);
+  await this.renderRowSignals(body,mainLine,row,today,name,needle,component,{nested:true});
   if(this.taskRender!==component)return;
 
   if(row.problem)node('p',item,'wb-warning wb-row-warning',row.problem);

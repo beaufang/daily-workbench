@@ -140,7 +140,10 @@
 
   await click(()=>modal.querySelector('[data-wb-focus="period-prev"]'),'切到上一周');
   await wait(()=>modal.querySelector('.wb-period-range')?.textContent?.includes(lastWeekDay.slice(0,4))&&!modal.textContent.includes('本周脉搏'),'上一周区间切换生效');
-  assert(modal.textContent.includes('上周回望专属记录')&&modal.textContent.includes('完成 1 项'),'上一周准确汇总记录与完成任务');
+  const sharedCompletion=(await p.workbench.snapshot()).byId.get('qa-doing-sub1')?.completed;
+  const priorMonday=moment(thisMonday).subtract(7,'days').format('YYYY-MM-DD');
+  const expectedDone=sharedCompletion>=priorMonday&&sharedCompletion<thisMonday?2:1;
+  assert(modal.textContent.includes('上周回望专属记录')&&modal.textContent.includes('完成 '+expectedDone+' 项'),'上一周准确汇总记录与完成任务');
   assert(modal.querySelector('[data-wb-focus="review-period-spent"]')?.textContent?.includes('45 分钟'),'上一周准确汇总 45 分钟专注');
   assert(!modal.querySelector('[data-wb-focus="period-next"]')?.disabled,'历史周可点击下一周返回');
   await click(()=>modal.querySelector('[data-wb-focus="period-today"]'),'回到当前周');

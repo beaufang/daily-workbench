@@ -147,7 +147,7 @@
 .wb-triage-head { display:flex; align-items:center; justify-content:space-between; gap:8px; }
 .wb-triage-card { padding:16px; border:1px solid var(--wb-line); border-radius:var(--wb-r-card); background:var(--wb-card); display:flex; flex-direction:column; gap:10px; }
 .wb-triage-meta { display:flex; align-items:center; flex-wrap:wrap; gap:6px; }
-.wb-triage-title { margin:0; font-size:15px; font-weight:600; line-height:1.5; color:var(--wb-ink); }
+.wb-triage-title { margin:0; font-size:var(--wb-fs-lg); font-weight:600; line-height:1.5; color:var(--wb-ink); }
 .wb-triage-note { margin:0; font-size:var(--wb-fs-base); line-height:1.6; color:var(--wb-muted); white-space:pre-wrap; }
 .wb-triage-actions { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }
 .wb-triage-btn { display:inline-flex; align-items:center; justify-content:center; gap:6px; height:var(--wb-h-control); padding:0 10px; border:1px solid var(--wb-line); border-radius:var(--wb-r-segment); background:var(--wb-card); color:var(--wb-ink); font-size:var(--wb-fs-base); cursor:pointer; }

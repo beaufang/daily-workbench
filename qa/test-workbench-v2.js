@@ -95,6 +95,8 @@
   assert(root().querySelector('.wb-item[data-wb-id="qa-goal"]'),'今日聚焦包含手动关注任务');
 
   const focusChild=()=>root().querySelector('.wb-item[data-wb-id="qa-goal"] .wb-subtask-title[data-wb-focus="title-qa-step-2"]');
+  assert(focusChild()&&!focusChild().closest('.wb-subtask').querySelector('.wb-ancestor-chip'),'树内子任务省去重复祖先路径');
+  assert(control('quick-list').querySelector('svg')?.getBoundingClientRect().width>0,'快添清单图标在双栏可见');
   const childCount=()=>root().querySelectorAll('[data-wb-focus="title-qa-step-2"]').length;
   const pressTask=(id,key)=>control('title-'+id).dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}));
   assert(focusChild()&&!control('focus-qa-step-2')&&control('title-qa-step-1'),'关注父任务展开显示未完成与已完成子任务，保留原有星标');
@@ -112,6 +114,7 @@
   await wait(focusChild,'展开聚焦父任务');
   control('focus-qa-goal').click();
   await wait(()=>!control('title-qa-goal')&&control('focus-qa-step-2'),'仅关注子任务');
+  assert(control('title-qa-step-2').closest('.wb-item').querySelector('.wb-ancestor-chip'),'独立命中的子任务保留祖先路径');
   assert(root().querySelector('.wb-item[data-wb-id="qa-step-2"]')&&childCount()===1,'仅关注子任务时独立成行');
   view.containerEl.querySelector('.wb-toast-undo').click();
   await wait(()=>focusChild()&&control('focus-qa-goal'),'撤销后子任务回到父任务下');
