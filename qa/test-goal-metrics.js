@@ -255,7 +255,8 @@
    const fs=require('fs').promises,path=require('path');
    const base=path.resolve(globalThis.qaExpectedVault),target=path.join(base,directory);
    if(await fs.realpath(target)!==target||await fs.realpath(base)!==base)throw Error('目标验收目录解析到其他路径');
-   await app.vault.adapter.rmdir(directory,false);
+   await pause(500);
+   await fs.rmdir(target);
    await wait(()=>!app.vault.getAbstractFileByPath(directory),'清理量化目标临时目录');
   }
  }
