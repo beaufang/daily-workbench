@@ -180,10 +180,10 @@ export class GoalPanel {
   };
   for(const side of ['left','right'] as const){
    const left=side==='left';
-   const step=button(bar,'',()=>rail.scrollBy({
-    left:rail.clientWidth*.65*(left?-1:1),
-    behavior:win.matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'
-   }),'wb-goal-step is-'+side);
+   const step=button(bar,'',()=>{
+    rail.scrollLeft+=rail.clientWidth*.65*(left?-1:1);
+    sync();
+   },'wb-goal-step is-'+side);
    if(left)rail.before(step);
    icon(step,'chevron-'+side);
    hint(step,this.t(left?'goalScrollLeft':'goalScrollRight'));
