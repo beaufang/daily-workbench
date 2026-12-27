@@ -72,7 +72,10 @@
   await wait(async()=>(await read(target.path)).includes('<!-- wb:star -->'),'星标写回日记正本');
   await wait(()=>record('这是值得沉淀的系统观察')?.classList.contains('is-starred'),'记录呈现星标状态');
 
-  await click(()=>record('这是值得沉淀的系统观察').querySelector('[aria-label="沉淀到笔记"]'),'打开沉淀到笔记弹窗');
+  const recordActions=record('这是值得沉淀的系统观察').querySelectorAll('.wb-rec-act-btn');
+  assert(recordActions.length===3&&recordActions[1].getAttribute('aria-label')==='快速转为任务','记录快捷操作仅保留星标、快速转为任务和更多');
+  await click(()=>record('这是值得沉淀的系统观察')?.querySelector('.wb-record-menu'),'打开记录操作菜单');
+  await menu('沉淀到笔记');
   const distillModal=await wait(()=>document.querySelector('.wb-distill [data-wb-focus="distill-submit"]')?.closest('.wb-distill'),'沉淀弹窗加载就绪');
   assert(distillModal.textContent.includes('QA 沉淀目标'),'沉淀弹窗自动推荐记录中提及的笔记');
   await click(()=>distillModal.querySelector('[data-wb-focus="distill-submit"]'),'确认追加到目标笔记');

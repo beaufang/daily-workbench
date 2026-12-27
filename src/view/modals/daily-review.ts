@@ -602,7 +602,7 @@ export class DailyReviewModal extends Modal {
    const {goal}=item;
    const summary=this.formatGoalLine(item);
    const row=node('div',section,'wb-goal-review');
-   const link=button(row,goal.title,()=>{this.close();this.host.openGoal(goal);},'wb-review-pill');
+   const link=button(row,goal.title,()=>{this.close();this.host.openGoal(goal);},'wb-goal-weekly-name');
    link.dataset.wbFocus='weekly-goal-'+encodeURIComponent(goal.path);
    node('span',row,'wb-goal-weekly-summary',summary);
    if(weekly){
@@ -647,8 +647,12 @@ export class DailyReviewModal extends Modal {
   if(summary.topNotes.length||summary.topTags.length){
    const topics=node('div',parent,'wb-weekly-chips wb-weekly-topics');
    node('span',topics,'wb-hint','高频主题：');
-   for(const [path,count] of summary.topNotes)node('span',topics,'wb-chip',path.replace(/\.md$/i,'').split('/').pop()+' · '+count);
-   for(const [tag,count] of summary.topTags)node('span',topics,'wb-chip',tag+' · '+count);
+   for(const [path,count] of summary.topNotes){
+    const chip=node('span',topics,'wb-chip wb-chip-note');
+    icon(chip,'file-text');
+    node('span',chip,'',path.replace(/\.md$/i,'').split('/').pop()+' · '+count);
+   }
+   for(const [tag,count] of summary.topTags)node('span',topics,'wb-chip wb-chip-tag',tag+' · '+count);
   }
  }
  private drawWeekly(el:HTMLElement,weekly:PeriodSummary,focusKey?:string){

@@ -54,14 +54,15 @@ body.wb-follow-obsidian {
 }
 
 button.wb-note-ann-badge {
+ position:relative;
  display:inline-flex;
  align-items:center;
  justify-content:center;
  gap:2px;
- height:16px;
- min-height:16px;
- min-width:16px;
- padding:0 4px;
+ height:18px;
+ min-height:18px;
+ min-width:20px;
+ padding:0 5px;
  margin:0 2px 0 3px;
  border:1px solid var(--wb-ann-badge-border);
  border-radius:6px;
@@ -74,6 +75,11 @@ button.wb-note-ann-badge {
  cursor:pointer;
  box-shadow:none;
  transition:background-color .12s ease,border-color .12s ease;
+}
+button.wb-note-ann-badge::after {
+ content:"";
+ position:absolute;
+ inset:-4px;
 }
 button.wb-note-ann-badge:hover {
  background:color-mix(in srgb,var(--wb-ann-badge-ink) 18%,var(--wb-ann-badge-bg));
@@ -200,7 +206,8 @@ button.wb-note-ann-badge:hover {
 .wb-ann-popover-comment a.internal-link:hover,.wb-ann-popover-comment a.external-link:hover,.wb-ann-popover-comment a.wb-record-link:hover { text-decoration:underline; }
 .wb-ann-popover-comment a.wb-record-link.is-unresolved { color:var(--wb-muted); text-decoration:none; border-bottom:1px dashed currentColor; }
 .wb-ann-popover-comment a.wb-record-link.is-unresolved:hover { color:var(--wb-accent); border-bottom-style:solid; }
-.wb-ann-popover-comment a.tag { display:inline-block; white-space:nowrap; padding:0 6px; margin:0 2px; border-radius:9px; background:var(--wb-wash); color:var(--wb-accent); font-size:11px; font-weight:500; line-height:1.5; text-decoration:none; }
+.wb-ann-popover-comment a.tag { display:inline-block; white-space:nowrap; padding:0 6px; margin:0 2px; border-radius:var(--wb-r-pill); background:var(--wb-soft); color:var(--wb-muted); font-size:11px; font-weight:500; line-height:1.5; text-decoration:none; }
+.wb-ann-popover-sep { width:1px; height:12px; background:var(--wb-line); flex:none; margin:0 2px; }
 .wb-ann-popover.is-record-privacy .wb-ann-popover-comment {
  filter:blur(6px);
  opacity:.68;
@@ -525,7 +532,7 @@ body .wb-ann-popover button.wb-ann-home,.home-workbench button.wb-ann-home {
  color:var(--wb-accent); font-size:11px; font-weight:500; line-height:1.4;
  background:transparent; border:0; box-shadow:none; cursor:pointer;
 }
-body .wb-ann-popover button.wb-ann-home { margin-left:auto; flex:none; padding:0 5px; border-radius:6px; white-space:nowrap; }
+body .wb-ann-popover button.wb-ann-home { margin-left:0; flex:none; padding:0 5px; border-radius:6px; white-space:nowrap; }
 .wb-ann-home .wb-icon { display:flex; flex:none; }
 .wb-ann-home .wb-icon svg { width:12px; height:12px; }
 .wb-ann-home > span:first-child { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }

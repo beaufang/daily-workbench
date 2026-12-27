@@ -426,10 +426,10 @@ export function showMoveMenu(anchor:HTMLElement,options:string[],pick:(name:stri
  if(!options.length)menu.addItem(item=>item.setTitle('没有其他清单').setDisabled(true));
  showMenuAt(anchor,menu);
 }
-export function showTaskDueMenu(anchor:HTMLElement,app:App,current:string|undefined,now:Date,context:'draft'|'task'|'batch',select:(due:string,label:string)=>void){
+export function showTaskDueMenu(anchor:HTMLElement,app:App,current:string|undefined,now:Date,context:'draft'|'task'|'batch',select:(due:string,label:string)=>void,scheduled?:{current?:string;select:(date:string,label:string)=>void}){
  const menu=new Menu();const today=calendarDate(localCalendar(now));
  const shift=(days:number)=>calendarDate(calendarShiftParts(now,days));
- const choice=(label:string,due:string)=>menu.addItem(item=>item.setTitle(label).setChecked(current===due).onClick(()=>select(due,label)));
+ const choice=(label:string,due:string)=>menu.addItem(item=>item.setTitle(scheduled?'截止'+label:label).setChecked(current===due).onClick(()=>select(due,label)));
  choice('今天',today);choice('明天',shift(1));
  if(context!=='draft')choice('后天',shift(2));
  choice('一周后',shift(7));
@@ -438,8 +438,16 @@ export function showTaskDueMenu(anchor:HTMLElement,app:App,current:string|undefi
   choice('下周一',shift((8-weekday)%7||7));
  }
  menu.addSeparator();
- menu.addItem(item=>item.setTitle('选日期…').setIcon('calendar-days').onClick(()=>new DueDateModal(app,current??'',due=>select(due,shortDate(due,today))).open()));
- if(current||context==='batch')menu.addItem(item=>item.setTitle(context==='task'?'清除截止日期':'清除日期').setIcon('x').onClick(()=>select('','')));
+ menu.addItem(item=>item.setTitle(scheduled?'选截止日期…':'选日期…').setIcon('calendar-days').onClick(()=>new DueDateModal(app,current??'',due=>select(due,shortDate(due,today)),scheduled?{title:'截止日期',ariaLabel:'截止日期',clearLabel:'清除截止日期'}:undefined).open()));
+ if(current||context==='batch')menu.addItem(item=>item.setTitle(context==='task'||scheduled?'清除截止日期':'清除日期').setIcon('x').onClick(()=>select('','')));
+ if(scheduled){
+  menu.addSeparator();
+  const sChoice=(label:string,date:string)=>menu.addItem(item=>item.setTitle(label).setIcon('calendar-clock').setChecked(scheduled.current===date).onClick(()=>scheduled.select(date,label)));
+  sChoice('计划今天',today);
+  sChoice('计划明天',shift(1));
+  menu.addItem(item=>item.setTitle('选计划日期…').setIcon('calendar-clock').onClick(()=>new DueDateModal(app,scheduled.current??'',date=>scheduled.select(date,shortDate(date,today)),{title:'计划日期',ariaLabel:'计划日期',clearLabel:'清除计划日期'}).open()));
+  if(scheduled.current)menu.addItem(item=>item.setTitle('清除计划日期').setIcon('x').onClick(()=>scheduled.select('','')));
+ }
  showMenuAt(anchor,menu);
 }
 export function showTaskScheduledMenu(anchor:HTMLElement,app:App,current:string|undefined,now:Date,context:'draft'|'task'|'batch',select:(scheduled:string,label:string)=>void){

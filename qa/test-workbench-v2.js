@@ -14,7 +14,7 @@
   const root=()=>view.contentEl;
   const control=key=>root().querySelector('[data-wb-focus="'+key+'"]');
   const menuItem=label=>[...document.querySelectorAll('.menu-item')].find(item=>item.textContent.trim()===label);
-  const chooseDate=async label=>{await wait(()=>menuItem(label),'截止日期菜单项 '+label);menuItem(label).click();};
+  const chooseDate=async label=>{await wait(()=>menuItem(label),'日期菜单项 '+label);menuItem(label).click();};
   view.mode='dual';view.boardGroup='stage';view.taskScope={scope:'smart',smart:'focus'};
   await view.render();
   await wait(()=>root().querySelector('.wb-top')&&root().querySelector('.wb-col-records')&&root().querySelector('.wb-col-tasks'),'v2 shell ready');
@@ -144,6 +144,8 @@
   assert(titleBefore.width===titleDuring.width&&titleBefore.height===titleDuring.height,'显示悬停操作时任务标题宽高均保持不变');
   assert(star.contains(document.elementFromPoint(point.x,point.y)),'任务行悬停后，鼠标仍命中星标');
   const more=control('source-qa-goal');
+  assert(hoverActions.querySelectorAll('button').length===3&&hoverActions.contains(more)&&hoverActions.contains(control('step-add-entry-qa-goal'))&&hoverActions.querySelector('[aria-label="专注此任务"]'),'任务悬停区仅保留添加子任务、专注和更多');
+  assert(titleDuring.right<=hoverActions.getBoundingClientRect().left+1,'悬停操作不遮挡标题');
   assert(more.getAttribute('aria-label')?.startsWith('更多操作：')&&!more.hasAttribute('title'),'更多操作保留可访问名称，移除原生 title 提示');
   qaWindow.webContents.sendInputEvent({type:'mouseDown',button:'left',clickCount:1,...point});
   qaWindow.webContents.sendInputEvent({type:'mouseUp',button:'left',clickCount:1,...point});
@@ -172,12 +174,25 @@
   assert(queryAddedTask(),'工作台写回格式可按 Tasks 原生字段过滤');
 
 
-  const originalDue=(await p.workbench.snapshot()).byId.get('qa-doing').due;
-  control('quick-due').click();await wait(()=>menuItem('明天'),'快速添加截止日期菜单');
-  assert(!menuItem('下周一')&&!!menuItem('选日期…'),'快速添加保留精简日期项与日期选择器');
-  await chooseDate('明天');await wait(()=>control('quick-due').classList.contains('is-set'),'快速添加草稿设置日期');
-  control('quick-due').click();await chooseDate('清除日期');
-  await wait(()=>!control('quick-due').classList.contains('is-set'),'快速添加草稿清除日期');
+  const taskSnapshot=await p.workbench.snapshot();
+  const originalDue=taskSnapshot.byId.get('qa-doing').due;
+  const todayLabel=originalDue.slice(5),tomorrowLabel=taskSnapshot.byId.get('qa-read').due.slice(5);
+  const quickDate=()=>control('quick-due')?.getAttribute('aria-label')??'';
+  control('quick-due').click();await wait(()=>menuItem('截止明天'),'快速添加日期菜单');
+  assert(!menuItem('下周一')&&['截止今天','选截止日期…','计划今天','计划明天','选计划日期…'].every(menuItem),'快速添加分别提供截止与计划日期预设和自选入口');
+  await chooseDate('截止明天');await wait(()=>quickDate().includes('截止')&&quickDate().endsWith(tomorrowLabel),'草稿设置截止日');
+  control('quick-due').click();await chooseDate('计划今天');
+  await wait(()=>quickDate().includes(todayLabel)&&quickDate().includes(tomorrowLabel),'草稿同时显示计划与截止日');
+  assert(quickDate().includes('计划')&&quickDate().includes('截止'),'草稿中计划今天和截止明天有独立的可访问名称');
+  control('quick-due').click();await chooseDate('清除截止日期');
+  await wait(()=>quickDate().includes(todayLabel)&&!quickDate().includes(tomorrowLabel),'清除截止日期保留计划日');
+  assert(control('quick-due').classList.contains('is-set'),'仅有计划日期时仍高亮日期入口');
+  control('quick-due').click();await chooseDate('截止明天');
+  await wait(()=>quickDate().includes(todayLabel)&&quickDate().includes(tomorrowLabel),'恢复双日期');
+  control('quick-due').click();await chooseDate('清除计划日期');
+  await wait(()=>quickDate().includes(tomorrowLabel)&&!quickDate().includes(todayLabel),'清除计划日期保留截止日');
+  control('quick-due').click();await chooseDate('清除截止日期');
+  await wait(()=>control('quick-due')&&!control('quick-due').classList.contains('is-set'),'快速添加草稿清除全部日期');
   assert((await p.workbench.snapshot()).byId.get('qa-doing').due===originalDue,'草稿日期不会改写现有任务');
 
   control('date-qa-doing').click();await wait(()=>menuItem('下周一'),'任务行日期菜单');

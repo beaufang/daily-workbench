@@ -71,11 +71,15 @@
   if(scenario==='priority'){
    for(const [level,,label] of levels){
     const badge=control('priority-'+id+'-'+level);
-    if(level==='normal')check('未设置优先级时隐藏徽章，悬浮操作仍可设置',!badge&&!!row(level).querySelector('[aria-label="设置优先级"]'));
+    if(level==='normal')check('未设置优先级时隐藏徽章，悬浮操作不重复展示优先级',!badge&&!row(level).querySelector('[aria-label="设置优先级"]'));
     else check(label+'优先级徽章可操作且有读屏名称',badge?.classList.contains('wb-priority-'+level)&&badge.getAttribute('aria-label').includes(label+'优先级'));
    }
    const color=level=>getComputedStyle(control('priority-'+id+'-'+level)).color;
    check('高、中、低优先级颜色不同',color('highest')!==color('medium')&&color('medium')!==color('low'));
+   click(row('normal').querySelector('.wb-source-button'));
+   const priorityEntry=()=>menuItems().find(item=>item.querySelector('.menu-item-title')?.textContent.trim()==='设置优先级');
+   await wait(priorityEntry,'行菜单可设置优先级');mouseClick(priorityEntry());
+   await pick('无优先级');
    key(row('normal').querySelector('.wb-item-title'),'p');await shot('priority-menu',true);await pick('中');
    await wait(async()=>(await line('normal')).includes('🔼'),'priority write');await stable();
    check('菜单改优先级写回原日记',(await line('normal')).includes('🔼'));

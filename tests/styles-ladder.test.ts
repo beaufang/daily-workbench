@@ -7,16 +7,24 @@ import { STYLES_DIR } from '../scripts/bundle-css.mjs';
 const FONT_LADDER = [11, 12, 13, 13.5, 14, 15, 16, 17];
 const RADIUS_LADDER = [2, 4, 6, 8, 9, 10];
 const FONT_EXCEPTIONS: Array<{ selector: string; value: string }> = [
-  { selector: '.wb-kbd-hint', value: '10.5px' },
-  { selector: '.wb-capture-status', value: '10.5px' },
   { selector: '.wb-record-input :is(.wb-md-syntax,.wb-md-todo,.wb-md-done):not(.wb-md-reveal)', value: '0px' },
-  { selector: '.wb-echo', value: '11.5px' },
 ];
 
 describe('样式阶梯', () => {
   const files = readdirSync(STYLES_DIR).filter((item: string) => item.endsWith('.css'));
 
-  it('字级只落在 DESIGN.md 阶梯（或登记的键帽/回声/隐藏语法豁免）', () => {
+  it('工作台主界面复用字号、圆角和主题色，保留长文与高亮色板', () => {
+    for (const name of files.filter((file: string) => /^(10|20|30|40|80|90|96|99)-/.test(file))) {
+      const css = readFileSync(join(STYLES_DIR, name), 'utf8');
+      expect(css, name).not.toMatch(/border-radius:\s*[1-9]\d*px/);
+      expect(css, name).not.toMatch(/font-size:\s*(?!15px)\d+(?:\.\d+)?px/);
+      if (!name.startsWith('10-')) {
+        expect(css, name).not.toMatch(/(?:^|[;{\s])(?:color|background(?:-color)?|border-color):[^;}]*#[\da-f]{3,8}\b/im);
+      }
+    }
+  });
+
+  it('字级只落在 DESIGN.md 阶梯（或登记的隐藏语法豁免）', () => {
     for (const name of files) {
       const lines = readFileSync(join(STYLES_DIR, name), 'utf8').split('\n');
       lines.forEach((line: string, index: number) => {

@@ -984,8 +984,14 @@ export class RecordsPane {
   const studio=button(toolGroup,'',()=>void this.openCaptureInStudio(this.captureInput?.selection),'wb-icon-button wb-capture-tool wb-capture-studio');icon(studio,'external-link');studio.dataset.wbFocus='capture-studio';studio.setAttribute('aria-label',this.plugin.t('recordStudioOpen'));setTooltip(studio,this.plugin.t('recordStudioOpen'));studio.addEventListener('mousedown',event=>event.preventDefault());
 
   const right=node('div',bar,'wb-capture-right');
-  const statusText=this.captureError||this.captureMessage||modKey()+' + Enter';
-  const captureStatus=node('span',right,'wb-capture-status',statusText);captureStatus.classList.toggle('is-error',!!this.captureError);captureStatus.classList.toggle('is-ok',!this.captureError&&!!this.captureMessage);if(this.captureError||this.captureMessage)setTooltip(captureStatus,statusText);
+  if(this.captureError){
+   const alert=node('div',body,'wb-capture-status is-error');
+   alert.setAttribute('role','alert');
+   icon(alert,'alert-triangle');node('span',alert,'',this.captureError);
+  }else{
+   const status=node('span',right,'wb-capture-status',this.captureMessage||modKey()+' + Enter');
+   if(this.captureMessage){status.classList.add('is-ok');setTooltip(status,this.captureMessage);}
+  }
   const submit=button(right,'记录',()=>void this.capture(submit),'wb-primary');submit.dataset.wbFocus='capture-submit';submit.disabled=!this.captureText.trim()||!!draft.error||!draft.target||draft.busy;
   const targetLabel=captureTargetLabel(draft.target);
   if(targetLabel){
@@ -1049,9 +1055,6 @@ export class RecordsPane {
   const act=(iconName:string,label:string,run:()=>unknown,extra='')=>{const b=button(actions,'',run,'wb-rec-act-btn'+(extra?' '+extra:''));icon(b,iconName);b.tabIndex=-1;b.setAttribute('aria-label',label);return b;};
   act('star',row.starred?this.plugin.t('unstar'):this.plugin.t('starAdd'),()=>void this.toggleRecordStar(row),row.starred?'is-starred':'');
   if(!this.shell.phone()){
-   act('sparkles',this.plugin.t('distill'),()=>this.distillRecords([row]));
-   act('pencil','原位编辑（或双击正文）',()=>this.editInline(article,row));
-   act('message-square','添加批注',()=>this.annotateFrom(row));
    const promoteBtn=act('list-todo',this.plugin.t('recordQuickPromote'),()=>this.promote(row));
    promoteBtn.setAttribute('aria-description',this.plugin.t('recordQuickPromoteTip'));
   }
@@ -1143,7 +1146,7 @@ export class RecordsPane {
     if(!this.shell.toggleLinkedTask||check.disabled)return;
     check.disabled=true;
     void this.shell.toggleLinkedTask(task);
-   },'wb-rec-task-check'+(done?' is-done':doing?' is-doing':paused?' is-paused':abandoned?' is-abandoned':''));
+   },'wb-rec-task-check wb-checkbox-btn is-sm'+(done?' is-done':doing?' is-doing':paused?' is-paused':abandoned?' is-abandoned':''));
    check.type='button';
    check.tabIndex=-1;
    check.setAttribute('role','checkbox');

@@ -824,8 +824,8 @@ export class HomeView extends ItemView {
 
   const right=node('div',top,'wb-top-right');
   this.featureMenu.renderPins(right);this.featureMenu.renderTrigger(right);
-  const review=button(right,'',()=>this.openDailyReview('daily'),'wb-icon-button wb-top-review');
-  icon(review,'list-checks');review.setAttribute('aria-label',t('dailyReview'));if(!Platform.isMobile)review.setAttribute('aria-description',t('topReviewDesc').replace('{label}',t('weeklyReview')));review.dataset.wbFocus='daily-review';
+  const review=button(right,'',()=>this.openDailyReview('daily'),'wb-quiet wb-labeled wb-top-review');
+  icon(review,'calendar-check-2');node('span',review,'wb-label-text',this.plugin.resolvedLocale()==='zh'?'收口':'Wrap up');review.setAttribute('aria-label',t('dailyReview'));if(!Platform.isMobile)setTooltip(review,t('dailyReview')+' · '+t('topReviewDesc').replace('{label}',t('weeklyReview')));review.dataset.wbFocus='daily-review';
   review.addEventListener('contextmenu',event=>{event.preventDefault();this.openDailyReview('weekly');});
   const captureAction=this.plugin.actions.get('capture');
   if(captureAction&&(layout.mode==='tasks'||(this.narrow&&this.narrowTab==='tasks'))){
@@ -836,8 +836,6 @@ export class HomeView extends ItemView {
   this.renderPrivacy(right);
   const shortcutsBtn=button(right,'',()=>this.openShortcuts(),'wb-icon-button wb-top-shortcuts');
   icon(shortcutsBtn,'keyboard');shortcutsBtn.setAttribute('aria-label',t('topShortcutsLabel'));shortcutsBtn.dataset.wbFocus='shortcuts';
-  const settings=button(right,'',()=>this.plugin.openSettings(),'wb-icon-button wb-top-settings');
-  icon(settings,'settings-2');setTooltip(settings,t('workbenchSettings'));settings.setAttribute('aria-description',t('settings'));
  }
  private addTask(draft?:TaskDraft){
   const list=draft?.list||this.tasks.addDestination;

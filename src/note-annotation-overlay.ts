@@ -245,11 +245,6 @@ const annotationStateField=StateField.define<AnnotationStateValue>({
     setTooltip(sec,ann.heading);
    }
    if(ann.kind)renderAnnotationKindBadge(meta,this.plugin,ann.kind);
-   const home=button(meta,'在工作台查看',()=>{
-    this.close();
-    return this.plugin.revealAnnotationInHome(ann.row);
-   },'wb-ann-home');
-   icon(home,'arrow-up-right');
    if(!ann.comment||matched.length>1){
     node('blockquote',item,'wb-ann-popover-quote',normalizeQueryText(ann.quote)||ann.quote);
    }
@@ -283,10 +278,20 @@ const annotationStateField=StateField.define<AnnotationStateValue>({
     }
    }
    const actions=node('div',item,'wb-ann-popover-actions');
+   const home=button(actions,'在工作台查看',()=>{
+    this.close();
+    return this.plugin.revealAnnotationInHome(ann.row);
+   },'wb-ann-home');
+   icon(home,'arrow-up-right');
    addAction(actions,'panel-right','侧栏查看',()=>{
     this.close();
     void this.plugin.revealAnnotationInSidebar(ann.notePath,noteRecordId(ann.row));
    },true);
+   addAction(actions,'book-open','原日记',()=>{
+    this.close();
+    void this.plugin.openTarget({kind:'note',path:ann.row.path,line:ann.row.line}).catch(error=>new Notice(errorText(error)));
+   });
+   node('span',actions,'wb-ann-popover-sep').setAttribute('aria-hidden','true');
    addAction(actions,'text-select','调范围',()=>{
     this.close();
     this.plugin.adjustAnnotation(ann);
@@ -294,10 +299,6 @@ const annotationStateField=StateField.define<AnnotationStateValue>({
    addAction(actions,'pencil',ann.comment?'编辑':'补充想法',()=>{
     this.close();
     new AnnotationEditModal(this.plugin,ann).open();
-   });
-   addAction(actions,'book-open','原日记',()=>{
-    this.close();
-    void this.plugin.openTarget({kind:'note',path:ann.row.path,line:ann.row.line}).catch(error=>new Notice(errorText(error)));
    });
    const trash=button(actions,'',()=>{
     this.close();

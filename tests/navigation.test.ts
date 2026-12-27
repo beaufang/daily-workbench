@@ -16,7 +16,7 @@ it('功能词和多个关键词支持中英文查找',()=>{
  expect(new Set(NAV_ITEMS.map(item=>item.id)).size).toBe(NAV_ITEMS.length);
 });
 it('固定和最近使用去重、限量，忽略退役功能，允许取消全部固定',()=>{
- expect(navigationPrefs(null)).toEqual({pins:['goals'],recent:[]});
+ expect(navigationPrefs(null)).toEqual({pins:[],recent:[]});
  expect(navigationPrefs({pins:[],recent:null})).toEqual({pins:[],recent:[]});
  expect(navigationPrefs({pins:['retired','vault','vault','history','daily'],recent:[7,'random','studio','random','board','goals']})).toEqual({pins:['vault','history'],recent:['random','studio','board']});
 });

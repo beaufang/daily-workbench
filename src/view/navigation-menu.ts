@@ -17,7 +17,7 @@ export class NavigationMenu {
  get isOpen(){return !!this.panel;}
 
  renderPins(host:HTMLElement){
-  const pins=this.prefs.pins;
+  const pins=this.phone?this.prefs.pins:this.prefs.pins.filter(id=>id!=='daily');
   for(const id of this.phone?pins.slice(0,1):pins){
    const item=navItem(id);
    const pin=button(host,'',()=>this.launch(item),'wb-nav-pin');
@@ -97,7 +97,7 @@ export class NavigationMenu {
   box.setAttribute('aria-modal',String(this.phone));box.tabIndex=-1;
   if(this.phone)this.swipe(node('div',box,'wb-nav-grip'));
   const head=node('div',box,'wb-nav-head');
-  node('strong',head,'',title);
+  node('span',head,'wb-nav-title',title);
   let input:HTMLInputElement|undefined,clear:HTMLButtonElement|undefined,hint:HTMLElement|undefined;
   if(this.draft){
    button(head,this.text('取消','Cancel'),()=>{this.draft=undefined;this.draw(panel);});

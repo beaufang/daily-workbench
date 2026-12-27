@@ -17,9 +17,9 @@ const toastInk = token(shell, '--wb-toast-ink');
 const toastAccent = token(shell, '--wb-toast-accent');
 const toastErrBg = token(shell, '--wb-toast-err-bg');
 const toastErrInk = token(shell, '--wb-toast-err-ink');
-const modalMuted = token(modals, '--wb-muted');
-const modalWarn = token(modals, '--wb-warn');
-const modalAlert = token(modals, '--wb-alert');
+const modalMuted = token(shell, '--wb-muted');
+const modalWarn = token(shell, '--wb-warn');
+const modalAlert = token(shell, '--wb-alert');
 
 function luminance(hex: string) {
   const [r, g, b] = [1, 3, 5].map(index => parseInt(hex.slice(index, index + 2), 16) / 255).map(value => value <= 0.03928 ? value / 12.92 : Math.pow((value + 0.055) / 1.055, 2.4));
@@ -66,6 +66,7 @@ describe('关键控件与文本对比度', () => {
   });
 
   it('内置弹窗文本与语义色在浅色与深色达到 WCAG AA 4.5:1', () => {
+    expect(modals).not.toMatch(/--wb-(muted|warn|alert|accent):/);
     expect(modalMuted).toHaveLength(2);
     expect(modalWarn).toHaveLength(2);
     expect(modalAlert).toHaveLength(2);
@@ -95,18 +96,33 @@ describe('关键控件与文本对比度', () => {
     }
   });
 
-  it('工作台界面层隔离第三方主题对全局 strong / em 的强制染色，且强调类优先级高于基础回落', () => {
+  it('工作台界面层隔离第三方主题对全局 strong / em 与 --bold-color 的强制染色', () => {
     const goals = readFileSync(join(stylesDir, '96-long-term-goals.css'), 'utf8');
     const knowledge = readFileSync(join(stylesDir, '90-knowledge-flow.css'), 'utf8');
     const annotations = readFileSync(join(stylesDir, '97-note-annotations.css'), 'utf8');
+    expect(shell).toContain('--bold-color:currentColor');
     expect(shell).toMatch(/:is\(\.theme-light,\.theme-dark\)\s+:is\([^)]*\.home-workbench[^)]*\)\s+:is\(strong,em\)\s*\{\s*color:inherit;\s*\}/);
-    expect(goals).toContain('.home-workbench .wb-goal-card strong');
-    expect(goals).toContain('.home-workbench .wb-goal-card:nth-child(3) strong');
-    expect(goals).toContain('.home-workbench .wb-goal-chart-head strong');
-    expect(goals).toContain(':is(.home-workbench,.wb-modal) strong.wb-goal-plan-state');
+    expect(goals).toContain('.home-workbench .wb-goal-card .wb-kpi-value');
+    expect(goals).toContain('.home-workbench .wb-goal-card:nth-child(3) .wb-kpi-value');
+    expect(goals).toContain('.home-workbench .wb-goal-chart-head .wb-chart-title');
+    expect(goals).toContain(':is(.home-workbench,.wb-modal) .wb-goal-plan-state');
     expect(goals).toContain(':is(.home-workbench,.wb-modal) strong.wb-goal-converted');
     expect(knowledge).toContain('.home-workbench strong.wb-thread-title');
     expect(annotations).toContain('.wb-modal :is(.wb-quote-selection,.wb-quote-choice) strong');
+  });
+
+  it('设计系统与像素级回归护栏：看板元数据、星标竖条、三级灰阶、进行中语义色与移动端触控热区', () => {
+    const workflow = readFileSync(join(stylesDir, '80-task-workflow.css'), 'utf8');
+    const knowledge = readFileSync(join(stylesDir, '90-knowledge-flow.css'), 'utf8');
+    const mobile = readFileSync(join(stylesDir, '98-mobile.css'), 'utf8');
+    const records = readFileSync(join(stylesDir, '30-records.css'), 'utf8');
+    expect(workflow).toMatch(/\.wb-kcard-meta\s*\{[^}]*font-size:var\(--wb-fs-xs\);[^}]*color:var\(--wb-faint\);[^}]*\}/);
+    expect(knowledge).toContain('.wb-record.is-starred::before');
+    expect(knowledge).not.toMatch(/\.wb-record\.is-starred\s*\{[^}]*border-left:/);
+    expect(shell).toContain('--wb-muted:color-mix(in srgb,var(--text-muted) 75%,var(--wb-ink)); --wb-faint:var(--text-muted);');
+    expect(knowledge).toMatch(/\.wb-focus-canvas-stage\.is-doing\s*\{[^}]*color:var\(--wb-accent\);/);
+    expect(records).toMatch(/\.wb-capture-status\.is-error\s*\{[^}]*font-size:var\(--wb-fs-sm\);[^}]*background:var\(--wb-alert-bg\);/);
+    expect(mobile).toMatch(/\.is-mobile \.home-workbench \.wb-check-hit\s*\{[^}]*min-width:40px;[^}]*min-height:40px;/);
   });
 
   it('单栏记录侧边栏多行统计卡片与文本按钮覆盖宿主默认按钮固定高度，且采用对称居中三轨布局', () => {

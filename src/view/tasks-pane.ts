@@ -1,4 +1,5 @@
 import { statusSlot } from '../workbench/status-slot';
+import { navigationPrefs } from '../navigation';
 import { Component, MarkdownRenderer, Menu, Notice, Platform, Scope, setTooltip } from 'obsidian';
 import { calendarDate, localCalendar } from '../capture-service';
 import type HomePlugin from '../main';
@@ -99,6 +100,10 @@ export class TasksPane {
  private resumeLastGoal=false;
  get scopeKey(){return this.goalSelection?'goal:'+this.goalSelection:viewKey(this.taskScope);}
  private get focusAction(){return this.goalsOpen?'标记关注':'加入今日聚焦';}
+ private isPhoneGoalPinned(){
+  const phone=Platform.isPhone||!!this.shell.contentEl.closest('.is-phone');
+  return phone&&navigationPrefs(this.plugin.settings.navigation).pins[0]==='goals';
+ }
  private get originLabel(){return this.goalsOpen?'原笔记':'原日记';}
  private originOf(row?:WorkbenchRecord){return this.goalsOpen||row?.goalPath?'原笔记':'原日记';}
  private openProjectedGoal(row:WorkbenchRecord){if(row.goalPath)this.selectGoal(row.goalPath,false,'title-'+row.id);}
@@ -457,47 +462,6 @@ export class TasksPane {
   }
   recoveryButton(node('div',panel,'wb-goal-recover-link'));
  }
- private renderGoalSwitcherStrip(panel:HTMLElement,goals:LongTermGoal[],current:LongTermGoal,signal:AbortSignal){
-  const peers=this.peerGoals(goals,this.archivedGoals);
-  if(!peers.length)return;
-  const strip=node('nav',panel,'wb-goal-strip');
-  strip.setAttribute('aria-label',this.plugin.t('goalSwitchQuick'));
-  const rail=node('div',strip,'wb-goal-strip-rail');
-  let activeEl:HTMLElement|undefined;
-  for(const item of peers){
-   const active=item.path===current.path;
-   const pill=button(rail,'',()=>{
-    if(!active)this.selectGoal(item.path,this.archivedGoals,'goal-pill-'+encodeURIComponent(item.path));
-   },'wb-goal-pill'+(active?' is-active':''));
-   pill.dataset.wbGoalPath=item.path;
-   pill.dataset.wbFocus='goal-pill-'+encodeURIComponent(item.path);
-   if(active){pill.setAttribute('aria-current','page');activeEl=pill;}
-   if(item.status==='active'&&item.doing>0)node('span',pill,'wb-doing-dot');
-   node('span',pill,'wb-goal-pill-title',item.title);
-   if(item.status==='active'){
-    const countText=item.pending>0?String(item.pending):item.total?'✓':'0';
-    node('span',pill,'wb-goal-pill-count'+(item.pending===0&&item.total?' is-done':''),countText);
-   }
-   setTooltip(pill,item.title+(item.total?' · 已完成 '+item.done+'/'+item.total:' · '+item.pending+' 项待办'));
-  }
-  this.goalPanel.enhanceRail(strip,rail,signal,activeEl);
-  if(!this.archivedGoals){
-   const add=button(strip,'',()=>this.openNewGoalModal(),'wb-goal-pill wb-goal-pill-add');
-   icon(add,'plus');add.dataset.wbFocus='goal-quick-create';
-   const label=this.plugin.t('goalCreate');
-   add.setAttribute('aria-label',label);setTooltip(add,label);
-  }
-  rail.addEventListener('keydown',event=>{
-   if(event.isComposing||event.altKey||event.ctrlKey||event.metaKey||!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;
-   const items=Array.from(rail.querySelectorAll<HTMLButtonElement>('button'));
-   const idx=items.indexOf(event.target as HTMLButtonElement);
-   if(idx<0)return;
-   event.preventDefault();
-   const next=event.key==='Home'?0:event.key==='End'?items.length-1:ringStep(idx,event.key==='ArrowRight',items.length);
-   items[next].focus({preventScroll:true});
-   items[next].scrollIntoView({inline:'nearest',block:'nearest'});
-  },{signal});
- }
  private openGoalSwitchPopover(anchor:HTMLElement,current:LongTermGoal,goals:LongTermGoal[]){
   const activeRows=this.peerGoals(goals,false);
   const archivedRows=this.peerGoals(goals,true);
@@ -559,14 +523,13 @@ export class TasksPane {
    paint('');
    const foot=node('div',popup,'wb-goal-switch-foot');
    const addBtn=button(foot,'',()=>{this.closeFilterPopup(false);this.openNewGoalModal();},'wb-tfp-act');
-   icon(addBtn,'plus');node('span',addBtn,'','新建目标');
+   icon(addBtn,'plus');node('span',addBtn,'',this.plugin.t('goalCreate'));addBtn.dataset.wbFocus='goal-quick-create';
    const allBtn=button(foot,'',()=>{this.closeFilterPopup(false);this.selectGoal(undefined,this.archivedGoals,'long-term-goals');},'wb-tfp-act');
    icon(allBtn,'layout-list');node('span',allBtn,'','全部目标');
    (input.ownerDocument.defaultView??window).requestAnimationFrame(()=>input.focus({preventScroll:true}));
   },'left');
  }
- private renderGoalHeading(panel:HTMLElement,goal:LongTermGoal,goals:LongTermGoal[],today:string,signal:AbortSignal){
-  this.renderGoalSwitcherStrip(panel,goals,goal,signal);
+ private renderGoalHeading(panel:HTMLElement,goal:LongTermGoal,goals:LongTermGoal[],today:string){
   const head=node('div',panel,'wb-goal-heading');
   const crumb=node('div',head,'wb-goal-crumb');
   const back=button(crumb,'',()=>{this.resumeLastGoal=false;this.selectGoal(undefined,this.archivedGoals,'long-term-goals');},'wb-text-button wb-goal-back');
@@ -577,7 +540,7 @@ export class TasksPane {
   switcher.dataset.wbFocus='goal-switch';
   switcher.setAttribute('aria-haspopup','dialog');switcher.setAttribute('aria-expanded','false');
   switcher.setAttribute('aria-label','切换目标：'+goal.title);
-  switcher.setAttribute('aria-description','点击搜索切换，Alt+[ / Alt+] 切换相邻目标');
+  switcher.setAttribute('aria-description',this.plugin.t('goalSwitchQuick')+' · Alt+[ / Alt+]');
   node('h3',switcher,'',goal.title);
   icon(switcher,'chevron-down');
   this.renderGoalBar(crumb,goal);
@@ -825,25 +788,27 @@ export class TasksPane {
    const c=smartCounts[value];if(c||value==='all')node('span',tab,'wb-tab-count',String(c));
    tab.setAttribute('aria-label',label+'：未完成 '+smartCounts[value]+' 项');
   }
-  const goalsTab=button(tabs,'',()=>this.openGoals(),'wb-task-tab'+(goalMode?' is-active':''));
+  const goalsTab=button(tabs,'',()=>this.openGoals(true),'wb-task-tab'+(goalMode?' is-active':'')+(this.isPhoneGoalPinned()?' is-phone-dup-goal':''));
   node('span',goalsTab,'','目标');
   const activeGoalCount=this.goalsCache.filter(item=>item.status==='active').length;
   if(activeGoalCount)node('span',goalsTab,'wb-tab-count',String(activeGoalCount));
   goalsTab.dataset.wbFocus='long-term-goals';goalsTab.id='wb-smart-tab-'+this.shell.viewId+'-goals';
   goalsTab.setAttribute('role','tab');goalsTab.setAttribute('aria-selected',String(goalMode));goalsTab.setAttribute('aria-controls',controlsId);
   goalsTab.setAttribute('aria-label','目标'+(activeGoalCount?'：进行中 '+activeGoalCount+' 个':''));
-  goalsTab.setAttribute('aria-description','右键快速切换目标');
+  const goalTabHint='打开目标总览，右键快速切换目标';
+  goalsTab.setAttribute('aria-description',goalTabHint);
+  setTooltip(goalsTab,goalTabHint);
   goalsTab.addEventListener('contextmenu',event=>{event.preventDefault();void this.openGoalTabMenu(goalsTab,event);});
   goalsTab.tabIndex=goalMode?0:-1;
   tabs.addEventListener('keydown',event=>{
    if(event.isComposing||event.altKey||event.ctrlKey||event.metaKey||!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;
-   const items=Array.from(tabs.querySelectorAll<HTMLButtonElement>('button'));const idx=items.indexOf(event.target as HTMLButtonElement);if(idx<0)return;event.preventDefault();
+   const items=Array.from(tabs.querySelectorAll<HTMLButtonElement>('button:not(.is-phone-dup-goal)'));const idx=items.indexOf(event.target as HTMLButtonElement);if(idx<0)return;event.preventDefault();
    const next=event.key==='Home'?0:event.key==='End'?items.length-1:ringStep(idx,event.key==='ArrowRight',items.length);items[next].focus();
   });
 
   if(goalMode&&!goal){this.renderGoalList(panel,goals,goalError,today);return;}
   if(goal){
-   this.renderGoalHeading(panel,goal,goals,today,this.renderAbort.signal);
+   this.renderGoalHeading(panel,goal,goals,today);
    if(!this.goalPanel.tasks)return;
   }
   const tools=node('div',head,'wb-task-tools');
@@ -1094,7 +1059,7 @@ export class TasksPane {
       group=label;
      }
     }
-    await this.renderRow(list,row,component,today,rowView);if(!current()||this.taskRender!==component)return;
+    await this.renderRow(list,row,component,today,{...rowView,inDoingGroup:showGroupHeads&&group==='进行中'});if(!current()||this.taskRender!==component)return;
    }
    if(!sliceRows&&listed.length>shown.length){
     const more=button(list,'',()=>{view.limit=shown.length+TASK_PAGE;this.rememberView(key,view);this.session.pendingFocus=listed.length>view.limit?'tasks-more':'title-'+listed[Math.min(view.limit,listed.length)-1].id;void this.shell.render();},'wb-load-more');
@@ -1407,6 +1372,13 @@ export class TasksPane {
    });
    card.addEventListener('dragend',()=>{this.boardDragId=undefined;if(this.session.crossDrag?.kind==='task')this.session.crossDrag=undefined;card.classList.remove('is-dragging');this.shell.contentEl.querySelectorAll('.wb-kanban-col.is-drag-over').forEach(el=>el.classList.remove('is-drag-over'));});
   }
+  if(row.parentId){
+   const trail=ancestorTrail(row,id=>this.findAncestor(row,id));
+   if(trail.text){
+    const eyebrow=node('div',card,'wb-kcard-eyebrow');
+    const crumb=node('span',eyebrow,'wb-ancestor-chip',trail.text);setTooltip(crumb,trail.full);
+   }
+  }
   const top=node('div',card,'wb-kcard-top');
   this.checkbox(top,row);
   const name=this.plugin.workbench.display(row)||'未命名任务';
@@ -1426,10 +1398,6 @@ export class TasksPane {
   menu.tabIndex=-1;
   icon(menu,'ellipsis');menu.setAttribute('aria-label','更多操作 '+name);
   const meta=node('div',card,'wb-kcard-meta');
-  if(row.parentId){
-   const trail=ancestorTrail(row,id=>this.findAncestor(row,id));
-   if(trail.text){const crumb=node('span',meta,'wb-ancestor-chip',trail.text);setTooltip(crumb,trail.full);}
-  }
   if(cardFocusing){
    const focusState=this.plugin.focus.state!;
    const focusBadge=button(meta,'',()=>this.requestFocus(row),'wb-badge wb-badge-focusing'+(cardFocusPaused?' is-paused':''));
@@ -1591,7 +1559,7 @@ export class TasksPane {
   anchor.append(content);
   return anchor;
  }
- private async renderRowSignals(body:HTMLElement,main:HTMLElement,row:WorkbenchRecord,today:string,name:string,needle:string,component:Component,smart=false,flat=false){
+ private async renderRowSignals(body:HTMLElement,main:HTMLElement,row:WorkbenchRecord,today:string,name:string,needle:string,component:Component,smart=false,flat=false,nested=false,inDoingGroup=false){
   const locked=!!row.problem||this.goalReadOnly;
   const badges=node('div',main,'wb-task-badges');
   const metadata=node('div',body,'wb-row-metadata');
@@ -1605,13 +1573,13 @@ export class TasksPane {
    node('span',focusBadge,'wb-badge-focusing-time',focusPaused?this.plugin.t('focusStatusPaused'):displayClock(focusState,Date.now()));
    setTooltip(focusBadge,this.plugin.t(focusPaused?'focusResume':'focusImmersive'));
   }
-  if(row.state==='doing'){
+  if(row.state==='doing'&&(!inDoingGroup||nested)){
    const doingBadge=button(metadata,'',()=>void this.mutateStage(row,'pending'),'wb-meta-doing');
    doingBadge.tabIndex=-1;doingBadge.disabled=locked||this.session.busy.has(row.id);doingBadge.setAttribute('aria-label','进行中，点击退出进行中');
    node('span',doingBadge,'wb-doing-dot');node('span',doingBadge,'','进行中');
   }
   if(smart&&!this.goalsOpen)this.renderListBadge(metadata,row);
-  if(flat||row.parentId){const trail=ancestorTrail(row,id=>this.findAncestor(row,id));if(trail.text){const crumb=node('span',metadata,'wb-ancestor-chip',trail.text);setTooltip(crumb,trail.full);}}
+  if(!nested&&(flat||row.parentId)){const trail=ancestorTrail(row,id=>this.findAncestor(row,id));if(trail.text){const crumb=node('span',metadata,'wb-ancestor-chip',trail.text);setTooltip(crumb,trail.full);}}
   this.progressRow(metadata,row,needle,flat);
   this.renderRecurrence(metadata,row);
   if(row.spentMinutes>0&&!rowFocusing){
@@ -1699,21 +1667,9 @@ export class TasksPane {
    setTooltip(focusAct,this.plugin.t('focusTaskStart'));
    focusAct.dataset.wbFocus='focus-start-'+row.id;
   }
-  if(!locked&&row.priority==='normal'){
-   const pAct=button(hoverActs,'',()=>this.showPriorityMenu(pAct,row),'wb-row-act-btn');icon(pAct,'flag');pAct.tabIndex=-1;pAct.setAttribute('aria-label','设置优先级');
-  }
-  if(!locked&&!row.due){
-   const dAct=button(hoverActs,'',()=>this.showDueMenu(dAct,row),'wb-row-act-btn');icon(dAct,'calendar');dAct.tabIndex=-1;dAct.setAttribute('aria-label','设置截止日期');
-  }
-  if(!locked&&!row.pinned){
-   const pinAct=button(hoverActs,'',()=>this.togglePinned(row),'wb-row-act-btn');icon(pinAct,'pin');pinAct.tabIndex=-1;pinAct.setAttribute('aria-label','置顶任务');
-  }
-  if(!locked&&!row.focused){
-   const sAct=button(hoverActs,'',()=>this.toggleFocused(row),'wb-row-act-btn');icon(sAct,'star');sAct.tabIndex=-1;sAct.setAttribute('aria-label',this.focusAction);
-  }
   const info=button(hoverActs,'',()=>this.rowMenu(info,row,{locked}),'wb-row-act-btn '+menuClass);icon(info,'ellipsis');info.tabIndex=-1;info.setAttribute('aria-label','更多操作：'+name);info.disabled=locked;info.dataset.wbFocus='source-'+row.id;
  }
- private async renderRow(list:HTMLElement,row:WorkbenchRecord,component:Component,today:string,{smart,flat,query}:{smart:boolean;flat:boolean;query:string}){
+ private async renderRow(list:HTMLElement,row:WorkbenchRecord,component:Component,today:string,{smart,flat,query,inDoingGroup=false}:{smart:boolean;flat:boolean;query:string;inDoingGroup?:boolean}){
   if(this.taskRender!==component)return;
   const selectable=!!this.session.selecting&&!row.problem;
   const needle=query.trim().toLocaleLowerCase();
@@ -1739,7 +1695,7 @@ export class TasksPane {
   title.dataset.wbFocus='title-'+row.id;
 
   this.renderHoverActions(titleSlot,row,name,!!row.problem||this.goalReadOnly,'wb-source-button');
-  await this.renderRowSignals(body,mainLine,row,today,name,needle,component,smart,flat);
+  await this.renderRowSignals(body,mainLine,row,today,name,needle,component,smart,flat,false,inDoingGroup);
   if(this.taskRender!==component)return;
 
   const gate=this.session.gate?.id===row.id?this.gateConfig(row):undefined;
@@ -1828,7 +1784,7 @@ export class TasksPane {
   title.dataset.wbFocus='title-'+row.id;
 
   this.renderHoverActions(titleSlot,row,name,locked,'wb-step-menu');
-  await this.renderRowSignals(body,mainLine,row,today,name,needle,component);
+  await this.renderRowSignals(body,mainLine,row,today,name,needle,component,false,false,true,false);
   if(this.taskRender!==component)return;
 
   if(row.problem)node('p',item,'wb-warning wb-row-warning',row.problem);
@@ -2108,8 +2064,8 @@ export class TasksPane {
   },'wb-quick-parent-clear');
   icon(parentClear,'x');parentClear.setAttribute('aria-label','取消加入子任务');
   const input=node('input',wrap,'wb-quick-input');input.type='text';
-  const defaultPlaceholder=this.goalsOpen?'添加目标任务…（!高 @明天 >父任务 *）':target?(this.addingFocused?'添加任务到今日聚焦…（#清单 !高 @明天 >父任务 *）':'添加任务到「'+target+'」…（#清单 !高 @明天 >父任务 *）'):draftGoal?'':'请先配置日记来源';
-  input.placeholder=draftGoal?this.plugin.t('goalQuickTarget').replace('{title}',draftGoal.title)+'…（!高 @明天 *）':defaultPlaceholder;
+  const defaultPlaceholder=this.goalsOpen?'添加目标任务…':target?(this.addingFocused?'添加任务到今日聚焦…':'添加任务到「'+target+'」…'):draftGoal?'':'请先配置日记来源';
+  input.placeholder=draftGoal?this.plugin.t('goalQuickTarget').replace('{title}',draftGoal.title)+'…':defaultPlaceholder;
   input.value=this.quickDraft.title;input.disabled=(!target&&!draftGoal)||this.session.quickAdding;input.dataset.wbFocus='quick-add';
   let refreshPreview=()=>undefined as void;
   const syncParentChip=()=>{
@@ -2185,12 +2141,17 @@ export class TasksPane {
   const listChipLabel=listChip?node('span',listChip,'',draftGoal?.title||target||'清单'):undefined;
   if(listChip){syncListChipIcon(draftGoal?'target':'folder');listChip.dataset.wbFocus='quick-list';listChip.disabled=this.session.quickAdding||(!lists.length&&!activeGoals.length);listChip.setAttribute('aria-haspopup','menu');listChip.setAttribute('aria-label',draftGoal?this.plugin.t('goalQuickTarget').replace('{title}',draftGoal.title):'目标清单：'+(target||'未选择'));}
 
+  const formatQuickDate=(due:string,scheduled?:string)=>due&&scheduled?shortDate(scheduled,today)+'→'+shortDate(due,today):due?'截止 '+shortDate(due,today):scheduled?'计划 '+shortDate(scheduled,today):'日期';
+  const formatQuickDateAria=(due:string,scheduled?:string)=>due&&scheduled?'计划 '+shortDate(scheduled,today)+'，截止 '+shortDate(due,today):due?'截止日期：'+shortDate(due,today):scheduled?'计划日期：'+shortDate(scheduled,today):'日期：未设置（可设截止或计划日期）';
   const dueChip=button(chips,'',()=>{
    showTaskDueMenu(dueChip,this.plugin.app,this.quickDraft.due,now,'draft',due=>{
     this.quickDraft.due=due;this.session.pendingFocus='quick-add';void this.shell.render();
+   },{
+    current:this.quickDraft.scheduled,
+    select:scheduled=>{this.quickDraft.scheduled=scheduled||undefined;this.session.pendingFocus='quick-add';void this.shell.render();}
    });
-  },'wb-quick-chip'+(this.quickDraft.due?' is-set':''));
-  icon(dueChip,'calendar');const dueChipLabel=node('span',dueChip,'',this.quickDraft.due?shortDate(this.quickDraft.due,today):'日期');dueChip.dataset.wbFocus='quick-due';dueChip.disabled=this.session.quickAdding;dueChip.setAttribute('aria-haspopup','menu');dueChip.setAttribute('aria-label','截止日期：'+(this.quickDraft.due?shortDate(this.quickDraft.due,today):'未设置'));
+  },'wb-quick-chip'+((this.quickDraft.due||this.quickDraft.scheduled)?' is-set':''));
+  icon(dueChip,'calendar');const dueChipLabel=node('span',dueChip,'',formatQuickDate(this.quickDraft.due,this.quickDraft.scheduled));dueChip.dataset.wbFocus='quick-due';dueChip.disabled=this.session.quickAdding;dueChip.setAttribute('aria-haspopup','menu');dueChip.setAttribute('aria-label',formatQuickDateAria(this.quickDraft.due,this.quickDraft.scheduled));
 
   const prioChip=button(chips,'',()=>{
    showTaskPriorityMenu(prioChip,this.quickDraft.priority,value=>{this.quickDraft.priority=value;this.session.pendingFocus='quick-add';void this.shell.render();});
@@ -2232,9 +2193,9 @@ export class TasksPane {
      input.placeholder=defaultPlaceholder;
     }
    }
-   dueChipLabel.textContent=result.due?shortDate(result.due,today):'日期';
-   dueChip.classList.toggle('is-set',!!result.due);
-   dueChip.setAttribute('aria-label','截止日期：'+(result.due?shortDate(result.due,today):'未设置'));
+   dueChipLabel.textContent=formatQuickDate(result.due,result.scheduled);
+   dueChip.classList.toggle('is-set',!!(result.due||result.scheduled));
+   dueChip.setAttribute('aria-label',formatQuickDateAria(result.due,result.scheduled));
    prioChipLabel.textContent=result.priority==='normal'?'优先级':PRIORITY_SHORT[result.priority];
    prioChip.classList.toggle('is-set',result.priority!=='normal');
    prioChip.setAttribute('aria-label','优先级：'+(result.priority==='normal'?'未设置':priorities[result.priority].label));

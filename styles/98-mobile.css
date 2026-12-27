@@ -1,10 +1,10 @@
 @media (hover:none),(pointer:coarse) {
- .home-workbench .wb-rec-actions { position:static; width:fit-content; margin:0 0 6px auto; padding:0; border:0; background:transparent; box-shadow:none; opacity:1; pointer-events:auto; }
+ .home-workbench .wb-rec-actions { float:none; position:static; width:fit-content; margin:0 0 6px auto; padding:0; border:0; background:transparent; box-shadow:none; opacity:1; pointer-events:auto; }
  .home-workbench .wb-record-text .wb-code-copy { opacity:1; }
  .home-workbench .wb-sidebar-history-actions { opacity:1; }
 }
 
-.is-mobile .home-workbench .wb-rec-actions { position:static; width:fit-content; margin:0 0 6px auto; padding:0; border:0; background:transparent; box-shadow:none; opacity:1; pointer-events:auto; gap:4px; }
+.is-mobile .home-workbench .wb-rec-actions { float:none; position:static; width:fit-content; margin:0 0 6px auto; padding:0; border:0; background:transparent; box-shadow:none; opacity:1; pointer-events:auto; gap:4px; }
 .is-mobile .home-workbench .wb-row-title-slot { display:flex; align-items:flex-start; gap:6px; }
 .is-mobile .home-workbench .wb-row-hover-actions { position:static; flex:none; padding:0; background:none; opacity:1; pointer-events:auto; }
 .is-mobile .home-workbench .wb-row-hover-actions > .wb-row-act-btn:not(.wb-source-button):not(.wb-step-menu) { display:none; }
@@ -13,6 +13,10 @@
 .is-mobile .home-workbench .wb-sidebar-history-actions { opacity:1; }
 
 .is-mobile .home-workbench .wb-icon-button { width:36px; height:36px; }
+.is-mobile .home-workbench .wb-check-hit { min-width:40px; min-height:40px; margin:-9px -6px -9px -10px; }
+.is-mobile .home-workbench .wb-checkbox-btn::before { content:""; position:absolute; inset:50% auto auto 50%; transform:translate(-50%,-50%); width:40px; height:40px; }
+.is-mobile .home-workbench .wb-checkbox-btn { width:20px; height:20px; min-width:20px; min-height:20px; }
+.is-mobile .home-workbench .wb-checkbox-btn.is-sm { width:18px; height:18px; min-width:18px; min-height:18px; }
 .is-mobile .home-workbench .wb-today-btn { height:36px; }
 .is-mobile .home-workbench .wb-daily-more { width:34px; height:36px; }
 .is-mobile .home-workbench .wb-rec-act-btn { width:34px; height:34px; }
@@ -86,7 +90,8 @@ body.is-mobile .wb-ann-popover button.wb-ann-popover-act { height:auto; min-heig
 .is-phone .daily-workbench .wb-onboarding.is-compact { padding-block:0; }
 .is-phone .daily-workbench .wb-onboarding.is-compact :is(.wb-hint,.wb-onboarding-steps) { display:none; }
 .is-phone .daily-workbench .wb-onboarding-head button { min-height:44px; }
-.is-phone .daily-workbench .wb-col { padding:12px 14px 24px; }
+.is-phone .daily-workbench .wb-col { padding:12px 14px calc(76px + var(--wb-phone-bottom)); }
+.is-phone .home-workbench .wb-task-tab.is-phone-dup-goal { display:none; }
 .is-phone .home-workbench .wb-col-tasks.is-has-detail { padding:0; }
 .is-phone .home-workbench .wb-task-layout.wb-has-detail .wb-task-detail { width:100%; border-left:0; }
 .is-phone .home-workbench .wb-insp-foot { padding:10px 14px; }

@@ -1,4 +1,4 @@
-import { Menu, setTooltip } from 'obsidian';
+import { Menu, Platform, setTooltip } from 'obsidian';
 import { calendarDate, calendarShiftParts } from '../capture-service';
 import { wikiLinks } from '../markdown-tokens';
 import type { MessageKey } from '../i18n';
@@ -41,7 +41,7 @@ export class GoalPanel {
  private day?:string;
  private relatedPath?:string;
  private range:GoalRange='week';
- private collapsed=false;
+ private collapsed?:boolean;
  private commitments=new Map<string,{decision:string;count:number;state:'closed'|'short'|'full'}>();
  private openHistory=new Set<string>();
  private tab:'tasks'|'activity'|'stats'='tasks';
@@ -171,7 +171,7 @@ export class GoalPanel {
     if(this.receipt?.path===goal.path)this.receipt=undefined;
    }).catch(error=>this.host.notify(errorText(error),'error'))));
  }
- enhanceRail(bar:HTMLElement,rail:HTMLElement,signal:AbortSignal,active?:HTMLElement){
+ private enhanceRail(bar:HTMLElement,rail:HTMLElement,signal:AbortSignal){
   const win=rail.win;
   const sync=()=>{
    const remaining=rail.scrollWidth-rail.clientWidth;
@@ -196,10 +196,7 @@ export class GoalPanel {
   rail.addEventListener('scroll',sync,{passive:true,signal});
   const observer=new ResizeObserver(sync);
   observer.observe(rail);
-  const frame=win.requestAnimationFrame(()=>{
-   active?.scrollIntoView({inline:'nearest',block:'nearest'});
-   sync();
-  });
+  const frame=win.requestAnimationFrame(sync);
   signal.addEventListener('abort',()=>{
    win.cancelAnimationFrame(frame);
    observer.disconnect();
@@ -208,14 +205,16 @@ export class GoalPanel {
  shortcuts(parent:HTMLElement,goals:LongTermGoal[],today:string,signal:AbortSignal,select:(path?:string)=>void){
   const pinned=goals.filter(goal=>goal.status==='active'&&goal.pinned).slice(0,PIN_LIMIT);
   if(!pinned.length)return;
+  const phone=Platform.isPhone||!!parent.closest('.is-phone');
+  const collapsed=this.collapsed??phone;
   const bar=node('nav',parent,'wb-goal-shortcuts');
   bar.setAttribute('aria-label',this.t('goalShortcuts'));
-  const toggle=button(bar,'',()=>{this.collapsed=!this.collapsed;return this.host.render();},'wb-icon-button');
+  const toggle=button(bar,'',()=>{this.collapsed=!collapsed;return this.host.render();},'wb-icon-button');
   toggle.dataset.wbFocus='goal-collapse';
-  toggle.setAttribute('aria-expanded',String(!this.collapsed));
-  icon(toggle,this.collapsed?'chevron-right':'chevron-down');hint(toggle,this.t('goalShortcuts'));
+  toggle.setAttribute('aria-expanded',String(!collapsed));
+  icon(toggle,collapsed?'chevron-right':'chevron-down');hint(toggle,this.t('goalShortcuts'));
   const rail=node('div',bar,'wb-goal-quick-rail');
-  if(this.collapsed)node('span',rail,'',this.t('goalShortcuts')+' · '+pinned.length);
+  if(collapsed)node('span',rail,'',this.t('goalShortcuts')+' · '+pinned.length);
   else for(const goal of pinned){
    const pill=node('div',rail,'wb-goal-quick');
    this.dot(pill,goal,today);
@@ -423,7 +422,7 @@ export class GoalPanel {
   const progress=this.plan(goal,today);
   if(progress||goal.status==='active'){
    const end=node('div',row,'wb-goal-summary-end');
-   if(progress)node('strong',end,'wb-goal-plan-state',progress);
+   if(progress)node('span',end,'wb-goal-plan-state',progress);
    if(goal.status==='active'){
     const pending=lastWeekPending(goal,today,this.host.goalRecords()?.items??[],this.plugin.data);
     const review=button(end,'',()=>new GoalReviewModal(this.plugin,goal,{initialRange:pending?'last':'week'}).open(),'wb-goal-review-btn');
@@ -524,26 +523,11 @@ export class GoalPanel {
   }
  }
  private statistics(panel:HTMLElement,goal:LongTermGoal,today:string){
-  const ranges=node('div',panel,'wb-goal-filters');
-  for(const [range,label] of [['week','goalWeek'],['month','goalMonth'],['last90','goalLast90'],['all','goalAll']] as const){
-   const tab=button(ranges,this.t(label),()=>{this.range=range;return this.host.render();},'wb-sub-pill'+(this.range===range?' is-active':''));
-   tab.dataset.wbFocus='goal-range-'+range;
-   tab.setAttribute('aria-pressed',String(this.range===range));
-  }
   const stats=goalMetricStats(goal.checkins,this.range,today,goal.metric);
-  const shareBtn=button(ranges,'',()=>{
-   const planText=goal.plan?planProgress(evaluateGoalPlan(goal.checkins,goal.plan,{...planPeriodBounds(goal.plan.cadence,today),kind:goal.plan.cadence==='weekly'?'week':'month'},goal.metric,today),this.plugin.resolvedLocale(),true):'';
-   openCustomShare(this.plugin,buildGoalShareCard({
-    goal,range:this.range,today,stats,planText,locale:this.plugin.resolvedLocale(),
-   }));
-  },'wb-sub-pill wb-goal-share-btn');
-  shareBtn.dataset.wbFocus='goal-share-card';
-  icon(shareBtn,'image');
-  node('span',shareBtn,'',this.t('shareBattleCard'));
   const cards=node('div',panel,'wb-goal-cards');
   const card=(label:string,value:string)=>{
    const cell=node('div',cards,'wb-goal-card');
-   node('span',cell,'',label);node('strong',cell,'',value);
+   node('span',cell,'',label);node('span',cell,'wb-kpi-value',value);
   };
   card(this.t('goalDays'),String(stats.days));card(this.t('goalCount'),String(stats.count));
   if(stats.metric)card(stats.metric.name+' · '+stats.metric.unit,metricSummary(this.plugin,stats));
@@ -555,10 +539,26 @@ export class GoalPanel {
   }
   const chart=node('section',panel,'wb-goal-trend');
   const head=node('div',chart,'wb-goal-chart-head');
-  node('strong',head,'',this.t('goalTrend'));node('span',head,'',this.t('goalDrill'));
+  node('span',head,'wb-chart-title',this.t('goalTrend'));
+  node('span',head,'',this.t('goalDrill'));
+  const controls=node('div',head,'wb-goal-chart-controls');
+  for(const [range,label] of [['week','goalWeek'],['month','goalMonth'],['last90','goalLast90'],['all','goalAll']] as const){
+   const tab=button(controls,this.t(label),()=>{this.range=range;return this.host.render();},'wb-sub-pill'+(this.range===range?' is-active':''));
+   tab.dataset.wbFocus='goal-range-'+range;
+   tab.setAttribute('aria-pressed',String(this.range===range));
+  }
+  const shareBtn=button(controls,'',()=>{
+   const planText=goal.plan?planProgress(evaluateGoalPlan(goal.checkins,goal.plan,{...planPeriodBounds(goal.plan.cadence,today),kind:goal.plan.cadence==='weekly'?'week':'month'},goal.metric,today),this.plugin.resolvedLocale(),true):'';
+   openCustomShare(this.plugin,buildGoalShareCard({
+    goal,range:this.range,today,stats,planText,locale:this.plugin.resolvedLocale(),
+   }));
+  },'wb-sub-pill wb-goal-share-btn');
+  shareBtn.dataset.wbFocus='goal-share-card';
+  icon(shareBtn,'image');
+  node('span',shareBtn,'',this.t('shareBattleCard'));
   const heat=this.range==='last90';
   const plot=node('div',chart,heat?'wb-goal-heatmap':'wb-goal-bars is-'+this.range);
-  const max=stats.buckets.reduce((n,bucket)=>Math.max(n,bucket.count),1);
+  const maxCount=stats.buckets.reduce((n,bucket)=>Math.max(n,bucket.count),2);
   for(const [i,bucket] of stats.buckets.entries()){
    const canBackdate=this.range!=='all'&&bucket.key<=today&&canCheckin(goal);
    const backdate=bucket.count===0&&canBackdate;
@@ -578,7 +578,7 @@ export class GoalPanel {
    if(!heat){
     const track=node('span',cell,'wb-goal-track');
     if(bucket.count){
-     const pct=bucket.count/max*100;
+     const pct=bucket.count/maxCount*100;
      const fill=node('span',track,'wb-goal-fill');
      fill.setCssProps({'--wb-bar':pct+'%'});
      if(this.range!=='month')node('span',fill,'wb-goal-bar-count',String(bucket.count));

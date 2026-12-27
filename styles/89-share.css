@@ -47,7 +47,7 @@
  .modal-content.wb-share { display:block; scroll-padding-bottom:130px; }
  .wb-share-stage { padding:12px 6px; gap:4px; }
  .wb-share-preview { max-height:40dvh; cursor:default; }
- .wb-share-panel { margin-top:10px; }
+ .wb-share-panel { margin-top:10px; padding-bottom:calc(24px + env(safe-area-inset-bottom)); }
  .wb-share-label { margin:10px 0 5px; }
  .wb-share-field { display:grid; grid-template-columns:44px minmax(0,1fr); align-items:center; margin-top:10px; }
  .wb-share-field input[type=text],.wb-share-field textarea { font-size:16px; }
