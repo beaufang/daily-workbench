@@ -12,7 +12,6 @@
     "wb-nav-back",
     "wb-share",
     "wb-share-preview",
-    "wb-share-article",
     "wb-share-load",
     "wb-share-zoom",
     "wb-share-detail",
@@ -424,6 +423,9 @@
     ],
     "test-knowledge-flow.js": [
       "wb-stale-banner"
+    ],
+    "test-share-note.js": [
+      "wb-share-article"
     ]
   }
 }

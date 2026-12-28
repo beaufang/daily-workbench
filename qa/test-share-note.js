@@ -110,10 +110,12 @@
    app.workspace.setActiveLeaf(mobile,{focus:false});
    await wait(()=>mobile.view.editor?.getValue()===remote,'手机文章就绪');
    mobile.view.editor.setSelection({line:4,ch:0},{line:4,ch:5});
-   const articleButton=await wait(()=>holder.querySelector('.wb-share-article'),'手机分享整篇');
-   assert(articleButton.getBoundingClientRect().height>=40&&holder.querySelectorAll('.wb-share-article').length===1,'手机文章只有一个直接分享按钮');
-   articleButton.click();await ready('');
-   assert(root().querySelector('textarea').value==='整篇文章','手机整篇分享忽略选区');
+   assert(!holder.querySelector('.wb-share-article'),'手机文章不显示正文上方分享按钮');
+   const moreBtn=holder.querySelector('.view-action[aria-label="更多选项"], .view-action[aria-label="More options"]');
+   assert(moreBtn,'笔记标题栏存在更多选项入口');
+   moreBtn.click();
+   await qa.menu(qa.plugin.t('shareImage'));await ready('');
+   assert(root().querySelector('textarea').value==='整篇文章','文件菜单整篇分享忽略选区');
    assert(root().querySelector('.wb-share-load')?.textContent.includes('加载外链图片'),'含无扩展名的图床链接时先让用户选择是否加载');
    await capture('mobile-share');
    await closeModal(root(),'关闭手机分享');await wait(()=>!root(),'手机分享关闭');

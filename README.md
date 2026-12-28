@@ -86,7 +86,7 @@ Click the house icon in the ribbon. Type a thought and press `Ctrl + Enter` (Mac
 
 ### 手机端体验
 
-离开电脑，节奏也不会断。手机端同样原生继承你的 Obsidian 主题：顶栏直达**记录 / 任务 / 目标**，单行输入框点开即记且贴合输入法不遮挡，底部上滑呼出「全部功能」抽屉，在手机读文章时还能一键「分享整篇为图片」。
+离开电脑，节奏也不会断。手机端同样原生继承你的 Obsidian 主题：顶栏直达**记录 / 任务 / 目标**，单行输入框点开即记且贴合输入法不遮挡，底部上滑呼出「全部功能」抽屉，在手机读文章时也能从菜单一键「分享为图片」。
 
 ![Daily Workbench 手机端实拍（Android Obsidian + Things 主题）：展示单行展开速记、底部全部功能抽屉、三层任务树与手机一键分享整篇为图片。](https://raw.githubusercontent.com/beaufang/daily-workbench/main/docs/screenshots/mobile-showcase.png)
 
@@ -195,7 +195,7 @@ Click the house icon in the ribbon. Type a thought and press `Ctrl + Enter` (Mac
 
 ### 复盘与分享
 - 今日收口（完成总结、顺延任务、复制今日小结）与本周复盘（高频主题、目标投入、一键合成笔记、复制周报）。
-- 分享为图片：精装、美术馆、墨夜、霜玫、杏纱、暮霭六款样式；4:5 / 3:4 / 1:1 三种比例；本地渲染表格与 Mermaid 图表，自动分页，手机可一键分享整篇笔记。
+- 分享为图片：精装、美术馆、墨夜、霜玫、杏纱、暮霭六款样式；4:5 / 3:4 / 1:1 三种比例；本地渲染表格与 Mermaid 图表，自动分页，手机也可从菜单一键分享整篇笔记。
 
 ### 统一导航、自动化与细节体验
 - **统一「功能」菜单 & `Ctrl / Cmd + K`**：搜索直达任意功能，每台设备可单独固定 2 个常用入口。

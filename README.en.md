@@ -66,7 +66,7 @@ Keep multi-month goals as dedicated goal notes with their own three-level task t
 
 ### Desktop and Mobile, in your pocket
 
-Step away from your desk without breaking flow. On mobile, top tabs keep **Log / Tasks / Goals** one tap away, the single-line composer expands smoothly above the keyboard, a bottom-sheet **Features** drawer puts every workflow under your thumb, and you can export any full note as a shareable image right from the top of the note.
+Step away from your desk without breaking flow. On mobile, top tabs keep **Log / Tasks / Goals** one tap away, the single-line composer expands smoothly above the keyboard, a bottom-sheet **Features** drawer puts every workflow under your thumb, and you can export any full note as a shareable image right from the note's menu.
 
 ![Four mobile screenshots on Android Obsidian with Things theme showing quick capture, the bottom Features drawer, three-level tasks, and one-tap mobile Share as Image.](https://raw.githubusercontent.com/beaufang/daily-workbench/main/docs/screenshots/mobile-showcase.png)
 

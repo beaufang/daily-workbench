@@ -15,27 +15,6 @@ const styleKey='daily-workbench:share-style';
 export function registerShare(plugin:HomePlugin){
  const {workspace}=plugin.app;
  const valid=(file:TFile)=>file.extension.toLowerCase()==='md'&&plugin.data.allowed(file.path);
- let articleButton:HTMLButtonElement|undefined;
- const syncArticleButton=()=>{
-  const view=workspace.getActiveViewOfType(MarkdownView);
-  const visible=view?.file&&valid(view.file)&&(Platform.isMobile||view.containerEl.closest('.is-mobile'));
-  if(visible&&articleButton?.parentElement===view.containerEl)return;
-  articleButton?.remove();articleButton=undefined;
-  if(!view||!visible)return;
-  const label=plugin.t('shareArticle');
-  articleButton=button(view.containerEl,'',()=>{
-   const file=view.file;
-   if(file&&valid(file))openShare(plugin,file.path,view.getViewData(),{title:file.basename});
-  },'wb-share-article');
-  icon(articleButton,'image');
-  node('span',articleButton,'',label);
-  articleButton.ariaLabel=label;
-  view.contentEl.before(articleButton);
- };
- plugin.register(()=>articleButton?.remove());
- workspace.onLayoutReady(syncArticleButton);
- plugin.registerEvent(workspace.on('file-open',syncArticleButton));
- plugin.registerEvent(workspace.on('active-leaf-change',syncArticleButton));
  function editorShare(file:TFile,text:string,selection:string){
   openShare(plugin,file.path,selection||text,{title:selection?'':file.basename});
  }
