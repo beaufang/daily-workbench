@@ -1,6 +1,6 @@
 (async()=>{
  const qa=eval(require('fs').readFileSync(globalThis.qaScriptRoot+'/evolution-qa.js','utf8'));
- const {plugin,assert,results,read,wait,click,home,type,key,menu}=qa;
+ const {plugin,assert,results,read,wait,click,home,type,key,menu,submenu}=qa;
  const directory='Notes/长期目标';
  const goal=directory+'/副业验证.md';
  const secondGoal=directory+'/插件体验.md';
@@ -101,7 +101,7 @@
   assert(control('now-progress')?.textContent.includes('记一笔'),'目标专注条可记一笔');
   await act('now-stop');
   await wait(()=>!control('now-title'),'结束专注并保留任务');
-  await act('source-'+id);await menu('置顶任务');
+  await act('source-'+id);await submenu('排期与属性','置顶任务');
   await wait(()=>row('验证副业需求')?.classList.contains('is-pinned')&&row('验证副业需求')?.querySelector('.wb-badge-pin'),'任务显示置顶状态');
   assert(root().querySelector('.wb-list .wb-item')?.dataset.wbId===id,'置顶任务排在列表最前');
   assert(/验证副业需求 .*<!-- wb:pin -->.*<!-- wb:id=/.test(await read(goal)),'置顶标记写回正本且不破坏任务格式');
@@ -110,7 +110,7 @@
   await step('核对取消子任务逻辑');await enter('step-add-'+cancelParentId,'被取消的子任务');
   const cancelChildId=await wait(()=>row('被取消的子任务')?.dataset.wbId,'待取消子任务');
   await click(()=>row('被取消的子任务')?.querySelector('[data-wb-focus="source-'+cancelChildId+'"]'),'打开子任务菜单');
-  await menu('取消');
+  await submenu('暂停或取消','取消');
   await wait(()=>row('被取消的子任务')?.classList.contains('is-abandoned'),'子任务已取消');
   await act('check-'+cancelParentId);
   await wait(async()=>/- \[x\] 核对取消子任务逻辑 .*✅ \d{4}-\d{2}-\d{2}/.test(await read(goal)),'子任务取消时完成父任务不被拦截');

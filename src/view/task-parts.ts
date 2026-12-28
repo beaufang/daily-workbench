@@ -7,6 +7,8 @@ import { quickAtOptions, quickTaskCompletion, type QuickTaskCompletion } from '.
 import type { Priority } from '../task-view-settings';
 import type { ProgressKind } from '../workbench/goal-checkins';
 import type { WorkbenchRecord } from '../workbench/parse';
+import type { TaskCopyFormat } from '../workbench/copy';
+import type { TaskTagCount } from '../workbench/tags';
 import { recordCompletion, type RecordCompletion } from '../record-completion';
 import { linkCandidates, type LinkCandidateHost, type LinkSuggestion } from '../link-candidates';
 import { button, icon, node, showMenuAt } from './dom';
@@ -202,6 +204,7 @@ export interface QuickTaskSuggestOptions {
  today:()=>string;
  lists?:()=>{name:string;count?:number}[];
  goals?:()=>QuickTaskGoalOption[];
+ tags?:()=>TaskTagCount[];
  onPickGoal?:(goal:QuickTaskGoalOption)=>void;
  parents?:()=>QuickTaskParentOption[];
  onPickParent?:(parent:QuickTaskParentOption)=>void;
@@ -210,6 +213,7 @@ type QuickTaskSuggestion=
  |{kind:'link';link:LinkSuggestion}
  |{kind:'list';label:string;value:string;detail:string}
  |{kind:'goal';goal:QuickTaskGoalOption}
+ |{kind:'tag';label:string;value:string;detail:string}
  |{kind:'priority';label:string;value:string;detail:string;priority:Priority;icon:string}
  |{kind:'at';label:string;value:string;detail:string;icon:string;tone:string}
  |{kind:'parent';parent:QuickTaskParentOption};
@@ -259,7 +263,7 @@ class QuickTaskSuggest extends AbstractInputSuggest<QuickTaskSuggestion> {
   const needle=query.trim().toLocaleLowerCase();
   if(!needle||items.length!==1)return false;
   const only=items[0];
-  if(only.kind==='list'||only.kind==='priority'||only.kind==='at')return only.value.slice(1).toLocaleLowerCase()===needle;
+  if(only.kind==='list'||only.kind==='tag'||only.kind==='priority'||only.kind==='at')return only.value.slice(1).toLocaleLowerCase()===needle;
   return false;
  }
  protected override async getSuggestions(_query:string):Promise<QuickTaskSuggestion[]>{
@@ -278,6 +282,8 @@ class QuickTaskSuggest extends AbstractInputSuggest<QuickTaskSuggestion> {
   if(token.kind==='list'){
    const lists=this.options.lists?.()??[];
    const goals=this.options.goals?.()??[];
+   const tags=this.options.tags?.()??[];
+   const listNames=new Set(lists.map(item=>item.name.toLocaleLowerCase()));
    const items:QuickTaskSuggestion[]=[
     ...lists
      .filter(item=>match([item.name]))
@@ -287,6 +293,10 @@ class QuickTaskSuggest extends AbstractInputSuggest<QuickTaskSuggestion> {
      .filter(goal=>match([goal.title]))
      .slice(0,8)
      .map(goal=>({kind:'goal' as const,goal})),
+    ...tags
+     .filter(item=>!listNames.has(item.tag.slice(1).toLocaleLowerCase())&&match([item.tag,item.tag.slice(1)]))
+     .slice(0,8)
+     .map(item=>({kind:'tag' as const,label:item.tag,value:item.tag,detail:item.count>0?item.count+' 项':'标签'})),
    ];
    if(this.redundantExact(items,token.query))return [];
    if(items.length)this.completion={token,text};
@@ -344,6 +354,13 @@ class QuickTaskSuggest extends AbstractInputSuggest<QuickTaskSuggestion> {
    const lead=node('span',row,'wb-qts-icon');icon(lead,'target');
    node('span',row,'wb-qts-title',value.goal.title);
    node('span',row,'wb-qts-detail',value.goal.detail);
+   return;
+  }
+  if(value.kind==='tag'){
+   const row=node('div',el,'wb-qts-row is-tag');
+   const lead=node('span',row,'wb-qts-icon');icon(lead,'hash');
+   node('span',row,'wb-qts-title',value.label);
+   node('span',row,'wb-qts-detail',value.detail);
    return;
   }
   if(value.kind==='priority'){
@@ -494,6 +511,32 @@ export function showTaskPriorityMenu(anchor:HTMLElement,current:Priority,select:
    (item as unknown as {dom?:HTMLElement}).dom?.classList.add('wb-prio-item','is-'+value);
   });
  }
+ showMenuAt(anchor,menu);
+}
+export function addSubmenuItem(
+ menu:Menu,
+ anchor:HTMLElement,
+ options:{title:string;mobileTitle?:string;icon:string;disabled?:boolean;fill:(sub:Menu)=>void}
+){
+ menu.addItem(item=>{
+  const sub=(item as typeof item&{setSubmenu?:()=>Menu}).setSubmenu?.();
+  item.setTitle(sub?options.title:(options.mobileTitle??options.title+'…')).setIcon(options.icon).setDisabled(!!options.disabled);
+  if(sub){options.fill(sub);return;}
+  item.onClick(()=>{
+   const next=new Menu();
+   options.fill(next);
+   showMenuAt(anchor,next);
+  });
+ });
+}
+export function fillTaskCopyMenu(menu:Menu,onPick:(format:TaskCopyFormat)=>void,count?:number){
+ const suffix=count&&count>1?'（'+count+' 项）':'';
+ menu.addItem(item=>item.setTitle('复制任务文本'+suffix).setIcon('copy').onClick(()=>onPick('plain')));
+ menu.addItem(item=>item.setTitle('复制为 Markdown'+suffix).setIcon('list-checks').onClick(()=>onPick('markdown')));
+}
+export function showTaskCopyMenu(anchor:HTMLElement,onPick:(format:TaskCopyFormat)=>void,count?:number){
+ const menu=new Menu();
+ fillTaskCopyMenu(menu,onPick,count);
  showMenuAt(anchor,menu);
 }
 export function canHostChildren(row?:WorkbenchRecord){return !!row&&row.depth<3&&!row.problem&&!row.blockedBy;}

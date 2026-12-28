@@ -60,6 +60,14 @@
   for(let i=0;i<10&&!(app.keymap?.getActiveScope?.()?.keys?.some(k=>k.key==='ArrowDown')&&app.keymap?.getActiveScope?.()?.keys?.some(k=>k.key==='Enter'));i++)await pause(20);
   return click(find,String(label));
  };
+ const submenu=async(parentLabel,childLabel)=>{
+  const match=(value,target)=>typeof target==='string'?value===target||value===target+'…':target.test(value);
+  const parent=await wait(()=>menuTitles().map(title=>({value:title.textContent.trim(),item:title.closest('.menu-item')}))
+   .find(({value,item})=>clickable(item)&&!item.classList.contains('is-disabled')&&match(value,parentLabel))?.item,String(parentLabel));
+  parent.click();
+  await wait(()=>menuTitles().some(el=>match(el.textContent.trim(),childLabel)),String(childLabel));
+  return menu(childLabel);
+ };
  const closeModal=(root,label)=>click(()=>root.closest('.modal')?.querySelector('.modal-close-button,.modal-header-button'),label);
  const type=(field,text)=>{
   field.focus();
@@ -77,5 +85,5 @@
   const record=text=>Array.from(root.querySelectorAll('.wb-record')).find(row=>row.querySelector('.wb-record-text')?.textContent.includes(text));
   return {root,q,control,record,row:id=>q('.wb-item[data-wb-id="'+id+'"]')};
  };
- return {plugin,results,assert,wait,read,write,cleanup,home,click,btn,menu,menuTitles,closeModal,type,key,dailyPath,dateFrom,dateShift,definitions};
+ return {plugin,results,assert,wait,read,write,cleanup,home,click,btn,menu,submenu,menuTitles,closeModal,type,key,dailyPath,dateFrom,dateShift,definitions};
 })()

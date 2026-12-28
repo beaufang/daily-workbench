@@ -1133,6 +1133,14 @@
       "minimumAssertions": 24
     },
     {
+      "file": "test-task-copy-tags.js",
+      "kind": "journey",
+      "features": ["tasks"],
+      "requires": ["test-workbench-fixture.js"],
+      "requiresVisible": true,
+      "minimumAssertions": 18
+    },
+    {
       "file": "capture-evolution.js",
       "kind": "capture",
       "features": ["visual"],

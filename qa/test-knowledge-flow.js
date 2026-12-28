@@ -1,6 +1,6 @@
 (async()=>{
  const qa=eval(require('fs').readFileSync(globalThis.qaScriptRoot+'/evolution-qa.js','utf8'));
- const {plugin:p,assert,wait,read,write,cleanup,click,btn,menu,type,closeModal}=qa;
+ const {plugin:p,assert,wait,read,write,cleanup,click,btn,menu,submenu,type,closeModal}=qa;
  const target=await p.capture.preview('daily');
  const today=qa.dateFrom(target.path);
  const previousDue=qa.dateShift(today,-3);
@@ -101,7 +101,7 @@
   const recurRow=()=>row('qa-kf-recur');
   const recurLine=async()=>(await read(target.path)).split('\n').find(line=>line.includes('wb:id=qa-kf-recur'));
   await click(()=>control('source-qa-kf-recur'),'打开已有任务菜单');
-  await menu('设置重复');
+  await submenu('排期与属性','设置重复');
   await menu('每周');
   const savedPreset=await wait(async()=>{const line=await recurLine();return line.includes('🔁 every week')&&line;},'任务菜单将每周周期写入日记');
   assert(savedPreset.includes('📅 '+previousDue)&&savedPreset.includes('🔼')&&(await read(target.path)).includes('  > QA 周期任务备注'),'修改周期保留原截止日期、优先级和备注');
@@ -127,7 +127,7 @@
   const recurCard=()=>q('.wb-kcard[data-wb-id="qa-kf-recur"]');
   await wait(()=>recurCard()?.querySelector('.wb-badge-recur')?.textContent==='每 3 天','看板显示自定义周期');
   await click(()=>recurCard()?.querySelector('button[aria-label="更多操作 QA 周期巡检"]'),'打开看板卡片菜单');
-  await menu('设置重复');
+  await submenu('排期与属性','设置重复');
   await menu('清除重复');
   await wait(async()=>!(await recurLine()).includes('🔁')&&recurCard()&&!recurCard().querySelector('.wb-badge-recur'),'清除周期同步更新日记和看板');
   assert((await recurLine()).includes('📅 '+previousDue),'清除周期保留原截止日期');

@@ -185,3 +185,30 @@
  .wb-modal.wb-batch-add .wb-batch-defaults-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
 }
 
+.modal.wb-task-tags-modal { width:min(460px,calc(100vw - 32px)); max-width:94vw; }
+.wb-modal.wb-task-tags { display:flex; flex-direction:column; gap:12px; }
+.wb-task-tags-sub { margin:0; font-size:var(--wb-fs-sm); color:var(--wb-muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.wb-task-tags-input-row { display:flex; align-items:center; gap:6px; padding:4px 6px 4px 10px; border:1px solid var(--wb-line); border-radius:var(--wb-r-segment); background:var(--wb-field-bg); transition:border-color .14s ease,box-shadow .14s ease; }
+.wb-task-tags-input-row:focus-within { border-color:var(--wb-accent); box-shadow:0 0 0 3px color-mix(in srgb,var(--wb-accent) 13%,transparent); }
+.wb-task-tags-hash { flex:none; display:inline-flex; align-items:center; color:var(--wb-faint); }
+.wb-task-tags-hash .wb-icon svg { width:14px; height:14px; }
+.wb-modal.wb-task-tags input.wb-task-tags-input { flex:1; min-width:0; height:28px; padding:0; border:0; background:transparent; box-shadow:none; font-size:var(--wb-fs-base); color:var(--wb-ink); }
+.wb-modal.wb-task-tags input.wb-task-tags-input:focus { outline:none; box-shadow:none; }
+.wb-modal.wb-task-tags .wb-task-tags-add { flex:none; height:26px; min-height:26px; padding:0 9px; border-radius:var(--wb-radius); font-size:var(--wb-fs-sm); font-weight:600; color:var(--wb-accent); }
+.wb-task-tags-sec { display:flex; flex-direction:column; gap:6px; }
+.wb-task-tags-label { font-size:var(--wb-fs-xs); font-weight:600; color:var(--wb-faint); letter-spacing:.03em; }
+.wb-task-tags-chips { display:flex; flex-wrap:wrap; gap:6px; max-height:192px; overflow-y:auto; }
+.wb-task-tags-empty { margin:0; font-size:var(--wb-fs-sm); color:var(--wb-faint); line-height:1.5; }
+.wb-modal.wb-task-tags button.wb-tag-pill { display:inline-flex; align-items:center; gap:5px; height:28px; min-height:28px; padding:0 10px; margin:0; border:1px solid var(--wb-line); border-radius:var(--wb-r-pill); background:var(--wb-paper); color:var(--wb-ink); font:inherit; font-size:var(--wb-fs-sm); box-shadow:none; cursor:pointer; transition:background .12s ease,border-color .12s ease,color .12s ease; }
+.wb-modal.wb-task-tags button.wb-tag-pill:hover:not(:disabled) { border-color:var(--wb-grip); background:var(--wb-hover); }
+.wb-modal.wb-task-tags button.wb-tag-pill.is-active { border-color:var(--wb-accent); background:var(--wb-wash); color:var(--wb-accent); font-weight:600; }
+.wb-modal.wb-task-tags button.wb-tag-pill.is-present { border-style:dashed; border-color:color-mix(in srgb,var(--wb-accent) 45%,var(--wb-line)); background:color-mix(in srgb,var(--wb-wash) 55%,var(--wb-paper)); color:var(--wb-ink); }
+.wb-modal.wb-task-tags button.wb-tag-pill.is-remove { border-color:color-mix(in srgb,var(--wb-alert) 50%,var(--wb-line)); background:var(--wb-alert-bg); color:var(--wb-alert); font-weight:600; text-decoration:line-through; }
+.wb-tag-pill-count { font-size:var(--wb-fs-xs); color:var(--wb-faint); font-variant-numeric:tabular-nums; }
+.wb-modal.wb-task-tags button.wb-tag-pill.is-active .wb-tag-pill-count { color:var(--wb-accent); }
+.wb-tag-pill-x { display:inline-flex; align-items:center; opacity:.75; }
+.wb-tag-pill-x .wb-icon svg { width:11px; height:11px; }
+@media (max-width:520px) {
+ .wb-modal.wb-task-tags button.wb-tag-pill { height:32px; min-height:32px; padding:0 12px; }
+}
+

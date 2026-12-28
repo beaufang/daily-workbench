@@ -9,13 +9,16 @@ import { dueDisplay, formatSpentDuration, priorities, scheduledDisplay, SPENT_MA
 import { formatRecurrenceLabel } from '../../workbench/recurrence';
 import { parseQuickTask } from '../../workbench/scheduling';
 import { descendants, sortSubtasks } from '../../workbench/tree';
-import { button, errorText, icon, isNodeTarget, node, showMenuAt } from '../dom';
+import { button, copyText, errorText, icon, isNodeTarget, node, showMenuAt } from '../dom';
 import type { ProgressKind } from '../../workbench/goal-checkins';
 import { displayClock, type FocusState } from '../../workbench/focus-timer';
-import { taskCaptureMenu, attachLinkSuggest, attachLinkTitlePaste, attachQuickTaskSuggest, attachTaskFormatKeys, canHostChildren, openSource, showMoveMenu, showTaskDueMenu, showTaskPriorityMenu, showTaskRecurrenceMenu, showTaskScheduledMenu, structureReason } from '../task-parts';
+import { taskCaptureMenu, attachLinkSuggest, attachLinkTitlePaste, attachQuickTaskSuggest, attachTaskFormatKeys, canHostChildren, openSource, showMoveMenu, showTaskCopyMenu, showTaskDueMenu, showTaskPriorityMenu, showTaskRecurrenceMenu, showTaskScheduledMenu, structureReason } from '../task-parts';
+import { formatTaskCopyText, type TaskCopyFormat } from '../../workbench/copy';
+import { applyTaskTagEdits, taskTags, type TaskTagCount } from '../../workbench/tags';
 import type { UndoDeletion } from '../session';
 import { DeleteModal, ProposalModal } from './confirm';
 import { NotePickerModal } from './pickers';
+import { TaskTagModal } from './task-tags';
 
 interface DetailHost {
  source?:WorkbenchService;
@@ -32,6 +35,8 @@ interface DetailHost {
  runStage?:(row:WorkbenchRecord,stage:'pending'|'doing'|'done'|'paused'|'abandoned',write:(options?:{addSpentMinutes?:number})=>Promise<UndoDeletion>)=>Promise<UndoDeletion>;
  renderRelatedRecords?:(host:HTMLElement,row:WorkbenchRecord,open:(record:RecordEntry)=>void)=>void;
  revealRecord?:(row:RecordEntry)=>void;
+ tagSuggestions?:()=>TaskTagCount[];
+ copied?:(message:string,ok:boolean)=>void;
  undo?:()=>void;
 }
 const STAGE_LABELS:Record<'pending'|'doing'|'done'|'paused'|'abandoned',string>={pending:'待开始',doing:'进行中',done:'已完成',paused:'已暂停',abandoned:'已取消'};
@@ -277,6 +282,33 @@ export class DetailModal extends Modal {
    void this.runInstant(due?'截止日期已设为 '+label:'已清除截止日期',()=>this.source.edit(this.row,{...this.source.details(this.row),due}));
   });
  }
+ private copyCurrent(format:TaskCopyFormat){
+  const text=formatTaskCopyText([this.row],format,{
+   display:row=>this.source.display(row),
+   sanitizeInline:(raw,path)=>this.plugin.data.sanitize(raw,path).text,
+  });
+  void copyText(text).then(ok=>{
+   const message=ok?(format==='plain'?'已复制任务文本':'已复制为 Markdown'):'复制失败';
+   this.options.copied?.(message,ok);
+  });
+ }
+ private openTagModal(){
+  if(this.locked)return;
+  const currentTags=taskTags(this.row);
+  new TaskTagModal(this.app,{
+   title:'设置标签',
+   subtitle:this.source.display(this.row)||'未命名任务',
+   mode:'single',
+   initialTags:currentTags,
+   suggestions:this.options.tagSuggestions?.()??[],
+   onSave:async diff=>{
+    const base=this.source.details(this.row);
+    const next=applyTaskTagEdits(base,diff);
+    if(!next.changed)return;
+    await this.runInstant('已更新任务标签',()=>this.source.edit(this.row,{...base,title:next.title,note:next.note}));
+   },
+  }).open();
+ }
  private paintRelated(){
   if(!this.related)return;
   const expanded=this.related.querySelector('details')?.open;
@@ -346,21 +378,24 @@ export class DetailModal extends Modal {
   grow();
 
   const canFocus=!this.options.readonly&&!this.row.problem&&(this.row.state==='pending'||this.row.state==='doing')&&!!this.options.requestFocus;
-  if((this.options.logProgress&&!this.options.readonly)||canFocus){
-   const quickRow=node('div',body,'wb-detail-quick-actions');
-   if(this.options.logProgress&&!this.options.readonly){
-    const progress=button(quickRow,'',()=>showMenuAt(progress,taskCaptureMenu(this.plugin,kind=>this.runAfterFlush(()=>this.options.logProgress?.(this.row,kind)))),'wb-insp-chip wb-log-progress');
-    icon(progress,'notebook-pen');node('span',progress,'',this.plugin.t('taskCapture'));icon(progress,'chevron-down');
-    progress.setAttribute('aria-haspopup','menu');
-    progress.dataset.wbFocus='detail-progress';progress.disabled=this.locked;
-   }
-   if(canFocus){
-    const focusBtn=button(quickRow,'',()=>this.runAfterFlush(()=>this.options.requestFocus?.(this.row),false),'wb-insp-chip wb-detail-focus-btn');
-    focusBtn.dataset.wbFocus='detail-focus-timer';
-    focusBtn.disabled=this.locked;
-    this.paintFocusButton(focusBtn);
-   }
+  const quickRow=node('div',body,'wb-detail-quick-actions');
+  if(this.options.logProgress&&!this.options.readonly){
+   const progress=button(quickRow,'',()=>showMenuAt(progress,taskCaptureMenu(this.plugin,kind=>this.runAfterFlush(()=>this.options.logProgress?.(this.row,kind)))),'wb-insp-chip wb-log-progress');
+   icon(progress,'notebook-pen');node('span',progress,'',this.plugin.t('taskCapture'));icon(progress,'chevron-down');
+   progress.setAttribute('aria-haspopup','menu');
+   progress.dataset.wbFocus='detail-progress';progress.disabled=this.locked;
   }
+  if(canFocus){
+   const focusBtn=button(quickRow,'',()=>this.runAfterFlush(()=>this.options.requestFocus?.(this.row),false),'wb-insp-chip wb-detail-focus-btn');
+   focusBtn.dataset.wbFocus='detail-focus-timer';
+   focusBtn.disabled=this.locked;
+   this.paintFocusButton(focusBtn);
+  }
+  const copyBtn=button(quickRow,'',()=>this.runAfterFlush(()=>showTaskCopyMenu(copyBtn,format=>this.copyCurrent(format)),false),'wb-insp-chip wb-detail-copy-btn');
+  icon(copyBtn,'copy');node('span',copyBtn,'','复制');icon(copyBtn,'chevron-down');
+  copyBtn.setAttribute('aria-haspopup','menu');
+  copyBtn.setAttribute('aria-label','复制任务');
+  copyBtn.dataset.wbFocus='detail-copy';
 
   const props=node('div',body,'wb-insp-props');
   const addProp=(id:string,label:string)=>{
@@ -441,6 +476,29 @@ export class DetailModal extends Modal {
   const prioChip=button(prioProp.slot,'',()=>this.priorityMenu(prioChip),'wb-insp-chip'+(prioHigh?' is-high':this.row.priority==='medium'?' is-starred':this.row.priority!=='normal'?' is-active':''));
   icon(prioChip,'flag');node('span',prioChip,'',prioText);prioChip.disabled=this.locked;prioChip.dataset.wbFocus='detail-priority';
   prioChip.setAttribute('aria-haspopup','menu');prioChip.setAttribute('aria-label','优先级：'+prioText);
+
+  const tagsProp=addProp('tags','标签');
+  const tagsWrap=node('div',tagsProp.slot,'wb-insp-tags');
+  const rowTags=taskTags(this.row);
+  for(const tag of rowTags){
+   const pill=button(tagsWrap,'',()=>{
+    if(this.locked)return;
+    const base=this.source.details(this.row);
+    const next=applyTaskTagEdits(base,{remove:[tag]});
+    if(!next.changed)return;
+    void this.runInstant('已移除标签 '+tag,()=>this.source.edit(this.row,{...base,title:next.title,note:next.note}));
+   },'wb-insp-tag-chip');
+   node('span',pill,'',tag);
+   if(!this.locked){const x=node('span',pill,'wb-insp-tag-x');icon(x,'x');}
+   pill.disabled=this.locked;
+   pill.setAttribute('aria-label',this.locked?tag:'移除标签 '+tag);
+  }
+  const tagAddBtn=button(tagsWrap,'',()=>this.runAfterFlush(()=>this.openTagModal(),false),'wb-insp-chip wb-insp-tag-add');
+  icon(tagAddBtn,rowTags.length?'plus':'tag');
+  node('span',tagAddBtn,'',rowTags.length?'标签':'添加标签');
+  tagAddBtn.disabled=this.locked;
+  tagAddBtn.dataset.wbFocus='detail-tags';
+  tagAddBtn.setAttribute('aria-label',rowTags.length?'管理标签':'添加标签');
 
   const locale=this.plugin.resolvedLocale();
   const spentProp=addProp('spent',this.plugin.t('detailSpentLabel'));
@@ -581,6 +639,7 @@ export class DetailModal extends Modal {
     const suggest=attachQuickTaskSuggest(this.plugin,addInput,{
      now:()=>this.source.capture.environment.now(),
      today:()=>calendarDate(localCalendar(this.source.capture.environment.now())),
+     tags:()=>this.options.tagSuggestions?.()??[],
     });
     this.subSuggest=suggest;
     attachTaskFormatKeys(this.plugin.app,addInput);

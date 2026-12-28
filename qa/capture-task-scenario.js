@@ -77,6 +77,9 @@
    const color=level=>getComputedStyle(control('priority-'+id+'-'+level)).color;
    check('高、中、低优先级颜色不同',color('highest')!==color('medium')&&color('medium')!==color('low'));
    click(row('normal').querySelector('.wb-source-button'));
+   const propsEntry=()=>menuItems().find(item=>/^排期与属性/.test(item.querySelector('.menu-item-title')?.textContent.trim()||''));
+   await wait(propsEntry,'行菜单排期与属性分组');
+   propsEntry().click();
    const priorityEntry=()=>menuItems().find(item=>item.querySelector('.menu-item-title')?.textContent.trim()==='设置优先级');
    await wait(priorityEntry,'行菜单可设置优先级');mouseClick(priorityEntry());
    await pick('无优先级');
