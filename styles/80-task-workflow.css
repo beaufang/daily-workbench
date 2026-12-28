@@ -95,8 +95,8 @@ body .wb-slot-overflow-popup button.wb-text-button:hover { background:var(--wb-h
 .home-workbench .wb-quick-chip.is-set { background:var(--wb-wash); color:var(--wb-accent); font-weight:600; }
 .home-workbench .wb-quick-chip.is-goal > span:last-child { max-width:116px; overflow:hidden; text-overflow:ellipsis; }
 .wb-quick-chip .wb-icon svg { width:12px; height:12px; }
-.home-workbench .wb-quick-full { width:24px; height:var(--wb-h-compact); border-radius:var(--wb-radius); color:var(--wb-faint); }
-.home-workbench .wb-quick-full .wb-icon svg { width:13px; height:13px; }
+.home-workbench :is(.wb-quick-full,.wb-quick-batch) { width:24px; height:var(--wb-h-compact); border-radius:var(--wb-radius); color:var(--wb-faint); }
+.home-workbench :is(.wb-quick-full,.wb-quick-batch) .wb-icon svg { width:13px; height:13px; }
 .wb-quick-parent { display:inline-flex; align-items:center; gap:4px; flex:0 1 auto; max-width:168px; height:var(--wb-h-compact); padding:0 4px 0 8px; border-radius:var(--wb-radius); background:var(--wb-wash); color:var(--wb-accent); font-size:var(--wb-fs-xs); font-weight:600; min-width:0; }
 .wb-quick-parent[hidden] { display:none; }
 .wb-quick-parent-text { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }

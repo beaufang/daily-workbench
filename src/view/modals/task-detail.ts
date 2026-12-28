@@ -25,6 +25,7 @@ interface DetailHost {
  closed?:()=>void;
  mutated?:(message:string,undo?:UndoDeletion)=>void;
  openChild?:(row:WorkbenchRecord)=>void;
+ batchAddSubtasks?:(row:WorkbenchRecord)=>void;
  logProgress?:(row:WorkbenchRecord,kind:ProgressKind)=>void;
  focusState?:()=>FocusState|null;
  requestFocus?:(row:WorkbenchRecord)=>void;
@@ -538,6 +539,12 @@ export class DetailModal extends Modal {
    const subProgress=subtreeProgress(this.row);
    const countLabel=cancelledCount?doneCount+' / '+activeChildren.length+' · 已取消 '+cancelledCount:subProgress.total&&subProgress.total!==activeChildren.length?subProgress.done+' / '+subProgress.total:doneCount+' / '+this.row.children.length;
    node('span',subHead,'wb-subtask-count',countLabel);
+   if(!this.options.readonly&&canHostChildren(this.row)&&this.options.batchAddSubtasks){
+    const batchSubBtn=button(subHead,'批量添加',()=>this.runAfterFlush(()=>this.options.batchAddSubtasks?.(this.row),false),'wb-text-button wb-subtask-batch-btn');
+    batchSubBtn.dataset.wbFocus='detail-batch-add-sub';
+    batchSubBtn.disabled=this.busy;
+    batchSubBtn.setAttribute('aria-label','批量添加'+childTerm);
+   }
    const listNode=node('div',subWrap,'wb-subtask-list');
    for(const child of sortSubtasks(this.row.children)){
     const index=this.row.children.findIndex(item=>item.id===child.id);

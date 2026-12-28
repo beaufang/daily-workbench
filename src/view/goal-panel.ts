@@ -26,6 +26,7 @@ export interface GoalPanelHost {
  focusAfterRender(key:string):void;
  goalProgress(goal:LongTermGoal):Promise<void>;
  addGoalTask(goal:LongTermGoal,openModal?:boolean):void;
+ batchAddGoalTasks(goal:LongTermGoal):void;
  goalRecords():RecordSnapshot|undefined;
  previewProgress(el:HTMLElement,record:RecordEntry,text:string):void;
  revealRecord(record:RecordEntry):void;
@@ -140,6 +141,7 @@ export class GoalPanel {
  toggleMenu(menu:Menu,goal:LongTermGoal,goals:LongTermGoal[]){
   const failed=(error:unknown)=>this.host.notify(errorText(error),'error');
   menu.addItem(item=>item.setTitle(this.t('goalAddTask')+'…').setIcon('list-plus').onClick(()=>this.host.addGoalTask(goal,true)));
+  menu.addItem(item=>item.setTitle(this.t('goalBatchAddTask')+'…').setIcon('list-checks').onClick(()=>this.host.batchAddGoalTasks(goal)));
   menu.addItem(item=>item.setTitle(this.t(goal.pinned?'goalUnpin':'goalPin')).setIcon(goal.pinned?'pin-off':'pin')
    .setDisabled(this.busy.has(goal.path)).onClick(()=>{
     const pinned=goals.filter(item=>item.status==='active'&&item.pinned);

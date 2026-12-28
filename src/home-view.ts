@@ -1111,6 +1111,18 @@ export class HomeView extends ItemView {
  afterListedAdd(info:{list:string;title:string}){
   this.tasks.taskScope={scope:'list',list:info.list};this.session.message='已创建到「'+info.list+'」：'+(info.title||'未命名任务');this.session.pendingFocus='quick-add';this.plugin.refresh();void this.render();
  }
+ afterBatchAdd(info:{list:string;goalPath?:string;ids:string[];total:number;undo:()=>Promise<void>}){
+  const message=info.goalPath
+   ?this.plugin.t('goalBatchAdded').replace('{title}',info.list).replace('{n}',String(info.total))
+   :`已批量添加 ${info.total} 条任务`;
+  if(!info.goalPath)this.tasks.taskScope={scope:'list',list:info.list};
+  this.session.undoAction={label:'撤销',run:info.undo};
+  this.session.flash(message,'ok',undefined,true);
+  this.session.announce(message);
+  this.session.pendingFocus='quick-add';
+  this.plugin.refresh();
+  void this.render();
+ }
  async focusTask(kind:'search'|'today'){
   this.ensureTasksVisible();
   if(kind==='today')this.tasks.taskScope={scope:'smart',smart:'today'};

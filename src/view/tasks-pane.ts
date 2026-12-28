@@ -29,6 +29,7 @@ import { accessibleName, button, docId, errorText, icon, isNodeTarget, modKey, n
 import { DeleteModal, ProposalModal } from './modals/confirm';
 import { DetailModal } from './modals/task-detail';
 import { AddModal, type TaskDraft } from './modals/task-add';
+import { BatchAddModal } from './modals/task-batch-add';
 import { GoalRecoveryModal } from './modals/goal-recovery';
 import { GoalNameModal } from './modals/goal-name';
 import { GoalPanel, type GoalPanelHost } from './goal-panel';
@@ -39,7 +40,7 @@ import { TaskHoverCard } from './task-hover-card';
 import { DeferredSave } from './deferred-save';
 import { FlashText } from './flash';
 
-interface TasksShell extends Omit<GoalPanelHost,'addGoalTask'> {
+interface TasksShell extends Omit<GoalPanelHost,'addGoalTask'|'batchAddGoalTasks'> {
  contentEl:HTMLElement;
  viewId:string;
  scheduleSearchRender():void;
@@ -173,7 +174,7 @@ export class TasksPane {
  private batch?:BatchView;
  private readonly preferences=new DeferredSave(()=>this.plugin.savePrefs());
  constructor(readonly plugin:HomePlugin,readonly session:ViewSession,readonly shell:TasksShell){
-  this.goalPanel=new GoalPanel(plugin,{...shell,addGoalTask:(goal,openModal)=>this.addGoalTask(goal,openModal)},apply=>{
+  this.goalPanel=new GoalPanel(plugin,{...shell,addGoalTask:(goal,openModal)=>this.addGoalTask(goal,openModal),batchAddGoalTasks:goal=>this.batchAddGoalTasks(goal)},apply=>{
    if(this.session.batchBusy||this.session.quickAdding||this.session.busy.size)return;
    const change=()=>{this.closeFilterPopup(false);this.dropSelection();apply();void this.shell.render();};
    if(this.detail)this.detail.requestClose(change);else change();
@@ -209,6 +210,66 @@ export class TasksPane {
    this.session.announce(message);
    void this.shell.render();
   },false,this.plugin.goalTasks(goal.path)).open();
+ }
+ private batchAddGoalTasks(goal:LongTermGoal){
+  if(goal.status!=='active')return;
+  new BatchAddModal(this.plugin,{
+   list:GOAL_TASK_SECTION.heading,
+   goalPath:goal.path,
+   source:this.plugin.goalTasks(goal.path),
+   modalTitle:this.plugin.t('goalBatchAddTaskTo').replace('{title}',goal.title),
+   created:info=>{
+    const message=this.plugin.t('goalBatchAdded').replace('{title}',goal.title).replace('{n}',String(info.total));
+    if(this.goalsOpen&&this.goalSelection===goal.path&&info.ids[0])this.highlightAdded(info.ids[0]);
+    this.session.undoAction={label:'撤销',run:info.undo};
+    this.session.flash(message,'ok',undefined,true);
+    this.session.announce(message);
+    void this.shell.render();
+   },
+  }).open();
+ }
+ openBatchAdd(options?:{list?:string;goalPath?:string;focused?:boolean}){
+  if(this.goalsOpen&&this.activeGoal){
+   if(this.activeGoal.status==='active')this.batchAddGoalTasks(this.activeGoal);
+   return;
+  }
+  const targetList=options?.list||this.addDestination;
+  new BatchAddModal(this.plugin,{
+   list:targetList,
+   goalPath:options?.goalPath,
+   focused:options?.focused??this.addingFocused,
+   created:info=>{
+    if(info.goalPath){
+     const message=this.plugin.t('goalBatchAdded').replace('{title}',info.list).replace('{n}',String(info.total));
+     this.session.undoAction={label:'撤销',run:info.undo};
+     this.session.flash(message,'ok',undefined,true);
+     this.session.announce(message);
+     void this.shell.render();
+     return;
+    }
+    const message=`已批量添加 ${info.total} 条任务`;
+    if(info.ids[0])this.highlightAdded(info.ids[0]);
+    this.session.undoAction={label:'撤销',run:info.undo};
+    this.session.flash(message,'ok',undefined,true);
+    this.session.announce(message);
+    void this.shell.render();
+   },
+  }).open();
+ }
+ private openBatchSubtaskAdd(row:WorkbenchRecord){
+  if(row.depth>=3||row.problem||row.blockedBy)return;
+  const childTerm=row.depth===2?'孙任务':'子任务';
+  new BatchAddModal(this.plugin,{
+   list:row.list,
+   parent:row,
+   source:this.sourceFor(row),
+   created:info=>{
+    this.session.collapsedSteps.delete(row.id);
+    if(info.ids[0])this.highlightAdded(info.ids[0]);
+    this.afterRowChange(row,`已批量添加 ${info.total} 条${childTerm}`,info.undo,'title-'+(info.ids[0]??row.id));
+    void this.shell.render();
+   },
+  }).open();
  }
  private clearFocusTick(){this.unsubscribeFocusTick?.();this.unsubscribeFocusTick=undefined;}
  private clearGoalFilterTimer(){window.clearTimeout(this.goalFilterTimer);this.goalFilterTimer=undefined;}
@@ -2172,6 +2233,11 @@ export class TasksPane {
    else this.shell.addTask(draft);
   },'wb-icon-button wb-quick-full');
   icon(fullBtn,'maximize-2');fullBtn.setAttribute('aria-label','打开完整表单');
+  const batchBtn=button(chips,'',()=>{
+   const current=values();
+   this.openBatchAdd({list:current.list||target,goalPath:current.goal?.path,focused:current.focused});
+  },'wb-icon-button wb-quick-batch');
+  icon(batchBtn,'list-plus');batchBtn.dataset.wbFocus='quick-batch-add';batchBtn.setAttribute('aria-label','批量添加任务');batchBtn.disabled=this.session.quickAdding;
   syncParentChip();
   refreshPreview=this.quickPreview(parent,input,today,values,result=>{
    if(listChip&&listChipLabel){
@@ -2359,6 +2425,7 @@ export class TasksPane {
     void this.shell.render();
    },
    openChild:child=>this.details(child),
+   batchAddSubtasks:task=>this.openBatchSubtaskAdd(task),
    source:this.sourceFor(row),readonly:this.goalReadOnly,
    goalTitle:row.goalTitle,
    openGoal:row.goalPath?(path,id)=>this.selectGoal(path,false,'title-'+id):undefined,
@@ -2384,6 +2451,7 @@ export class TasksPane {
  private showStructureMenu(anchor:HTMLElement,row:WorkbenchRecord){
   const menu=new Menu();
   if(row.depth<3)this.structureItem(menu,'添加子任务','plus',row,undefined,()=>{this.session.gate=undefined;this.session.stepAdd=row.id;this.session.collapsedSteps.delete(row.id);this.session.rowError=undefined;this.session.pendingFocus='step-add-'+row.id;void this.shell.render();});
+  if(row.depth<3)this.structureItem(menu,row.depth===2?'批量添加孙任务…':'批量添加子任务…','list-plus',row,undefined,()=>this.openBatchSubtaskAdd(row));
   const order=this.siblingOrder(row);
   this.structureItem(menu,'提升一级','indent-decrease',row,row.parentId?undefined:'根任务已经在最外层了',()=>void this.structure(row,'promote'));
   this.structureItem(menu,'降为子任务','indent-increase',row,this.demoteBlock(row),()=>void this.structure(row,'demote'));

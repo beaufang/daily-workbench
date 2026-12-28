@@ -25,7 +25,7 @@
 .is-mobile .home-workbench .wb-task-tab { height:34px; padding:0 10px; }
 .is-mobile .home-workbench .wb-sub-pill { height:30px; padding:0 10px; }
 .is-mobile .home-workbench .wb-quick-chip { height:30px; padding:0 9px; }
-.is-mobile .home-workbench .wb-quick-full { width:32px; height:32px; }
+.is-mobile .home-workbench :is(.wb-quick-full,.wb-quick-batch) { width:32px; height:32px; }
 .is-mobile .home-workbench .wb-search-toggle { width:34px; height:34px; }
 .is-mobile .home-workbench .wb-task-search-box { width:34px; height:34px; }
 .is-mobile .home-workbench .wb-task-search-box.is-open { width:min(200px,62vw); }

@@ -6,6 +6,7 @@ import { applyViewState, defaultSettings, legacyViewSnapshot, normalizeHistory, 
 import { obsidianStore } from './obsidian-store';
 import { HomeView, HOME_VIEW } from './home-view';
 import { AddModal } from './view/modals/task-add';
+import { BatchAddModal } from './view/modals/task-batch-add';
 import { AnnotationRangeModal, offerAnnotationUpdate } from './view/modals/annotation-range';
 import { quickCheckin } from './view/modals/goal-checkin';
 import type { FeatureHost } from './feature-api';
@@ -224,6 +225,7 @@ export default class HomePlugin extends Plugin implements FeatureHost {
   }});
   this.addCommand({id:'open-home',name:this.t('cmdOpenHome'),callback:()=>void this.openHome()});
   this.addCommand({id:'add-task',name:this.t('cmdAddTask'),callback:()=>void this.addTaskFromCommand()});
+  this.addCommand({id:'batch-add-tasks',name:this.t('cmdBatchAddTasks'),callback:()=>void this.batchAddTasksFromCommand()});
   this.addCommand({id:'task-search',name:this.t('cmdTaskSearch'),callback:()=>void this.focusTask('search')});
   this.addCommand({id:'tasks-due-today',name:this.t('cmdTasksDueToday'),callback:()=>void this.focusTask('today')});
   this.addCommand({id:'daily-review',name:this.t('cmdDailyReview'),callback:()=>void this.openDailyReview('daily')});
@@ -522,6 +524,16 @@ export default class HomePlugin extends Plugin implements FeatureHost {
   if(!lists.length){new Notice(this.t('errNoVisibleList'));return;}
   new AddModal(this,lists[0].name,undefined,info=>{
    for(const leaf of this.app.workspace.getLeavesOfType(HOME_VIEW)){const view=leaf.view;if(view instanceof HomeView)view.afterListedAdd(info);}
+  }).open();
+ }
+ async batchAddTasksFromCommand(){
+  const lists=visibleLists(readLists(this.settings));
+  if(!lists.length){new Notice(this.t('errNoVisibleList'));return;}
+  new BatchAddModal(this,{
+   list:lists[0].name,
+   created:info=>{
+    for(const leaf of this.app.workspace.getLeavesOfType(HOME_VIEW)){const view=leaf.view;if(view instanceof HomeView)view.afterBatchAdd(info);}
+   },
   }).open();
  }
  async focusTask(kind:'search'|'today'){

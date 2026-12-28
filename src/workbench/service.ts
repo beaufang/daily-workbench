@@ -4,6 +4,7 @@ import { IndexedSource, type IndexedFile, type IndexedReader } from '../indexed-
 import { markdownLines } from '../markdown';
 import { hasControlChars, SourceError, normalizePath } from '../source';
 import type { Target } from '../settings';
+import { BATCH_OUTLINE_MAX_NODES } from './batch-outline';
 import { cleanListName } from './lists';
 import { addTaskSpent, composeTask, FOCUS_MARK, formatTaskSpentComment, idComment, insertTaskField, missingIdInsertions, normalizeTaskLine, PIN_MARK, priorities, setTaskSpentTotal, taskInlineContent, taskSpan, type TaskDetails, type TaskSpent } from './metadata';
 import { nextRecurrenceDates, parseRecurrenceRule } from './recurrence';
@@ -126,6 +127,23 @@ interface DetailChildDraft {id:string;state:'pending'|'doing'|'done'|'abandoned'
 export interface TaskDetailDraft extends TaskDetails {list:string;children:DetailChildDraft[]}
 export interface TaskCreationInput {
  title:string;reference?:string;steps?:string[];priority?:TaskDetails['priority'];due?:string;scheduled?:string;note?:string;focused?:boolean;pinned?:boolean;state?:'pending'|'doing';recurrence?:string;
+}
+export interface BatchTaskNodeInput {
+ title:string;reference?:string;priority?:TaskDetails['priority'];due?:string;scheduled?:string;note?:string;focused?:boolean;pinned?:boolean;state?:'pending'|'doing';recurrence?:string;children?:readonly BatchTaskNodeInput[];
+}
+interface PreparedBatchNode {
+ details:TaskDetails;content:string;mark:' '|'/';children:PreparedBatchNode[];
+}
+function countBatchNodes(nodes:readonly BatchTaskNodeInput[]):number {
+ let total=0;
+ for(const node of nodes)total+=1+countBatchNodes(node.children??[]);
+ return total;
+}
+function maxBatchDepth(node:BatchTaskNodeInput):number {
+ if(!node.children?.length)return 0;
+ let deepest=0;
+ for(const child of node.children)deepest=Math.max(deepest,1+maxBatchDepth(child));
+ return deepest;
 }
 interface WorkbenchFile {items:WorkbenchRecord[];allIds:string[];sections:string[];hasRecurrence:boolean}
 interface CachedWorkbenchCanonical {
@@ -456,6 +474,127 @@ export interface GoalTaskFile {path:string; owns():boolean; status(text:string):
    });
    const target:Target={kind:written.kind,path:written.path};
    return {target,ids:inserts.map(task=>task.root),undo};
+  });
+ }
+ private async prepareBatchNode(input:BatchTaskNodeInput,depth:number):Promise<PreparedBatchNode>{
+  if(depth>3)throw new WorkbenchError('超出三层上限，最多支持根任务 → 子任务 → 孙任务');
+  const details=this.validateDetails({
+   title:input.title,reference:input.reference||'',priority:input.priority||'normal',
+   due:input.due||'',scheduled:input.scheduled||'',note:input.note||'',focused:input.focused,pinned:input.pinned,recurrence:input.recurrence,
+  },!!input.reference?.trim());
+  const content=details.reference?await this.reference(details.reference,details.title):cleanInput(details.title);
+  const children:PreparedBatchNode[]=[];
+  for(const child of input.children??[])children.push(await this.prepareBatchNode(child,depth+1));
+  return {details,content,mark:input.state==='doing'?'/':' ',children};
+ }
+ private renderBatchTree(
+  node:PreparedBatchNode,
+  relDepth:number,
+  created:string,
+  recorded:string,
+  nextId:()=>string
+ ):{id:string;ids:string[];depths:number[];markdown:string}{
+  const id=nextId();
+  const indent='  '.repeat(relDepth);
+  const metadata=created+(node.details.priority!=='normal'?' '+priorities[node.details.priority].mark:'')+
+   (node.details.recurrence?' 🔁 '+node.details.recurrence:'')+
+   (node.details.scheduled?' ⏳ '+node.details.scheduled:'')+
+   (node.details.due?' 📅 '+node.details.due:'')+(node.details.focused?' '+FOCUS_MARK:'')+(node.details.pinned?' '+PIN_MARK:'');
+  const head=indent+normalizeTaskLine(`- [${node.mark}] ${node.content}${metadata}${recorded} <!-- wb:id=${id} -->`)+this.noteBlock(node.details.note,indent+'  ');
+  const ids=[id];
+  const depths=[relDepth];
+  const parts=[head];
+  for(const child of node.children){
+   const rendered=this.renderBatchTree(child,relDepth+1,created,recorded,nextId);
+   ids.push(...rendered.ids);
+   depths.push(...rendered.depths);
+   parts.push(rendered.markdown);
+  }
+  return {id,ids,depths,markdown:parts.join('\n')};
+ }
+ async addTrees(requests:readonly {list:string;node:BatchTaskNodeInput}[],expected?:Target,expectedContents?:string|null):Promise<{target:Target;ids:string[];total:number;undo:()=>Promise<void>}>{
+  return this.run(async readSnapshot=>{
+   if(!requests.length)throw new WorkbenchError('请至少输入 1 条任务');
+   const total=requests.reduce((sum,item)=>sum+countBatchNodes([item.node]),0);
+   if(total<1||total>BATCH_OUTLINE_MAX_NODES)throw new WorkbenchError(`单次最多批量添加 ${BATCH_OUTLINE_MAX_NODES} 条任务`);
+   const prepared:{name:string;node:PreparedBatchNode}[]=[];
+   for(const {list,node} of requests){
+    const name=validListName(list);
+    prepared.push({name,node:await this.prepareBatchNode(node,1)});
+   }
+   const destination=expected||await this.preview();
+   this.invalidate(destination.path);
+   const snapshot=await readSnapshot();
+   if(snapshot.failures)throw new WorkbenchError('部分日记读取失败，暂不写入');
+   const ids=await this.newIds(total,snapshot);
+   const created=' ➕ '+calendarDate(localCalendar(this.capture.environment.now()));
+   const recorded=this.creationMark(snapshot,destination.path);
+   let head=0;
+   const nextId=()=>ids[head++];
+   const inserts=prepared.map(item=>({name:item.name,...this.renderBatchTree(item.node,0,created,recorded,nextId)}));
+   const newIds=new Set(ids);
+   const heading=this.section();
+   const written=await this.writeDestination(text=>{
+    if(scanWorkbench(text,destination.path,heading).allIds.some(id=>newIds.has(id)))throw new SourceError('conflict');
+    const output=inserts.reduce((body,task)=>appendEntry(body,task.name,task.markdown,heading),text);
+    const parsed=scanWorkbench(output,destination.path,heading);
+    for(const task of inserts){
+     const row=parsed.byId.get(task.id);
+     if(!row||row.parentId||row.problem||row.list!==task.name)throw new SourceError('conflict');
+     const walked=[...walk(row)];
+     if(walked.length!==task.ids.length||walked.some((entry,index)=>entry.id!==task.ids[index]||entry.depth!==task.depths[index]+1))throw new SourceError('conflict');
+    }
+    return output;
+   },destination,expectedContents);
+   this.invalidate(written.path);
+   const undo=()=>this.run(async()=>{
+    if(!this.inSource(written.path))throw new SourceError('conflict');
+    await written.undo();
+    this.invalidate(written.path);
+   });
+   return {target:{kind:written.kind,path:written.path},ids:inserts.map(task=>task.id),total,undo};
+  });
+ }
+ async addSubtaskTrees(original:WorkbenchRecord,nodes:readonly BatchTaskNodeInput[]):Promise<Target&{ids:string[];total:number;undo:()=>Promise<void>}>{
+  return this.run(async readSnapshot=>{
+   if(!nodes.length)throw new WorkbenchError('请至少输入 1 条子任务');
+   const total=countBatchNodes(nodes);
+   if(total<1||total>BATCH_OUTLINE_MAX_NODES)throw new WorkbenchError(`单次最多批量添加 ${BATCH_OUTLINE_MAX_NODES} 条子任务`);
+   const row=await this.fresh(original,readSnapshot);
+   if(row.depth>=3)throw new WorkbenchError('孙任务不能再添加子任务');
+   if(row.blockedBy)throw new WorkbenchError('先重新打开上层的 '+row.blockedBy);
+   for(const node of nodes){
+    if(row.depth+1+maxBatchDepth(node)>3)throw new WorkbenchError('超出三层上限，最多支持根任务 → 子任务 → 孙任务');
+   }
+   const prepared:PreparedBatchNode[]=[];
+   for(const node of nodes)prepared.push(await this.prepareBatchNode(node,row.depth+1));
+   const snapshot=await readSnapshot();
+   if(snapshot.failures)throw new WorkbenchError('部分日记读取失败，暂不写入');
+   const ids=await this.newIds(total,snapshot);
+   const created=' ➕ '+calendarDate(localCalendar(this.capture.environment.now()));
+   const recorded=this.creationMark(snapshot,row.path);
+   let head=0;
+   const nextId=()=>ids[head++];
+   const rendered=prepared.map(node=>this.renderBatchTree(node,0,created,recorded,nextId));
+   const combined=rendered.map(item=>item.markdown).join('\n');
+   const newIds=new Set(ids);
+   const heading=this.section();
+   let before='',after='';
+   await this.write(row.path,text=>{
+    const current=this.locate(text,row,true);
+    if(current.depth>=3)throw new WorkbenchError('孙任务不能再添加子任务');
+    if(scanWorkbench(text,row.path,heading).allIds.some(id=>newIds.has(id)))throw new SourceError('conflict');
+    const output=insertSubtree(text,{kind:'node',row:current},combined,undefined,heading);
+    const parsed=scanWorkbench(output,row.path,heading);
+    const updatedParent=parsed.byId.get(current.id);
+    if(!updatedParent||updatedParent.problem||updatedParent.children.length!==current.children.length+rendered.length)throw new SourceError('conflict');
+    for(const item of rendered){
+     assertSubtree(output,row.path,{id:item.id,ancestors:[...current.ancestors,current.id],list:current.list,ids:item.ids},heading);
+    }
+    before=text;after=output;return output;
+   });
+   this.invalidate(row.path);
+   return {kind:'note',path:row.path,ids:rendered.map(item=>item.id),total,undo:this.undoWrite(row.path,before,after).undo};
   });
  }
  async referenceTarget(row:WorkbenchRecord):Promise<Target|null> {
