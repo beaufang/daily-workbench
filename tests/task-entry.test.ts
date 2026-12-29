@@ -98,3 +98,14 @@ for(const batch of [false,true]){
   expect(modal.contentEl.isConnected).toBe(false);
  });
 }
+
+for(const batch of [false,true]){
+ it((batch?'batch':'single')+' disables host initial focus override and focuses the text input on desktop',()=>{
+  const {plugin}=fixture();
+  const modal=batch?new BatchAddModal(plugin,{list:'工作'}):new AddModal(plugin,'工作');
+  expect((modal as unknown as {hasInitialInputFocus?:boolean}).hasInitialInputFocus).toBe(false);
+  modal.open();
+  expect(document.activeElement).toBe(q(batch?'[data-wb-focus=batch-add-input]':'[aria-label=名称]'));
+  modal.close();
+ });
+}

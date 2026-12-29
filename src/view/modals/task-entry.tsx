@@ -17,7 +17,10 @@ export abstract class TaskEntryModal extends Modal {
  private finished=false;
  private form?:ComponentChildren;
 
- constructor(readonly plugin:HomePlugin,private readonly discard:string){super(plugin.app);}
+ constructor(readonly plugin:HomePlugin,private readonly discard:string){
+  super(plugin.app);
+  (this as unknown as {hasInitialInputFocus?:boolean}).hasInitialInputFocus=false;
+ }
 
  protected mount(title:string,form:ComponentChildren){
   this.modalEl.classList.add('wb-modal-host');

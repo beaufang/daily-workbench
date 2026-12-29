@@ -32,7 +32,7 @@
   const before=await read(target.path);
 
   await open();
-  assert(document.activeElement===ctl('batch-add-dest'),'桌面端打开后初始焦点在写入位置下拉（基线行为，缺陷清单 DW-007）');
+  assert(document.activeElement===input(),'桌面端打开后初始焦点落在大纲输入框');
   assert(ctl('batch-add-submit').disabled&&ctl('batch-add-submit').textContent==='添加任务'&&previewText().includes('实时预览'),'空大纲时提交禁用并显示空态提示');
   assert(!statusEl()?.childNodes.length&&!modal().querySelector('.wb-batch-preview-body')?.childNodes.length,'空态下状态与预览正文没有子节点');
   const options=[...ctl('batch-add-dest').querySelectorAll('option')].map(option=>option.value);
@@ -154,6 +154,7 @@
   const addModal=()=>document.querySelector('.modal-container .modal-content.wb-modal:not(.wb-batch-add)');
   const addTitle=()=>addModal()?.querySelector('input[aria-label="名称"]');
   await wait(()=>addModal()&&addTitle()&&addModal().textContent.includes('写入：'),'添加任务弹窗打开并就绪');
+  assert(document.activeElement===addTitle(),'桌面端打开添加任务后初始焦点落在名称输入框');
   type(addTitle(),'QA 单条 Esc 草稿');
   await settle();
   trustedKey('Escape');
