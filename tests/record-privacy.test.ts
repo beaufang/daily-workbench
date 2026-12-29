@@ -103,7 +103,7 @@ describe('记录隐私模式绑定与吐司脱敏',()=>{
    'src/view/modals/record-annotate.ts',
    'src/view/modals/note-annotate.ts',
    'src/view/modals/record-review.ts',
-   'src/view/modals/daily-review.ts',
+   'src/view/modals/daily-review.tsx',
    'src/view/record-topic-menu.ts',
   ];
   for(const rel of privacyTargets){
