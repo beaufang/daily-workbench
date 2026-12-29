@@ -1179,7 +1179,7 @@
       "file": "capture-task-batch-add-mobile.js",
       "kind": "capture",
       "features": ["visual", "tasks"],
-      "requires": ["test-workbench-fixture.js"],
+      "requires": [],
       "requiresVisible": true
     }
   ]
