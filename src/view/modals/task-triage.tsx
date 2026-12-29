@@ -1,8 +1,8 @@
-import { Modal } from 'obsidian';
+import { Icon, WorkbenchModal } from '../modal';
 import { calendarDate, calendarShiftParts, localCalendar } from '../../capture-service';
 import type HomePlugin from '../../main';
 import { staleTasks, type StaleTaskItem } from '../../workbench/triage';
-import { button, errorText, icon, node } from '../dom';
+import { errorText, runAction } from '../dom';
 import { openSource } from '../task-parts';
 import { DueDateModal } from './pickers';
 
@@ -12,10 +12,20 @@ export interface TaskTriageHost {
  closed():void;
 }
 
-export class TaskTriageModal extends Modal {
+const actions=[
+ ['1','加入聚焦','star','is-accent','focus'],
+ ['2','排到明天','calendar-arrow-up','','tomorrow'],
+ ['D','选日期…','calendar-days','','due'],
+ ['3','以后再说','pause','','pause'],
+ ['4','优雅放弃','x-circle','is-danger','abandon'],
+ ['Space','先跳过','skip-forward','','skip']
+] as const;
+type Action=typeof actions[number][4];
+
+export class TaskTriageModal extends WorkbenchModal {
  private items:StaleTaskItem[]=[];
  private skipped=new Set<string>();
- private busy=false;
+ private loading=true;
  private closed=false;
  private handled=0;
  private message='';
@@ -27,17 +37,13 @@ export class TaskTriageModal extends Modal {
  onOpen(){
   this.modalEl.classList.add('wb-shell-modal','wb-triage-modal');
   this.titleEl.classList.add('wb-modal-title');
-  this.titleEl.textContent='静置任务分拣';
   this.contentEl.classList.add('wb-modal','wb-triage');
   this.modalEl.addEventListener('keydown',this.keys,true);
-  const loading=node('div',this.contentEl,'wb-loading');
-  icon(loading,'loader');
-  node('p',loading,'wb-hint','正在扫描静置任务…');
+  this.present('静置任务分拣',()=>this.contentView(),false);
   void this.load();
  }
 
- close(){if(!this.busy)super.close();}
- onClose(){
+ protected dispose(){
   this.closed=true;
   this.modalEl.removeEventListener('keydown',this.keys,true);
   this.host.closed();
@@ -52,13 +58,15 @@ export class TaskTriageModal extends Modal {
   }
   const current=this.currentItem();
   if(!current||event.ctrlKey||event.metaKey||event.altKey)return;
-  if(event.key==='1'){event.preventDefault();void this.act('focus',current);}
-  else if(event.key==='2'){event.preventDefault();void this.act('tomorrow',current);}
-  else if(event.key==='d'||event.key==='D'){event.preventDefault();void this.act('due',current);}
-  else if(event.key==='3'){event.preventDefault();void this.act('pause',current);}
-  else if(event.key==='4'){event.preventDefault();void this.act('abandon',current);}
-  else if(event.key===' '){event.preventDefault();this.skipped.add(current.row.id);this.draw();}
+  const key=event.key===' '?'Space':event.key.toUpperCase();
+  const match=actions.find(action=>action[0]===key);
+  if(match){event.preventDefault();this.choose(match[4],current);}
  };
+
+ private choose(action:Action,current:StaleTaskItem){
+  if(action==='skip'){this.skipped.add(current.row.id);this.draw();}
+  else void this.act(action,current);
+ }
 
  private currentItem(){
   return this.items.find(item=>!this.skipped.has(item.row.id));
@@ -71,11 +79,12 @@ export class TaskTriageModal extends Modal {
    const today=calendarDate(localCalendar(this.plugin.capture.environment.now()));
    const days=Math.max(1,this.plugin.settings.staleDays||14);
    this.items=staleTasks(snapshot.items,today,days);
+   this.loading=false;
+   this.error='';
    if(redraw)this.draw();
   }catch(error){
    if(this.closed)return;
-   this.contentEl.replaceChildren();
-   node('p',this.contentEl,'wb-warning',errorText(error));
+   this.error=errorText(error);this.update();
   }
  }
 
@@ -101,8 +110,8 @@ export class TaskTriageModal extends Modal {
   }
  }
 
- private async act(kind:'focus'|'tomorrow'|'due'|'pause'|'abandon',item:StaleTaskItem,explicitDue?:string){
-  if(this.busy)return;
+ private async act(kind:Exclude<Action,'skip'>,item:StaleTaskItem,explicitDue?:string){
+  if(this.busy||this.closed)return;
   if(kind==='due'&&!explicitDue){
    new DueDateModal(this.app,'',due=>{void this.act('due',item,due);}).open();
    return;
@@ -153,69 +162,43 @@ export class TaskTriageModal extends Modal {
   const el=this.contentEl;
   const doc=el.ownerDocument;
   const hadFocus=doc.activeElement&&this.modalEl.contains(doc.activeElement);
-  el.replaceChildren();
+  this.update();
+  if(this.busy||this.error)return;
+  const target=el.querySelector<HTMLElement>('.wb-triage-btn:not(:disabled), .wb-modal-actions button:not(:disabled)')??el;
+  if(target===el)el.tabIndex=-1;
+  if(!hadFocus||!doc.activeElement||doc.activeElement===doc.body||!this.modalEl.contains(doc.activeElement))target.focus({preventScroll:true});
+ }
+
+ private contentView(){
+  if(this.error)return <p class="wb-warning">{this.error}</p>;
+  if(this.loading)return <div class="wb-loading"><Icon name="loader"/><p class="wb-hint">正在扫描静置任务…</p></div>;
   const remaining=this.items.filter(item=>!this.skipped.has(item.row.id));
-
-  const header=node('div',el,'wb-triage-head');
-  node('span',header,'wb-hint','已处理 '+this.handled+' 项 · 待分拣 '+remaining.length+' 项');
-  if(this.hasUndo){
-   const undoBtn=button(header,'撤销上次',()=>void this.runUndo(),'wb-text-button');
-   undoBtn.disabled=this.busy;
-  }
-
-  if(this.message){
-   const st=node('p',el,'wb-form-status'+(this.messageTone==='error'?' is-error':' is-ok'),this.message);
-   st.setAttribute('role','status');
-  }
-
-  const restoreModalFocus=()=>{
-   if(this.busy)return;
-   const target=el.querySelector<HTMLElement>('.wb-triage-btn:not(:disabled), .wb-modal-actions button:not(:disabled)')??el;
-   if(target===el)el.tabIndex=-1;
-   if(!hadFocus||!doc.activeElement||doc.activeElement===doc.body||!this.modalEl.contains(doc.activeElement))target.focus({preventScroll:true});
-  };
-
   const current=remaining[0];
-  if(!current){
-   const empty=node('div',el,'wb-empty wb-triage-empty');
-   icon(empty,'sparkles');
-   node('p',empty,'',this.handled?'这批静置任务已整理完毕！':'目前没有长期静置的无日期任务。');
-   if(this.skipped.size){
-    button(empty,'重新查看跳过的 '+this.skipped.size+' 项',()=>{this.skipped.clear();this.draw();},'wb-text-button');
-   }
-   const foot=node('div',el,'wb-modal-actions');
-   button(foot,'关闭',()=>this.close(),'wb-primary');
-   restoreModalFocus();
-   return;
-  }
-
-  const card=node('div',el,'wb-triage-card');
-  const meta=node('div',card,'wb-triage-meta');
-  node('span',meta,'wb-chip',current.row.list);
-  node('span',meta,'wb-chip is-warn','静置 '+current.ageDays+' 天');
-  const openBtn=button(meta,'查看原日记',()=>{void openSource(this.plugin,current.row);},'wb-text-button');
-  openBtn.disabled=this.busy;
-
-  node('h3',card,'wb-triage-title',this.plugin.workbench.display(current.row));
-  if(current.row.note){
-   node('p',card,'wb-triage-note',current.row.note);
-  }
-
-  const actions=node('div',el,'wb-triage-actions');
-  const makeBtn=(keyHint:string,label:string,iconName:string,cls:string,run:()=>void)=>{
-   const b=button(actions,'',run,'wb-triage-btn '+cls);
-   b.disabled=this.busy;
-   icon(b,iconName);
-   node('span',b,'',label);
-   node('kbd',b,'wb-triage-kbd',keyHint);
-   return b;
-  };
-  makeBtn('1','加入聚焦','star','is-accent',()=>void this.act('focus',current));
-  makeBtn('2','排到明天','calendar-arrow-up','',()=>void this.act('tomorrow',current));
-  makeBtn('D','选日期…','calendar-days','',()=>void this.act('due',current));
-  makeBtn('3','以后再说','pause','',()=>void this.act('pause',current));
-  makeBtn('4','优雅放弃','x-circle','is-danger',()=>void this.act('abandon',current));
-  makeBtn('Space','先跳过','skip-forward','',()=>{this.skipped.add(current.row.id);this.draw();});
-  restoreModalFocus();
+  return <>
+   <div class="wb-triage-head">
+    <span class="wb-hint">{'已处理 '+this.handled+' 项 · 待分拣 '+remaining.length+' 项'}</span>
+    {this.hasUndo&&<button type="button" class="wb-text-button" disabled={this.busy} onClick={()=>void this.runUndo()}>撤销上次</button>}
+   </div>
+   {this.message&&<p role="status" class={'wb-form-status'+(this.messageTone==='error'?' is-error':' is-ok')}>{this.message}</p>}
+   {!current?<><div class="wb-empty wb-triage-empty">
+    <Icon name="sparkles"/><p>{this.handled?'这批静置任务已整理完毕！':'目前没有长期静置的无日期任务。'}</p>
+    {this.skipped.size>0&&<button type="button" class="wb-text-button" onClick={()=>{this.skipped.clear();this.draw();}}>{'重新查看跳过的 '+this.skipped.size+' 项'}</button>}
+   </div><div class="wb-modal-actions"><button type="button" class="wb-primary" onClick={()=>this.close()}>关闭</button></div></>:<>
+    <div class="wb-triage-card" key={current.row.id}>
+     <div class="wb-triage-meta">
+      <span class="wb-chip">{current.row.list}</span>
+      <span class="wb-chip is-warn">{'静置 '+current.ageDays+' 天'}</span>
+      <button type="button" class="wb-text-button" disabled={this.busy} onClick={()=>runAction(()=>openSource(this.plugin,current.row))}>查看原日记</button>
+     </div>
+     <h3 class="wb-triage-title">{this.plugin.workbench.display(current.row)}</h3>
+     {current.row.note&&<p class="wb-triage-note">{current.row.note}</p>}
+    </div>
+    <div class="wb-triage-actions">
+     {actions.map(([key,label,icon,cls,action])=><button key={action} type="button" class={'wb-triage-btn '+cls} disabled={this.busy} onClick={()=>this.choose(action,current)}>
+      <Icon name={icon}/><span>{label}</span><kbd class="wb-triage-kbd">{key}</kbd>
+     </button>)}
+    </div>
+   </>}
+  </>;
  }
 }

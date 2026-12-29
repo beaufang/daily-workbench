@@ -1,7 +1,8 @@
 import { Modal, Notice } from 'obsidian';
 import type HomePlugin from '../main';
 import { normalizeQueryText, type NoteAnnotation } from '../note-annotations';
-import { button, icon, node } from './dom';
+import { button } from './dom';
+import { Icon } from './modal';
 import { DeleteModal } from './modals/confirm';
 import { RecordEditor } from './record-editor';
 import { bindRecordPrivacy } from './record-privacy';
@@ -27,22 +28,17 @@ export function deleteAnnotation(plugin:HomePlugin,ann:NoteAnnotation,doc:Docume
  const {row}=ann;
  new DeleteModal(plugin,{
   title:'删除这条批注？',
-  target:host=>{
-   host.classList.add('wb-delete-annotation');
-   const meta=node('div',host,'wb-ann-delete-meta');
-   icon(meta,'message-square');
-   node('span',meta,'',row.date+' '+row.time);
-   if(row.starred)icon(meta,'star');
-   const preview=node('div',host,'wb-ann-delete-preview');
-   const sync=(privateMode:boolean)=>{
-    preview.empty();
-    if(privateMode){node('span',preview,'wb-hint','隐私模式已隐藏引文和批注内容');return;}
-    node('blockquote',preview,'wb-note-quote-preview is-clamped',normalizeQueryText(ann.quote)||ann.quote);
-    if(ann.comment)node('div',preview,'wb-ann-delete-comment',normalizeQueryText(ann.comment)||'含附件');
-   };
-   sync(plugin.recordPrivacy);
-   return plugin.onRecordPrivacy(sync);
-  },
+  target:hidden=><>
+   <div class="wb-ann-delete-meta">
+    <Icon name="message-square"/><span>{row.date+' '+row.time}</span>{row.starred&&<Icon name="star"/>}
+   </div>
+   <div class="wb-ann-delete-preview">
+    {hidden?<span class="wb-hint">隐私模式已隐藏引文和批注内容</span>:<>
+     <blockquote class="wb-note-quote-preview is-clamped">{normalizeQueryText(ann.quote)||ann.quote}</blockquote>
+     {ann.comment&&<div class="wb-ann-delete-comment">{normalizeQueryText(ann.comment)||'含附件'}</div>}
+    </>}
+   </div>
+  </>,
   hint:['将从当天日记移除这条'+(ann.comment?'引文和批注':'引文')+'。原文章、附件和其他记录保留。','删除后可立即撤销。'],
   remove:()=>plugin.records.remove(row),
   deleted:result=>{

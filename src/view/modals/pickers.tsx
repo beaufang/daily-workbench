@@ -1,8 +1,10 @@
-import { FuzzySuggestModal, Modal, Notice, type App } from 'obsidian';
+import { FuzzySuggestModal, Notice, type App } from 'obsidian';
 import type HomePlugin from '../../main';
 import type { StoreEntry } from '../../source';
 import { DEFAULT_GOAL_FOLDER } from '../../workbench/long-term-goals';
-import { button, node } from '../dom';
+import { createRef } from 'preact';
+import { WorkbenchModal } from '../modal';
+import { runAction } from '../dom';
 export class NotePickerModal extends FuzzySuggestModal<StoreEntry>{
  private items:StoreEntry[]=[];
  constructor(readonly plugin:HomePlugin,readonly pick:(path:string)=>void){super(plugin.app);this.modalEl.addClass('wb-prompt-modal');}
@@ -33,20 +35,37 @@ export class GoalFolderPickerModal extends FuzzySuggestModal<string>{
  onChooseItem(path:string){this.pick(path);}
 }
 
-export class DueDateModal extends Modal {
+export class DueDateModal extends WorkbenchModal {
  constructor(app:App,readonly initial:string,readonly pick:(due:string)=>void,readonly options?:{title?:string;ariaLabel?:string;clearLabel?:string}){super(app);}
  onOpen(){
   const title=this.options?.title??'截止日期';
   const ariaLabel=this.options?.ariaLabel??title;
   const clearLabel=this.options?.clearLabel??'清除日期';
-  this.modalEl.classList.add('wb-modal-host');const el=this.contentEl;el.classList.add('wb-modal');this.titleEl.classList.add('wb-modal-title');this.titleEl.textContent=title;
-  const label=node('label',el,'wb-field','日期');const input=node('input',label);input.type='date';input.setAttribute('aria-label',ariaLabel);const valid=(value:string)=>/^\d{4}-\d{2}-\d{2}$/.test(value);const initial=valid(this.initial)?this.initial:'';input.value=initial;
-  if(initial)node('p',el,'wb-hint','留空不会清除日期；如需移除'+title+'，请点「'+clearLabel+'」。');
-  const status=node('p',el,'wb-form-status');status.setAttribute('role','status');
-  const actions=node('div',el,'wb-modal-actions');button(actions,'取消',()=>this.close(),'wb-quiet');
-  const clear=button(actions,clearLabel,()=>{this.pick('');this.close();},'wb-text-button');clear.hidden=!initial;
-  const save=button(actions,'保存',()=>{const value=input.value.trim();if(!valid(value)){status.textContent='请选择日期；如需移除'+title+'，请点「'+clearLabel+'」。';input.focus();return;}this.pick(value);this.close();},'wb-primary');save.disabled=!valid(initial);
-  input.addEventListener('input',()=>{status.textContent='';save.disabled=!valid(input.value.trim());});
-  input.addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.isComposing){event.preventDefault();save.click();}});input.focus();
+  this.titleEl.classList.add('wb-modal-title');
+  const valid=(value:string)=>/^\d{4}-\d{2}-\d{2}$/.test(value);
+  const initial=valid(this.initial)?this.initial:'';
+  let date=initial;
+  const input=createRef<HTMLInputElement>();
+  const save=()=>{
+   const value=input.current!.value.trim();
+   if(!valid(value)){
+    this.error='请选择日期；如需移除'+title+'，请点「'+clearLabel+'」。';
+    this.update();input.current?.focus();return;
+   }
+   this.pick(value);this.close();
+  };
+  this.present(title,()=><>
+   <label class="wb-field">日期<input type="date" ref={input} aria-label={ariaLabel} value={date}
+    onInput={e=>{date=e.currentTarget.value;this.error='';this.update();}}
+    onKeyDown={e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();if(valid(date))runAction(save);}}}/></label>
+   {initial&&<p class="wb-hint">{'留空不会清除日期；如需移除'+title+'，请点「'+clearLabel+'」。'}</p>}
+   <p class="wb-form-status" role="status">{this.error}</p>
+   <div class="wb-modal-actions">
+    <button type="button" class="wb-quiet" onClick={()=>this.close()}>取消</button>
+    <button type="button" class="wb-text-button" hidden={!initial} onClick={()=>runAction(()=>{this.pick('');this.close();})}>{clearLabel}</button>
+    <button type="button" class="wb-primary" disabled={!valid(date)} onClick={()=>runAction(save)}>保存</button>
+   </div>
+  </>);
+  input.current?.focus();
  }
 }

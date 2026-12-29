@@ -13,8 +13,8 @@ export abstract class WorkbenchModal extends Modal {
  protected busy=false;
  protected error='';
 
- protected present(title:ComponentChildren,content:()=>ComponentChildren){
-  this.modalEl.classList.add('wb-modal-host');
+ protected present(title:ComponentChildren,content:()=>ComponentChildren,standardHost=true){
+  if(standardHost)this.modalEl.classList.add('wb-modal-host');
   this.contentEl.classList.add('wb-modal');
   render(title,this.titleEl);
   this.content=content;
