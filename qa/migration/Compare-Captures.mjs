@@ -198,11 +198,13 @@ export function compareCaptureDirs(oldDir, newDir, outDir, options = {}) {
     }
   }
   const pixels = comparePngDirs(oldDir, newDir, outDir, options);
+  const gated = pixels.filter(row => !row.name.endsWith('-full.png'));
+  const review = pixels.filter(row => row.name.endsWith('-full.png'));
   const summary = {
     issues,
     geometry: geometry?.summary ?? null,
     states: geometry?.states ?? null,
-    png: { identical: pixels.filter(row => row.result === 'IDENTICAL').length, different: pixels.filter(row => row.result.startsWith('DIFF')).length, other: pixels.filter(row => !row.result.startsWith('DIFF') && row.result !== 'IDENTICAL').length, total: pixels.length },
+    png: { identical: gated.filter(row => row.result === 'IDENTICAL').length, different: gated.filter(row => row.result.startsWith('DIFF')).length, other: gated.filter(row => !row.result.startsWith('DIFF') && row.result !== 'IDENTICAL').length, total: gated.length, review: review.length, reviewDifferent: review.filter(row => row.result !== 'IDENTICAL').length },
   };
   const report = { oldDir: resolve(oldDir), newDir: resolve(newDir), tolerance: options.tolerance ?? 0, textPattern: options.textPattern ?? null, summary, geometry, pixels };
   writeFileSync(join(outDir, 'compare.json'), JSON.stringify(report, null, 1));

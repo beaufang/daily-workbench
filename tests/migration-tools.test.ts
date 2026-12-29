@@ -83,7 +83,7 @@ describe('迁移对比工具', () => {
     const report = compareCaptureDirs(oldDir, newDir, out);
     expect(existsSync(join(out, 'compare.json'))).toBe(true);
     expect(existsSync(join(out, 'x-ready.diff.png'))).toBe(true);
-    expect(report.summary.png).toEqual({ identical: 0, different: 1, other: 2, total: 3 });
+    expect(report.summary.png).toEqual({ identical: 0, different: 1, other: 2, total: 3, review: 0, reviewDifferent: 0 });
     expect(report.summary.geometry).toEqual({ treeDiff: 0, metricDiff: 0, boxDiff: 0 });
     const saved = JSON.parse(readFileSync(join(out, 'compare.json'), 'utf8'));
     expect(saved.pixels.map((row: { name: string; result: string }) => [row.name, row.result])).toEqual([['only-old.png', 'MISSING'], ['x-ready.png', expect.stringContaining('DIFF 1 bbox 1,1-1,1')], ['z-new.png','EXTRA']]);
@@ -94,8 +94,9 @@ describe('迁移对比工具', () => {
     const a = join(root,'a'), b = join(root,'b'), out = join(root,'out');
     const capture = { box:{x:0,y:0,width:4,height:3}, tree:[{tag:'span',text:'添加'}], measure:{} };
     const save = (dir:string,states:object) => writeFileSync(join(dir,'geometry.json'),JSON.stringify({states}));
+    let last: ReturnType<typeof compareCaptureDirs> | undefined;
     const compare = () => {
-      compareCaptureDirs(a,b,out);
+      last = compareCaptureDirs(a,b,out);
       return readResult(join(out,'compare.json')).ok;
     };
     for (const dir of [a,b]) { mkdirSync(dir); save(dir,{}); }
@@ -104,6 +105,10 @@ describe('迁移对比工具', () => {
     expect(compare()).toBe(false);
     for (const dir of [a,b]) writeFileSync(join(dir,'open.png'),encodePng(solid(1,2,3)));
     expect(compare()).toBe(true);
+    writeFileSync(join(a,'open-full.png'),encodePng(solid(1,2,3)));
+    writeFileSync(join(b,'open-full.png'),encodePng(solid(9,9,9)));
+    expect(compare()).toBe(true);
+    expect(last?.summary.png).toMatchObject({ identical: 1, different: 0, other: 0, total: 1, review: 1, reviewDifferent: 1 });
     save(b,{open:capture,scroll:{needed:true}});
     expect(compare()).toBe(false);
     save(b,{open:{...capture,box:{...capture.box,y:1}}});

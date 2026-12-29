@@ -79,7 +79,13 @@
    return stable>=3;
   },'弹窗布局稳定');
  };
+ const flatBackdrop=on=>{
+  const id='qa-flat-backdrop';
+  if(!on){document.getElementById(id)?.remove();return;}
+  if(!document.getElementById(id)){const style=document.createElement('style');style.id=id;style.textContent='.app-container{visibility:hidden!important}';document.head.appendChild(style);}
+ };
  const capture=async(name,full)=>{
+  flatBackdrop(!full);
   await settleSheet();
   const box=full?{x:0,y:0,width:Math.floor(window.innerWidth),height:Math.floor(window.innerHeight)}:(()=>{const rect=modal().closest('.modal').getBoundingClientRect();return {x:Math.max(0,Math.floor(rect.x)-12),y:Math.max(0,Math.floor(rect.y)-12),width:Math.ceil(rect.width)+24,height:Math.ceil(rect.height)+24};})();
   const image=await win.webContents.capturePage(box);
@@ -279,6 +285,7 @@
   if(p.settings.theme!==settingsBefore.theme)await p.setTheme(settingsBefore.theme);else await p.save();
   if((app.customCss.theme||'')!==themeBefore)await app.customCss.setTheme(themeBefore);
   document.body.classList.toggle('theme-dark',darkBefore);document.body.classList.toggle('theme-light',!darkBefore);
+  flatBackdrop(false);
   try{const view=await home();view.mode='dual';await view.render();}catch{}
   await cleanup();
   }finally{
