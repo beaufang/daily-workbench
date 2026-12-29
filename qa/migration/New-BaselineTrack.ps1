@@ -10,7 +10,7 @@ param(
   [switch]$DryRun
 )
 $ErrorActionPreference = 'Stop'
-. (Join-Path $PSScriptRoot '../track-lib.ps1')
+. (Resolve-Path (Join-Path $PSScriptRoot '../track-lib.ps1')).Path
 
 $sourcePath = if ($Source) { [System.IO.Path]::GetFullPath($Source).Replace('\', '/') } else { (Get-Location).Path.Replace('\', '/') }
 $state = Read-TrackState

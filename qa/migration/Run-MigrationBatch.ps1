@@ -16,8 +16,8 @@ param(
   [switch]$ContinueOnError
 )
 $ErrorActionPreference = 'Stop'
-. (Join-Path $PSScriptRoot '../../track-lib.ps1')
-. (Join-Path $PSScriptRoot '../../session-lib.ps1')
+. (Resolve-Path (Join-Path $PSScriptRoot '../track-lib.ps1')).Path
+. (Resolve-Path (Join-Path $PSScriptRoot '../session-lib.ps1')).Path
 
 if ($Label -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]*$') { throw "Label 只能包含字母、数字、. _ -：$Label" }
 $state = Read-TrackState

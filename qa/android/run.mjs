@@ -8,6 +8,19 @@ const [serial,name,output,profile,apk]=process.argv.slice(2);
 const report={profile,serial,name,errors:[],results:[],assertions:0};
 const d=device(serial,name,output,report.errors);
 const phase=label=>{report.phase=label;console.log('[android]',label);};
+async function reset(d){
+ await d.evaluate(async()=>{
+  for(let i=0;i<4;i++){
+   const gate=[...document.querySelectorAll('.modal-container .wb-modal-gate button')].find(b=>b.textContent.trim()==='放弃修改');
+   if(gate){gate.click();await new Promise(r=>setTimeout(r,250));continue;}
+   const close=document.querySelector('.modal-container .modal-close-button,.modal-container .modal-header-button');
+   if(close){close.click();await new Promise(r=>setTimeout(r,250));continue;}
+   break;
+  }
+  document.body.dispatchEvent(new MouseEvent('mousedown',{bubbles:true}));
+ });
+ if(await d.evaluate(()=>parseFloat(getComputedStyle(document.body).getPropertyValue('--keyboard-height'))>0))d.shell('input','keyevent','KEYCODE_BACK');
+}
 try{
  phase('install');
  d.shell('input','keyevent','KEYCODE_WAKEUP');
@@ -35,6 +48,7 @@ try{
   for(let attempt=0;attempt<2;attempt++){
    const before=report.assertions;
    try{
+    await reset(d);
     d.foreground();
     await run({d,check,output});
     d.foreground();
