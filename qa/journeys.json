@@ -1110,6 +1110,14 @@
       "minimumAssertions": 32
     },
     {
+      "file": "test-task-batch-add-integrity.js",
+      "kind": "journey",
+      "features": ["tasks"],
+      "requires": ["test-workbench-fixture.js"],
+      "requiresVisible": true,
+      "minimumAssertions": 22
+    },
+    {
       "file": "test-goal-projection.js",
       "kind": "journey",
       "features": ["tasks"],
