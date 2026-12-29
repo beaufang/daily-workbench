@@ -62,13 +62,6 @@ export function FormatToolbar(props:FormatProps){
  </div>;
 }
 
-export function renderFormatToolbar(parent:HTMLElement,input:RecordInput,options:FormatToolbarOptions={}){
- const tools=node('div',parent,'wb-longform-tools'+(options.className?' '+options.className:''));
- tools.setAttribute('role','toolbar');tools.setAttribute('aria-label','正文格式');
- render(<FormatGroups input={input} {...options}/>,tools);
- return tools;
-}
-
 export function formatMetricsLabel(text:string):string {
  const {chars,paragraphs}=recordMetrics(text);
  if(!chars)return '0 字';

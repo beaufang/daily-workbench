@@ -96,7 +96,7 @@ describe('记录隐私模式绑定与吐司脱敏',()=>{
  it('keeps all record overlays wired while leaving tasks and goals strictly exempt',()=>{
   const root=process.cwd();
   const privacyTargets=[
-   'src/features/capture.ts',
+   'src/features/capture.tsx',
    'src/view/modals/record-distill.tsx',
    'src/view/modals/agent-drafts.tsx',
    'src/view/modals/record-edit.tsx',
