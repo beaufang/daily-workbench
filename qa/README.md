@@ -38,9 +38,11 @@ Copy-Item ./qa/instrument-home.js ./.tmp/preact-qa/
 | 工具 | 职责 |
 | --- | --- |
 | `New-BaselineTrack.ps1 -Commit <提交或分支>` | 以给定提交建独立轨道（slug 默认 `<当前轨道>-old`，共享当前轨道的测试库），把当前工作树的 `qa/` 镜像过去并提交、构建；用于在旧版产品代码上跑同一套旅程与采集。`-Sync` 只把当前 `qa/` 重新镜像到已有基线轨道并提交、构建 |
-| `Run-MigrationBatch.ps1 -Track <轨道> -Label <标签> [-Scripts a.js,b.js \|-Profile visual \|-Android full]` | 依次 check → build →（可选主题）→ deploy → doctor →（鼠标停放）→ 桌面套件；给 `-Android <档位>` 时改为 check → build → `Run-AndroidSuite.ps1`。证据写到 `<证据根>/migration/<轨道>/<标签>/`，附 `batch.json`（提交、源码摘要、三件套哈希、套件状态与断言数） |
+| `Run-MigrationBatch.ps1 -Track <轨道> -Label <标签> [-Scripts a.js,b.js \|-Profile visual \|-Android full] [-EmulateMobile]` | 依次 check → build →（可选主题）→（可选移动仿真：窗口 390×844 + `app.emulateMobile(true)`，结束后关闭）→ deploy → doctor →（鼠标停放）→ 桌面套件；给 `-Android <档位>` 时改为 check → build → `Run-AndroidSuite.ps1`。证据写到 `<证据根>/migration/<轨道>/<标签>/`，附 `batch.json`（提交、源码摘要、三件套哈希、套件状态与断言数） |
 | `Compare-Captures.mjs <旧目录> <新目录> <输出目录> [--tolerance N] [--text-pattern 正则]` | 对比两次采集：`geometry.json` 的 DOM 树、几何与样式读数（数值容差 0.011，可按正则归一文本），逐张截图像素差并生成 `*.diff.png`；写 `compare.json`，有差异退出码 1 |
 | `Show-Result.mjs <suite.json\|journeys.json\|compare.json\|*.result.txt\|*.failure.json> [--labels]` | 统一打印 passed / error / access / 跳过与失败脚本，任一失败退出码 1 |
+
+移动壳：手机布局的日常核对用 `-EmulateMobile` 配合 `capture-task-batch-add-mobile.js` 这类移动采集（秒级、无 ANR）；`qa/Run-AndroidSuite.ps1` 只在最终放行跑一次，用于真实软键盘、系统返回键与 APK 渲染。
 
 主题：`-ThemeName`（默认 Minimal）与 `-ThemeSource`；不给 `-ThemeSource` 时在其他已附加测试库的 `.obsidian/themes/` 查找。装入后会改 `appearance.json` 并重载渲染进程，`finally` 恢复；主题目录与设置文件都不留在测试库里。
 

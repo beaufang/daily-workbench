@@ -209,42 +209,6 @@
    view.taskScope={scope:'list',list:'工作'};await view.render();
    await wait(()=>control('quick-batch-add'),'任务列表恢复');
   }
-  win.setMinimumSize(320,600);
-  win.setSize(390,844);
-  app.emulateMobile(true);
-  await sleep(600);
-  geometry.mobile={innerWidth:window.innerWidth,innerHeight:window.innerHeight,phone:document.body.classList.contains('is-phone'),floatingNav:document.body.classList.contains('is-floating-nav')};
-  for(const variant of variants.slice(0,4)){
-   if(p.settings.theme!==variant.mode)await p.setTheme(variant.mode);
-   if((app.customCss.theme||'')!==variant.theme){app.customCss.setTheme(variant.theme);await sleep(600);}
-   setDark(variant.dark);await sleep(300);
-   await view.render();
-   await wait(()=>control('narrow-tasks'),'窄屏切换条就绪');
-   await click(()=>control('narrow-tasks'),'窄屏切到任务');
-   await wait(()=>control('quick-batch-add')?.getClientRects().length,'窄屏批量添加入口可见');
-   await openRoot();
-   assert(modal().closest('.modal').getBoundingClientRect().right<=window.innerWidth+1&&getComputedStyle(modal().querySelector('.wb-batch-defaults-grid')).gridTemplateColumns.split(' ').length===2,'移动壳 390 宽：弹窗不溢出且默认属性为两列');
-   await capture('mobile-'+variant.name+'-empty');
-   await fillReady(readyOutline,6);
-   const reach=modalControl('batch-add-submit').getBoundingClientRect();
-   assert(modalControl('batch-add-submit').contains(document.elementFromPoint(reach.left+reach.width/2,reach.top+reach.height/2))&&reach.height>=40,'移动壳：提交按钮可点且高度至少 40px');
-   await capture('mobile-'+variant.name+'-ready');
-   [...modal().querySelectorAll('.wb-modal-actions button')].find(button=>button.textContent.trim()==='取消').click();
-   await wait(()=>modal().querySelector('.wb-modal-gate'),'移动壳未保存时点取消弹出放弃确认');
-   modalControl('batch-add-input').style.caretColor='transparent';
-   await capture('mobile-'+variant.name+'-gate');
-   gateButton('继续编辑').click();
-   await wait(()=>!modal().querySelector('.wb-modal-gate'),'移动壳继续编辑关闭确认条');
-   await closeBatch('移动壳放弃后关闭批量添加');
-   await openSubtask();
-   await capture('mobile-'+variant.name+'-subtask-empty');
-   await fillReady('QA 采集批量子一\n  QA 采集批量孙一\nQA 采集批量子二',3);
-   await capture('mobile-'+variant.name+'-subtask-ready');
-   await closeBatch('移动壳关闭批量子任务弹窗');
-  }
-  app.emulateMobile(false);
-  win.setSize(1400,900);
-  await sleep(500);
   geometry.environment={innerWidth:window.innerWidth,innerHeight:window.innerHeight,baseTheme:themeBefore,obsidian:app.customCss.theme};
   fs.writeFileSync(path.join(globalThis.qaCaptureRoot,'geometry.json'),JSON.stringify(geometry,null,1));
   return {passed:qa.results.length,results:qa.results,pictures,output:path.join(globalThis.qaCaptureRoot,'geometry.json')};
@@ -257,7 +221,6 @@
   try{if(p.settings.theme!==settingsBefore.theme)await p.setTheme(settingsBefore.theme);else await p.save();}catch{}
   try{if((app.customCss.theme||'')!==themeBefore)app.customCss.setTheme(themeBefore);}catch{}
   document.body.classList.toggle('theme-dark',darkBefore);document.body.classList.toggle('theme-light',!darkBefore);
-  try{app.emulateMobile(false);}catch{}
   try{const view=await home();view.mode='dual';await view.render();}catch{}
   await cleanup();
   win.webContents.setBackgroundThrottling(throttled);

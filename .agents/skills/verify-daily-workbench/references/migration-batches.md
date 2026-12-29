@@ -9,7 +9,7 @@
 3. **旧版留证。** `qa/migration/Run-MigrationBatch.ps1 -Track <轨道>-old -Label baseline -Scripts <脚本列表>`。证据在 `<证据根>/migration/<轨道>-old/baseline/`。
 4. **实现候选。** 迭代期只跑目标脚本：`-Track <轨道> -Label r1 -Scripts …`。每次改候选后用新标签重跑，不拼接不同提交的通过结果。
 5. **对比。** `node qa/migration/Compare-Captures.mjs <旧>/subset <新>/subset <输出>` 看 DOM 树、几何读数与像素；`node qa/migration/Show-Result.mjs <旧>/subset/*.result.txt <新>/subset/*.result.txt` 核对断言标签与 `access` 计数是否一致。
-6. **全量。** 候选跑 `-Profile full`、`-Profile visual`（需要主题时给 `-ThemeSource`）、`qa/Run-AndroidSuite.ps1 -Profile full`。三者都要求干净提交。
+6. **全量。** 候选跑 `-Profile full`、`-Profile visual`（需要主题时给 `-ThemeSource`）、`-Android full`。三者都要求干净提交。手机布局的迭代与核对用 `-EmulateMobile` 跑移动采集，不要拿 Android 模拟器当迭代工具：一次 4–5 分钟，且 ANR、WebView 断连各占两三成；模拟器只在最终放行跑一次，负责真实软键盘、返回键与 APK 渲染。
 7. **回退演练与记录。** 用候选在合成库创建数据后换回旧版构建，验证能重开、继续编辑、撤销与重载；在仓外写验收记录，十个维度各一行。
 
 ## 像素对比怎么读

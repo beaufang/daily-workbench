@@ -6,6 +6,7 @@ param(
   [string[]]$Scripts = @(),
   [ValidateSet('full','visual','tasks','records','layout','settings')][string]$Profile = 'full',
   [ValidateSet('smoke','share','navigation','batchadd','full')][string]$Android,
+  [switch]$EmulateMobile,
   [string]$EvidenceRoot,
   [string]$ThemeName = 'Minimal',
   [string]$ThemeSource,
@@ -100,6 +101,18 @@ try {
         "theme=$ThemeName source=$ThemeSource"
       } | Out-Null
     } else { Log '[batch] theme: 未提供 -ThemeSource，且其他测试库里没有该主题；需要主题的采集会自行报告' }
+    if ($EmulateMobile) {
+      Step 'emulate-mobile' {
+        Invoke-QaEval -Code 'require("@electron/remote").getCurrentWindow().setMinimumSize(320,600);require("@electron/remote").getCurrentWindow().setSize(390,844);setTimeout(()=>app.emulateMobile(true),50);({ok:true})' -Label 'emulate-mobile' -VaultName $vaultName -VaultPath $vault | Out-Null
+        $ready = $false
+        foreach ($i in 1..30) {
+          Start-Sleep -Seconds 2
+          try { $probe = Invoke-QaEval -Code '({ready:!!(window.app&&app.workspace&&app.workspace.layoutReady&&window.app.plugins),phone:document.body.classList.contains("is-phone")})' -Label 'emulate-mobile-ready' -VaultName $vaultName -VaultPath $vault -TimeoutSec 20; if ($probe.Value.ready) { $ready = $true; $batch.emulateMobile = $probe.Value; break } } catch {}
+        }
+        if (-not $ready) { throw '移动仿真重载后未就绪' }
+        Start-Sleep -Seconds 3
+      } | Out-Null
+    }
     Step 'deploy' { & (Join-Path $plugin 'qa/Deploy-Plugin.ps1') -VaultName $vaultName -VaultPath $vault -BuildDirectory $plugin -Track $Track 2>&1 | ForEach-Object { Log "        $_" }; if ($LASTEXITCODE) { throw 'deploy failed' } } | Out-Null
     Step 'doctor' { & (Join-Path $plugin '.agents/skills/verify-daily-workbench/scripts/doctor.ps1') -VaultName $vaultName -VaultPath $vault -RequireBaseline -RequireTasks 2>&1 | ForEach-Object { Log "        $_" }; if ($LASTEXITCODE) { throw 'doctor failed' } } | Out-Null
     $wantsMousePark = $ParkMouse -eq 'on' -or ($ParkMouse -eq 'auto' -and ($Scripts.Count -gt 0 -or $Profile -eq 'visual'))
@@ -134,6 +147,12 @@ try {
   }
   $batch.finished = (Get-Date).ToString('o')
   $batch.seconds = [Math]::Round($sw.Elapsed.TotalSeconds, 1)
+  if ($EmulateMobile) {
+  try {
+    Invoke-QaEval -Code 'setTimeout(()=>app.emulateMobile(false),50);({ok:true})' -Label 'emulate-mobile-off' -VaultName $vaultName -VaultPath $vault -TimeoutSec 30 | Out-Null
+    Log '[batch] 已关闭移动仿真'
+  } catch { Log "[batch] 关闭移动仿真失败：$($_.Exception.Message)"; $batch.restoreError = $_.Exception.Message; $batch.status = 'failed' }
+}
   $batch | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $evidence 'batch.json') -Encoding utf8
   Log "[batch] $($batch.status) in $([Math]::Round($sw.Elapsed.TotalMinutes, 1)) min -> $evidence"
 }
