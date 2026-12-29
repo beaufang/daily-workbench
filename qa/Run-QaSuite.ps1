@@ -6,6 +6,8 @@ param(
   [Parameter(Mandatory=$true)][string]$VaultPath,
   [string]$Track = 'architecture',
   [string]$OutputDirectory,
+  [string]$BuildDirectory = (Split-Path -Parent $PSScriptRoot),
+  $ParentLease,
   [int]$TimeoutSec = 180,
   [switch]$AllowSkipped,
   [switch]$ContinueOnError,
@@ -25,7 +27,9 @@ if (-not $OutputDirectory) {
 $OutputDirectory = Assert-QaVaultPath -VaultPath $OutputDirectory
 $invoke = Join-Path $PSScriptRoot 'Invoke-QaObsidian.ps1'
 $null = & $invoke -Command version -VaultName $VaultName -VaultPath $VaultPath
-$lease = Enter-QaLease -VaultPath $VaultPath -OwnerLabel 'Run-QaSuite.ps1' -Track $Track
+$lease = $null
+if ($ParentLease) { Assert-QaParentLease $ParentLease $VaultPath }
+else { $lease = Enter-QaLease -VaultPath $VaultPath -OwnerLabel 'Run-QaSuite.ps1' -Track $Track }
 $report = [ordered]@{
   status = 'running'; profile = $Profile; vault = $VaultName; vaultPath = $VaultPath
   started = (Get-Date).ToString('o'); finished = $null; build = $null
@@ -34,7 +38,7 @@ $report = [ordered]@{
 }
 try {
   New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
-  $report.acceptance = Get-QaAcceptanceState -BuildDirectory (Split-Path -Parent $PSScriptRoot) -VaultPath $VaultPath
+  $report.acceptance = Get-QaAcceptanceState -BuildDirectory $BuildDirectory -VaultPath $VaultPath
   $report.build = Get-BuildFingerprint -VaultPath $VaultPath
   if (-not $report.build) { throw 'No deployed build fingerprint. Build and deploy before running the suite.' }
   if (@($plan | Where-Object requiresVisible).Count) {
@@ -47,7 +51,7 @@ try {
     $step = [ordered]@{script=$entry.file;status='running';passed=0;skipped=@();access=$null;durationSeconds=0;error=$null}
     $timer = [System.Diagnostics.Stopwatch]::StartNew()
     try {
-      $params = @{VaultName=$VaultName;VaultPath=$VaultPath;Track=$Track;OutputDirectory=$OutputDirectory;CaptureRoot=$OutputDirectory;TimeoutSec=$TimeoutSec;NoLease=$true;StrictBuild=$true;PreScript='instrument-home.js'}
+      $params = @{BuildDirectory=$BuildDirectory;VaultName=$VaultName;VaultPath=$VaultPath;Track=$Track;OutputDirectory=$OutputDirectory;CaptureRoot=$OutputDirectory;TimeoutSec=$TimeoutSec;NoLease=$true;StrictBuild=$true;PreScript='instrument-home.js'}
       $null = & (Join-Path $PSScriptRoot 'Run-QaScript.ps1') @params -Script $entry.file
       $result = Get-Content -Raw -LiteralPath (Join-Path $OutputDirectory ($entry.file + '.result.json')) | ConvertFrom-Json
       Assert-QaJourneyResult -Entry $entry -Result $result
@@ -56,7 +60,7 @@ try {
       $access = Get-Content -Raw -LiteralPath $accessPath | ConvertFrom-Json
       $step.access = $access
       Assert-QaAccessResult -Result $access
-      $step.passed = if ($null -ne $result.passed) { $result.passed } elseif ($result.checks) { @($result.checks).Count } else { 0 }
+      $step.passed = if ($result.passed -is [bool]) { @($result.results).Count } elseif ($null -ne $result.passed) { $result.passed } elseif ($result.checks) { @($result.checks).Count } else { 0 }
       $step.skipped = @($result.skipped | Where-Object { $null -ne $_ })
       $report.assertions += $step.passed
       $report.skipped += $step.skipped
@@ -82,13 +86,13 @@ try {
 } finally {
   try {
     try {
-      $null = & (Join-Path $PSScriptRoot 'Run-QaScript.ps1') -Script 'reset-state.js' -VaultName $VaultName -VaultPath $VaultPath -OutputDirectory $OutputDirectory -NoLease -TimeoutSec $TimeoutSec
+      $null = & (Join-Path $PSScriptRoot 'Run-QaScript.ps1') -Script 'reset-state.js' -BuildDirectory $BuildDirectory -VaultName $VaultName -VaultPath $VaultPath -OutputDirectory $OutputDirectory -NoLease -TimeoutSec $TimeoutSec
     } catch {
       $report.status = 'failed'; $report.error = "$($report.error) Cleanup: $($_.Exception.Message)"
     }
     if ($report.acceptance) {
       try {
-        $report.acceptanceFinal = Get-QaAcceptanceState -BuildDirectory (Split-Path -Parent $PSScriptRoot) -VaultPath $VaultPath
+        $report.acceptanceFinal = Get-QaAcceptanceState -BuildDirectory $BuildDirectory -VaultPath $VaultPath
         Assert-QaAcceptanceUnchanged -Before $report.acceptance -After $report.acceptanceFinal
       } catch { $report.status = 'failed'; $report.error = "$($report.error) $($_.Exception.Message)" }
     }

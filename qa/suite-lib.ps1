@@ -40,10 +40,15 @@ function Get-QaSuitePlan {
 function Assert-QaJourneyResult {
   param([Parameter(Mandatory=$true)]$Entry, [Parameter(Mandatory=$true)]$Result)
   if ($Entry.kind -eq 'journey') {
-    if ($null -eq $Result.passed -or $null -eq $Result.results -or $Result.passed -lt $Entry.minimumAssertions) {
+    $count = $Result.passed
+    if ($count -is [bool]) {
+      if (!$count) { throw "$($Entry.file): journey failed" }
+      $count = @($Result.results).Count
+    }
+    if ($null -eq $count -or $null -eq $Result.results -or $count -lt $Entry.minimumAssertions) {
       throw "$($Entry.file): assertion count below $($Entry.minimumAssertions)"
     }
-    if ($Result.passed -ne @($Result.results).Count) { throw "$($Entry.file): assertion count does not match evidence" }
+    if ($count -ne @($Result.results).Count) { throw "$($Entry.file): assertion count does not match evidence" }
   }
   if ($Result.access -and ($Result.access.blocked -ne 0 -or $Result.access.broadEnumeration -ne 0)) {
     throw "$($Entry.file): prohibited source access detected"

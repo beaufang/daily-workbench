@@ -693,6 +693,10 @@
       "reason": "已被工作台 2.0 两栏架构与统一看板替代"
     },
     {
+      "file": "batch-add-capture.js",
+      "kind": "helper"
+    },
+    {
       "file": "capture-task-scenario.js",
       "kind": "helper"
     },
@@ -1178,7 +1182,7 @@
     {
       "file": "capture-task-batch-add-mobile.js",
       "kind": "capture",
-      "features": ["visual", "tasks"],
+      "features": ["mobile", "tasks"],
       "requires": [],
       "requiresVisible": true
     }

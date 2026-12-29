@@ -38,9 +38,11 @@ describe.runIf(process.platform === 'win32')('验收套件', () => {
       if (/\.setSize\(|sendInputEvent/.test(source)) expect((entry as {requiresVisible?:boolean}).requiresVisible,entry.file).toBe(true);
     }
   });
-  it('视觉组合覆盖全部现役截图脚本，不遗漏专项验收', () => {
+  it('桌面与移动壳各自覆盖对应采集，互不混跑', () => {
     const plan = JSON.parse(shell("@(Get-QaSuitePlan -Manifest $m -Profile visual)|ForEach-Object file|ConvertTo-Json"));
-    expect(plan.filter((file:string)=>file.startsWith('capture-')).sort()).toEqual(manifest.scripts.filter(entry=>entry.kind==='capture').map(entry=>entry.file).sort());
+    const mobile = JSON.parse(shell("@(Get-QaSuitePlan -Manifest $m -Scripts capture-task-batch-add-mobile.js)|ForEach-Object file|ConvertTo-Json -AsArray"));
+    expect(plan).not.toContain('capture-task-batch-add-mobile.js');
+    expect([...plan,...mobile].filter((file:string)=>file.startsWith('capture-')).sort()).toEqual(manifest.scripts.filter(entry=>entry.kind==='capture').map(entry=>entry.file).sort());
   });
   it('现役旅程与截图的输出不绑定主库或当前机器路径', () => {
     for (const entry of manifest.scripts.filter(item=>item.kind!=='retired')) {
@@ -57,6 +59,12 @@ describe.runIf(process.platform === 'win32')('验收套件', () => {
       expect(()=>shell(`Assert-QaJourneyResult -Entry $m.scripts[0] -Result (${result})`)).toThrow();
     }
     expect(shell('Assert-QaJourneyResult -Entry $m.scripts[0] -Result @{passed=160;results=@(1..160);access=@{blocked=0;broadEnumeration=0}};"accepted"')).toContain('accepted');
+  });
+  it('布尔通过标记不能代替断言计数', () => {
+    const run = "Assert-QaJourneyResult -Entry @{file='probe';kind='journey';minimumAssertions=2} -Result ";
+    expect(()=>shell(run+"@{passed=$true;results=@('a')}")).toThrow();
+    expect(()=>shell(run+"@{passed=$false;results=@('a','b')}")).toThrow();
+    expect(shell(run+"@{passed=$true;results=@('a','b')};'accepted'")).toContain('accepted');
   });
   it('跳过项明确返回附条件状态，失败不会被跳过掩盖', () => {
     expect(shell("Get-QaSuiteOutcome -Results @(@{status='passed';skipped=@()})").trim()).toBe('passed');

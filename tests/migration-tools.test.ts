@@ -17,6 +17,7 @@ const solid = (r:number, g:number, b:number, w = 4, h = 3) => image(w, h, () => 
 describe('迁移对比工具', () => {
   it('PNG 编码后能按字节解回，差异定位到像素并生成差异图', () => {
     const original = image(3, 2, (x, y) => [x * 40, y * 80, 120, 255]);
+    expect(diffPixels(solid(1,2,3), image(4,3,()=>[1,2,3,0])).count).toBe(12);
     const decoded = decodePng(encodePng(original));
     expect([decoded.width, decoded.height, decoded.channels]).toEqual([3, 2, 4]);
     expect(Buffer.from(decoded.pixels).equals(original.pixels)).toBe(true);
@@ -36,10 +37,10 @@ describe('迁移对比工具', () => {
   });
 
   it('拒绝非 PNG 与不支持的位深', () => {
-    expect(() => decodePng(Buffer.from('not a png'))).toThrow('Not a PNG');
+    expect(() => decodePng(Buffer.from('not a png'))).toThrow();
     const depth16 = Buffer.from(encodePng(solid(0, 0, 0, 1, 1)));
     depth16[24] = 16;
-    expect(() => decodePng(depth16)).toThrow('Unsupported PNG');
+    expect(() => decodePng(depth16)).toThrow();
   });
 
   it('几何对比归一化空 class 与空文本，按容差比较数值并支持文本归一', () => {
@@ -77,14 +78,41 @@ describe('迁移对比工具', () => {
     }
     writeFileSync(join(oldDir, 'x-ready.png'), encodePng(solid(0, 0, 0)));
     writeFileSync(join(newDir, 'x-ready.png'), encodePng(image(4, 3, (x, y) => (x === 1 && y === 1 ? [255, 0, 0, 255] : [0, 0, 0, 255]))));
+    writeFileSync(join(newDir, 'z-new.png'), encodePng(solid(0, 0, 0)));
     writeFileSync(join(oldDir, 'only-old.png'), encodePng(solid(9, 9, 9)));
     const report = compareCaptureDirs(oldDir, newDir, out);
     expect(existsSync(join(out, 'compare.json'))).toBe(true);
     expect(existsSync(join(out, 'x-ready.diff.png'))).toBe(true);
-    expect(report.summary.png).toEqual({ identical: 0, different: 1, other: 1, total: 2 });
+    expect(report.summary.png).toEqual({ identical: 0, different: 1, other: 2, total: 3 });
     expect(report.summary.geometry).toEqual({ treeDiff: 0, metricDiff: 0, boxDiff: 0 });
     const saved = JSON.parse(readFileSync(join(out, 'compare.json'), 'utf8'));
-    expect(saved.pixels.map((row: { name: string; result: string }) => [row.name, row.result])).toEqual([['only-old.png', 'MISSING'], ['x-ready.png', expect.stringContaining('DIFF 1 bbox 1,1-1,1')]]);
+    expect(saved.pixels.map((row: { name: string; result: string }) => [row.name, row.result])).toEqual([['only-old.png', 'MISSING'], ['x-ready.png', expect.stringContaining('DIFF 1 bbox 1,1-1,1')], ['z-new.png','EXTRA']]);
+  });
+
+  it('即使 PNG 相同，缺状态、空采集、层级或叶文本变化也不能通过', () => {
+    const root = mkdtempSync(join(tmpdir(), 'wb-states-'));
+    const a = join(root,'a'), b = join(root,'b'), out = join(root,'out');
+    const capture = { box:{x:0,y:0,width:4,height:3}, tree:[{tag:'span',text:'添加'}], measure:{} };
+    const save = (dir:string,states:object) => writeFileSync(join(dir,'geometry.json'),JSON.stringify({states}));
+    const compare = () => {
+      compareCaptureDirs(a,b,out);
+      return readResult(join(out,'compare.json')).ok;
+    };
+    for (const dir of [a,b]) { mkdirSync(dir); save(dir,{}); }
+    expect(compare()).toBe(false);
+    for (const dir of [a,b]) save(dir,{open:capture});
+    expect(compare()).toBe(false);
+    for (const dir of [a,b]) writeFileSync(join(dir,'open.png'),encodePng(solid(1,2,3)));
+    expect(compare()).toBe(true);
+    save(b,{open:capture,scroll:{needed:true}});
+    expect(compare()).toBe(false);
+    save(b,{open:{...capture,box:{...capture.box,y:1}}});
+    expect(compare()).toBe(false);
+    save(b,{open:{...capture,tree:[{tag:'span',text:'提交'}]}});
+    expect(compare()).toBe(false);
+    save(a,{open:{...capture,tree:[{tag:'div',children:capture.tree}]}});
+    save(b,{open:{...capture,tree:[{tag:'div'},...capture.tree]}});
+    expect(compare()).toBe(false);
   });
 
   it('结果打印器解析 CLI 原始输出、套件与失败文件', () => {

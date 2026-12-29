@@ -1,162 +1,116 @@
 #requires -Version 7.3
-
 param(
-  [Parameter(Mandatory=$true)][string]$Track,
-  [Parameter(Mandatory=$true)][string]$Label,
+  [Parameter(Mandatory)][string]$Track,
+  [Parameter(Mandatory)][ValidatePattern('^[A-Za-z0-9][A-Za-z0-9._-]*$')][string]$Label,
   [string[]]$Scripts = @(),
   [ValidateSet('full','visual','tasks','records','layout','settings')][string]$Profile = 'full',
-  [ValidateSet('smoke','share','navigation','batchadd','full')][string]$Android,
   [switch]$EmulateMobile,
-  [switch]$NoTheme,
   [string]$EvidenceRoot,
-  [string]$ThemeName = 'Minimal',
-  [string]$ThemeSource,
-  [ValidateSet('auto','on','off')][string]$ParkMouse = 'auto',
   [switch]$SkipCheck,
   [switch]$SkipBuild,
-  [switch]$AllowSkipped,
   [switch]$ContinueOnError
 )
 $ErrorActionPreference = 'Stop'
-. (Resolve-Path (Join-Path $PSScriptRoot '../track-lib.ps1')).Path
-. (Resolve-Path (Join-Path $PSScriptRoot '../session-lib.ps1')).Path
-
-if ($Label -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]*$') { throw "Label 只能包含字母、数字、. _ -：$Label" }
+$qa = Split-Path -Parent $PSScriptRoot
+. "$qa/track-lib.ps1"
+. "$qa/session-lib.ps1"
+$source = Resolve-QaFullPath (Split-Path -Parent $qa)
 $state = Read-TrackState
-$entry = Get-TrackEntry -State $state -Slug $Track
-if (-not $entry -or $entry.status -ne 'active') { throw "轨道不存在或未激活：$Track" }
-if (-not $entry.qaVault) { throw "轨道 $Track 没有分配合成测试库" }
-$plugin = (Resolve-QaFullPath -Path $entry.path)
-$vaultName = $entry.qaVault
-$vaultEntry = Get-QaVaultEntry -State $state -Name $vaultName
-if (-not $vaultEntry.path -or -not (Test-Path -LiteralPath $vaultEntry.path -PathType Container)) { throw "合成测试库 $vaultName 未登记或目录不可用" }
-$vault = Assert-QaVaultPath -VaultPath $vaultEntry.path
-if (-not $EvidenceRoot) { $EvidenceRoot = Get-EvidenceRootDefault }
-$evidence = Join-Path (Assert-QaVaultPath -VaultPath $EvidenceRoot) ('migration/' + $Track + '/' + $Label)
-New-Item -ItemType Directory -Force -Path $evidence | Out-Null
-$log = Join-Path $evidence 'run.log'
-$batch = [ordered]@{ tool = 'Run-MigrationBatch'; version = 1; track = $Track; label = $Label; plugin = $plugin; vault = $vaultName; started = (Get-Date).ToString('o'); status = 'failed'; steps = @() }
-$sw = [Diagnostics.Stopwatch]::StartNew()
-function Log([string]$Text) { $Text | Tee-Object -FilePath $log -Append | Out-Null }
-function Step([string]$Name, [scriptblock]$Body) {
-  Log "[batch] $Name"
-  $at = $sw.Elapsed.TotalSeconds
-  try { $value = & $Body; $batch.steps += [ordered]@{ name = $Name; status = 'passed'; seconds = [Math]::Round($sw.Elapsed.TotalSeconds - $at, 1); detail = $value }; return $value }
-  catch { $batch.steps += [ordered]@{ name = $Name; status = 'failed'; seconds = [Math]::Round($sw.Elapsed.TotalSeconds - $at, 1); detail = $_.Exception.Message }; throw }
+$runner = $state.tracks | Where-Object { $_.status -eq 'active' -and $_.path -eq $source }
+$product = Get-TrackEntry -State $state -Slug $Track
+if (!$runner.qaVault -or !$product -or $product.status -ne 'active') { throw '需要已登记的构建轨道和带合成库的验收轨道' }
+$plugin = Resolve-QaFullPath $product.path
+$vaultName = $runner.qaVault
+$vault = Assert-QaVaultPath (Get-QaVaultEntry -State $state -Name $vaultName).path
+$session = @{VaultName=$vaultName; VaultPath=$vault}
+if (!$EvidenceRoot) { $EvidenceRoot = Get-EvidenceRootDefault }
+$evidence = Join-Path (Assert-QaVaultPath $EvidenceRoot) "migration/$Track/$Label"
+if (Test-Path -LiteralPath $evidence) { throw "证据目录已存在，请更换标签：$evidence" }
+if ($EmulateMobile -and !$Scripts.Count) { throw '移动仿真需明确指定移动采集脚本' }
+if ($Scripts -contains 'capture-task-batch-add-mobile.js' -and !$EmulateMobile) { throw '移动采集需要 -EmulateMobile' }
+
+function Get-CleanCommit($dir) {
+  $head = git -C $dir rev-parse HEAD
+  if ($LASTEXITCODE -or !$head) { throw "无法读取提交 $dir" }
+  $changes = git -C $dir status --porcelain
+  if ($LASTEXITCODE -or $changes) { throw "验收前须固定干净提交 $dir" }
+  return $head
 }
-$appearanceBackup = $null
-$themeInstalled = $false
-$themeDir = $null
+$batch = [ordered]@{
+  status='failed'; track=$Track; commit=Get-CleanCommit $plugin; runner=$runner.slug; runnerCommit=Get-CleanCommit $source
+  vault=$vaultName; started=(Get-Date).ToString('o'); mobile=[bool]$EmulateMobile; checkSkipped=[bool]$SkipCheck
+}
+New-Item -ItemType Directory -Path $evidence | Out-Null
+Write-Host "[migration] $evidence"
+function Eval-Window([string]$Code) {
+  (Invoke-QaEval @session -Code $Code -Label 'migration-window' -TimeoutSec 20).Value
+}
+function Get-WindowState {
+  Eval-Window '(()=>{const w=require("@electron/remote").getCurrentWindow();return {ready:!!app.workspace.layoutReady,phone:document.body.classList.contains("is-phone"),bounds:w.getBounds(),min:w.getMinimumSize(),max:w.isMaximized(),theme:app.customCss.theme||"",width:innerWidth,height:innerHeight}})()'
+}
+function Set-MobileMode([bool]$Enabled) {
+  $flag = if ($Enabled) { 'true' } else { 'false' }
+  $null = Eval-Window "setTimeout(()=>app.emulateMobile($flag),100);({ok:true})"
+  foreach ($i in 1..30) {
+    Start-Sleep -Milliseconds 600
+    try { $ready = Get-WindowState } catch { continue }
+    if ($ready.ready -and $ready.phone -eq $Enabled) { return }
+  }
+  throw "移动仿真切换未就绪 $Enabled"
+}
+$lease = $null
+$initial = $null
 try {
   Push-Location $plugin
   try {
-    $batch.commit = (& git rev-parse HEAD).Trim()
-    $batch.branch = (& git rev-parse --abbrev-ref HEAD).Trim()
-    $batch.dirty = @(& git status --porcelain).Count
-    Log "[batch] track=$Track plugin=$plugin commit=$($batch.commit.Substring(0,7)) dirty=$($batch.dirty) evidence=$evidence"
-    if (-not $SkipCheck) { Step 'check' { npm run check 2>&1 | Tee-Object -FilePath (Join-Path $evidence 'check.log') | Select-Object -Last 4 | ForEach-Object { Log "        $_" }; if ($LASTEXITCODE) { throw 'check failed' } } | Out-Null }
-    if (-not $SkipBuild) { Step 'build' { npm run build 2>&1 | Tee-Object -FilePath (Join-Path $evidence 'build.log') | Select-Object -Last 2 | ForEach-Object { Log "        $_" }; if ($LASTEXITCODE) { throw 'build failed' } } | Out-Null }
-    $buildInfo = Get-Content -Raw -LiteralPath (Join-Path $plugin 'build-info.json') | ConvertFrom-Json
-    $batch.sourceHash = $buildInfo.sourceHash
-    $batch.artifacts = $buildInfo.artifacts
-    if ($Android) {
-      Step 'android' {
-        $androidOut = Join-Path $evidence 'android'
-        & (Join-Path $plugin 'qa/Run-AndroidSuite.ps1') -Profile $Android -EvidenceRoot $androidOut 2>&1 | ForEach-Object { Log "        $_" }
-        $suitePath = Join-Path $androidOut 'suite.json'
-        if (-not (Test-Path -LiteralPath $suitePath)) { throw 'Android 套件没有写出 suite.json' }
-        $suite = Get-Content -Raw -LiteralPath $suitePath | ConvertFrom-Json
-        $batch.android = [ordered]@{ profile = $Android; status = $suite.status; releaseReady = $suite.releaseReady; assertions = $suite.journeys.assertions; output = $suite.output; journeys = @($suite.journeys.results | ForEach-Object { $_.id + $(if ($_.passed) { '' } else { '(FAIL)' }) }) }
-        if ($suite.status -ne 'passed') { throw "Android 套件未通过：$($suite.status) $($suite.error)" }
-      } | Out-Null
-      $batch.status = 'passed'
-      return
-    }
-    if ($NoTheme) { $ThemeSource = $null }
-    if (-not $ThemeSource -and -not $NoTheme) {
-      foreach ($candidate in Get-AttachedQaVaults -State $state) {
-        if ($candidate.path -eq $vault) { continue }
-        $probe = Join-Path $candidate.path ('.obsidian/themes/' + $ThemeName)
-        if ((Test-Path -LiteralPath (Join-Path $probe 'manifest.json')) -and (Test-Path -LiteralPath (Join-Path $probe 'theme.css'))) { $ThemeSource = $probe; break }
-      }
-    }
-    if ($ThemeSource) {
-      if (-not (Test-Path -LiteralPath (Join-Path $ThemeSource 'theme.css'))) { throw "主题目录缺少 theme.css：$ThemeSource" }
-      Step 'theme' {
-        $appearancePath = Join-Path $vault '.obsidian/appearance.json'
-        $appearanceBackup = if (Test-Path -LiteralPath $appearancePath) { Join-Path $evidence 'appearance.json.bak'; Copy-Item -LiteralPath $appearancePath -Destination $appearanceBackup -Force; $appearanceBackup } else { '' }
-        $themeDir = Join-Path $vault ('.obsidian/themes/' + $ThemeName)
-        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $themeDir) | Out-Null
-        Copy-Item -LiteralPath $ThemeSource -Destination $themeDir -Recurse -Force
-        $themeInstalled = $true
-        $appearance = if (Test-Path -LiteralPath $appearancePath) { Get-Content -Raw -LiteralPath $appearancePath | ConvertFrom-Json } else { [pscustomobject]@{} }
-        $appearance | Add-Member -NotePropertyName cssTheme -NotePropertyValue $ThemeName -Force
-        $appearance | ConvertTo-Json -Depth 5 -Compress | Set-Content -LiteralPath $appearancePath -Encoding utf8
-        Invoke-QaEval -Code 'setTimeout(()=>require("@electron/remote").getCurrentWindow().webContents.reload(),50);({ok:true})' -Label 'theme-reload' -VaultName $vaultName -VaultPath $vault | Out-Null
-        $ready = $false
-        foreach ($i in 1..30) {
-          Start-Sleep -Seconds 2
-          try { $probe = Invoke-QaEval -Code '({ready:!!(window.app&&app.workspace&&app.workspace.layoutReady&&window.app.plugins)})' -Label 'theme-reload-ready' -VaultName $vaultName -VaultPath $vault -TimeoutSec 20; if ($probe.Value.ready) { $ready = $true; break } } catch {}
-        }
-        if (-not $ready) { throw '渲染进程重载后未就绪' }
-        Start-Sleep -Seconds 3
-        "theme=$ThemeName source=$ThemeSource"
-      } | Out-Null
-    } else { Log '[batch] theme: 未提供 -ThemeSource，且其他测试库里没有该主题；需要主题的采集会自行报告' }
-    if ($EmulateMobile) {
-      Step 'emulate-mobile' {
-        Invoke-QaEval -Code 'require("@electron/remote").getCurrentWindow().setMinimumSize(320,600);require("@electron/remote").getCurrentWindow().setSize(390,844);setTimeout(()=>app.emulateMobile(true),50);({ok:true})' -Label 'emulate-mobile' -VaultName $vaultName -VaultPath $vault | Out-Null
-        $ready = $false
-        foreach ($i in 1..30) {
-          Start-Sleep -Seconds 2
-          try { $probe = Invoke-QaEval -Code '({ready:!!(window.app&&app.workspace&&app.workspace.layoutReady&&window.app.plugins),phone:document.body.classList.contains("is-phone")})' -Label 'emulate-mobile-ready' -VaultName $vaultName -VaultPath $vault -TimeoutSec 20; if ($probe.Value.ready) { $ready = $true; $batch.emulateMobile = $probe.Value; break } } catch {}
-        }
-        if (-not $ready) { throw '移动仿真重载后未就绪' }
-        Start-Sleep -Seconds 3
-      } | Out-Null
-    }
-    Step 'deploy' { & (Join-Path $plugin 'qa/Deploy-Plugin.ps1') -VaultName $vaultName -VaultPath $vault -BuildDirectory $plugin -Track $Track 2>&1 | ForEach-Object { Log "        $_" }; if ($LASTEXITCODE) { throw 'deploy failed' } } | Out-Null
-    Step 'doctor' { & (Join-Path $plugin '.agents/skills/verify-daily-workbench/scripts/doctor.ps1') -VaultName $vaultName -VaultPath $vault -RequireBaseline -RequireTasks -Mobile:$EmulateMobile 2>&1 | ForEach-Object { Log "        $_" }; if ($LASTEXITCODE) { throw 'doctor failed' } } | Out-Null
-    $wantsMousePark = $ParkMouse -eq 'on' -or ($ParkMouse -eq 'auto' -and ($Scripts.Count -gt 0 -or $Profile -eq 'visual'))
-    if ($wantsMousePark) { Step 'park-mouse' { Invoke-QaEval -Code 'require("@electron/remote").getCurrentWindow().webContents.sendInputEvent({type:"mouseMove",x:2,y:2});({ok:true})' -Label 'park-mouse' -VaultName $vaultName -VaultPath $vault | Out-Null } | Out-Null }
-    $out = Join-Path $evidence $(if ($Scripts.Count) { 'subset' } else { $Profile })
-    Step 'suite' {
-      $arguments = @{ VaultName = $vaultName; VaultPath = $vault; Track = $Track; OutputDirectory = $out }
-      if ($Scripts.Count) { $arguments.Scripts = $Scripts } else { $arguments.Profile = $Profile }
-      if ($AllowSkipped) { $arguments.AllowSkipped = $true }
-      if ($ContinueOnError) { $arguments.ContinueOnError = $true }
-      & (Join-Path $plugin 'qa/Run-QaSuite.ps1') @arguments 2>&1 | ForEach-Object { Log "        $_" }
-      $suitePath = Join-Path $out 'suite.json'
-      if (-not (Test-Path -LiteralPath $suitePath)) { throw '套件没有写出 suite.json' }
-      $suite = Get-Content -Raw -LiteralPath $suitePath | ConvertFrom-Json
-      $batch.suite = [ordered]@{ path = $suitePath; status = $suite.status; releaseReady = $suite.releaseReady; scripts = @($suite.results).Count; assertions = $suite.assertions; skipped = @($suite.skipped).Count; failed = @($suite.results | Where-Object { $_.status -ne 'passed' } | ForEach-Object { $_.script }) }
-      if ($suite.status -ne 'passed' -or (-not $AllowSkipped -and -not $suite.releaseReady)) { throw "套件未通过：$($suite.status) releaseReady=$($suite.releaseReady)" }
-    } | Out-Null
-    $batch.status = 'passed'
+    if (!$SkipCheck) { npm run check *> "$evidence/check.log"; if ($LASTEXITCODE) { throw 'check failed' } }
+    if (!$SkipBuild) { npm run build *> "$evidence/build.log"; if ($LASTEXITCODE) { throw 'build failed' } }
+    $batch.sourceHash = Assert-QaBuiltSource $plugin
+    $batch.artifacts = (Get-Content build-info.json -Raw | ConvertFrom-Json).artifacts
   } finally { Pop-Location }
+  $lease = Enter-QaLease -VaultPath $vault -OwnerLabel 'migration' -Track $Track
+  $initial = Get-WindowState
+  $batch.initial = $initial
+  if ($initial.phone -ne [bool]$EmulateMobile) { Set-MobileMode $EmulateMobile }
+  $width = if ($EmulateMobile) { 390 } else { 1400 }
+  $height = if ($EmulateMobile) { 844 } else { 900 }
+  $null = Eval-Window "(()=>{const w=require('@electron/remote').getCurrentWindow();if(w.isMaximized())w.unmaximize();w.setMinimumSize(320,600);w.setContentSize($width,$height);w.webContents.sendInputEvent({type:'mouseMove',x:2,y:2});return {ok:true}})()"
+  Start-Sleep -Milliseconds 500
+  $batch.window = Get-WindowState
+  if (!$EmulateMobile -and ($Profile -eq 'visual' -or ($Scripts -match '^capture-')) -and $initial.theme -ne 'Minimal') {
+    $themePath = Join-Path $vault '.obsidian/themes/Minimal/theme.css'
+    if (!(Test-Path -LiteralPath $themePath -PathType Leaf)) { throw '请先在合成库安装 Minimal 主题' }
+    $null = Eval-Window '(async()=>{await app.customCss.setTheme("Minimal");return {ok:true}})()'
+    Start-Sleep -Milliseconds 600
+  }
+  & "$qa/Deploy-Plugin.ps1" @session -BuildDirectory $plugin -Track $Track -NoLease *> "$evidence/deploy.log"
+  & "$source/.agents/skills/verify-daily-workbench/scripts/doctor.ps1" @session -BuildDirectory $plugin -ParentLease $lease -RequireBaseline -RequireTasks -Mobile:$EmulateMobile *> "$evidence/doctor.log"
+  if ($LASTEXITCODE) { throw 'doctor failed' }
+  $out = Join-Path $evidence $(if ($Scripts.Count) { 'subset' } else { $Profile })
+  & "$qa/Run-QaSuite.ps1" @session -Track $Track -BuildDirectory $plugin -ParentLease $lease -OutputDirectory $out -Scripts $Scripts -Profile $Profile -ContinueOnError:$ContinueOnError *> "$evidence/run.log"
+  $result = Get-Content "$out/suite.json" -Raw | ConvertFrom-Json
+  if (!$result.releaseReady -or $result.status -ne 'passed') { throw 'suite failed' }
+  $batch.status = 'passed'
 } catch {
   $batch.error = $_.Exception.Message
-  Log "[batch] 失败：$($_.Exception.Message)"
 } finally {
-  if ($themeInstalled) {
-    try {
-      if ($themeDir -and (Test-Path -LiteralPath $themeDir)) { Remove-Item -LiteralPath $themeDir -Recurse -Force }
-      $themesRoot = Join-Path $vault '.obsidian/themes'
-      if ((Test-Path -LiteralPath $themesRoot) -and -not (Get-ChildItem -LiteralPath $themesRoot -Force)) { Remove-Item -LiteralPath $themesRoot -Force }
-      if ($appearanceBackup) { Copy-Item -LiteralPath $appearanceBackup -Destination (Join-Path $vault '.obsidian/appearance.json') -Force }
-      Log '[batch] 测试库主题目录与 appearance.json 已恢复'
-    } catch { Log "[batch] 恢复主题失败：$($_.Exception.Message)"; $batch.status = 'failed'; $batch.restoreError = $_.Exception.Message }
-  }
-  $batch.finished = (Get-Date).ToString('o')
-  $batch.seconds = [Math]::Round($sw.Elapsed.TotalSeconds, 1)
-  if ($EmulateMobile) {
   try {
-    Invoke-QaEval -Code 'setTimeout(()=>app.emulateMobile(false),50);({ok:true})' -Label 'emulate-mobile-off' -VaultName $vaultName -VaultPath $vault -TimeoutSec 30 | Out-Null
-    Log '[batch] 已关闭移动仿真'
-  } catch { Log "[batch] 关闭移动仿真失败：$($_.Exception.Message)"; $batch.restoreError = $_.Exception.Message; $batch.status = 'failed' }
+    if ($initial) {
+      if ((Get-WindowState).phone -ne $initial.phone) { Set-MobileMode $initial.phone }
+      $saved = $initial | ConvertTo-Json -Compress
+      $null = Eval-Window "(async()=>{const s=$saved,w=require('@electron/remote').getCurrentWindow();if((app.customCss.theme||'')!==s.theme)await app.customCss.setTheme(s.theme);w.setMinimumSize(...s.min);w.setBounds(s.bounds);if(s.max)w.maximize();return {ok:true}})()"
+      $batch.restored = Get-WindowState
+      if ($batch.restored.phone -ne $initial.phone -or $batch.restored.theme -ne $initial.theme) { throw '测试库状态未还原' }
+    }
+    if ((Get-CleanCommit $plugin) -ne $batch.commit -or (Get-CleanCommit $source) -ne $batch.runnerCommit) { throw '产品或验收脚本已变化' }
+  } catch {
+    $batch.status = 'failed'
+    $batch.cleanupError = $_.Exception.Message
+  } finally {
+    Exit-QaLease $lease
+    $batch.finished = (Get-Date).ToString('o')
+    $batch | ConvertTo-Json -Depth 8 | Set-Content "$evidence/batch.json"
+  }
 }
-  $batch | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $evidence 'batch.json') -Encoding utf8
-  Log "[batch] $($batch.status) in $([Math]::Round($sw.Elapsed.TotalMinutes, 1)) min -> $evidence"
-}
-if ($batch.status -ne 'passed') { exit 1 }
-exit 0
+if ($batch.status -ne 'passed') { throw "$($batch.error) $($batch.cleanupError) See $evidence" }
+Write-Host "[migration] passed: $($result.results.Count) scripts, $($result.assertions) assertions"

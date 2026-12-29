@@ -1,110 +1,22 @@
 import { readFileSync, writeFileSync, mkdirSync, readdirSync, existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { inflateSync, deflateSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
-
-const PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
-const CRC_TABLE = new Int32Array(256).map((_, n) => {
-  let c = n;
-  for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-  return c;
-});
-const crc32 = buffer => {
-  let c = -1;
-  for (const byte of buffer) c = CRC_TABLE[(c ^ byte) & 0xff] ^ (c >>> 8);
-  return (c ^ -1) >>> 0;
-};
-const paeth = (a, b, c) => {
-  const p = a + b - c;
-  const pa = Math.abs(p - a);
-  const pb = Math.abs(p - b);
-  const pc = Math.abs(p - c);
-  return pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
-};
+import { isDeepStrictEqual } from 'node:util';
+import pngjs from 'pngjs';
 
 export function decodePng(buffer) {
-  if (!buffer.subarray(0, 8).equals(PNG_SIGNATURE)) throw Error('Not a PNG file');
-  let width = 0;
-  let height = 0;
-  let depth = 0;
-  let color = 0;
-  let interlace = 0;
-  const idat = [];
-  for (let offset = 8; offset < buffer.length;) {
-    const length = buffer.readUInt32BE(offset);
-    const type = buffer.toString('latin1', offset + 4, offset + 8);
-    const data = buffer.subarray(offset + 8, offset + 8 + length);
-    if (type === 'IHDR') {
-      width = data.readUInt32BE(0);
-      height = data.readUInt32BE(4);
-      depth = data[8];
-      color = data[9];
-      interlace = data[12];
-    } else if (type === 'IDAT') idat.push(data);
-    else if (type === 'IEND') break;
-    offset += 12 + length;
-  }
-  if (depth !== 8 || interlace !== 0 || (color !== 6 && color !== 2)) throw Error(`Unsupported PNG: depth ${depth} color ${color} interlace ${interlace}`);
-  const channels = color === 6 ? 4 : 3;
-  const raw = inflateSync(Buffer.concat(idat));
-  const stride = width * channels;
-  const pixels = Buffer.alloc(stride * height);
-  const previous = Buffer.alloc(stride);
-  for (let y = 0; y < height; y++) {
-    const filter = raw[y * (stride + 1)];
-    const line = raw.subarray(y * (stride + 1) + 1, (y + 1) * (stride + 1));
-    const target = pixels.subarray(y * stride, (y + 1) * stride);
-    for (let i = 0; i < stride; i++) {
-      const a = i >= channels ? target[i - channels] : 0;
-      const b = previous[i];
-      const c = i >= channels ? previous[i - channels] : 0;
-      const value = line[i];
-      target[i] = filter === 0 ? value : filter === 1 ? value + a : filter === 2 ? value + b : filter === 3 ? value + ((a + b) >> 1) : filter === 4 ? value + paeth(a, b, c) : (() => { throw Error(`Unknown PNG filter ${filter}`); })();
-    }
-    target.copy(previous);
-  }
-  return { width, height, channels, pixels };
+  const { width, height, data } = pngjs.PNG.sync.read(buffer, { checkCRC: true });
+  return { width, height, channels: 4, pixels: data };
 }
 
-export function encodePng({ width, height, pixels }) {
-  const chunk = (type, data) => {
-    const out = Buffer.alloc(12 + data.length);
-    out.writeUInt32BE(data.length, 0);
-    out.write(type, 4, 'latin1');
-    data.copy(out, 8);
-    out.writeUInt32BE(crc32(out.subarray(4, 8 + data.length)), 8 + data.length);
-    return out;
-  };
-  const ihdr = Buffer.alloc(13);
-  ihdr.writeUInt32BE(width, 0);
-  ihdr.writeUInt32BE(height, 4);
-  ihdr[8] = 8;
-  ihdr[9] = 6;
-  const stride = width * 4;
-  const raw = Buffer.alloc((stride + 1) * height);
-  for (let y = 0; y < height; y++) {
-    raw[y * (stride + 1)] = 0;
-    pixels.copy(raw, y * (stride + 1) + 1, y * stride, (y + 1) * stride);
-  }
-  return Buffer.concat([PNG_SIGNATURE, chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw, { level: 6 })), chunk('IEND', Buffer.alloc(0))]);
-}
-
-export function toRgba(image) {
-  if ((image.channels ?? 4) === 4) return image.pixels;
-  const out = Buffer.alloc(image.width * image.height * 4);
-  for (let i = 0, j = 0; i < image.pixels.length; i += 3, j += 4) {
-    out[j] = image.pixels[i];
-    out[j + 1] = image.pixels[i + 1];
-    out[j + 2] = image.pixels[i + 2];
-    out[j + 3] = 255;
-  }
-  return out;
+export function encodePng({width, height, pixels}) {
+  return pngjs.PNG.sync.write({width, height, data: pixels});
 }
 
 export function diffPixels(a, b, tolerance = 0) {
   if (a.width !== b.width || a.height !== b.height) return { sizeMismatch: true, count: -1 };
-  const pa = toRgba(a);
-  const pb = toRgba(b);
+  const pa = a.pixels;
+  const pb = b.pixels;
   const mask = new Uint8Array(a.width * a.height);
   let count = 0;
   let maxDelta = 0;
@@ -113,7 +25,7 @@ export function diffPixels(a, b, tolerance = 0) {
   let x1 = -1;
   let y1 = -1;
   for (let i = 0, p = 0; i < pa.length; i += 4, p++) {
-    const delta = Math.abs(pa[i] - pb[i]) + Math.abs(pa[i + 1] - pb[i + 1]) + Math.abs(pa[i + 2] - pb[i + 2]);
+    const delta = Math.abs(pa[i] - pb[i]) + Math.abs(pa[i + 1] - pb[i + 1]) + Math.abs(pa[i + 2] - pb[i + 2]) + Math.abs(pa[i + 3] - pb[i + 3]);
     if (delta <= tolerance) continue;
     mask[p] = 1;
     count++;
@@ -129,14 +41,15 @@ export function diffPixels(a, b, tolerance = 0) {
 }
 
 export function renderDiffImage(a, b, mask, bbox, pad = 12, scale = 3) {
-  const pa = toRgba(a);
-  const pb = toRgba(b);
+  const pa = a.pixels;
+  const pb = b.pixels;
   const cx0 = Math.max(0, bbox.x0 - pad);
   const cy0 = Math.max(0, bbox.y0 - pad);
   const cx1 = Math.min(a.width - 1, bbox.x1 + pad);
   const cy1 = Math.min(a.height - 1, bbox.y1 + pad);
   const cw = cx1 - cx0 + 1;
   const ch = cy1 - cy0 + 1;
+  scale = Math.max(1, Math.min(scale, Math.floor(1800 / Math.max(cw, ch))));
   const width = cw * scale * 2 + 10;
   const out = Buffer.alloc(width * ch * scale * 4);
   for (let i = 0; i < out.length; i += 4) {
@@ -165,7 +78,7 @@ export function renderDiffImage(a, b, mask, bbox, pad = 12, scale = 3) {
 }
 
 const normalizeText = (text, pattern) => (pattern && typeof text === 'string' ? text.replace(pattern, '<x>') : text);
-const normalizeTree = (nodes, pattern, parentTag = '') => (nodes || []).flatMap(node => {
+const normalizeTree = (nodes, pattern) => (nodes || []).flatMap(node => {
   if (node.tag === undefined) return node.text ? [{ t: '#text', v: normalizeText(node.text, pattern) }] : [];
   const attrs = {};
   for (const key of Object.keys(node.attrs || {}).sort()) {
@@ -173,7 +86,7 @@ const normalizeTree = (nodes, pattern, parentTag = '') => (nodes || []).flatMap(
     if (key === 'class' && !value) continue;
     attrs[key] = normalizeText(value, pattern);
   }
-  return [{ t: node.tag, a: attrs }, ...normalizeTree(node.children, pattern, node.tag)];
+  return [{ t: node.tag, a: attrs, v: normalizeText(node.text || undefined, pattern), children: normalizeTree(node.children, pattern) }];
 });
 
 const near = (a, b, tolerance) => Math.abs(a - b) <= tolerance;
@@ -198,7 +111,8 @@ function diffMetrics(a, b, prefix, out, pattern, tolerance) {
   for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) diffMetrics(a[key], b[key], `${prefix}.${key}`, out, pattern, tolerance);
 }
 
-export function diffGeometry(old, candidate, { textPattern, tolerance = 0.011 } = {}) {
+export function diffGeometry(old, candidate, { textPattern, geometryTolerance = 0.011 } = {}) {
+  if (!Number.isFinite(geometryTolerance) || geometryTolerance < 0) throw Error('Invalid geometry tolerance');
   const pattern = textPattern ? new RegExp(textPattern, 'g') : null;
   const report = { states: { old: Object.keys(old.states).length, candidate: Object.keys(candidate.states).length, onlyInOld: [], onlyInCandidate: [] }, treeDiff: {}, metricDiff: {}, boxDiff: {} };
   for (const name of Object.keys(old.states)) if (!candidate.states[name]) report.states.onlyInOld.push(name);
@@ -206,8 +120,8 @@ export function diffGeometry(old, candidate, { textPattern, tolerance = 0.011 } 
   for (const [name, state] of Object.entries(old.states)) {
     const other = candidate.states[name];
     if (!other) continue;
-    if (!state.tree || !state.measure) {
-      if (JSON.stringify(state) !== JSON.stringify(other)) report.treeDiff[name] = 'metadata differs';
+    if (!state.tree || !state.measure || !other.tree || !other.measure) {
+      if (!isDeepStrictEqual(state, other)) report.treeDiff[name] = 'metadata differs';
       continue;
     }
     const oldTree = JSON.stringify(normalizeTree(state.tree, pattern));
@@ -218,9 +132,12 @@ export function diffGeometry(old, candidate, { textPattern, tolerance = 0.011 } 
       report.treeDiff[name] = `old …${oldTree.slice(Math.max(0, i - 60), i + 80)} | new …${newTree.slice(Math.max(0, i - 60), i + 80)}`;
     }
     const metrics = [];
-    diffMetrics(state.measure, other.measure, 'measure', metrics, pattern, tolerance);
+    const { tree, measure, box, ...meta } = state;
+    const { tree: nextTree, measure: nextMeasure, box: nextBox, ...nextMeta } = other;
+    diffMetrics(meta, nextMeta, name, metrics, pattern, 0);
+    diffMetrics(state.measure, other.measure, 'measure', metrics, pattern, geometryTolerance);
     if (metrics.length) report.metricDiff[name] = metrics;
-    if (['x', 'y', 'width', 'height'].some(key => !near(state.box[key], other.box[key], tolerance))) report.boxDiff[name] = { old: state.box, new: other.box };
+    if (['x', 'y', 'width', 'height'].some(key => !near(state.box[key], other.box[key], geometryTolerance))) report.boxDiff[name] = { old: state.box, new: other.box };
   }
   report.summary = { treeDiff: Object.keys(report.treeDiff).length, metricDiff: Object.keys(report.metricDiff).length, boxDiff: Object.keys(report.boxDiff).length };
   return report;
@@ -228,7 +145,12 @@ export function diffGeometry(old, candidate, { textPattern, tolerance = 0.011 } 
 
 export function comparePngDirs(oldDir, newDir, outDir, { tolerance = 0 } = {}) {
   const rows = [];
-  for (const name of readdirSync(oldDir).filter(file => file.endsWith('.png')).sort()) {
+  const names = new Set([...readdirSync(oldDir), ...readdirSync(newDir)].filter(file => file.endsWith('.png')));
+  for (const name of [...names].sort()) {
+    if (!existsSync(join(oldDir, name))) {
+      rows.push({ name, result: 'EXTRA' });
+      continue;
+    }
     const newPath = join(newDir, name);
     if (!existsSync(newPath)) {
       rows.push({ name, result: 'MISSING' });
@@ -253,10 +175,31 @@ export function comparePngDirs(oldDir, newDir, outDir, { tolerance = 0 } = {}) {
 }
 
 export function compareCaptureDirs(oldDir, newDir, outDir, options = {}) {
+  if (options.tolerance !== undefined && (!Number.isFinite(options.tolerance) || options.tolerance < 0)) throw Error('Invalid pixel tolerance');
+  if (resolve(oldDir) === resolve(newDir) || [resolve(oldDir),resolve(newDir)].includes(resolve(outDir))) throw Error('对比目录必须彼此独立');
   mkdirSync(outDir, { recursive: true });
-  const geometry = existsSync(join(oldDir, 'geometry.json')) && existsSync(join(newDir, 'geometry.json')) ? diffGeometry(JSON.parse(readFileSync(join(oldDir, 'geometry.json'), 'utf8')), JSON.parse(readFileSync(join(newDir, 'geometry.json'), 'utf8')), options) : null;
+  const load = dir => existsSync(join(dir, 'geometry.json')) ? JSON.parse(readFileSync(join(dir, 'geometry.json'), 'utf8')) : null;
+  const before = load(oldDir), after = load(newDir);
+  const geometry = before && after ? diffGeometry(before, after, options) : null;
+  const issues = [];
+  if (!geometry) issues.push('missing geometry.json');
+  if (geometry) {
+    for (const key of ['devicePixelRatio', 'variants', 'mobile', 'environment']) {
+      if (!isDeepStrictEqual(before[key], after[key])) issues.push('environment mismatch: ' + key);
+    }
+    for (const [dir, data] of [[oldDir, before], [newDir, after]]) {
+      let count = 0;
+      for (const [name,state] of Object.entries(data.states)) {
+        if (!('tree' in state || 'measure' in state || 'box' in state)) continue;
+        count++;
+        if (!Array.isArray(state.tree) || !state.measure || !state.box || !existsSync(join(dir, name + '.png'))) issues.push(dir + ': incomplete ' + name);
+      }
+      if (!count) issues.push(dir + ': no captured states');
+    }
+  }
   const pixels = comparePngDirs(oldDir, newDir, outDir, options);
   const summary = {
+    issues,
     geometry: geometry?.summary ?? null,
     states: geometry?.states ?? null,
     png: { identical: pixels.filter(row => row.result === 'IDENTICAL').length, different: pixels.filter(row => row.result.startsWith('DIFF')).length, other: pixels.filter(row => !row.result.startsWith('DIFF') && row.result !== 'IDENTICAL').length, total: pixels.length },
@@ -264,6 +207,13 @@ export function compareCaptureDirs(oldDir, newDir, outDir, options = {}) {
   const report = { oldDir: resolve(oldDir), newDir: resolve(newDir), tolerance: options.tolerance ?? 0, textPattern: options.textPattern ?? null, summary, geometry, pixels };
   writeFileSync(join(outDir, 'compare.json'), JSON.stringify(report, null, 1));
   return report;
+}
+
+export function comparisonPassed({summary:s}) {
+  return s?.issues?.length === 0 && s.states.old > 0 && s.states.old === s.states.candidate &&
+    !s.states.onlyInOld.length && !s.states.onlyInCandidate.length &&
+    s.geometry.treeDiff === 0 && s.geometry.metricDiff === 0 && s.geometry.boxDiff === 0 &&
+    s.png.total > 0 && s.png.identical === s.png.total && !s.png.different && !s.png.other;
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -278,6 +228,6 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   for (const [name, diff] of Object.entries(report.geometry?.metricDiff ?? {})) console.log(`MEAS ${name}: ${JSON.stringify(diff).slice(0, 400)}`);
   for (const row of report.pixels) if (row.result !== 'IDENTICAL') console.log(`PNG  ${row.name}: ${row.result}`);
   console.log(`states ${JSON.stringify(report.summary.states)} | geometry ${JSON.stringify(report.summary.geometry)} | png ${JSON.stringify(report.summary.png)}`);
-  const clean = report.summary.geometry && !report.summary.geometry.treeDiff && !report.summary.geometry.metricDiff && !report.summary.geometry.boxDiff && !report.summary.png.different && !report.summary.png.other;
-  process.exit(clean ? 0 : 1);
+  for (const issue of report.summary.issues) console.error(issue);
+  process.exitCode = comparisonPassed(report) ? 0 : 1;
 }

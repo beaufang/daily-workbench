@@ -10,6 +10,8 @@ param(
   [int]$EvalTimeoutSeconds = 25,
   [switch]$RequireBaseline,
   [switch]$RequireTasks,
+  [string]$BuildDirectory,
+  $ParentLease,
   [switch]$Mobile
 )
 $ErrorActionPreference = 'Continue'
@@ -25,6 +27,7 @@ $qaTrackLib = Join-Path $pluginRoot 'qa/track-lib.ps1'
 $qaHasTrackLib = Test-Path -LiteralPath $qaTrackLib
 if ($qaHasTrackLib) { . $qaTrackLib }
 . (Join-Path $pluginRoot 'qa/session-lib.ps1')
+if ($BuildDirectory) { $pluginRoot = Resolve-QaFullPath $BuildDirectory }
 if (-not $ObsidianCli) {
   $ObsidianCli = if ($qaHasTrackLib) { Get-ObsidianCli } elseif ($env:OBSIDIAN_CLI) { $env:OBSIDIAN_CLI } else { 'C:\Program Files\Obsidian\Obsidian.com' }
 }
@@ -83,7 +86,8 @@ if ($issues.Count -eq 0) {
 
 # 2. 租约：另一个驱动者正在占用测试库时，本次旅程结果不可信（Run-QaScript.ps1 写这个文件）
 $leasePath = Join-Path ([System.IO.Path]::GetFullPath($VaultPath)) '.qa-lease.json'
-if (-not (Test-Path -LiteralPath $leasePath)) {
+if ($ParentLease) { Assert-QaParentLease $ParentLease $VaultPath; $oks.Add('批次持有测试库租约') }
+elseif (-not (Test-Path -LiteralPath $leasePath)) {
   $oks.Add('测试库无租约占用')
 } else {
   try {

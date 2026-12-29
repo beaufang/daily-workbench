@@ -92,6 +92,13 @@ function Enter-QaLease {
   }
 }
 
+function Assert-QaParentLease($Lease, [string]$VaultPath) {
+  $vault = Assert-QaVaultPath -VaultPath $VaultPath
+  if ($vault -ne $Lease.VaultPath -or !$Lease.Stream.CanWrite -or !$Lease.Token) { throw '无效的父会话租约' }
+  $current = Get-Content -Raw -LiteralPath (Join-Path $vault '.qa-lease.json') | ConvertFrom-Json
+  if ($current.token -cne $Lease.Token -or $current.owner -ne "pid=$PID") { throw '父会话不持有该测试库' }
+}
+
 function Exit-QaLease {
   param($Lease)
   if (-not $Lease) { return }
@@ -130,7 +137,7 @@ function ConvertFrom-QaEvalOutput {
     $payload = $Output.Trim().TrimStart([char]0xfeff)
     $lines = @($payload -split '\r?\n')
     $warningCount = 0
-    while ($warningCount -lt $lines.Count -and $lines[$warningCount] -match '^\[warn\]\s') { $warningCount++ }
+    while ($warningCount -lt $lines.Count -and $lines[$warningCount] -match '^(?:\[warn\]\s|Received CLI command \[.*\]$)') { $warningCount++ }
     if ($warningCount -gt 0) {
       if ($warningCount -ge $lines.Count -or $lines[$warningCount] -notmatch '^=>\s*') { throw '返回值不是有效 JSON' }
       $payload = $lines[$warningCount..($lines.Count - 1)] -join "`n"

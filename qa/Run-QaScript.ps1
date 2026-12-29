@@ -5,6 +5,7 @@ param(
   [Parameter(Mandatory=$true)][string]$VaultName,
   [Parameter(Mandatory=$true)][string]$VaultPath,
   [string]$ScriptRoot,
+  [string]$BuildDirectory = (Split-Path -Parent $PSScriptRoot),
   [string]$OutputDirectory,
   [string]$CaptureRoot,
   [int]$TimeoutSec = 180,
@@ -97,14 +98,14 @@ $qaAcceptanceState = $null
 $qaAcceptanceFinal = $null
 try {
   if (-not $NoLease) { $qaLease = Enter-QaLease -VaultPath $VaultPath -OwnerLabel $Script -Track $Track -LeaseTtlMinutes $LeaseTtlMinutes -Force:$Force }
-  $qaHead = (& git -C $PSScriptRoot rev-parse HEAD 2>$null | Out-String).Trim()
+  $qaHead = (& git -C $BuildDirectory rev-parse HEAD 2>$null | Out-String).Trim()
   $qaFingerprint = Test-QaBuildFingerprint -VaultPath $VaultPath -Track $Track -HeadCommit $qaHead -RequireFingerprint:$StrictBuild
-  $qaArtifactState = Test-QaArtifactMatch -BuildDirectory (Split-Path -Parent $PSScriptRoot) -VaultPath $VaultPath
+  $qaArtifactState = Test-QaArtifactMatch -BuildDirectory $BuildDirectory -VaultPath $VaultPath
   foreach ($finding in @($qaFingerprint.Findings) + @($qaArtifactState.Findings)) {
     if ($StrictBuild) { throw $finding }
     Write-Warning $finding
   }
-  if ($StrictBuild) { $qaAcceptanceState = Get-QaAcceptanceState -BuildDirectory (Split-Path -Parent $PSScriptRoot) -VaultPath $VaultPath }
+  if ($StrictBuild) { $qaAcceptanceState = Get-QaAcceptanceState -BuildDirectory $BuildDirectory -VaultPath $VaultPath }
   if (-not $NoReset) { $null = Invoke-QaStep -Label 'reset' -Code (New-QaFileCode -Path $qaResetPath) }
   if ($qaNormalizedPreScript) { $null = Invoke-QaStep -Label $PreScript -Code (New-QaFileCode -Path $qaNormalizedPreScript) }
   $qaResult = Invoke-QaStep -Label $Script -Code (New-QaFileCode -Path $qaNormalizedScript)
@@ -137,7 +138,7 @@ try {
   }
   if ($qaAcceptanceState) {
     try {
-      $qaAcceptanceFinal = Get-QaAcceptanceState -BuildDirectory (Split-Path -Parent $PSScriptRoot) -VaultPath $VaultPath
+      $qaAcceptanceFinal = Get-QaAcceptanceState -BuildDirectory $BuildDirectory -VaultPath $VaultPath
       Assert-QaAcceptanceUnchanged -Before $qaAcceptanceState -After $qaAcceptanceFinal
     } catch { if (-not $qaFailure) { $qaFailure = $_ } else { Write-Warning $_.Exception.Message } }
   }

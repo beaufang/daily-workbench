@@ -23,6 +23,7 @@
     "htmlparser2": "10.1.0",
     "marked": "18.0.11",
     "obsidian": "1.14.4",
+    "pngjs": "7.0.0",
     "stylelint": "16.26.1",
     "stylelint-no-unsupported-browser-features": "8.1.2",
     "typescript": "5.8.3",

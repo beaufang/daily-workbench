@@ -1,3 +1,4 @@
+import { comparisonPassed } from './Compare-Captures.mjs';
 import { readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
@@ -40,18 +41,18 @@ export function readResult(path) {
     const results = value.results ?? [];
     const bad = results.filter(row => row.status !== 'passed');
     const summary = `status: ${value.status} | releaseReady: ${value.releaseReady} | scripts: ${results.length} | assertions: ${value.assertions ?? '?'} | skipped: ${(value.skipped ?? []).length} | commit: ${(value.build ?? value.acceptance ?? {}).commit?.slice(0, 7) ?? '?'}`;
-    return { file: path, kind: 'suite', ok: value.status === 'passed' && bad.length === 0, summary: bad.length ? `${summary} | failed: ${bad.map(row => row.script ?? row.file).join(', ')}` : summary, value };
+    return { file: path, kind: 'suite', ok: value.status === 'passed' && bad.length === 0 && !(value.skipped?.length) && (results.length > 0 || value.journeys?.passed === true), summary: bad.length ? `${summary} | failed: ${bad.map(row => row.script ?? row.file).join(', ')}` : summary, value };
   }
   if (name === 'journeys.json') {
     const value = JSON.parse(text);
     const results = value.results ?? [];
     const bad = results.filter(row => !row.passed);
     const summary = `passed: ${value.passed} | assertions: ${value.assertions} | journeys: ${results.map(row => `${row.id}${row.passed ? '' : '(FAIL)'}`).join(', ')}`;
-    return { file: path, kind: 'android', ok: value.passed === true, summary: value.failure ? `${summary} | failure: ${value.failure.split('\n')[0]}` : summary, value };
+    return { file: path, kind: 'android', ok: value.passed === true && !bad.length && !value.errors?.length, summary: value.failure ? `${summary} | failure: ${value.failure.split('\n')[0]}` : summary, value };
   }
   if (name === 'compare.json') {
     const value = JSON.parse(text);
-    return { file: path, kind: 'compare', ok: !value.summary.geometry?.treeDiff && !value.summary.geometry?.metricDiff && !value.summary.png.different && !value.summary.png.other, summary: `states ${JSON.stringify(value.summary.states)} | geometry ${JSON.stringify(value.summary.geometry)} | png ${JSON.stringify(value.summary.png)}`, value };
+    return { file: path, kind: 'compare', ok: comparisonPassed(value), summary: `states ${JSON.stringify(value.summary.states)} | geometry ${JSON.stringify(value.summary.geometry)} | png ${JSON.stringify(value.summary.png)}`, value };
   }
   return { file: path, kind: 'unknown', ok: false, summary: '不认识的文件类型' };
 }
