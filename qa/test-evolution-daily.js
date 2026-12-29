@@ -64,11 +64,12 @@
 
   await click(()=>record('QA 重名甲')?.querySelector('.wb-record-menu'),'歧义记录菜单');
   await menu('转为任务（完整表单）');
-  const draft=await wait(()=>document.querySelector('.wb-modal textarea[aria-label="备注"]'),'完整表单及原生引用');
+  const taskForm=()=>document.querySelector('.modal-container .modal-content.wb-modal');
+  const draft=await wait(()=>taskForm()?.querySelector('textarea[aria-label="备注"]'),'完整表单及原生引用');
   assert(draft.value.includes(old+'|'+old+' 10:18]]')&&!draft.value.includes('#10:18'),'同名时间标题降级成日记链接');
-  assert(document.querySelector('.wb-modal')?.textContent.includes('同名时间标题'),'完整表单说明降级原因');
-  await click(()=>btn(document.querySelector('.wb-modal'),'取消'),'关闭未改动的完整表单');
-  await wait(()=>!document.querySelector('.wb-modal'),'完整表单关闭');
+  assert(taskForm()?.textContent.includes('同名时间标题'),'完整表单说明降级原因');
+  await click(()=>btn(taskForm(),'取消'),'关闭未改动的完整表单');
+  await wait(()=>!taskForm(),'完整表单关闭');
   const original=(await read(source)).replace('### 09:20:00\nQA 可溯源观察\n\n','');
   await write(source,original);await view.render();
   await click(()=>Array.from(root.querySelectorAll('.wb-item-title')).find(el=>el.textContent==='QA 可溯源观察'),'打开已失去原记录的任务');

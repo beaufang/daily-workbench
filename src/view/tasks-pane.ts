@@ -2455,7 +2455,7 @@ export class TasksPane {
   const editor=new DetailModal(this.plugin,row,lists,undo=>{this.afterRowChange(row,'已删除：'+(this.plugin.workbench.display(row)||'任务'),()=>undo.undo(),undefined,true);void this.shell.render();},{
    closed:()=>{if(this.detail===editor){this.detail=undefined;this.detailReturnId=row.id;}void this.shell.render();},
    mutated:(message,undo)=>{
-    if(undo)this.afterRowChange(row,message,()=>undo.undo());
+    if(undo)this.offerUndo(message,()=>undo.undo());
     else this.shell.notify(message);
     void this.shell.render();
    },
@@ -2695,11 +2695,14 @@ export class TasksPane {
   return undefined;
  }
 
- afterRowChange(row:WorkbenchRecord,text:string,run:()=>Promise<unknown>,focus?:string,persistent=false){
-  const rootId=row.ancestors[0]??row.id;
+ private offerUndo(text:string,run:()=>Promise<unknown>,persistent=false){
   this.session.undoAction={label:'撤销',run};
   this.session.flash(text,'ok',persistent?0:undefined,true);
   this.session.announce(text+'。可按 '+modKey()+'+Z 撤销。');
+ }
+ afterRowChange(row:WorkbenchRecord,text:string,run:()=>Promise<unknown>,focus?:string,persistent=false){
+  this.offerUndo(text,run,persistent);
+  const rootId=row.ancestors[0]??row.id;
   if(focus)this.session.pendingFocus=focus;
   else if(row.parentId){
    const parent=this.findAncestor(row,row.parentId);

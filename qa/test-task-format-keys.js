@@ -100,6 +100,7 @@
   await wait(async()=>(await read()).includes(renamed)&&view.contentEl.querySelector('.wb-insp-sync.is-saved'),'改名失焦写回完成');
   const refreshedReference=get('detail-link');
   assert(document.activeElement===refreshedReference&&refreshedReference.selectionStart===0&&refreshedReference.selectionEnd===url.length,'名称失焦刷新后引用仍保持全选');
+  assert(!!view.containerEl.querySelector('.wb-toast-undo'),'详情改名后仍可从提示撤销');
   const edit=plugin.workbench.edit;let unpause;
   const paused=new Promise(resolve=>{unpause=resolve;});
   plugin.workbench.edit=async function(...args){await paused;return edit.apply(this,args);};
@@ -114,7 +115,7 @@
    const currentReference=get('detail-link');
    await view.render();
    const selectedReference=get('detail-link');
-   assert(currentReference.value===replacement&&selectedReference.value===replacement&&selectedReference.selectionEnd===replacement.length&&selectedReference.selectionDirection==='backward','在途写回保留引用新草稿和反向选区');
+   assert(document.activeElement===selectedReference&&currentReference.value===replacement&&selectedReference.value===replacement&&selectedReference.selectionStart===0&&selectedReference.selectionEnd===replacement.length&&selectedReference.selectionDirection==='backward','在途写回保留引用焦点、新草稿和反向选区');
    press(selectedReference,'Enter',mod);
    await wait(async()=>(await read()).includes(replacement)&&view.contentEl.querySelector('.wb-insp-sync.is-saved'),'新引用单独写回');
   }finally{unpause();plugin.workbench.edit=edit;}
@@ -129,6 +130,7 @@
    finishWrite();
    await wait(async()=>(await read()).includes(url+'#queued')&&view.contentEl.querySelector('.wb-insp-sync.is-saved'),'写回期间失焦的引用进入后续保存');
    assert((await read()).includes('QA 表单链接等待写回'),'顺序写回保留名称和后续引用');
+   assert(document.activeElement===get('detail-note'),'顺序写回后焦点停留在用户切换到的备注框');
   }finally{finishWrite();plugin.workbench.edit=edit;}
   let continueWrite,editCount=0;
   const gate=new Promise(resolve=>{continueWrite=resolve;});
