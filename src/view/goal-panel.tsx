@@ -50,6 +50,7 @@ export class GoalPanel {
  private openHistory=new Set<string>();
  private tab:'tasks'|'activity'|'stats'='tasks';
  get activity(){return this.tab==='activity';}
+ reconcileTab(goal:LongTermGoal){if(!goal.checkinEnabled&&!goal.checkins.length&&this.tab==='stats')this.tab='tasks';}
  get tasks(){return this.tab==='tasks';}
  private receipt?:GoalCheckinEntry;
  private edit?:{entry:GoalCheckinEntry;text:string;inline:boolean;amount:string;changed:boolean};
@@ -259,9 +260,9 @@ export class GoalPanel {
   const range=planPeriodBounds(goal.plan.cadence,today);
   return planProgress(evaluateGoalPlan(goal.checkins,goal.plan,{...range,kind:'custom'},goal.metric,today),this.plugin.resolvedLocale(),compact);
  }
- overview(list:HTMLElement,goals:LongTermGoal[],today:string,signal:AbortSignal,select:(goal:LongTermGoal)=>void,menu:GoalMenu){
+ overview(goals:LongTermGoal[],today:string,select:(goal:LongTermGoal)=>void,menu:GoalMenu){
   const dates=this.progressDates(today);
-  mountRegion(list,signal,goals.map(goal=>{
+  return goals.map(goal=>{
    const stats=summarizeCheckins(goal.checkins,today);
    const week=stats.rhythm14.slice(-7);
    const last=[dates.get(goal.path),stats.lastDate,goal.closedOn,...goal.completedDates,...goal.taskDates]
@@ -293,7 +294,7 @@ export class GoalPanel {
     </>}
     {this.menuButton(menu,goal,true)}
    </li>;
-  }));
+  });
  }
  private menuButton(menu:GoalMenu,goal:LongTermGoal,inList=false){
   return <button type="button" class="wb-icon-button" data-wb-focus={inList?'goal-menu-'+encodeURIComponent(goal.path):'goal-menu'}
@@ -308,11 +309,11 @@ export class GoalPanel {
    onClick={e=>{const el=e.currentTarget;if(checked)show(el);else runAction(()=>this.add(goal,el.parentElement!,undefined,true));}}
    onContextMenu={e=>{e.preventDefault();if(!this.busy.has(goal.path))show(e.currentTarget);}}/>;
  }
- actions(parent:HTMLElement,goal:LongTermGoal,today:string,signal:AbortSignal,readOnly:boolean,reopen:()=>void,menu:GoalMenu){
+ actions(goal:LongTermGoal,today:string,readOnly:boolean,reopen:()=>void,menu:GoalMenu){
   const checked=goal.checkins.some(item=>item.date===today);
   const busy=this.busy.has(goal.path);
   const show=(el:HTMLButtonElement)=>this.openCheckinMenu(el,goal,today,el.parentElement!);
-  mountRegion(parent,signal,<>
+  return <>
    {goal.status==='active'&&<button type="button" class="wb-text-button" data-wb-focus="goal-progress"
     onClick={()=>runAction(()=>this.host.goalProgress(goal))}>{this.t('nowProgress')}</button>}
    {canCheckin(goal)&&<div class="wb-goal-check-actions">
@@ -334,7 +335,7 @@ export class GoalPanel {
     <Icon name="file-text"/>
    </button>
    {this.menuButton(menu,goal)}
-  </>);
+  </>;
  }
  private remove(goal:LongTermGoal,entry:GoalCheckinEntry,host:HTMLElement){
   return this.write(goal,async()=>{
@@ -426,7 +427,6 @@ export class GoalPanel {
  render(panel:HTMLElement,goal:LongTermGoal,today:string,signal:AbortSignal){
   this.feedback(panel,goal,today,signal);
   const history=goal.checkinEnabled||goal.checkins.length>0;
-  if(!history&&this.tab==='stats')this.tab='tasks';
   const progress=this.plan(goal,today);
   const active=goal.status==='active';
   const pending=active&&lastWeekPending(goal,today,this.host.goalRecords()?.items??[],this.plugin.data);

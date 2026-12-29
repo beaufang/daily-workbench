@@ -1,4 +1,7 @@
 // @vitest-environment jsdom
+import { emptyTaskView } from '../src/task-view-settings';
+import { splitStates } from '../src/workbench/query';
+import type { LongTermGoal } from '../src/workbench/long-term-goals';
 import { Component } from 'obsidian';
 import { render } from 'preact';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -128,4 +131,85 @@ it('keeps quick-add input and caret stable while the parsed list, priority and p
   pane['renderAbort']?.abort();
   Reflect.deleteProperty(HTMLElement.prototype,'createEl');
  }
+});
+
+function popupHost(root:HTMLElement){
+ const anchor=root.appendChild(document.createElement('button'));
+ Object.assign(document.body,{createEl:(tag:string)=>{
+  const el=document.body.appendChild(document.createElement(tag));
+  Object.assign(el,{showPopover:vi.fn(),hidePopover:vi.fn()});
+  return el;
+ }});
+ return anchor;
+}
+
+it('expands tags and only drops the current selection for filters that change membership',async()=>{
+ const {root,pane,session,row}=setup();
+ const anchor=popupHost(root);
+ const view=emptyTaskView();
+ const tags=Array.from({length:12},(_,i)=>({tag:'#任务'+i,count:1}));
+ const open=()=>pane['toggleFilterPopover'](anchor,'all',view,splitStates([row]),false,false,[row],0,tags);
+ vi.spyOn(pane,'rememberView').mockImplementation(()=>{});
+ session.selecting=new Set([row.id]);
+ try{
+  open();
+  Array.from(document.querySelectorAll<HTMLButtonElement>('.wb-tfp-pill')).find(el=>el.textContent==='按名称')!.click();
+  expect(view.query.sort).toBe('title');
+  expect(session.selecting?.has(row.id)).toBe(true);
+  open();
+  expect(document.querySelectorAll('.wb-tfp-tag-pill')).toHaveLength(10);
+  document.querySelector<HTMLButtonElement>('.wb-tfp-more')!.click();
+  await Promise.resolve();
+  expect(document.querySelectorAll('.wb-tfp-tag-pill')).toHaveLength(12);
+  document.querySelectorAll<HTMLButtonElement>('.wb-tfp-tag-pill')[11].click();
+  expect(view.query.tag).toBe('#任务11');
+  expect(session.selecting).toBeUndefined();
+  expect(anchor.getAttribute('aria-expanded')).toBe('false');
+  open();
+  document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+  expect(document.activeElement).toBe(anchor);
+  expect(document.querySelector('.wb-task-filter-popup')).toBeNull();
+ }finally{pane['closeFilterPopup']();Reflect.deleteProperty(document.body,'createEl');}
+});
+
+it('wraps from the current goal to archived goals and ignores Enter during IME composition',async()=>{
+ const {root,pane}=setup();
+ const anchor=popupHost(root);
+ const current={path:'A',title:'写作',status:'active'} as LongTermGoal;
+ const archived={path:'B',title:'读书',status:'completed'} as LongTermGoal;
+ const select=vi.spyOn(pane,'selectGoal').mockImplementation(()=>{});
+ Object.defineProperty(HTMLElement.prototype,'scrollIntoView',{configurable:true,value:vi.fn()});
+ try{
+  pane['openGoalSwitchPopover'](anchor,current,[current,archived]);
+  const input=document.querySelector<HTMLInputElement>('.wb-goal-switch-search')!;
+  const key=(key:string,isComposing=false)=>input.dispatchEvent(new KeyboardEvent('keydown',{key,isComposing,bubbles:true}));
+  key('Enter',true);
+  expect(input.isConnected).toBe(true);
+  key('ArrowUp');await Promise.resolve();
+  expect(document.querySelector<HTMLElement>('.is-highlighted')?.dataset.wbGoalPath).toBe('B');
+  key('Enter');
+  expect(select).toHaveBeenCalledExactlyOnceWith('B',true,'goal-switch');
+  expect(input.isConnected).toBe(false);
+ }finally{
+  pane['closeFilterPopup']();Reflect.deleteProperty(HTMLElement.prototype,'scrollIntoView');
+  Reflect.deleteProperty(document.body,'createEl');
+ }
+});
+
+it('keeps the batch toolbar in sync through selection, busy progress and teardown',async()=>{
+ const {root,pane,row,session,draw}=setup();
+ const bar=document.body.appendChild(document.createElement('div'));
+ Object.assign(bar,{createEl:(tag:string)=>bar.appendChild(document.createElement(tag))});
+ session.selecting=new Set();
+ pane['rowIndex'].set(row.id,row);
+ await draw(true);
+ pane.renderBatchBar(bar,root,'active');
+ q('select-all').click();
+ expect(bar.querySelector('.wb-batch-count')?.textContent).toBe('已选 1 项');
+ expect(q('batch-copy').disabled).toBe(false);
+ session.batchBusy=true;session.batchProgress={done:0,total:1};pane.syncBatchProgress();
+ expect(q('batch-copy').disabled).toBe(true);
+ expect(q('batch-progress').textContent).toBe('正在处理 0/1');
+ pane['renderAbort']?.abort();render(null,root);
+ expect(bar.querySelector('button')).toBeNull();
 });
