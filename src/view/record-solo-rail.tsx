@@ -395,6 +395,11 @@ class SoloRail {
   }
 }
 
+export function mountSoloRecordsRail(rail:HTMLElement,options:SoloRailOptions){
+  new SoloRail(options).mount(rail);
+  return ()=>{render(null,rail);};
+}
+
 export function renderSoloRecordsRail(host:HTMLElement,options:SoloRailOptions){
   const rail=node('aside',host,'wb-records-rail');
   rail.setAttribute('aria-label',options.plugin.t('railAria'));

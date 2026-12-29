@@ -16,6 +16,10 @@ export function annotationKindLabel(plugin:HomePlugin,kind:AnnotationKind):strin
  return plugin.t(ANNOTATION_KIND_KEYS[kind]);
 }
 
+export function AnnotationKindBadge({plugin,kind}:{plugin:HomePlugin;kind:AnnotationKind}){
+ return <span class={'wb-ann-kind-badge is-kind-'+kind}><Icon name={ANNOTATION_KIND_META[kind].icon}/><span>{annotationKindLabel(plugin,kind)}</span></span>;
+}
+
 export function renderAnnotationKindBadge(parent:HTMLElement,plugin:HomePlugin,kind:AnnotationKind):HTMLElement {
  const badge=node('span',parent,'wb-ann-kind-badge is-kind-'+kind);
  render(<><Icon name={ANNOTATION_KIND_META[kind].icon}/><span>{annotationKindLabel(plugin,kind)}</span></>,badge);

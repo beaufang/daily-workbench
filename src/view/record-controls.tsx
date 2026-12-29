@@ -1,0 +1,310 @@
+import { Menu, setTooltip } from 'obsidian';
+import { createRef, type TargetedMouseEvent } from 'preact';
+import type HomePlugin from '../main';
+import type { RecordLinkFilter } from '../markdown-tokens';
+import type { RecordEntry, RecordSnapshot } from '../record-service';
+import { RECORD_RANGES, RECORD_RANGE_LABELS, type RecordRange, type Target } from '../settings';
+import { modKey, runAction, showMenuAt } from './dom';
+import { Icon } from './modal';
+import type { RecordReviewMode } from './modals/record-review';
+
+const tip=(label:string)=>(el:HTMLElement|null)=>{if(el)setTooltip(el,label);};
+
+export interface CaptureViewProps {
+ plugin:HomePlugin;
+ phone:boolean;
+ expanded:boolean;
+ captureError:string;
+ captureMessage:string;
+ target?:Target;
+ targetLabel:string;
+ submitDisabled:boolean;
+ mountField:(field:HTMLDivElement|null)=>void;
+ onSnippet:(snippet:string)=>void;
+ onFiles:(files:File[])=>void;
+ onExpand:()=>void;
+ onStudio:()=>void;
+ onSubmit:(button:HTMLButtonElement)=>void;
+}
+
+export function RecordCaptureInner(props:CaptureViewProps){
+ const {plugin,phone,expanded,captureError,captureMessage,target,targetLabel,submitDisabled}=props;
+ const fileRef=createRef<HTMLInputElement>();
+ const submitRef=createRef<HTMLButtonElement>();
+ const expandLabel=expanded?'收起编辑':'展开编辑';
+ const tool=(iconName:string,label:string,run:()=>void)=>(
+  <button type="button" class="wb-icon-button wb-capture-tool" aria-label={label} onMouseDown={e=>e.preventDefault()} onClick={()=>runAction(run)}>
+   <Icon name={iconName}/>
+  </button>
+ );
+ return <>
+  <div class="wb-capture-body">
+   <div class="wb-capture-field" ref={props.mountField}/>
+   <div class="wb-capture-bar">
+    <div class="wb-capture-tools">
+     {tool('hash','插入 #标签',()=>props.onSnippet('#'))}
+     {tool('link','插入 [[双链]]',()=>props.onSnippet('[['))}
+     {tool('at-sign','插入 @快捷双链',()=>props.onSnippet('@'))}
+     {phone&&<>
+      <input ref={fileRef} type="file" multiple hidden onChange={event=>{
+       const files=Array.from(event.currentTarget.files??[]);
+       event.currentTarget.value='';
+       if(files.length)props.onFiles(files);
+      }}/>
+      {tool('paperclip','添加附件',()=>fileRef.current?.click())}
+     </>}
+     <button type="button" class="wb-icon-button wb-capture-tool wb-capture-expand" data-wb-focus="capture-expand"
+      aria-haspopup="dialog" aria-expanded={expanded} aria-label={expandLabel} onMouseDown={e=>e.preventDefault()}
+      onClick={()=>runAction(props.onExpand)}><Icon name={expanded?'minimize-2':'maximize-2'}/></button>
+     <button type="button" class="wb-icon-button wb-capture-tool wb-capture-studio" data-wb-focus="capture-studio"
+      aria-label={plugin.t('recordStudioOpen')} ref={tip(plugin.t('recordStudioOpen'))} onMouseDown={e=>e.preventDefault()}
+      onClick={()=>runAction(props.onStudio)}><Icon name="external-link"/></button>
+    </div>
+    <div class="wb-capture-right">
+     {!captureError&&<span class={'wb-capture-status'+(captureMessage?' is-ok':'')}
+      ref={el=>{if(el)setTooltip(el,captureMessage);}}>{captureMessage||modKey()+' + Enter'}</span>}
+     <button type="button" ref={el=>{
+      submitRef.current=el;
+      if(el)setTooltip(el,targetLabel?'记录 · '+targetLabel:'');
+     }} class="wb-primary" data-wb-focus="capture-submit" disabled={submitDisabled}
+      aria-description={targetLabel||undefined} onClick={()=>runAction(()=>{if(submitRef.current)props.onSubmit(submitRef.current);})}>记录</button>
+    </div>
+   </div>
+   {captureError&&<div class="wb-capture-status is-error" role="alert"><Icon name="alert-triangle"/><span>{captureError}</span></div>}
+  </div>
+  {!target&&<p class="wb-capture-dest">目标未配置或不可用：请在设置中允许日记目录。</p>}
+ </>;
+}
+
+export interface ToolbarProps {
+ plugin:HomePlugin;
+ phone:boolean;
+ solo:boolean;
+ railCollapsed:boolean;
+ recordText:string;
+ pendingSearchFocus:boolean;
+ recordRange:RecordRange;
+ recordDate?:string;
+ calendarOpen:boolean;
+ recordLink?:RecordLinkFilter;
+ linkLabel:(kind:RecordLinkFilter)=>string;
+ topicsActive:boolean;
+ topicsOpen:boolean;
+ selectActive:boolean;
+ toolsRef:(el:HTMLDivElement|null)=>void;
+ onToggleRail:()=>void;
+ onSearchInput:(value:string)=>void;
+ onSearchClear:()=>void;
+ onSelectRange:(value:typeof RECORD_RANGES[number])=>void;
+ onToggleCalendar:()=>void;
+ onOpenReview:(mode?:RecordReviewMode)=>void;
+ onToggleLink:()=>void;
+ onOpenTopics:(anchor:HTMLElement)=>void;
+ onToggleSelect:()=>void;
+}
+
+export function RecordToolbar(props:ToolbarProps){
+ const {plugin,phone,solo,railCollapsed,recordText,pendingSearchFocus,recordRange,recordDate,calendarOpen,recordLink,topicsActive,topicsOpen,selectActive}=props;
+ const searchBoxRef=createRef<HTMLDivElement>();
+ const searchInputRef=createRef<HTMLInputElement>();
+ const clearRef=createRef<HTMLButtonElement>();
+ const rangeLabel=recordRange==='day'&&recordDate?recordDate.slice(5):RECORD_RANGE_LABELS[recordRange];
+ const linkActive=!!recordLink;
+ const linkTip=recordLink?props.linkLabel(recordLink)+'（点击取消）':plugin.t('recordLinkToggle');
+ const selectTip=selectActive?'退出多选合成':'多选记录合成笔记';
+ const openRangeMenu=(event:TargetedMouseEvent<HTMLButtonElement>)=>{
+  const menu=new Menu();
+  for(const value of RECORD_RANGES){
+   menu.addItem(item=>item.setTitle(RECORD_RANGE_LABELS[value]).setChecked(recordRange===value).onClick(()=>props.onSelectRange(value)));
+  }
+  showMenuAt(event.currentTarget,menu);
+ };
+ return <div class="wb-record-tools" ref={props.toolsRef}>
+  {solo&&railCollapsed&&<button type="button" class="wb-pill-trigger wb-icon-button wb-rail-toggle" data-wb-focus="records-rail-toggle"
+   aria-label={plugin.t('railExpand')} ref={tip(plugin.t('railExpand'))} onClick={()=>runAction(props.onToggleRail)}>
+   <Icon name="panel-left-open"/>
+  </button>}
+  <div ref={searchBoxRef} class={'wb-search-box'+(phone&&(!!recordText||pendingSearchFocus)?' is-open':'')}>
+   <Icon name="search"/>
+   <input ref={el=>{
+    searchInputRef.current=el;
+    if(el&&el.value!==recordText)el.value=recordText;
+   }} type="search" class="wb-search wb-record-search" placeholder="搜索记录、标签或双链…" aria-label="搜索记录"
+    data-wb-focus="records-search" enterKeyHint={phone?'search':undefined} defaultValue={recordText}
+    onBlur={phone?()=>{if(!searchInputRef.current?.value)searchBoxRef.current?.classList.remove('is-open');}:undefined}
+    onInput={event=>{
+     const value=event.currentTarget.value;
+     if(clearRef.current)clearRef.current.hidden=!value;
+     props.onSearchInput(value);
+    }}
+    onKeyDown={event=>{
+     if(event.key!=='Escape'||event.isComposing)return;
+     event.preventDefault();
+     if(event.currentTarget.value){
+      event.currentTarget.value='';
+      if(clearRef.current)clearRef.current.hidden=true;
+      props.onSearchClear();
+     }else event.currentTarget.blur();
+    }}/>
+   <button ref={clearRef} type="button" class="wb-search-clear" hidden={!recordText} aria-label="清除搜索"
+    onClick={()=>runAction(()=>{
+     if(searchInputRef.current)searchInputRef.current.value='';
+     if(clearRef.current)clearRef.current.hidden=true;
+     props.onSearchClear();
+    })}><Icon name="x"/></button>
+  </div>
+  <button type="button" class={'wb-pill-trigger wb-record-range'+(recordRange!=='all'?' is-filtered':'')} data-wb-focus="records-range"
+   aria-label={'时间范围：'+rangeLabel} aria-haspopup="menu" onClick={openRangeMenu}>
+   <span>{rangeLabel}</span><Icon name="chevron-down"/>
+  </button>
+  <button type="button" class={'wb-pill-trigger wb-icon-button wb-record-calendar'+(recordRange==='day'?' is-filtered':'')} data-wb-focus="records-calendar"
+   aria-haspopup="dialog" aria-expanded={calendarOpen} aria-label={calendarOpen?'关闭记录日历':'打开记录日历'}
+   onClick={()=>runAction(props.onToggleCalendar)}><Icon name="calendar"/></button>
+  <button type="button" class="wb-pill-trigger wb-record-review-button" data-wb-focus="records-review" aria-haspopup="dialog" aria-label="回顾"
+   onClick={()=>runAction(()=>props.onOpenReview())}><Icon name="history"/><span class="wb-review-btn-label">回顾</span></button>
+  {!phone&&<button type="button" class={'wb-pill-trigger wb-icon-button wb-record-link-filter'+(linkActive?' is-filtered':'')} data-wb-focus="records-link"
+   aria-label={linkTip} aria-pressed={linkActive} ref={tip(linkTip)} onClick={()=>runAction(props.onToggleLink)}><Icon name="link"/></button>}
+  <button type="button" class={'wb-pill-trigger wb-icon-button wb-record-topics'+(topicsActive?' is-filtered':'')} data-wb-focus="records-topics"
+   aria-label={phone?'筛选标签、笔记、星标或链接':'主题标签与常用筛选器'} aria-haspopup="dialog" aria-expanded={topicsOpen}
+   onClick={event=>runAction(()=>props.onOpenTopics(event.currentTarget))}><Icon name={phone?'sliders-horizontal':'hash'}/></button>
+  <button type="button" class={'wb-pill-trigger wb-icon-button wb-record-select-toggle'+(selectActive?' is-filtered':'')} data-wb-focus="records-select"
+   aria-pressed={selectActive} ref={tip(selectTip)} onClick={()=>runAction(props.onToggleSelect)}><Icon name="check-square"/></button>
+ </div>;
+}
+
+export interface FilterChipsProps {
+ plugin:HomePlugin;
+ recordLink?:RecordLinkFilter;
+ linkLabel:(kind:RecordLinkFilter)=>string;
+ recordStarred:boolean;
+ recordTags:readonly string[];
+ recordNote?:string;
+ recordRange:RecordRange;
+ recordDate?:string;
+ onSelectLink:(kind:RecordLinkFilter|undefined)=>void;
+ onClearStarred:()=>void;
+ onRemoveTag:(tag:string)=>void;
+ onClearNote:()=>void;
+ onClearDate:()=>void;
+}
+
+export function RecordFilterChips(props:FilterChipsProps){
+ const {plugin,recordLink,recordStarred,recordTags,recordNote,recordRange,recordDate}=props;
+ const openLinkMenu=(event:TargetedMouseEvent<HTMLButtonElement>)=>{
+  const menu=new Menu();
+  for(const mode of ['web','wiki','any'] as const){
+   menu.addItem(item=>item.setTitle(props.linkLabel(mode)).setChecked(recordLink===mode).onClick(()=>{
+    if(recordLink!==mode)props.onSelectLink(mode);
+   }));
+  }
+  menu.addSeparator();
+  menu.addItem(item=>item.setTitle(plugin.t('recordLinkClear')).setIcon('x').onClick(()=>props.onSelectLink(undefined)));
+  showMenuAt(event.currentTarget,menu);
+ };
+ const noteLabel=recordNote?recordNote.split('/').pop()!.replace(/\.md$/i,''):'';
+ return <div class="wb-filter-chips">
+  {recordLink&&<span class="wb-filter-chip-group">
+   <button type="button" class="wb-filter-chip wb-filter-chip-main" data-wb-focus="records-link-chip" aria-haspopup="menu"
+    aria-label={'切换链接筛选类型：'+props.linkLabel(recordLink)} onClick={openLinkMenu}>
+    <Icon name="link"/><span>{props.linkLabel(recordLink)}</span><Icon name="chevron-down"/>
+   </button>
+   <button type="button" class="wb-filter-chip wb-filter-chip-clear" aria-label={plugin.t('recordLinkClear')}
+    onClick={()=>runAction(()=>props.onSelectLink(undefined))}><Icon name="x"/></button>
+  </span>}
+  {recordStarred&&<button type="button" class="wb-filter-chip" aria-label="清除仅星标筛选" onClick={()=>runAction(props.onClearStarred)}>
+   <Icon name="star"/><span>{plugin.t('starredOnly')}</span><Icon name="x"/>
+  </button>}
+  {recordTags.map(tag=><button type="button" key={tag} class="wb-filter-chip" aria-label={'清除标签筛选 '+tag}
+   onClick={()=>runAction(()=>props.onRemoveTag(tag))}><span>{tag}</span><Icon name="x"/></button>)}
+  {recordNote&&<button type="button" class="wb-filter-chip" aria-label={'清除提及筛选 '+noteLabel}
+   onClick={()=>runAction(props.onClearNote)}><span>{'提及 '+noteLabel}</span><Icon name="x"/></button>}
+  {recordRange==='day'&&recordDate&&<button type="button" class="wb-filter-chip" aria-label="退出指定日期视图"
+   onClick={()=>runAction(props.onClearDate)}><span>{'日期：'+recordDate.slice(5)}</span><Icon name="x"/></button>}
+ </div>;
+}
+
+export function RecordErrorBanner({recordError,records,onRetry,onSettings}:{
+ recordError?:{text:string;source:boolean};
+ records?:RecordSnapshot;
+ onRetry:()=>void;
+ onSettings:()=>void;
+}){
+ if(recordError){
+  return <div class="wb-record-error">
+   <p class="wb-warning">{recordError.text||'记录读取失败，请重试。'}</p>
+   {records&&<p class="wb-hint">以下是上次成功读取的记录，可能不完整。</p>}
+   <button type="button" class="wb-text-button" onClick={()=>runAction(onRetry)}>重试读取</button>
+   {recordError.source&&<button type="button" class="wb-text-button" onClick={()=>runAction(onSettings)}>设置来源</button>}
+  </div>;
+ }
+ if(records?.failures){
+  return <div class="wb-record-error">
+   <p class="wb-warning">{`${records.failures} 份日记暂时读取失败，当前记录可能不完整。`}</p>
+   <button type="button" class="wb-text-button" onClick={()=>runAction(onRetry)}>重试读取</button>
+  </div>;
+ }
+ return null;
+}
+
+export function RecordThreadBar({plugin,notePath,items,sortOrder,onToggleOrder,onOpenNote,onShare,onDistill}:{
+ plugin:HomePlugin;
+ notePath:string;
+ items:readonly RecordEntry[];
+ sortOrder:'desc'|'asc';
+ onToggleOrder:()=>void;
+ onOpenNote:()=>void;
+ onShare:()=>void;
+ onDistill:()=>void;
+}){
+ const noteName=notePath.replace(/\.md$/i,'').split('/').pop()||notePath;
+ return <div class="wb-thread-bar">
+  <div class="wb-thread-info">
+   <Icon name="book-open"/>
+   <span class="wb-thread-title">{noteName}</span>
+   <span class="wb-hint">{items.length+' 条跨天记录'}</span>
+  </div>
+  <div class="wb-thread-actions">
+   <button type="button" class="wb-text-button" data-wb-focus="records-thread-order" onClick={()=>runAction(onToggleOrder)}>
+    {plugin.t(sortOrder==='asc'?'threadOrderAsc':'threadOrderDesc')}
+   </button>
+   <button type="button" class="wb-text-button" onClick={()=>runAction(onOpenNote)}>打开笔记</button>
+   {items.length>0&&<>
+    <button type="button" class="wb-review-pill is-quiet" data-wb-focus="records-thread-share" onClick={()=>runAction(onShare)}>
+     <Icon name="image"/><span>{plugin.t('shareCollectionBtn')}</span>
+    </button>
+    <button type="button" class="wb-review-pill" data-wb-focus="records-thread-distill" onClick={()=>runAction(onDistill)}>合成/沉淀</button>
+   </>}
+  </div>
+ </div>;
+}
+
+export function RecordBatchBar({plugin,selectedCount,onSelectAll,onShare,onDistill,onExit}:{
+ plugin:HomePlugin;
+ selectedCount:number;
+ onSelectAll:()=>void;
+ onShare:()=>void;
+ onDistill:()=>void;
+ onExit:()=>void;
+}){
+ return <div class="wb-record-batch-bar">
+  <span class="wb-hint">{'已选 '+selectedCount+' 条记录'}</span>
+  <div class="wb-thread-actions">
+   <button type="button" class="wb-text-button" onClick={()=>runAction(onSelectAll)}>全选当前</button>
+   <button type="button" class="wb-review-pill is-quiet" data-wb-focus="records-batch-share" disabled={!selectedCount} onClick={()=>runAction(onShare)}>
+    <Icon name="image"/><span>{plugin.t('shareCollectionBtn')}</span>
+   </button>
+   <button type="button" class="wb-primary" data-wb-focus="records-batch-distill" disabled={!selectedCount} onClick={()=>runAction(onDistill)}>
+    {'合成笔记（'+selectedCount+'）'}
+   </button>
+   <button type="button" class="wb-text-button" onClick={()=>runAction(onExit)}>退出多选</button>
+  </div>
+ </div>;
+}
+
+export function RecordReceipt({onShow,onClose}:{onShow:()=>void;onClose:()=>void}){
+ return <div class="wb-create-receipt wb-record-receipt" role="status">
+  <span>已记录，当前条件下不可见。</span>
+  <button type="button" class="wb-text-button" data-wb-focus="records-show-created" onClick={()=>runAction(onShow)}>查看记录</button>
+  <button type="button" class="wb-text-button" onClick={()=>runAction(onClose)}>关闭</button>
+ </div>;
+}
