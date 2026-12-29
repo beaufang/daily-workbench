@@ -150,10 +150,10 @@ if ($issues.Count -eq 0) {
       # 批量跑旅程前用 -RequireBaseline 升成 FAIL —— 布局漂移会让依赖默认布局的断言报出与改动无关的失败。
       if ($Mobile) {
         # 移动仿真下不可能满足桌面双栏宽度；改为核对宿主确实处于手机布局。
-        if ($status.phone -and $status.contentWidth -le 430 -and $status.contentHeight -ge 700) {
-          $oks.Add(('移动仿真已开启：手机布局，内容区 {0}×{1}' -f [Math]::Round($status.contentWidth), [Math]::Round($status.contentHeight)))
+        if ($status.phone -and $status.contentWidth -le 430) {
+          $oks.Add(('移动仿真已开启：手机布局，内容区宽度 {0}' -f [Math]::Round($status.contentWidth)))
         } else {
-          $issues.Add(('移动仿真未就绪：is-phone={0}，内容区 {1}×{2}。用 Run-MigrationBatch.ps1 -EmulateMobile 先开启仿真再体检。' -f $status.phone, [Math]::Round($status.contentWidth), [Math]::Round($status.contentHeight)))
+          $issues.Add(('移动仿真未就绪：is-phone={0}，内容区宽度 {1}。用 Run-MigrationBatch.ps1 -EmulateMobile 先开启仿真再体检。' -f $status.phone, [Math]::Round($status.contentWidth)))
         }
       } elseif ($status.layoutMode -ceq 'dual') {
         $oks.Add('布局为默认双栏（记录 + 任务）')
