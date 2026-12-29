@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import type { FocusState } from '../src/workbench/focus-timer';
 import { emptyTaskView } from '../src/task-view-settings';
 import { splitStates } from '../src/workbench/query';
 import type { LongTermGoal } from '../src/workbench/long-term-goals';
@@ -212,4 +213,49 @@ it('keeps the batch toolbar in sync through selection, busy progress and teardow
  expect(q('batch-progress').textContent).toBe('正在处理 0/1');
  pane['renderAbort']?.abort();render(null,root);
  expect(bar.querySelector('button')).toBeNull();
+});
+
+const focusState:FocusState={
+ taskId:'first',taskPath:'Daily/'+today+'.md',title:'计划',mode:'countdown',phase:'paused',
+ durationMs:1500000,elapsedMs:120000,startedAt:1
+};
+
+it('submits an immersive log once per save and never clears a newer draft',async()=>{
+ const {root,pane,row,shell}=setup();
+ let finish:(ok:boolean)=>void=()=>{};
+ const logProgress=vi.fn(()=>new Promise<boolean>(resolve=>{finish=resolve;}));
+ Object.assign(shell,{logProgress,notify:vi.fn()});
+ pane['renderImmersiveFocus'](root,focusState,row,today);
+ const input=root.querySelector<HTMLInputElement>('.wb-focus-canvas-input')!;
+ const button=q('focus-canvas-log');
+ input.value=' 写进展 ';
+ button.click();button.click();
+ expect(logProgress).toHaveBeenCalledExactlyOnceWith(row,'progress',2,'写进展');
+ expect(button.disabled).toBe(true);
+ input.value='下一条';finish(true);
+ await vi.waitFor(()=>expect(button.disabled).toBe(false));
+ expect(input.value).toBe('下一条');
+ input.form!.requestSubmit();
+ expect(logProgress).toHaveBeenCalledTimes(2);
+ finish(true);
+ await vi.waitFor(()=>expect(input.value).toBe(''));
+ pane['renderAbort']?.abort();
+});
+
+it('normalizes the confirmation minutes and submits once on Enter outside IME',()=>{
+ const {root,pane,row}=setup();
+ const commitFocusSpent=vi.fn(async()=>{});
+ const active:FocusState={...focusState,phase:'settling',spentNeedsConfirm:true};
+ Object.assign(pane['plugin'],{resolvedLocale:()=>'zh',commitFocusSpent});
+ const {actions}=pane['focusSettlement'](active,row,Date.now());
+ render(actions,root);
+ const input=root.querySelector<HTMLInputElement>('.wb-now-spent-input')!;
+ expect(input.value).toBe('2');
+ input.value='99999';
+ const enter=(isComposing:boolean)=>input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,isComposing}));
+ enter(true);
+ expect(commitFocusSpent).not.toHaveBeenCalled();
+ enter(false);enter(false);
+ expect(commitFocusSpent).toHaveBeenCalledExactlyOnceWith(active,{ignoreConfirm:true,overrideMinutes:1440});
+ render(null,root);
 });

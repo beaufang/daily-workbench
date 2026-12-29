@@ -1,4 +1,5 @@
 import { createRef, render, type VNode, type ComponentChildren } from 'preact';
+import { ConfirmSpent, FocusBar, FocusCanvas, type FocusControls } from './task-focus';
 import { GoalList, TaskNavigation, TaskTools } from './task-navigation';
 import { TaskFilters, GoalSwitcher, DATE_LABELS, STATE_LABELS, SORT_LABELS } from './task-filters';
 import { Icon } from './modal';
@@ -14,13 +15,13 @@ import type { RecordEntry } from '../record-service';
 import { normalizeTag } from '../markdown-tokens';
 import { hardenRendered, inlinePreview, markHits } from '../render-safe';
 import { readLists, visibleLists } from '../workbench/lists';
-import { dueDisplay, formatSpentDuration, priorities, scheduledDisplay, shortDate } from '../workbench/metadata';
+import { formatSpentDuration, priorities, shortDate } from '../workbench/metadata';
 import { ancestorTrail, dailyTaskSummary, focusBoardRows, queryRecords, smartRows, splitCompleted, splitStates, taskHasTag, topLevelRows, viewKey, weekStartOf, type SmartKind, type TaskScope } from '../workbench/query';
 import { BOARD_GROUPS, emptyQuery, emptyTaskView, TASK_PAGE, type BoardGroup, type CompletedRange, type Priority, type TaskFilterState, type TaskViewState } from '../task-view-settings';
 import { BOARD_GROUP_LABELS } from '../workbench/layout';
 import { GOAL_TASK_SECTION, subtreeProgress, subtreeSpentMinutes, unresolvedDescendants, type WorkbenchRecord, type WorkbenchSnapshot } from '../workbench/parse';
 import { projectGoalTasks, taskKey, type GoalStatus, type LongTermGoal } from '../workbench/long-term-goals';
-import { activeElapsedMs, clampCountdownMinutes, convertFocusToGoalMetric, DEFAULT_COUNTDOWN_MINUTES, displayClock, FOCUS_PRESETS, focusMinutes, focusProgressRatio, focusTaskKey, MAX_COUNTDOWN_MINUTES, MAX_MANUAL_SPENT_MINUTES, MIN_COUNTDOWN_MINUTES, needsSpentConfirm, pendingSpentDelta, SETTLE_MIN_MS, shouldSettleOnStop, type FocusState } from '../workbench/focus-timer';
+import { activeElapsedMs, clampCountdownMinutes, convertFocusToGoalMetric, DEFAULT_COUNTDOWN_MINUTES, displayClock, FOCUS_PRESETS, focusMinutes, focusProgressRatio, focusTaskKey, MAX_COUNTDOWN_MINUTES, MIN_COUNTDOWN_MINUTES, needsSpentConfirm, pendingSpentDelta, SETTLE_MIN_MS, shouldSettleOnStop, type FocusState } from '../workbench/focus-timer';
 import { currentCheckin, type ProgressKind } from '../workbench/goal-checkins';
 import type { WorkbenchService } from '../workbench/service';
 import { maxRelativeDepth } from '../workbench/structure';
@@ -31,9 +32,8 @@ import { applyTaskTagEdits, collectScopeTags, taskTags, type TaskTagCount } from
 import { parseQuickTask, scheduleColumns, taskScheduleBucket } from '../workbench/scheduling';
 import { formatRecurrenceLabel, parseRecurrenceRule } from '../workbench/recurrence';
 import { staleTasks, taskOriginDate } from '../workbench/triage';
-import { completeVaultTask, scanVaultTasks } from '../workbench/vault-tasks';
-import { coreDailyConfig } from '../features/capture';
-import { accessibleName, nextAccessibleNameId, runAction, button, copyText, docId, errorText, icon, isNodeTarget, modKey, neighborKey, node, recoveryNotice, ringStep, showMenuAt, staleItems } from './dom';
+import { mountVaultTasks } from './task-vault';
+import { accessibleName, nextAccessibleNameId, runAction, copyText, docId, errorText, isNodeTarget, modKey, neighborKey, node, recoveryNotice, ringStep, showMenuAt, staleItems } from './dom';
 import { DeleteModal, ProposalModal } from './modals/confirm';
 import { DetailModal } from './modals/task-detail';
 import { AddModal, type TaskDraft } from './modals/task-add';
@@ -768,80 +768,51 @@ export class TasksPane {
   if(!goalMode&&!projectEnabled&&kind==='focus'&&!selectedList&&view.state==='active'&&!this.session.daySlice){
    const focused=goals.filter(item=>item.status==='active').flatMap(goal=>(goal.focusedTasks??[]).map(task=>({goal,task})));
    if(focused.length){
-    const links=node('div',panel,'wb-goal-focus');
-    node('span',links,'wb-hint',this.plugin.t('reviewGoalFocus'));
-    for(const {goal,task} of focused){
-     const text=goal.title+' · '+this.plugin.data.sanitize(task.title,goal.path).text;
-     button(links,text,()=>this.selectGoal(goal.path,false,'title-'+task.id),'wb-text-button');
-    }
+    mountRegion(node('div',panel,'wb-goal-focus'),this.renderAbort.signal,<>
+     <span class="wb-hint">{this.plugin.t('reviewGoalFocus')}</span>
+     {focused.map(({goal,task})=><button type="button" key={goal.path+task.id} class="wb-text-button"
+      onClick={()=>this.selectGoal(goal.path,false,'title-'+task.id)}>{goal.title+' · '+this.plugin.data.sanitize(task.title,goal.path).text}</button>)}
+    </>);
    }
   }
   const readError=goalMode?goalError:error;
   if(readError)recoveryNotice(panel,readError,{stale:!goalMode&&staleView.stale,retry:()=>this.retryTasks(),settings:()=>this.plugin.openSettings()});
   if(!snapshot)return;
   if(snapshot.failures)node('p',panel,'wb-warning',snapshot.failures+' 份日记暂时读取失败，当前列表可能不完整。请刷新后重试。');
-  const bands=panel.ownerDocument.defaultView!.createDiv();
-  if(this.session.clipboard){
-   const clipBar=node('div',bands,'wb-clip-banner');
-   node('span',clipBar,'wb-clipboard','已剪切：'+this.session.clipboard.name+'（在目标任务「⋯」菜单粘贴）');
-   button(clipBar,'取消剪切',()=>{this.session.clipboard=undefined;this.shell.notify('已取消剪切');void this.shell.render();},'wb-text-button');
-  }
-
-  this.renderFilterChips(bands,key,view,isBoard);
-  this.renderNowBar(bands);
-  if(recordDate){
-   let doneOnDay=0,createdOnDay=0;
-   for(const root of all)for(const r of walk(root)){
-    if(r.depth>3||r.problem)continue;
-    if(r.state==='done'&&r.completed===recordDate)doneOnDay++;
-    if(taskOriginDate(r)===recordDate)createdOnDay++;
-   }
-   const sliceOn=this.session.daySlice===recordDate;
-   const sliceBar=node('div',bands,'wb-day-slice-bar'+(sliceOn?' is-active':''));
-   icon(sliceBar,'calendar-days');
-   node('span',sliceBar,'wb-day-slice-text',recordDate.slice(5)+' · 当日完成 '+doneOnDay+' / 新增 '+createdOnDay);
-   const toggleSlice=button(sliceBar,sliceOn?this.plugin.t('daySliceExit'):this.plugin.t('daySlice'),()=>{
-    this.session.daySlice=sliceOn?undefined:recordDate;
-    void this.shell.render();
-   },'wb-text-button');
-   toggleSlice.dataset.wbFocus='tasks-day-slice';
-  }
-  const strips={
-   now:bands.querySelector<HTMLElement>('.wb-now-bar'),clipboard:bands.querySelector<HTMLElement>('.wb-clip-banner'),
-   daySlice:bands.querySelector<HTMLElement>('.wb-day-slice-bar'),filters:bands.querySelector<HTMLElement>('.wb-filter-chips')
-  };
+  const clipboard=this.session.clipboard;
+  const clip=clipboard?((more:ComponentChildren)=><div class="wb-clip-banner">
+   <span class="wb-clipboard">{'已剪切：'+clipboard.name+'（在目标任务「⋯」菜单粘贴）'}</span>
+   <button type="button" class="wb-text-button" onClick={()=>{this.session.clipboard=undefined;this.shell.notify('已取消剪切');void this.shell.render();}}>取消剪切</button>
+   {more}
+  </div>):undefined;
+  const strips={now:this.nowBar(),clipboard:clip,daySlice:recordDate?this.dayBand(all,recordDate):undefined,filters:this.filterChips(key,view,isBoard)};
   const {primary,overflow}=statusSlot({now:!!strips.now,clipboard:!!strips.clipboard,daySlice:!!strips.daySlice,filters:!!strips.filters});
   if(primary){
-   const slot=node('div',panel,'wb-task-status-slot');const band=strips[primary]!;slot.append(band);
-   if(overflow.length){
-    const more=button(band.querySelector('.wb-now-actions')??band,'+'+overflow.length,()=>this.openTaskPopup(more,'wb-slot-overflow-popup','更多任务状态',popup=>{
-     for(const key of overflow){
-      const el=strips[key]!;
-      if(el.classList.contains('wb-now-bar')&&this.plugin.focus.state&&this.plugin.focus.state.phase!=='settling'){
-       const elapsed=el.querySelector<HTMLElement>('.wb-now-elapsed');
-       if(elapsed)elapsed.textContent=displayClock(this.plugin.focus.state,Date.now());
-      }
-      popup.append(el);
-     }
-    }),'wb-slot-overflow');
-    more.dataset.wbFocus='slot-overflow';more.setAttribute('aria-haspopup','dialog');more.setAttribute('aria-expanded','false');
-    setTooltip(more,'更多任务状态（'+overflow.length+'）');
-   }
+   const more=overflow.length>0&&<button type="button" class="wb-slot-overflow" data-wb-focus="slot-overflow"
+    aria-haspopup="dialog" aria-expanded="false" ref={tooltip('更多任务状态（'+overflow.length+'）')}
+    onClick={event=>this.openTaskPopup(event.currentTarget,'wb-slot-overflow-popup','更多任务状态',popup=>{
+     render(overflow.map(key=>strips[key]?.(null)),popup);
+     return ()=>render(null,popup);
+    })}>{'+'+overflow.length}</button>;
+   mountRegion(node('div',panel,'wb-task-status-slot'),this.renderAbort.signal,strips[primary]?.(more));
   }
   if(kind==='due'||kind==='today'||kind==='overdue'){
    const dates=node('div',panel,'wb-date-scopes');dates.setAttribute('role','group');dates.setAttribute('aria-label','排期范围');
-   for(const [value,label] of [['due','全部排期'],['today','今天到期'],['overdue','已逾期']] as [SmartKind,string][]){
-    const b=button(dates,'',()=>choose(value),'wb-sub-pill'+(kind===value?' is-active':''));
-    node('span',b,'',label);node('span',b,'wb-tab-count',String(smartCounts[value]));
-    b.dataset.wbFocus=value==='due'?'smart-due-range':'smart-'+value;b.setAttribute('aria-pressed',String(kind===value));b.setAttribute('aria-controls',controlsId);
-   }
+   const ranges:[SmartKind,string][]=[['due','全部排期'],['today','今天到期'],['overdue','已逾期']];
+   mountRegion(dates,this.renderAbort.signal,ranges.map(([value,label])=><button type="button" key={value}
+    class={'wb-sub-pill'+(kind===value?' is-active':'')} data-wb-focus={value==='due'?'smart-due-range':'smart-'+value}
+    aria-pressed={kind===value} aria-controls={controlsId} onClick={()=>choose(value)}>
+    <span>{label}</span><span class="wb-tab-count">{smartCounts[value]}</span>
+   </button>));
   }
   if(!isBoard&&view.state==='done'){
-   const rangeRow=node('div',panel,'wb-date-scopes');rangeRow.setAttribute('role','group');rangeRow.setAttribute('aria-label','完成时间范围');
-   for(const [value,label] of [['today','今天完成'],['week','本周完成'],['all','全部完成']] as [CompletedRange,string][]){
-    const b=button(rangeRow,label,()=>{if(view.range===value)return;view.range=value;view.limit=TASK_PAGE;this.dropSelection();this.rememberView(key,view);void this.shell.render();},'wb-sub-pill'+(view.range===value?' is-active':''));
-    b.setAttribute('aria-pressed',String(view.range===value));b.dataset.wbFocus='done-'+value;
-   }
+   const dates=node('div',panel,'wb-date-scopes');dates.setAttribute('role','group');dates.setAttribute('aria-label','完成时间范围');
+   const ranges:[CompletedRange,string][]=[['today','今天完成'],['week','本周完成'],['all','全部完成']];
+   mountRegion(dates,this.renderAbort.signal,ranges.map(([value,label])=><button type="button" key={value}
+    class={'wb-sub-pill'+(view.range===value?' is-active':'')} data-wb-focus={'done-'+value} aria-pressed={view.range===value} onClick={()=>{
+     if(view.range===value)return;
+     view.range=value;view.limit=TASK_PAGE;this.dropSelection();this.rememberView(key,view);void this.shell.render();
+    }}>{label}</button>));
   }
 
   const component=new Component();component.load();this.taskRender=component;
@@ -942,9 +913,10 @@ export class TasksPane {
    if(!current()||this.taskRender!==component)return;
    if(this.session.selecting)this.renderBatchBar(panel,list,view.state);
    if(listed.length||visibleRows.length!==sourceRows.length){
-    const footer=node('footer',panel,'wb-footer');const footerInfo=node('span',footer,'wb-footer-info');
-    if(visibleRows.length!==sourceRows.length)node('span',footerInfo,'wb-state-summary','筛选后 '+visibleRows.length+' / '+sourceRows.length);
-    node('span',footerInfo,'wb-list-count',listed.length?(flat?'共 '+listed.length+' 项':listed.length+' 项根任务'):'');
+    mountRegion(node('footer',panel,'wb-footer'),this.renderAbort.signal,<span class="wb-footer-info">
+     {visibleRows.length!==sourceRows.length&&<span class="wb-state-summary">{'筛选后 '+visibleRows.length+' / '+sourceRows.length}</span>}
+     <span class="wb-list-count">{listed.length?(flat?'共 '+listed.length+' 项':listed.length+' 项根任务'):''}</span>
+    </span>);
    }
    if(done?.undated.length){
     const legacy=node('details',panel,'wb-legacy wb-done-undated');
@@ -962,7 +934,7 @@ export class TasksPane {
     legacy.addEventListener('toggle',expand,{signal:this.renderAbort.signal});
    }
    if(!goalMode&&kind==='all'&&view.state==='active'&&this.plugin.settings.vaultTasks.enabled&&!activeSlice){
-    this.renderVaultTasks(panel,current,component);
+    mountVaultTasks(panel,this.renderAbort.signal,this.plugin,this.session,()=>current()&&this.taskRender===component,message=>this.shell.notify(message,'error'));
    }
   }
 
@@ -1095,18 +1067,17 @@ export class TasksPane {
  private renderBoard(panel:HTMLElement,scoped:WorkbenchRecord[],all:WorkbenchRecord[],lists:{name:string}[],view:TaskViewState,today:string,now:Date,selectedList:string,wip:string,scopeTab:SmartKind){
   const selectedGroup=this.shell.getBoardGroup();
   const group=this.goalsOpen&&selectedGroup==='list'?'stage':selectedGroup;
-  const bar=node('div',panel,'wb-board-bar');
-  const seg=node('div',bar,'wb-board-group-seg');seg.setAttribute('role','group');seg.setAttribute('aria-label','看板分组方式');
-  for(const value of this.goalsOpen?BOARD_GROUPS.filter(value=>value!=='list'):BOARD_GROUPS){
-   const b=button(seg,BOARD_GROUP_LABELS[value],()=>{if(group!==value)this.shell.setBoardGroup(value);},'wb-board-group-btn'+(group===value?' is-active':''));
-   b.setAttribute('aria-pressed',String(group===value));b.dataset.wbFocus='board-group-'+value;
-  }
   const wide=this.shell.isWideTasks();
-  const wideBtn=button(bar,'',()=>this.shell.toggleWideTasks(),'wb-pill-trigger wb-board-wide');
-  wideBtn.setAttribute('aria-pressed',String(wide));
-  icon(wideBtn,wide?'minimize-2':'maximize-2');
-  node('span',wideBtn,'',wide?'回到双栏':'宽屏看板');
-  wideBtn.dataset.wbFocus='board-wide';
+  mountRegion(node('div',panel,'wb-board-bar'),this.renderAbort!.signal,<>
+   <div class="wb-board-group-seg" role="group" aria-label="看板分组方式">
+    {BOARD_GROUPS.map(value=>this.goalsOpen&&value==='list'?null:<button type="button" key={value}
+     class={'wb-board-group-btn'+(group===value?' is-active':'')} aria-pressed={group===value} data-wb-focus={'board-group-'+value}
+     onClick={()=>{if(group!==value)this.shell.setBoardGroup(value);}}>{BOARD_GROUP_LABELS[value]}</button>)}
+   </div>
+   <button type="button" class="wb-pill-trigger wb-board-wide" aria-pressed={wide} data-wb-focus="board-wide" onClick={()=>this.shell.toggleWideTasks()}>
+    <Icon name={wide?'minimize-2':'maximize-2'}/><span>{wide?'回到双栏':'宽屏看板'}</span>
+   </button>
+  </>);
 
   const baseSource=group==='list'?all:scoped;
   const flatNodes=scopeTab==='focus'?focusBoardRows(baseSource,today):scopeTab==='due'?smartRows(baseSource,'board',today).filter(row=>!row.goalPath||!!row.due||!!row.scheduled):smartRows(baseSource,'board',today);
@@ -1315,7 +1286,24 @@ export class TasksPane {
 
  private changeScope(scope:TaskScope,focus:string){if(this.goalsOpen&&(this.session.quickAdding||this.session.batchBusy||this.session.busy.size))return;const apply=()=>{this.quickTarget=scope.list||'';this.boardAddCol=undefined;this.shell.switchView(scope,focus);};if(this.detail){this.detail.requestClose(apply);return;}apply();}
  private clearTaskFilters(key:string,view:TaskViewState){this.filtersOpen[key]=false;view.state='active';view.query={...emptyQuery(),sort:'source'};view.range='all';view.limit=TASK_PAGE;this.dropSelection();this.rememberView(key,view);void this.shell.render();}
- private renderFilterChips(parent:HTMLElement,key:string,view:TaskViewState,isBoard:boolean){
+ private dayBand(all:WorkbenchRecord[],date:string){
+  let done=0,created=0;
+  for(const root of all)for(const row of walk(root)){
+   if(row.depth>3||row.problem)continue;
+   if(row.state==='done'&&row.completed===date)done++;
+   if(taskOriginDate(row)===date)created++;
+  }
+  const active=this.session.daySlice===date;
+  return (more:ComponentChildren)=><div class={'wb-day-slice-bar'+(active?' is-active':'')}>
+   <Icon name="calendar-days"/>
+   <span class="wb-day-slice-text">{date.slice(5)+' · 当日完成 '+done+' / 新增 '+created}</span>
+   <button type="button" class="wb-text-button" data-wb-focus="tasks-day-slice" onClick={()=>{
+    this.session.daySlice=active?undefined:date;void this.shell.render();
+   }}>{this.plugin.t(active?'daySliceExit':'daySlice')}</button>
+   {more}
+  </div>;
+ }
+ private filterChips(key:string,view:TaskViewState,isBoard:boolean){
   const chips:{text:string;clear:()=>void}[]=[];
   if(!isBoard&&view.state!=='active')chips.push({text:'状态：'+STATE_LABELS[view.state],clear:()=>{this.applyTaskState(key,view,'active');}});
   if(view.query.text.trim())chips.push({text:'搜索：'+view.query.text,clear:()=>{view.query.text='';}});
@@ -1324,11 +1312,12 @@ export class TasksPane {
   if(view.query.date!=='all')chips.push({text:'日期：'+DATE_LABELS[view.query.date],clear:()=>{view.query.date='all';}});
   if(!isBoard&&view.query.sort!==(view.state==='done'?'completed':'source'))chips.push({text:'排序：'+(this.goalsOpen&&view.query.sort==='manual'?'按笔记顺序':SORT_LABELS[view.query.sort]),clear:()=>{view.query.sort=view.state==='done'?'completed':'source';}});
   if(!chips.length)return;
-  const row=node('div',parent,'wb-filter-chips');
-  for(const chip of chips){
-   const control=button(row,'',()=>{chip.clear();view.limit=TASK_PAGE;this.dropSelection();this.rememberView(key,view);void this.shell.render();},'wb-filter-chip');
-   node('span',control,'',chip.text);icon(control,'x');control.setAttribute('aria-label','清除'+chip.text);
-  }
+  return (more:ComponentChildren)=><div class="wb-filter-chips">
+   {chips.map(chip=><button key={chip.text} type="button" class="wb-filter-chip" aria-label={'清除'+chip.text} onClick={()=>{
+    chip.clear();view.limit=TASK_PAGE;this.dropSelection();this.rememberView(key,view);void this.shell.render();
+   }}><span>{chip.text}</span><Icon name="x"/></button>)}
+   {more}
+  </div>;
  }
 
  private cacheInline(key:string,host:HTMLElement){
@@ -3003,130 +2992,116 @@ export class TasksPane {
    return ()=>render(null,popup);
   },'left');
  }
+ private focusControls(active:FocusState,row:WorkbenchRecord):FocusControls{
+  return {active,row,plugin:this.plugin,timer:anchor=>this.openFocusTimerPopover(anchor,active),
+   immersive:open=>{this.focusImmersive=open;void this.shell.render();},details:()=>this.details(row),
+   done:()=>this.toggleCheckbox(row,true),stop:()=>this.stopCurrentFocus()};
+ }
+ private capturedMinutes(active:FocusState){
+  const now=Date.now();
+  return activeElapsedMs(active,now)>=SETTLE_MIN_MS?focusMinutes(active,now):undefined;
+ }
  private renderImmersiveFocus(panel:HTMLElement,active:FocusState,row:WorkbenchRecord,today:string){
   this.clearFocusTick();
   const component=new Component();component.load();this.taskRender=component;
-  const now=Date.now();
-  const paused=active.phase==='paused';
-  const wrap=node('section',panel,'wb-focus-canvas');
-  wrap.setAttribute('role','region');
-  wrap.setAttribute('aria-label',this.plugin.t('focusImmersive'));
-
-  const top=node('div',wrap,'wb-focus-canvas-top');
-  const back=button(top,'',()=>{this.focusImmersive=false;void this.shell.render();},'wb-review-pill');
-  icon(back,'arrow-left');node('span',back,'',this.plugin.t('focusCanvasBack'));
-  back.dataset.wbFocus='focus-exit-immersive';
-
-  const topRight=node('div',top,'wb-focus-canvas-top-right');
-  const stageLabel=row.state==='doing'?'状态：进行中':'状态：待开始';
-  const stageBtn=button(topRight,'',()=>void this.mutateStage(row,row.state==='doing'?'pending':'doing'),'wb-focus-canvas-stage'+(row.state==='doing'?' is-doing':''));
-  if(row.state==='doing')node('span',stageBtn,'wb-doing-dot');
-  node('span',stageBtn,'',stageLabel);
-  stageBtn.dataset.wbFocus='focus-canvas-stage';
-  stageBtn.disabled=this.session.busy.has(row.id);
-  setTooltip(stageBtn,this.plugin.t('focusCanvasStageTip'));
-
-  const detailBtn=button(topRight,'',()=>{this.details(row);},'wb-text-button');
-  detailBtn.dataset.wbFocus='focus-canvas-detail';
-  detailBtn.textContent=this.plugin.t('focusCanvasDetail');
-
-  const body=node('div',wrap,'wb-focus-canvas-body');
-  const eyebrow=node('div',body,'wb-focus-canvas-eyebrow');
-  if(row.goalTitle){
-   const g=node('span',eyebrow,'wb-now-origin');
-   icon(g,'target');node('span',g,'',row.goalTitle);
-  }else{
-   node('span',eyebrow,'',row.list);
-  }
-  if(row.scheduled){
-   const s=scheduledDisplay(row.scheduled,today,false);
-   node('span',eyebrow,'','· '+(s.phrase||s.text));
-  }
-  if(row.due){
-   const d=dueDisplay(row.due,today,false);
-   node('span',eyebrow,'','· '+(d.phrase||d.text));
-  }
-  node('h2',body,'wb-focus-canvas-title',this.plugin.workbench.display(row)||'未命名任务');
-
-  const clockBox=node('div',body,'wb-focus-canvas-clock-box'+(paused?' is-paused':''));
-  node('div',clockBox,'wb-focus-canvas-clock',displayClock(active,now));
-  const modeText=active.mode==='countdown'
-   ?this.plugin.t('focusPresetMin').replace('{n}',String(Math.round(active.durationMs/60_000)))+' · '+this.plugin.t('focusModeCountdown')
-   :this.plugin.t('focusModeStopwatch');
-  const stateText=paused?this.plugin.t('focusStatusPaused'):this.plugin.t('focusCanvasRunning');
-  const cumText=row.spentMinutes>0?' · '+this.plugin.t('focusSpentCumulative').replace('{duration}',formatSpentDuration(row.spentMinutes,this.plugin.resolvedLocale())):'';
-  node('div',clockBox,'wb-focus-canvas-sub',`${modeText} · ${stateText}${cumText}`);
-  if(active.mode==='countdown'){
-   const track=node('div',clockBox,'wb-focus-canvas-track');
-   const fill=node('div',track,'wb-focus-canvas-fill');
-   fill.style.width=(focusProgressRatio(active,now)*100).toFixed(1)+'%';
-  }
-  const controls=node('div',clockBox,'wb-focus-canvas-controls');
-  const pauseBtn=button(controls,'',()=>{this.plugin.focus.togglePause();},'wb-review-pill wb-now-pause');
-  icon(pauseBtn,paused?'play':'pause');
-  node('span',pauseBtn,'',this.plugin.t(paused?'focusResume':'focusPause'));
-  pauseBtn.dataset.wbFocus='now-pause';
-  if(active.mode==='countdown'){
-   const extBtn=button(controls,this.plugin.t('focusExtend5'),()=>{this.plugin.focus.extend(5);},'wb-review-pill');
-   extBtn.dataset.wbFocus='now-extend-5';
-  }
-  const modeBtn=button(controls,'',()=>this.openFocusTimerPopover(modeBtn,active),'wb-review-pill wb-now-timer-btn');
-  icon(modeBtn,active.mode==='countdown'?'hourglass':'timer');
-  node('span',modeBtn,'',this.plugin.t('focusTimerSwitch'));
-  modeBtn.dataset.wbFocus='now-timer-mode';
-  modeBtn.setAttribute('aria-haspopup','dialog');
-  modeBtn.setAttribute('aria-expanded','false');
-  const doneBtn=button(controls,'',()=>{void this.toggleCheckbox(row,true);},'wb-review-pill is-accent');
-  icon(doneBtn,'check');node('span',doneBtn,'',this.plugin.t('focusSettleDone'));
-  doneBtn.dataset.wbFocus='now-done';
-  const stopBtn=button(controls,this.plugin.t('nowStop'),()=>{void this.stopCurrentFocus();},'wb-text-button');
-  stopBtn.dataset.wbFocus='now-stop';
-
-  if(row.children.length){
-   const subSec=node('div',body,'wb-focus-canvas-section');
-   const progress=subtreeProgress(row);
-   const subHead=node('div',subSec,'wb-focus-canvas-sec-head');
-   node('span',subHead,'','子任务');
-   node('span',subHead,'wb-hint',`${progress.done}/${progress.total}`);
-   const subList=node('div',subSec,'wb-focus-canvas-subs');
-   mountRegion(subList,this.renderAbort!.signal,sortSubtasks(row.children).map(child=>
-    <div key={taskKey(child)} class={'wb-focus-canvas-sub'+(child.state==='done'?' is-done':'')}>
-     {this.check(child)}<span class="wb-focus-canvas-sub-title">{this.plugin.workbench.display(child)||'未命名子任务'}</span>
-    </div>));
-  }
-  if(row.note.trim()){
-   const noteSec=node('div',body,'wb-focus-canvas-section');
-   const noteHead=node('div',noteSec,'wb-focus-canvas-sec-head');
-   node('span',noteHead,'','任务备注');
-   node('p',noteSec,'wb-focus-canvas-note',this.plugin.data.sanitize(row.note,row.path).text);
-  }
-
-  const capSec=node('div',body,'wb-focus-canvas-section');
-  const capHead=node('div',capSec,'wb-focus-canvas-sec-head');
-  node('span',capHead,'',this.plugin.t('focusCanvasNoteTitle'));
-  const capForm=node('form',capSec,'wb-focus-canvas-capture');
-  const input=node('input',capForm,'wb-focus-canvas-input');
-  input.type='text';
-  input.placeholder=this.plugin.t('focusCanvasNotePlaceholder');
-  input.setAttribute('aria-label',this.plugin.t('focusCanvasNoteTitle'));
-  input.dataset.wbFocus='focus-canvas-note';
-  const logBtn=button(capForm,this.plugin.t('nowProgress'),async()=>{
-   const text=input.value.trim();
-   const cur=Date.now();
-   const mins=activeElapsedMs(active,cur)>=SETTLE_MIN_MS?focusMinutes(active,cur):undefined;
-   const ok=await this.shell.logProgress(row,'progress',mins,text||undefined);
-   if(ok){
-    input.value='';
-    this.shell.notify(this.plugin.t('focusCanvasLogged'));
-   }
-  },'wb-review-pill is-accent');
-  logBtn.type='submit';
-  logBtn.dataset.wbFocus='focus-canvas-log';
-  capForm.addEventListener('submit',event=>{event.preventDefault();logBtn.click();});
-
+  mountRegion(panel,this.renderAbort!.signal,<FocusCanvas controls={this.focusControls(active,row)} today={today}
+   busy={this.session.busy.has(row.id)} stage={()=>this.mutateStage(row,row.state==='doing'?'pending':'doing')} check={child=>this.check(child)}
+   log={async text=>{
+    const ok=await this.shell.logProgress(row,'progress',this.capturedMinutes(active),text||undefined);
+    if(ok)this.shell.notify(this.plugin.t('focusCanvasLogged'));
+    return ok;
+   }}/>);
   if(active.phase==='running')this.bindFocusTick();
  }
- private renderNowBar(parent:HTMLElement){
+ private switchFocus(active:FocusState,row:WorkbenchRecord,target:WorkbenchRecord){
+  const now=Date.now();
+  const delta=pendingSpentDelta(active,now);
+  const tooLong=needsSpentConfirm(active,now);
+  this.pendingFocusSwitch=undefined;
+  this.beginFocusOn(target);
+  if(delta<=0)return;
+  if(tooLong){this.shell.notify(this.plugin.t('focusSpentSwitchTooLong'));return;}
+  const title=this.plugin.workbench.display(row)||active.title||'未命名任务';
+  runAction(async()=>{
+   const result=await this.plugin.logDetachedFocusSpent(active,delta);
+   if(!result)return;
+   const message=this.plugin.t('focusSpentSwitchLogged').replace('{title}',title).replace('{n}',String(result.logged));
+   if(this.shell.notifyUndo)this.shell.notifyUndo(message,result.undo);
+   else this.shell.notify(message);
+  });
+ }
+ private focusWrite(button:HTMLButtonElement,write:()=>Promise<unknown>){
+  if(button.disabled)return;
+  button.disabled=true;
+  runAction(async()=>{
+   try{await write();}
+   catch(error){button.disabled=false;this.shell.notify(errorText(error),'error');}
+  });
+ }
+ private async saveFocusCheckin(active:FocusState,row:WorkbenchRecord,path:string){
+  await this.plugin.waitForFocusSpent();
+  const goal=(await this.plugin.goals.list()).find(item=>item.path===path);
+  if(!goal||goal.status!=='active'||!goal.checkinEnabled)throw Error('目标已归档或未开启打卡');
+  const converted=convertFocusToGoalMetric(activeElapsedMs(active,Date.now()),goal.metric);
+  if(!converted)throw Error('目标指标不支持时长换算');
+  const note=(this.plugin.workbench.display(row)||active.title).replace(/[\r\n\u2028\u2029]+/g,' ').trim().slice(0,120);
+  const entry=await this.plugin.goals.addCheckin(goal,{...currentCheckin(this.plugin.capture.environment.now()),metric:converted.metric,note});
+  this.plugin.focus.markCheckinLogged();
+  const text=this.plugin.t('focusCheckinSuccess').replace('{goal}',goal.title).replace('{label}',converted.label);
+  const undo=async()=>{await this.plugin.goals.removeCheckin(goal,entry);await this.shell.render();};
+  if(this.shell.notifyUndo)this.shell.notifyUndo(text,undo);
+  else this.shell.notify(text);
+  this.plugin.refresh(goal.path);
+ }
+ private focusSettlement(active:FocusState,row:WorkbenchRecord,now:number){
+  const t=this.plugin.t.bind(this.plugin);
+  const locale=this.plugin.resolvedLocale();
+  const mins=focusMinutes(active,now);
+  if(active.spentNeedsConfirm)return {
+   text:t('focusSpentConfirmPrompt').replace('{duration}',formatSpentDuration(mins,locale)),
+   actions:<ConfirmSpent plugin={this.plugin} minutes={mins}
+    confirm={(button,minutes)=>this.focusWrite(button,()=>this.plugin.commitFocusSpent(active,{overrideMinutes:minutes,ignoreConfirm:true}))}/>
+  };
+  const logged=active.spentLogged??0;
+  let text:string;
+  if(logged>0){
+   const key=active.completedDuringFocus?'focusSpentSettledCompleted':active.expired?'focusSpentSettledExpired':'focusSpentSettled';
+   text=t(key).replace('{n}',String(logged));
+   if(row.spentMinutes>logged)text+=' · '+t('focusSpentWithTotal').replace('{duration}',formatSpentDuration(row.spentMinutes,locale));
+  }else if(active.spentDismissed)text=t('focusSpentDismissed').replace('{n}',String(mins));
+  else{
+   const key=active.completedDuringFocus?'focusSettlingCompleted':active.expired?'focusSettlingExpired':'focusSettlingElapsed';
+   text=t(key).replace('{n}',String(mins));
+  }
+  const goal=this.findFocusGoal(active);
+  const converted=goal?.checkinEnabled?convertFocusToGoalMetric(activeElapsedMs(active,now),goal.metric):null;
+  return {text,actions:<>
+   {logged>0&&<button type="button" class="wb-text-button" data-wb-focus="now-settle-undo-spent"
+    onClick={e=>this.focusWrite(e.currentTarget,()=>this.plugin.undoFocusSpent())}>{t('focusSpentDiscard')}</button>}
+   <button type="button" class={'wb-review-pill'+(active.progressLogged?' is-done':'')} data-wb-focus="now-settle-progress"
+    onClick={()=>runAction(async()=>{
+     if(await this.shell.logProgress(row,'progress',logged>0?logged:mins))this.plugin.focus.markProgressLogged();
+    })}>{t(active.progressLogged?'focusSettleProgressDone':'focusSettleProgress')}</button>
+   {goal&&converted&&<button type="button" class={'wb-review-pill'+(active.checkinLogged?' is-done':'')}
+    data-wb-focus="now-settle-checkin" disabled={!!active.checkinLogged}
+    onClick={e=>this.focusWrite(e.currentTarget,()=>this.saveFocusCheckin(active,row,goal.path))}>
+    {t(active.checkinLogged?'focusSettleCheckinDone':'focusSettleCheckin')+' ('+converted.label+')'}
+   </button>}
+   {!active.completedDuringFocus&&row.state==='pending'&&<button type="button" class="wb-review-pill"
+    data-wb-focus="now-settle-doing" onClick={()=>runAction(()=>this.mutateStage(row,'doing'))}>{t('focusSettleMarkDoing')}</button>}
+   {!active.completedDuringFocus&&row.state!=='done'&&<>
+    <button type="button" class="wb-review-pill is-accent" data-wb-focus="now-settle-done"
+     onClick={()=>runAction(()=>this.toggleCheckbox(row,true))}>{t('focusSettleDone')}</button>
+    <button type="button" class="wb-review-pill" data-wb-focus="now-settle-again" onClick={()=>this.plugin.focus.restart()}>
+     <Icon name="rotate-ccw"/><span>{t('focusSettleAgain')}</span>
+    </button>
+   </>}
+   <button type="button" class="wb-text-button" data-wb-focus="now-settle-clear" onClick={()=>{
+    this.pendingFocusSwitch=undefined;this.focusImmersive=false;this.plugin.focus.clear();
+   }}>{t('focusSettleClear')}</button>
+  </>};
+ }
+ private nowBar(){
   this.clearFocusTick();
   const active=this.plugin.focus.state;
   if(!active)return;
@@ -3138,269 +3113,35 @@ export class TasksPane {
    if(cacheReady&&!this.goalReadOnly&&!(row&&this.session.busy.has(row.id)))this.plugin.focus.clear();
    return;
   }
-  const now=Date.now();
-  const pendingNext=this.pendingFocusSwitch;
-  if(pendingNext&&active.phase!=='settling'){
-   const mins=focusMinutes(active,now);
-   const guardBar=node('div',parent,'wb-now-bar is-guard');
-   guardBar.setAttribute('role','region');guardBar.setAttribute('aria-label',this.plugin.t('focusSwitchGuardLabel'));
-   const left=node('div',guardBar,'wb-now-left');
-   const text=this.plugin.t('focusSwitchGuardText')
+  const now=Date.now(),pending=this.pendingFocusSwitch;
+  const t=this.plugin.t.bind(this.plugin);
+  if(pending&&active.phase!=='settling'){
+   const text=t('focusSwitchGuardText')
     .replace('{current}',this.plugin.workbench.display(row)||active.title||'未命名任务')
-    .replace('{n}',String(mins))
-    .replace('{next}',this.plugin.workbench.display(pendingNext)||'未命名任务');
-   node('span',left,'wb-now-guard-text',text);
-   const acts=node('div',guardBar,'wb-now-actions');
-   const settleFirst=button(acts,this.plugin.t('focusSwitchSettleFirst'),()=>{
-    this.pendingFocusSwitch=undefined;
-    const next=this.plugin.focus.stop(true);
-    if(next)void this.plugin.commitFocusSpent(next);
-   },'wb-review-pill');
-   settleFirst.dataset.wbFocus='now-guard-settle';
-   const doSwitch=button(acts,this.plugin.t('focusSwitchNow'),()=>{
-    const target=pendingNext;
-    const prev=active;
-    const curNow=Date.now();
-    const delta=pendingSpentDelta(prev,curNow);
-    const tooLong=needsSpentConfirm(prev,curNow);
-    this.pendingFocusSwitch=undefined;
-    this.beginFocusOn(target);
-    if(delta>0&&!tooLong){
-     const prevTitle=this.plugin.workbench.display(row)||prev.title||'未命名任务';
-     void this.plugin.logDetachedFocusSpent(prev,delta).then(res=>{
-      if(!res)return;
-      const message=this.plugin.t('focusSpentSwitchLogged').replace('{title}',prevTitle).replace('{n}',String(res.logged));
-      if(this.shell.notifyUndo)this.shell.notifyUndo(message,res.undo);
-      else this.shell.notify(message);
-     });
-    }else if(delta>0&&tooLong){
-     this.shell.notify(this.plugin.t('focusSpentSwitchTooLong'));
-    }
-   },'wb-review-pill is-accent');
-   doSwitch.dataset.wbFocus='now-guard-switch';
-   const cancel=button(acts,this.plugin.t('focusSwitchCancel'),()=>{
-    this.pendingFocusSwitch=undefined;
-    void this.shell.render();
-   },'wb-text-button');
-   cancel.dataset.wbFocus='now-guard-cancel';
-   return;
-  }
-  const settling=active.phase==='settling';
-  const paused=active.phase==='paused';
-  const bar=node('div',parent,'wb-now-bar'+(paused?' is-paused':'')+(settling?' is-settling':''));
-  bar.dataset.wbStartedAt=String(active.startedAt);
-  bar.setAttribute('role','region');bar.setAttribute('aria-label',this.plugin.t('nowWorking'));
-  const left=node('div',bar,'wb-now-left');
-  if(settling)icon(left,'check-circle-2');
-  else node('span',left,'wb-focus-dot'+(paused?' is-paused':''));
-  if(paused)node('span',left,'wb-now-paused-badge',this.plugin.t('focusStatusPaused'));
-  const title=button(left,this.plugin.workbench.display(row)||'未命名任务',()=>this.details(row),'wb-now-title');
-  title.dataset.wbFocus='now-title';
-  title.setAttribute('aria-description',this.plugin.t('nowWorking'));
-  if(row.goalTitle){
-   const origin=node('span',left,'wb-now-origin');
-   icon(origin,'target');node('span',origin,'',row.goalTitle);
-  }
-  const acts=node('div',bar,'wb-now-actions');
-  if(settling){
-   const locale=this.plugin.resolvedLocale();
-   const mins=focusMinutes(active,now);
-   if(active.spentNeedsConfirm){
-    const dur=formatSpentDuration(mins,locale);
-    node('span',left,'wb-now-elapsed is-settling',this.plugin.t('focusSpentConfirmPrompt').replace('{duration}',dur));
-    const input=node('input',acts,'wb-now-custom-input wb-now-spent-input');
-    input.type='number';input.min='1';input.max=String(MAX_MANUAL_SPENT_MINUTES);input.step='1';
-    input.value=String(Math.min(MAX_MANUAL_SPENT_MINUTES,mins));
-    input.setAttribute('aria-label',this.plugin.t('detailSpentLabel'));
-    input.dataset.wbFocus='now-settle-spent-input';
-    const confirm=button(acts,this.plugin.t('focusSpentConfirmApply'),()=>{
-     const rawVal=Math.round(input.valueAsNumber);
-     const chosen=Number.isFinite(rawVal)&&rawVal>0?Math.min(MAX_MANUAL_SPENT_MINUTES,rawVal):Math.min(MAX_MANUAL_SPENT_MINUTES,mins);
-     confirm.disabled=true;
-     void (async()=>{
-      try{
-       await this.plugin.commitFocusSpent(active,{overrideMinutes:chosen,ignoreConfirm:true});
-      }catch(error){
-       confirm.disabled=false;
-       this.shell.notify(errorText(error),'error');
-      }
-     })();
-    },'wb-review-pill is-accent');
-    confirm.dataset.wbFocus='now-settle-spent-confirm';
-    input.addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.isComposing){event.preventDefault();confirm.click();}});
-    const skip=button(acts,this.plugin.t('focusSpentConfirmSkip'),()=>{this.plugin.focus.markSpentUndone();},'wb-text-button');
-    skip.dataset.wbFocus='now-settle-spent-skip';
-    return;
-   }
-   const logged=active.spentLogged??0;
-   const displayMins=logged>0?logged:mins;
-   let settleText='';
-   if(logged>0){
-    const key=active.completedDuringFocus?'focusSpentSettledCompleted':active.expired?'focusSpentSettledExpired':'focusSpentSettled';
-    settleText=this.plugin.t(key).replace('{n}',String(logged));
-    if(row.spentMinutes>logged){
-     settleText+=' · '+this.plugin.t('focusSpentWithTotal').replace('{duration}',formatSpentDuration(row.spentMinutes,locale));
-    }
-   }else if(active.spentDismissed){
-    settleText=this.plugin.t('focusSpentDismissed').replace('{n}',String(mins));
-   }else{
-    const msgKey=active.completedDuringFocus?'focusSettlingCompleted':active.expired?'focusSettlingExpired':'focusSettlingElapsed';
-    settleText=this.plugin.t(msgKey).replace('{n}',String(mins));
-   }
-   node('span',left,'wb-now-elapsed is-settling',settleText);
-   if(logged>0){
-    const undoSpentBtn=button(acts,this.plugin.t('focusSpentDiscard'),()=>{
-     undoSpentBtn.disabled=true;
-     void (async()=>{
-      try{await this.plugin.undoFocusSpent();}
-      catch(error){undoSpentBtn.disabled=false;this.shell.notify(errorText(error),'error');}
-     })();
-    },'wb-text-button');
-    undoSpentBtn.dataset.wbFocus='now-settle-undo-spent';
-   }
-   const progBtn=button(acts,this.plugin.t(active.progressLogged?'focusSettleProgressDone':'focusSettleProgress'),()=>{
-    void (async()=>{
-     const ok=await this.shell.logProgress(row,'progress',displayMins);
-     if(ok)this.plugin.focus.markProgressLogged();
-    })();
-   },'wb-review-pill'+(active.progressLogged?' is-done':''));
-   progBtn.dataset.wbFocus='now-settle-progress';
-   const goal=this.findFocusGoal(active);
-   const converted=goal?.checkinEnabled?convertFocusToGoalMetric(activeElapsedMs(active,now),goal.metric):null;
-   if(goal&&converted){
-    const checkinBtn=button(acts,this.plugin.t(active.checkinLogged?'focusSettleCheckinDone':'focusSettleCheckin')+' ('+converted.label+')',()=>{
-     if(active.checkinLogged)return;
-     checkinBtn.disabled=true;
-     void (async()=>{
-      try{
-       await this.plugin.waitForFocusSpent();
-       const freshGoal=(await this.plugin.goals.list()).find(item=>item.path===goal.path);
-       if(!freshGoal||freshGoal.status!=='active'||!freshGoal.checkinEnabled)throw Error('目标已归档或未开启打卡');
-       const freshConv=convertFocusToGoalMetric(activeElapsedMs(active,Date.now()),freshGoal.metric);
-       if(!freshConv)throw Error('目标指标不支持时长换算');
-       const note=(this.plugin.workbench.display(row)||active.title).replace(/[\r\n\u2028\u2029]+/g,' ').trim().slice(0,120);
-       const entry=await this.plugin.goals.addCheckin(freshGoal,{
-        ...currentCheckin(this.plugin.capture.environment.now()),
-        metric:freshConv.metric,
-        note,
-       });
-       this.plugin.focus.markCheckinLogged();
-       const text=this.plugin.t('focusCheckinSuccess').replace('{goal}',freshGoal.title).replace('{label}',freshConv.label);
-       const undo=async()=>{await this.plugin.goals.removeCheckin(freshGoal,entry);await this.shell.render();};
-       if(this.shell.notifyUndo)this.shell.notifyUndo(text,undo);
-       else this.shell.notify(text);
-       this.plugin.refresh(freshGoal.path);
-      }catch(error){
-       checkinBtn.disabled=false;
-       this.shell.notify(errorText(error),'error');
-      }
-     })();
-    },'wb-review-pill'+(active.checkinLogged?' is-done':''));
-    checkinBtn.dataset.wbFocus='now-settle-checkin';
-    checkinBtn.disabled=!!active.checkinLogged;
-   }
-   if(!active.completedDuringFocus&&row.state==='pending'){
-    const markDoingBtn=button(acts,this.plugin.t('focusSettleMarkDoing'),()=>{void this.mutateStage(row,'doing');},'wb-review-pill');
-    markDoingBtn.dataset.wbFocus='now-settle-doing';
-   }
-   if(!active.completedDuringFocus&&row.state!=='done'){
-    const doneBtn=button(acts,this.plugin.t('focusSettleDone'),()=>{void this.toggleCheckbox(row,true);},'wb-review-pill is-accent');
-    doneBtn.dataset.wbFocus='now-settle-done';
-    const againBtn=button(acts,'',()=>{this.plugin.focus.restart();},'wb-review-pill');
-    icon(againBtn,'rotate-ccw');node('span',againBtn,'',this.plugin.t('focusSettleAgain'));
-    againBtn.dataset.wbFocus='now-settle-again';
-   }
-   const clearBtn=button(acts,this.plugin.t('focusSettleClear'),()=>{
-    this.pendingFocusSwitch=undefined;
-    this.focusImmersive=false;
-    this.plugin.focus.clear();
-   },'wb-text-button');
-   clearBtn.dataset.wbFocus='now-settle-clear';
-   return;
-  }
-  const timerBtn=button(acts,'',()=>this.openFocusTimerPopover(timerBtn,active),'wb-now-timer-btn');
-  timerBtn.dataset.wbFocus='now-timer-mode';
-  timerBtn.setAttribute('aria-haspopup','dialog');
-  timerBtn.setAttribute('aria-expanded','false');
-  setTooltip(timerBtn,this.plugin.t('focusTimerSwitch'));
-  icon(timerBtn,active.mode==='countdown'?'hourglass':'timer');
-  node('span',timerBtn,'wb-now-elapsed',displayClock(active,now));
-  const pauseBtn=button(acts,'',()=>{this.plugin.focus.togglePause();},'wb-review-pill wb-now-pause');
-  icon(pauseBtn,paused?'play':'pause');
-  pauseBtn.setAttribute('aria-label',this.plugin.t(paused?'focusResume':'focusPause'));
-  setTooltip(pauseBtn,this.plugin.t(paused?'focusResume':'focusPause'));
-  pauseBtn.dataset.wbFocus='now-pause';
-  const immBtn=button(acts,'',()=>{this.focusImmersive=true;void this.shell.render();},'wb-review-pill wb-now-immersive');
-  icon(immBtn,'maximize-2');node('span',immBtn,'',this.plugin.t('focusImmersiveShort'));
-  immBtn.dataset.wbFocus='now-immersive';
-  setTooltip(immBtn,this.plugin.t('focusImmersive'));
-  const progBtn=button(acts,this.plugin.t('taskCapture')+' ▾',()=>showMenuAt(progBtn,taskCaptureMenu(this.plugin,kind=>{
-   const cur=Date.now();
-   const mins=activeElapsedMs(active,cur)>=SETTLE_MIN_MS?focusMinutes(active,cur):undefined;
-   void this.shell.logProgress(row,kind,mins);
-  })),'wb-review-pill');
-  progBtn.dataset.wbFocus='now-progress';
-  progBtn.setAttribute('aria-haspopup','menu');
-  const doneBtn=button(acts,this.plugin.t('nowDone'),()=>{void this.toggleCheckbox(row,true);},'wb-review-pill is-accent');
-  doneBtn.dataset.wbFocus='now-done';
-  const stopBtn=button(acts,this.plugin.t('nowStop'),()=>{void this.stopCurrentFocus();},'wb-text-button');
-  stopBtn.dataset.wbFocus='now-stop';
-  if(active.mode==='countdown'){
-   const track=node('div',bar,'wb-now-progress');
-   const fill=node('div',track,'wb-now-progress-fill');
-   fill.style.width=(focusProgressRatio(active,now)*100).toFixed(1)+'%';
+    .replace('{n}',String(focusMinutes(active,now)))
+    .replace('{next}',this.plugin.workbench.display(pending)||'未命名任务');
+   return (more:ComponentChildren)=><div class="wb-now-bar is-guard" role="region" aria-label={t('focusSwitchGuardLabel')}>
+    <div class="wb-now-left"><span class="wb-now-guard-text">{text}</span></div>
+    <div class="wb-now-actions">
+     <button type="button" class="wb-review-pill" data-wb-focus="now-guard-settle" onClick={()=>{
+      this.pendingFocusSwitch=undefined;
+      const next=this.plugin.focus.stop(true);
+      if(next)runAction(()=>this.plugin.commitFocusSpent(next));
+     }}>{t('focusSwitchSettleFirst')}</button>
+     <button type="button" class="wb-review-pill is-accent" data-wb-focus="now-guard-switch"
+      onClick={()=>this.switchFocus(active,row,pending)}>{t('focusSwitchNow')}</button>
+     <button type="button" class="wb-text-button" data-wb-focus="now-guard-cancel"
+      onClick={()=>{this.pendingFocusSwitch=undefined;void this.shell.render();}}>{t('focusSwitchCancel')}</button>
+     {more}
+    </div>
+   </div>;
   }
   if(active.phase==='running')this.bindFocusTick();
+  return (more:ComponentChildren)=><FocusBar controls={this.focusControls(active,row)}
+   settlement={active.phase==='settling'?this.focusSettlement(active,row,now):undefined}
+   capture={button=>showMenuAt(button,taskCaptureMenu(this.plugin,kind=>{
+    void this.shell.logProgress(row,kind,this.capturedMinutes(active));
+   }))}>{more}</FocusBar>;
  }
- private renderVaultTasks(parent:HTMLElement,current:()=>boolean,component:Component){
-  const details=node('details',parent,'wb-legacy wb-vault-tasks');
-  const summary=node('summary',details,'wb-vault-tasks-summary',this.plugin.t('vaultTasks')+(this.plugin.resolvedLocale()==='zh'?'（展开加载）':''));
-  let loaded=false;
-  details.addEventListener('toggle',()=>{
-   if(!details.open||loaded)return;
-   loaded=true;
-   const body=node('div',details,'wb-vault-tasks-body');
-   node('p',body,'wb-hint','正在扫描日记之外的允许目录…');
-   const dailyRoot=coreDailyConfig(this.plugin.app,this.plugin.settings.dailySource)?.folder.path;
-   void scanVaultTasks(this.plugin.data,dailyRoot,this.plugin.settings.vaultTasks.folders,undefined,(path,text)=>this.plugin.goals.isGoalNote(path,text),path=>this.plugin.workbench.isDaily(path)).then(result=>{
-    if(!current()||this.taskRender!==component||!body.isConnected)return;
-    summary.textContent=this.plugin.t('vaultTasks')+' · '+result.items.length+(result.truncated?'+':'');
-    body.replaceChildren();
-    if(!result.items.length){node('p',body,'wb-hint','日记之外的允许笔记中暂无未完成复选框。');return;}
-    const byFile=new Map<string,typeof result.items>();
-    for(const item of result.items){
-     const group=byFile.get(item.path);
-     if(group)group.push(item);else byFile.set(item.path,[item]);
-    }
-    for(const [path,entries] of byFile){
-     const fileGroup=node('div',body,'wb-vault-task-group');
-     const fileHead=button(fileGroup,path.replace(/\.md$/i,''),()=>{void this.plugin.openTarget({kind:'note',path});},'wb-vault-task-file');
-     setTooltip(fileHead,'打开笔记 '+path);
-     for(const entry of entries){
-      const rowEl=node('div',fileGroup,'wb-vault-task-row');
-      const box=button(rowEl,'',async()=>{
-       box.disabled=true;
-       try{
-        const res=await completeVaultTask(this.plugin.data,entry);
-        this.session.undoAction={label:'撤销',run:res.undo};
-        this.session.flash('已完成库内笔记任务','ok',undefined,true);
-        rowEl.remove();
-       }catch(error){
-        box.disabled=false;
-        this.shell.notify(errorText(error),'error');
-       }
-      },'wb-checkbox wb-checkbox-btn is-sm');
-      const clean=this.plugin.data.sanitize(entry.text,entry.path).text;
-      box.setAttribute('role','checkbox');box.setAttribute('aria-checked','false');box.setAttribute('aria-label','完成 '+clean);
-      const label=button(rowEl,clean,()=>{void this.plugin.openTarget({kind:'note',path:entry.path,line:entry.line});},'wb-vault-task-text');
-      setTooltip(label,clean+'，定位原笔记第 '+(entry.line+1)+' 行');
-     }
-    }
-   }).catch(error=>{
-    if(!body.isConnected)return;
-    body.replaceChildren();
-    node('p',body,'wb-warning',errorText(error));
-   });
-  });
- }
+
 }
