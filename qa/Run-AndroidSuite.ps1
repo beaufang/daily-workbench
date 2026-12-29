@@ -1,6 +1,6 @@
 #requires -Version 7.3
 param(
- [ValidateSet('smoke','share','navigation','full')][string]$Profile='smoke',
+ [ValidateSet('smoke','share','navigation','batchadd','full')][string]$Profile='smoke',
  [ValidateRange(5554,5682)][int]$Port=5680,
  [ValidateRange(60,900)][int]$BootTimeoutSec=360,
  [string]$EvidenceRoot,

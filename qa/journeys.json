@@ -1098,6 +1098,14 @@
       "minimumAssertions": 15
     },
     {
+      "file": "test-task-batch-add-interactions.js",
+      "kind": "journey",
+      "features": ["tasks"],
+      "requires": ["test-workbench-fixture.js"],
+      "requiresVisible": true,
+      "minimumAssertions": 32
+    },
+    {
       "file": "test-goal-projection.js",
       "kind": "journey",
       "features": ["tasks"],
@@ -1157,6 +1165,13 @@
       "file": "capture-evolution.js",
       "kind": "capture",
       "features": ["visual"],
+      "requires": ["test-workbench-fixture.js"],
+      "requiresVisible": true
+    },
+    {
+      "file": "capture-task-batch-add.js",
+      "kind": "capture",
+      "features": ["visual", "tasks"],
       "requires": ["test-workbench-fixture.js"],
       "requiresVisible": true
     }

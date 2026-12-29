@@ -176,4 +176,58 @@ async function share({d,check,output}){
  check(await d.evaluate(async text=>(await app.vault.adapter.read('Share.md'))===text,source),'原笔记未改变');
 }
 
-export const journeys={smoke,navigation,share};
+async function batchAdd({d,check}){
+ await d.evaluate(async()=>{
+  const leaf=app.workspace.getLeavesOfType('daily-workbench')[0];
+  if(!leaf)return;
+  await leaf.loadIfDeferred();
+  app.workspace.setActiveLeaf(leaf,{focus:true});
+  if(typeof leaf.view.render==='function')await leaf.view.render();
+ });
+ if(!await d.evaluate(()=>app.workspace.activeLeaf?.view.getViewType()==='daily-workbench'&&!!document.querySelector('.wb-narrow-switch .wb-nav-trigger')?.getClientRects().length))await openWorkbench(d,check);
+ await d.tap('[data-wb-focus="narrow-tasks"]');
+ await d.wait('tasks',()=>document.querySelector('[data-wb-focus="narrow-tasks"]')?.getAttribute('aria-pressed')==='true');
+ const modal='[data-wb-focus="batch-add-input"]';
+ await d.tap('[data-wb-focus="quick-batch-add"]');
+ await d.wait('batch modal',()=>!!document.querySelector(modal)&&document.querySelector('.modal-content.wb-batch-add')?.textContent.includes('写入：'));
+ check(await d.evaluate(()=>document.activeElement!==document.querySelector(modal)),'手机端打开后不抢占大纲焦点');
+ check(await d.evaluate(()=>{
+  const box=document.querySelector('.modal.wb-batch-add-modal').getBoundingClientRect();
+  return box.left>=0&&box.right<=innerWidth+1&&box.top>=0&&box.height>0;
+ }),'批量添加弹窗完整位于视口宽度内');
+ await d.screenshot('batch-add-empty');
+ await d.tap(modal);
+ await d.wait('keyboard shown',()=>parseFloat(getComputedStyle(document.body).getPropertyValue('--keyboard-height'))>0);
+ check(await d.evaluate(()=>{
+  const kb=parseFloat(getComputedStyle(document.body).getPropertyValue('--keyboard-height'));
+  const visible=innerHeight-kb;
+  const box=document.querySelector('.modal.wb-batch-add-modal').getBoundingClientRect();
+  const head=document.querySelector('.wb-batch-add .wb-batch-textarea').getBoundingClientRect();
+  return box.bottom<=visible+1&&head.top>=box.top&&head.bottom<=visible+1;
+ }),'键盘弹出时弹窗收在键盘上方且大纲输入框可见');
+ await d.screenshot('batch-add-keyboard');
+ d.shell('input','keyevent','KEYCODE_BACK');
+ await d.wait('keyboard hidden',()=>!parseFloat(getComputedStyle(document.body).getPropertyValue('--keyboard-height'))&&!document.body.classList.contains('keyboard-animating'));
+ check(await d.evaluate(()=>!!document.querySelector(modal)),'收起键盘后弹窗仍打开');
+ const outline='安卓批添甲 !高\n  安卓批添子\n安卓批添乙';
+ await d.evaluate(text=>{const input=document.querySelector('[data-wb-focus="batch-add-input"]');input.value=text;input.dispatchEvent(new Event('input',{bubbles:true}));},outline);
+ await d.wait('preview ready',()=>!document.querySelector('[data-wb-focus="batch-add-submit"]')?.disabled&&document.querySelector('[data-wb-focus="batch-add-submit"]')?.textContent.includes('3'));
+ check(await d.evaluate(()=>document.querySelector('.wb-batch-preview').textContent.includes('2 条根任务')&&document.querySelector('.wb-batch-preview').textContent.includes('1 条子任务')),'触摸端预览统计三层数量');
+ await d.screenshot('batch-add-ready');
+ await d.tap('[data-wb-focus="batch-add-submit"]');
+ await d.wait('modal closed',()=>!document.querySelector('.modal-content.wb-batch-add'));
+ const written=await d.evaluate(async()=>{const p=app.plugins.plugins['daily-workbench'];const target=await p.workbench.preview();return await app.vault.adapter.read(target.path);});
+ check(written.includes('安卓批添甲')&&written.includes('安卓批添子')&&written.includes('安卓批添乙'),'触摸提交后三条任务写入日记');
+ const undone=await d.evaluate(async()=>{
+  const undo=document.querySelector('.wb-toast-undo');
+  if(!undo)return null;
+  undo.click();
+  for(let i=0;i<40;i++){await new Promise(r=>setTimeout(r,50));const p=app.plugins.plugins['daily-workbench'];const target=await p.workbench.preview();const text=await app.vault.adapter.read(target.path);if(!text.includes('安卓批添甲'))return text;}
+  return false;
+ });
+ check(undone!==null,'批量添加后出现撤销入口');
+ check(undone!==false,'触摸撤销后日记移除整批任务');
+ await d.screenshot('batch-add-undo');
+}
+
+export const journeys={smoke,navigation,share,batchAdd};

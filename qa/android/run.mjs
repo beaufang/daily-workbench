@@ -22,7 +22,7 @@ try{
  report.platform=await deploy(d,output);
  const build=JSON.parse(readFileSync('build-info.json','utf8'));
  for(const [id,run] of Object.entries(journeys)){
-  if(profile!=='full'&&profile!==id)continue;
+  if(profile!=='full'&&profile!==id.toLowerCase())continue;
   phase(id);
   const step={id,checks:[]};
   report.results.push(step);
