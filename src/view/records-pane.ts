@@ -21,8 +21,7 @@ import { button, copyText, docId, errorText, icon, isNodeTarget, modKey, node, r
 import { deleteAnnotation } from './annotation-actions';
 import { renderAnnotationKindBadge } from './annotation-kind';
 import { DeleteModal } from './modals/confirm';
-import { RecordAnnotateModal } from './modals/record-annotate';
-import { NoteAnnotateModal } from './modals/note-annotate';
+import { RecordAnnotateModal, NoteAnnotateModal } from './modals/annotate';
 import { RecordEditModal } from './modals/record-edit';
 import { RecordComposeModal } from './modals/record-compose';
 import { RecordDistillModal } from './modals/record-distill';

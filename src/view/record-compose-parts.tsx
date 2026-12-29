@@ -7,7 +7,9 @@ import { renderMarkdown } from '../markdown-render';
 import { recordMetrics } from '../record-studio-state';
 import { hardenRendered } from '../render-safe';
 import type { Target } from '../settings';
-import { button, errorText, icon, node } from './dom';
+import { render } from 'preact';
+import { Icon } from './modal';
+import { runAction, errorText, node } from './dom';
 import type { RecordInput } from './record-input';
 
 export interface PreviewHost {
@@ -24,40 +26,46 @@ export interface FormatToolbarOptions {
  onAction?:()=>void;
 }
 
-export function renderFormatToolbar(parent:HTMLElement,input:RecordInput,options:FormatToolbarOptions={}):HTMLElement {
+interface FormatProps extends FormatToolbarOptions {input:RecordInput}
+
+function FormatGroups({input,quickInsert,onAction}:FormatProps){
+ const action=(label:string,icon:string,run:()=>void,key:string)=>
+  <button type="button" class="wb-icon-button" aria-label={label} data-wb-focus={key} ref={el=>{if(el)setTooltip(el,label);}}
+   onMouseDown={e=>e.preventDefault()} onClick={()=>runAction(()=>{run();onAction?.();})}><Icon name={icon}/></button>;
+ return <>
+  <div class="wb-longform-group">
+   {action('加粗','bold',()=>input.format({kind:'wrap',marker:'**'}),'fmt-bold')}
+   {action('斜体','italic',()=>input.format({kind:'wrap',marker:'*'}),'fmt-italic')}
+   {action('高亮','highlighter',()=>input.format({kind:'wrap',marker:'=='}),'fmt-highlight')}
+   {action('行内代码','code',()=>input.format({kind:'wrap',marker:'`'}),'fmt-code')}
+   {action('链接','link',()=>input.format({kind:'link'}),'fmt-link')}
+  </div>
+  <div class="wb-longform-group">
+   {action('小节标题（四级）','heading-4',()=>input.editMarkdown('heading4'),'fmt-heading4')}
+   {action('引用','quote',()=>input.editMarkdown('quote'),'fmt-quote')}
+   {action('代码块','code-2',()=>input.editMarkdown('codeblock'),'fmt-codeblock')}
+   {action('无序列表','list',()=>input.editMarkdown('bullet'),'fmt-bullet')}
+   {action('编号列表','list-ordered',()=>input.editMarkdown('ordered'),'fmt-ordered')}
+   {action('任务项','list-todo',()=>input.editMarkdown('task'),'fmt-task')}
+  </div>
+  {quickInsert&&<div class="wb-longform-group">
+   {action('插入 #标签','hash',()=>input.insertSnippet('#'),'fmt-tag')}
+   {action('插入 [[双链]]','link-2',()=>input.insertSnippet('[['),'fmt-wikilink')}
+   {action('插入 @快捷双链','at-sign',()=>input.insertSnippet('@'),'fmt-quicklink')}
+  </div>}
+ </>;
+}
+
+export function FormatToolbar(props:FormatProps){
+ return <div class={'wb-longform-tools'+(props.className?' '+props.className:'')} role="toolbar" aria-label="正文格式">
+  <FormatGroups {...props}/>
+ </div>;
+}
+
+export function renderFormatToolbar(parent:HTMLElement,input:RecordInput,options:FormatToolbarOptions={}){
  const tools=node('div',parent,'wb-longform-tools'+(options.className?' '+options.className:''));
- tools.setAttribute('role','toolbar');
- tools.setAttribute('aria-label','正文格式');
- const action=(group:HTMLElement,label:string,iconName:string,run:()=>void,focusKey?:string)=>{
-  const item=button(group,'',()=>{run();options.onAction?.();},'wb-icon-button');
-  icon(item,iconName);
-  item.setAttribute('aria-label',label);
-  setTooltip(item,label);
-  if(focusKey)item.dataset.wbFocus=focusKey;
-  item.addEventListener('mousedown',event=>event.preventDefault());
-  return item;
- };
- const inline=node('div',tools,'wb-longform-group');
- action(inline,'加粗','bold',()=>input.format({kind:'wrap',marker:'**'}),'fmt-bold');
- action(inline,'斜体','italic',()=>input.format({kind:'wrap',marker:'*'}),'fmt-italic');
- action(inline,'高亮','highlighter',()=>input.format({kind:'wrap',marker:'=='}),'fmt-highlight');
- action(inline,'行内代码','code',()=>input.format({kind:'wrap',marker:'`'}),'fmt-code');
- action(inline,'链接','link',()=>input.format({kind:'link'}),'fmt-link');
-
- const blocks=node('div',tools,'wb-longform-group');
- action(blocks,'小节标题（四级）','heading-4',()=>input.editMarkdown('heading4'),'fmt-heading4');
- action(blocks,'引用','quote',()=>input.editMarkdown('quote'),'fmt-quote');
- action(blocks,'代码块','code-2',()=>input.editMarkdown('codeblock'),'fmt-codeblock');
- action(blocks,'无序列表','list',()=>input.editMarkdown('bullet'),'fmt-bullet');
- action(blocks,'编号列表','list-ordered',()=>input.editMarkdown('ordered'),'fmt-ordered');
- action(blocks,'任务项','list-todo',()=>input.editMarkdown('task'),'fmt-task');
-
- if(options.quickInsert){
-  const quick=node('div',tools,'wb-longform-group');
-  action(quick,'插入 #标签','hash',()=>input.insertSnippet('#'),'fmt-tag');
-  action(quick,'插入 [[双链]]','link-2',()=>input.insertSnippet('[['),'fmt-wikilink');
-  action(quick,'插入 @快捷双链','at-sign',()=>input.insertSnippet('@'),'fmt-quicklink');
- }
+ tools.setAttribute('role','toolbar');tools.setAttribute('aria-label','正文格式');
+ render(<FormatGroups input={input} {...options}/>,tools);
  return tools;
 }
 
@@ -68,8 +76,7 @@ export function formatMetricsLabel(text:string):string {
 }
 
 export function syncPrivacyButton(el:HTMLButtonElement,enabled:boolean,plugin:HomePlugin){
- el.replaceChildren();
- icon(el,enabled?'eye-off':'eye');
+ render(<Icon name={enabled?'eye-off':'eye'}/>,el);
  const label=enabled?plugin.t('recordPrivacyOff'):plugin.t('recordPrivacyOn');
  el.setAttribute('aria-pressed',String(enabled));
  el.setAttribute('aria-label',label);

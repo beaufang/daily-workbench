@@ -39,7 +39,7 @@ import { walk } from './workbench/tree';
 import { FocusStatusBar, playSoftChime } from './view/focus-status';
 import { NoteAnnotationManager } from './note-annotation-overlay';
 import { projectMarkdown, rawRangeToProjected, extractReadingSelectionContext, extractSelectionContext, type NoteAnnotation, type PendingNoteQuote } from './note-annotations';
-import { NoteAnnotateModal, type NoteAnnotateResult } from './view/modals/note-annotate';
+import { NoteAnnotateModal, type NoteAnnotateResult } from './view/modals/annotate';
 import { PROTOCOL_ACTION, ProtocolDispatcher, type ProtocolResult } from './protocol';
 
 const LOCAL_GOAL_FOLDER='daily-workbench:goal-folder';

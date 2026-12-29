@@ -1,6 +1,8 @@
 import { Notice, setTooltip, type App } from 'obsidian';
 import { embedAttachment, isImagePath, type CaptureService } from '../capture-service';
-import { button, errorText, icon, node } from './dom';
+import { render } from 'preact';
+import { Icon } from './modal';
+import { errorText } from './dom';
 export async function saveRecordFiles(host: { capture: CaptureService }, files: File[],sourcePath?:string): Promise<string | undefined> {
   const embeds: string[] = [];
   const failed: string[] = [];
@@ -25,15 +27,13 @@ function attachmentChip(app:App,path:string):AttachmentChip{
  return {path,name,thumbnail:file&&isImagePath(path)?app.vault.getResourcePath(file):undefined};
 }
 export function renderAttachmentChips(container:HTMLElement,paths:string[],app:App,onRemove:(path:string)=>void){
- container.replaceChildren();
- for(const path of paths){
+ render(paths.map(path=>{
   const chip=attachmentChip(app,path);
-  const item=node('span',container,'wb-attachment-chip');item.setAttribute('role','listitem');
-  if(chip.thumbnail){const image=node('img',item,'wb-attachment-thumb');image.src=chip.thumbnail;image.alt='';image.draggable=false;image.loading='lazy';}
-  else icon(item,'paperclip');
-  setTooltip(node('span',item,'wb-attachment-name',chip.name),chip.name);
-  const remove=button(item,'',()=>onRemove(path),'wb-attachment-remove');icon(remove,'x');
-  remove.setAttribute('aria-label','移除附件 '+chip.name);remove.setAttribute('aria-description','仅移除正文引用');
-  remove.addEventListener('mousedown',event=>event.preventDefault());
- }
+  return <span key={path} class="wb-attachment-chip" role="listitem">
+   {chip.thumbnail?<img class="wb-attachment-thumb" src={chip.thumbnail} alt="" draggable={false} loading="lazy"/>:<Icon name="paperclip"/>}
+   <span class="wb-attachment-name" ref={el=>{if(el)setTooltip(el,chip.name);}}>{chip.name}</span>
+   <button type="button" class="wb-attachment-remove" aria-label={'移除附件 '+chip.name} aria-description="仅移除正文引用"
+    onMouseDown={event=>event.preventDefault()} onClick={()=>onRemove(path)}><Icon name="x"/></button>
+  </span>;
+ }),container);
 }

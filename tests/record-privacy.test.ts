@@ -97,11 +97,10 @@ describe('记录隐私模式绑定与吐司脱敏',()=>{
   const root=process.cwd();
   const privacyTargets=[
    'src/features/capture.ts',
-   'src/view/modals/record-distill.ts',
-   'src/view/modals/agent-drafts.ts',
-   'src/view/modals/record-edit.ts',
-   'src/view/modals/record-annotate.ts',
-   'src/view/modals/note-annotate.ts',
+   'src/view/modals/record-distill.tsx',
+   'src/view/modals/agent-drafts.tsx',
+   'src/view/modals/record-edit.tsx',
+   'src/view/modals/annotate.tsx',
    'src/view/modals/record-review.ts',
    'src/view/modals/daily-review.tsx',
    'src/view/record-topic-menu.ts',

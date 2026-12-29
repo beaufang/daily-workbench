@@ -49,15 +49,4 @@ export function statusStrip(parent:HTMLElement,initial:string,dismissAction:()=>
  return {status,text,dismiss};
 }
 export function ringStep(index:number,forward:boolean,length:number){return (index+(forward?1:length-1))%length;}
-export function modalGate(parent:HTMLElement,text:string,abandon:()=>unknown,keep:()=>unknown,beforeSelector?:string){
- const strip=node('div',parent,'wb-gate wb-modal-gate');
- strip.setAttribute('role','group');strip.setAttribute('aria-label',text);
- node('span',strip,'wb-gate-text',text);
- button(strip,'放弃修改',abandon,'wb-text-button wb-gate-confirm');
- const keepButton=button(strip,'继续编辑',keep,'wb-text-button');
- if(beforeSelector)parent.querySelector<HTMLElement>(beforeSelector)?.before(strip);
- keepButton.focus();
- return strip;
-}
 export function neighborKey(order:string[],current:string){const index=order.indexOf(current);return index<0?undefined:order[index+1]??order[index-1];}
-export function shortcutHint(parent:HTMLElement){node('span',parent,'wb-kbd-hint',modKey()+' + Enter 保存');}

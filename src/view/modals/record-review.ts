@@ -3,7 +3,7 @@ import { calendarDate, calendarShiftParts, localCalendar } from '../../capture-s
 import type HomePlugin from '../../main';
 import { sampleNoteHighlights, scanNoteHighlights, type NoteHighlight } from '../../note-highlights';
 import { extractReadingSelectionContext, extractSelectionContext, stripHighlightMarks } from '../../note-annotations';
-import { NoteAnnotateModal } from './note-annotate';
+import { NoteAnnotateModal } from './annotate';
 import { renderMarkdown } from '../../markdown-render';
 import { type RecordEntry } from '../../record-service';
 import { historicalRecords, queryVaultReviewNotes, recordTopics, reviewSample, type VaultReviewNote, type VaultReviewQueryResult } from '../../record-topics';

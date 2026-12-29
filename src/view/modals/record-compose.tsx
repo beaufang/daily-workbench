@@ -1,7 +1,9 @@
 import { Component, Modal, setTooltip } from 'obsidian';
 import type { MessageKey } from '../../i18n';
-import { button, icon, modKey, node } from '../dom';
-import { formatMetricsLabel, renderFormatToolbar, renderMarkdownPreview, type PreviewHost } from '../record-compose-parts';
+import { createPortal, render } from 'preact';
+import { Icon } from '../modal';
+import { modKey } from '../dom';
+import { formatMetricsLabel, FormatToolbar, renderMarkdownPreview, type PreviewHost } from '../record-compose-parts';
 import { RecordInput, restoreRecordSelection, type RecordSelection } from '../record-input';
 
 export interface RecordComposeHost extends PreviewHost {
@@ -11,16 +13,10 @@ export interface RecordComposeHost extends PreviewHost {
  t?:(key:MessageKey)=>string;
 }
 
-export function formatTools(parent:HTMLElement,input:RecordInput):HTMLElement{
- return renderFormatToolbar(parent,input);
-}
-
 export class RecordComposeModal extends Modal {
  private capture:HTMLElement;
  private anchor?:HTMLElement;
- private destination?:HTMLElement;
  private previewWrap?:HTMLElement;
- private previewButton?:HTMLButtonElement;
  private metricsEl?:HTMLElement;
  private previewComponent?:Component;
  private previewing=false;
@@ -66,26 +62,10 @@ export class RecordComposeModal extends Modal {
  onOpen(){
   this.modalEl.classList.add('wb-longform-modal');
   this.titleEl.classList.add('wb-modal-title');
-  this.titleEl.textContent='展开记录';
+  
   this.contentEl.classList.add('wb-modal','home-workbench','wb-longform');
   const head=this.titleEl.parentElement??this.contentEl;
   head.classList.add('wb-longform-head');
-  renderFormatToolbar(head,this.input,{onAction:()=>this.syncMetrics()});
-  this.destination=node('p',head,'wb-longform-dest');
-  const headActions=node('div',head,'wb-longform-head-actions');
-  const previewBtn=this.previewButton=button(headActions,'',()=>this.togglePreview(),'wb-icon-button wb-longform-preview-btn');
-  previewBtn.dataset.wbFocus='compose-preview';
-  previewBtn.addEventListener('mousedown',event=>event.preventDefault());
-  this.syncPreviewButton();
-  if(this.onPopOut){
-   const popout=button(headActions,'',()=>this.popOutToTab(),'wb-icon-button wb-longform-popout-btn');
-   icon(popout,'external-link');
-   const label=(this.plugin.t?.('recordStudioPopout')??'在标签页中继续')+'（'+modKey()+'+Shift+O）';
-   popout.setAttribute('aria-label',label);
-   setTooltip(popout,label);
-   popout.dataset.wbFocus='compose-popout';
-   popout.addEventListener('mousedown',event=>event.preventDefault());
-  }
   this.modalEl.addEventListener('keydown',this.onKeyDown,true);
   this.input.inputEl.addEventListener('input',this.onInput);
   this.unbindPrivacy=this.plugin.onRecordPrivacy?.(enabled=>this.syncPrivacy(enabled));
@@ -96,15 +76,23 @@ export class RecordComposeModal extends Modal {
   this.modalEl.classList.toggle('is-record-privacy',enabled);
   this.contentEl.classList.toggle('is-record-privacy',enabled);
  }
- private syncPreviewButton(){
-  const btn=this.previewButton;if(!btn)return;
-  btn.replaceChildren();
-  icon(btn,this.previewing?'pencil':'book-open');
-  const label=(this.previewing?'返回编辑':'预览正文')+'（'+modKey()+'+E）';
-  btn.setAttribute('aria-label',label);
-  btn.setAttribute('aria-pressed',String(this.previewing));
-  btn.classList.toggle('is-active',this.previewing);
-  setTooltip(btn,label);
+ private header(){
+  const head=this.titleEl.parentElement??this.contentEl;
+  const preview=(this.previewing?'返回编辑':'预览正文')+'（'+modKey()+'+E）';
+  const popout=(this.plugin.t?.('recordStudioPopout')??'在标签页中继续')+'（'+modKey()+'+Shift+O）';
+  const label=this.capture.querySelector<HTMLElement>('[data-wb-focus="capture-submit"]')?.getAttribute('aria-description')??'';
+  render(<>展开记录{createPortal(<>
+   <FormatToolbar input={this.input} onAction={()=>this.syncMetrics()}/>
+   <p class="wb-longform-dest" aria-label={label} hidden={!label}>{label}</p>
+   <div class="wb-longform-head-actions">
+    <button type="button" class={'wb-icon-button wb-longform-preview-btn'+(this.previewing?' is-active':'')} data-wb-focus="compose-preview"
+     aria-label={preview} aria-pressed={this.previewing} ref={el=>{if(el)setTooltip(el,preview);}} onMouseDown={e=>e.preventDefault()}
+     onClick={()=>this.togglePreview()}><Icon name={this.previewing?'pencil':'book-open'}/></button>
+    {this.onPopOut&&<button type="button" class="wb-icon-button wb-longform-popout-btn" data-wb-focus="compose-popout"
+     aria-label={popout} ref={el=>{if(el)setTooltip(el,popout);}} onMouseDown={e=>e.preventDefault()}
+     onClick={()=>this.popOutToTab()}><Icon name="external-link"/></button>}
+   </div>
+  </>,head)}</>,this.titleEl);
  }
  private syncMetrics(){
   if(this.metricsEl)this.metricsEl.textContent=formatMetricsLabel(this.input.value);
@@ -123,7 +111,7 @@ export class RecordComposeModal extends Modal {
   const field=this.capture.querySelector<HTMLElement>('.wb-capture-field');
   if(!field)return;
   this.previewing=enabled;
-  this.syncPreviewButton();
+  this.header();
   if(enabled){
    this.focusSelection=this.input.selection;
    field.hidden=true;
@@ -175,8 +163,7 @@ export class RecordComposeModal extends Modal {
   this.capture=capture;
   this.contentEl.appendChild(capture);
   this.ensureMetrics(capture);
-  const label=capture.querySelector<HTMLElement>('[data-wb-focus="capture-submit"]')?.getAttribute('aria-description')??'';
-  if(this.destination){this.destination.textContent=label;this.destination.setAttribute('aria-label',label);this.destination.hidden=!label;}
+  this.header();
   if(this.previewing){
    if(!this.input.value.trim()){
     this.setPreview(false,true);
@@ -199,6 +186,7 @@ export class RecordComposeModal extends Modal {
   if(this.input.isComposing){this.closing=true;void this.input.readyToRender().then(finish);}else finish();
  }
  onClose(){
+  render(null,this.titleEl);
   window.clearTimeout(this.focusTimer);
   this.modalEl.removeEventListener('keydown',this.onKeyDown,true);
   this.input.inputEl.removeEventListener('input',this.onInput);
