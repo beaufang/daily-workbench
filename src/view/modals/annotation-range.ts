@@ -29,7 +29,7 @@ export async function offerAnnotationUpdate(plugin:HomePlugin,path:string,snapsh
   const win=doc.defaultView!;
   const head=win.createFragment();
   const info=head.createDiv('wb-quote-selection');
-  node('strong',info,'','用所选文字更新哪条批注？');
+  node('span',info,'wb-quote-title','用所选文字更新哪条批注？');
   const selected=text.slice(from,to);
   node('span',info,'',selected.length>60?selected.slice(0,32)+'…'+selected.slice(-24):selected);
   menu.addItem(item=>item.setTitle(head).setIsLabel(true));
@@ -40,7 +40,7 @@ export async function offerAnnotationUpdate(plugin:HomePlugin,path:string,snapsh
    const meta=node('div',row,'wb-quote-meta');
    if(overlap)node('span',meta,'wb-quote-match',unchanged?'当前范围':'与选区重叠');
    node('span',meta,'',annotation.row.date+' '+annotation.row.time);
-   node('strong',row,'',normalizeQueryText(annotation.quote)||annotation.quote);
+   node('span',row,'wb-quote-title',normalizeQueryText(annotation.quote)||annotation.quote);
    if(annotation.comment)node('span',row,'wb-quote-comment',plugin.recordPrivacy?'批注内容已隐藏':normalizeQueryText(annotation.comment)||'附件');
    menu.addItem(item=>item.setTitle(fragment).setDisabled(unchanged).onClick(async()=>{
     try{await saveAnnotationRange(plugin,annotation,source,{from,to},doc);}

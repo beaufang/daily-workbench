@@ -235,16 +235,16 @@ export function renderSoloRecordsRail(host:HTMLElement,options:SoloRailOptions){
 
  const stats=node('div',overviewCard,'wb-rail-stats');
  const totalStat=button(stats,'',()=>options.onSelectRange('all'),'wb-rail-stat'+(range==='all'&&!starred&&!link&&!tags.length&&!note&&!text.trim()?' is-active':''));
- node('strong',totalStat,'wb-rail-stat-num',String(allRecords.length));
+ node('span',totalStat,'wb-rail-stat-num',String(allRecords.length));
  node('span',totalStat,'wb-rail-stat-label',plugin.t('railStatTotal'));
 
  const daysStat=node('div',stats,'wb-rail-stat is-static');
- node('strong',daysStat,'wb-rail-stat-num',String(counts.size));
+ node('span',daysStat,'wb-rail-stat-num',String(counts.size));
  node('span',daysStat,'wb-rail-stat-label',plugin.t('railStatDays'));
 
  const starStat=button(stats,'',options.onToggleStarred,'wb-rail-stat'+(starred?' is-active':''));
  starStat.setAttribute('aria-pressed',String(starred));
- node('strong',starStat,'wb-rail-stat-num',String(starredCount));
+ node('span',starStat,'wb-rail-stat-num',String(starredCount));
  node('span',starStat,'wb-rail-stat-label',plugin.t('railStatStarred'));
 
  const reviews=node('div',overviewCard,'wb-rail-reviews');

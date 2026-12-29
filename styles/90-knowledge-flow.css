@@ -16,7 +16,7 @@
 
 .wb-thread-bar,.wb-record-batch-bar { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; padding:8px 12px; margin:6px 0 10px; border:1px solid var(--wb-line); border-radius:var(--wb-r-popup); background:var(--wb-wash); font-size:var(--wb-fs-sm); color:var(--wb-ink); }
 .wb-thread-info { display:flex; align-items:center; gap:6px; min-width:0; }
-.home-workbench strong.wb-thread-title { font-size:var(--wb-fs-base); font-weight:600; color:var(--wb-ink); overflow-wrap:anywhere; }
+.home-workbench .wb-thread-title { font-size:var(--wb-fs-base); font-weight:600; color:var(--wb-ink); overflow-wrap:anywhere; }
 .wb-thread-actions { display:flex; align-items:center; flex-wrap:wrap; gap:6px; }
 .wb-record-check { margin:4px 6px 0 0; cursor:pointer; accent-color:var(--wb-accent); }
 .wb-record.is-starred::before { content:""; position:absolute; left:2px; top:9px; bottom:9px; width:2.5px; border-radius:var(--wb-r-grip); background:var(--wb-star); pointer-events:none; }

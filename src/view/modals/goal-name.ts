@@ -46,7 +46,7 @@ export class GoalNameModal extends Modal {
     const radio=node('input',row);radio.type='radio';radio.name='goal';radio.value=path;
     const info=node('span',row,'wb-goal-file-info');
     const slash=path.lastIndexOf('/');
-    node('strong',info,'',path.slice(slash+1,-3));
+    node('span',info,'wb-label wb-goal-file-name',path.slice(slash+1,-3));
     node('span',info,'',slash<0?'库根目录':path.slice(0,slash));
     node('span',row,'wb-goal-file-state',known?(archived?'已在归档':'已在列表'):archived?'归档':'进行中');
     radio.addEventListener('change',()=>{

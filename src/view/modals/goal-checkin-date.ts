@@ -28,7 +28,7 @@ export function checkinDatePicker(plugin:HomePlugin,form:HTMLFormElement,goal:Lo
  icon(toggle,'calendar-days');toggle.setAttribute('aria-label',t('goalDate'));
  const panel=node('div',form,'wb-checkin-calendar');
  const header=node('div',panel,'wb-checkin-month');
- const heading=node('strong',header);
+ const heading=node('span',header,'wb-label');
  heading.setAttribute('aria-live','polite');
  node('span',header,'wb-checkin-legend',t('goalAdded'));
  const nav=(offset:number)=>{

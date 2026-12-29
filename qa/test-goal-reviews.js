@@ -301,7 +301,7 @@
   await wait(()=>reloaded.q('.wb-goal-history[open] button'),'历史清单');
   assert(reloaded.q('.wb-goal-history').textContent.includes('改为周一三五练习'),'重载后复盘可回看');
   await shot('review-history');
-  const card=stamp=>[...reloaded.root.querySelectorAll('.wb-goal-review-card')].find(el=>el.querySelector('strong')?.textContent.includes(stamp));
+  const card=stamp=>[...reloaded.root.querySelectorAll('.wb-goal-review-card')].find(el=>el.querySelector('.wb-goal-review-heading')?.textContent.includes(stamp));
   await click(()=>card(next)?.querySelector('summary'),'展开独立复盘');
   await wait(()=>card(next)?.textContent.includes('先做复述'),'独立正文原位回看');
   assert(card(next).textContent.includes('复听一段录音'),'独立卡片显示下次怎么改');

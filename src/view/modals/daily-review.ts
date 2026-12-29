@@ -451,7 +451,7 @@ export class DailyReviewModal extends Modal {
   prevBtn.setAttribute('aria-label',prevLabel);
 
   const range=node('div',nav,'wb-period-range');
-  node('strong',range,'',bounds.label);
+  node('span',range,'wb-label',bounds.label);
   node('span',range,'wb-hint',bounds.rangeLabel);
 
   const rightGroup=node('div',nav,'wb-period-nav-right');
@@ -787,7 +787,7 @@ export class DailyReviewModal extends Modal {
   const addKpi=(label:string,val:string,sub?:string)=>{
    const card=node('div',kpis,'wb-period-kpi');
    node('span',card,'wb-period-kpi-label',label);
-   node('strong',card,'wb-period-kpi-val',val);
+   node('span',card,'wb-period-kpi-val',val);
    if(sub)node('span',card,'wb-period-kpi-sub',sub);
   };
   addKpi(t('periodYearRecords'),String(yearly.recordCount),yearly.starredCount?'星标 '+yearly.starredCount:undefined);
@@ -842,7 +842,7 @@ export class DailyReviewModal extends Modal {
    for(const quarter of yearly.topicEvolution){
     const qCard=node('div',qGrid,'wb-period-quarter');
     const qHead=node('div',qCard,'wb-period-quarter-head');
-    node('strong',qHead,'',quarter.label);
+    node('span',qHead,'wb-label',quarter.label);
     node('span',qHead,'wb-hint',quarter.recordCount+' 条');
     if(quarter.notes.length||quarter.tags.length){
      const chips=node('div',qCard,'wb-weekly-chips');

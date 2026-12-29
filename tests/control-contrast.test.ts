@@ -106,9 +106,9 @@ describe('关键控件与文本对比度', () => {
     expect(goals).toContain('.home-workbench .wb-goal-card:nth-child(3) .wb-kpi-value');
     expect(goals).toContain('.home-workbench .wb-goal-chart-head .wb-chart-title');
     expect(goals).toContain(':is(.home-workbench,.wb-modal) .wb-goal-plan-state');
-    expect(goals).toContain(':is(.home-workbench,.wb-modal) strong.wb-goal-converted');
-    expect(knowledge).toContain('.home-workbench strong.wb-thread-title');
-    expect(annotations).toContain('.wb-modal :is(.wb-quote-selection,.wb-quote-choice) strong');
+    expect(goals).toContain('.wb-goal-converted { color:var(--wb-accent); }');
+    expect(knowledge).toContain('.home-workbench .wb-thread-title');
+    expect(annotations).toContain('.wb-quote-title {');
   });
 
   it('设计系统与像素级回归护栏：看板元数据、星标竖条、三级灰阶、进行中语义色与移动端触控热区', () => {

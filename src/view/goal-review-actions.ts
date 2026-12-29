@@ -81,7 +81,7 @@ export function stalledTasks(plugin:HomePlugin,parent:HTMLElement,goal:LongTermG
     if(pause)await source.setPaused(current,true);
     else if(!current.focused)await source.setFocused(current,true);
     flag.remove();hold.remove();
-    node('strong',row,'wb-goal-converted',t(pause?'reviewPaused':'reviewFlagged'));
+    node('span',row,'wb-label wb-goal-converted',t(pause?'reviewPaused':'reviewFlagged'));
     await changed();plugin.refresh(goal.path);
    }finally{row.inert=false;}
   };

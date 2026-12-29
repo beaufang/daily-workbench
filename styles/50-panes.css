@@ -115,7 +115,7 @@
 .home-workbench.wb-record-sidebar { container:record-sidebar / inline-size; overflow:auto; }
 .wb-record-sidebar [hidden] { display:none; }
 .wb-sidebar-composer { display:flex; flex-direction:column; gap:12px; padding:16px; min-width:0; }
-.home-workbench .wb-sidebar-title { margin:0; font-size:14px; font-weight:600; }
+.home-workbench .wb-sidebar-title { margin:0; font-size:14px; font-weight:600; color:var(--wb-ink); }
 .wb-sidebar-field { min-width:0; padding:10px; border:1px solid var(--wb-control-line); border-radius:8px; background:var(--wb-card); }
 .wb-sidebar-field:focus-within { border-color:var(--wb-accent); outline:1px solid var(--wb-accent); }
 .wb-sidebar-field .wb-record-input { min-height:160px; max-height:60vh; overflow-y:auto; outline:none; font-size:13.5px; line-height:1.7; }

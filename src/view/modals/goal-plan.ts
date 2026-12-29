@@ -55,7 +55,7 @@ export function planEditor(plugin:HomePlugin,host:HTMLElement,goal:LongTermGoal,
    plugin.refresh(goal.path);
    if(adjust){
     host.replaceChildren();
-    node('strong',host,'wb-goal-plan-saved',t('planSaved'));
+    node('span',host,'wb-label wb-goal-plan-saved',t('planSaved'));
     close();
    }else close();
   }catch(error){

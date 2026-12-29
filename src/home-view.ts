@@ -874,7 +874,7 @@ export class HomeView extends ItemView {
    },'wb-text-button');
    icon(expand,'chevron-down');expand.setAttribute('aria-expanded','false');
    card.classList.add('is-compact');
-  }else node('strong',titleWrap,'',this.plugin.t('onboardingTitle'));
+  }else node('span',titleWrap,'wb-label',this.plugin.t('onboardingTitle'));
   node('span',titleWrap,'wb-hint',this.plugin.t('onboardingLead'));
   const dismiss=button(head,this.plugin.t('onboardingDismiss'),()=>{
    this.plugin.settings.onboardingDismissed=true;

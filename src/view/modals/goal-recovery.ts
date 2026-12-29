@@ -61,7 +61,7 @@ export class GoalRecoveryModal extends Modal {
    const label=node('label',options,'wb-recovery-folder');
    const radio=node('input',label);radio.type='radio';radio.name='wb-goal-folder';radio.value=group.folder;
    const info=node('span',label);
-   node('strong',info,'',group.folder+(group.folder===this.plugin.goals.folder?'（当前）':''));
+   node('span',info,'wb-label wb-recovery-name',group.folder+(group.folder===this.plugin.goals.folder?'（当前）':''));
    const count=group.titles.length;
    const summary=count+' 个目标'+(group.archived?'，含 '+group.archived+' 个归档':'');
    node('span',info,'wb-hint',summary+' · '+group.titles.slice(0,3).join('、')+(count>3?'…':''));

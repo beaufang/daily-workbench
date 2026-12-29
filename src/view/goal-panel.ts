@@ -459,7 +459,7 @@ export class GoalPanel {
     state=closed?'short':'closed';draw();
    },'wb-text-button wb-goal-commitment-toggle');
    icon(toggle,closed?'chevron-right':'chevron-down');
-   node('strong',toggle,'',this.t('reviewCommitment'));
+   node('span',toggle,'wb-label',this.t('reviewCommitment'));
    hint(toggle,this.t(closed?'reviewExpand':'reviewCollapse'));toggle.setAttribute('aria-expanded',String(!closed));
    this.commitments.set(key,{decision,count,state});
    if(closed)return;
@@ -488,7 +488,7 @@ export class GoalPanel {
   for(const review of reviews){
    const card=node('article',list,'wb-goal-review-card');
    const head=node('div',card,'wb-goal-decision-head');
-   node('strong',head,'',review.heading);
+   node('span',head,'wb-label wb-goal-review-heading',review.heading);
    const status=node('span',head,'wb-goal-review-badge');
    const open=button(head,'',()=>this.plugin.openTarget(this.plugin.goals.reviewTarget(review)),'wb-icon-button');
    icon(open,'external-link');hint(open,this.t('reviewOriginal'));

@@ -629,7 +629,7 @@ export class RecordsPane {
    const noteName=this.recordNote.replace(/\.md$/i,'').split('/').pop()||this.recordNote;
    const left=node('div',thread,'wb-thread-info');
    icon(left,'book-open');
-   node('strong',left,'wb-thread-title',noteName);
+   node('span',left,'wb-thread-title',noteName);
    node('span',left,'wb-hint',items.length+' 条跨天记录');
    const right=node('div',thread,'wb-thread-actions');
    const orderBtn=button(right,this.plugin.t(this.recordSortOrder==='asc'?'threadOrderAsc':'threadOrderDesc'),()=>{

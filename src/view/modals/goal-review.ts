@@ -148,7 +148,7 @@ export class GoalReviewModal extends Modal {
     const separatePath=plugin.goals.reviewPath(goal,evidence.from,evidence.to);
     const separateTaken=existing.path!==goal.path||!!this.app.vault.getAbstractFileByPath(separatePath);
     const card=node('div',body,'wb-goal-duplicate');
-    node('strong',card,'',t('reviewExists'));
+    node('span',card,'wb-label',t('reviewExists'));
     button(card,t('reviewOpenExisting'),()=>{const target=plugin.goals.reviewTarget(existing);return this.openAndClose(target.path,target.line);},'wb-primary');
     button(card,t('reviewAnother'),()=>{card.remove();compose(separateTaken);},'wb-text-button');
    }else compose();
@@ -189,7 +189,7 @@ export class GoalReviewModal extends Modal {
   const stat=(label:MessageKey,value:string|number)=>{
    const item=node('span',card);
    item.appendText(t(label)+' ');
-   node('strong',item,'',String(value));
+   node('span',item,'wb-label',String(value));
   };
   if(shape==='project'){
    stat('reviewThisPeriod',e.completedTasks.length);
@@ -200,7 +200,7 @@ export class GoalReviewModal extends Modal {
   if(shape==='habit'||stats.count){
    stat('reviewCheckins',stats.days+' '+t('planDays')+' · '+checkinCount(plugin,stats.count));
    const amount=metricSummary(plugin,stats);
-   if(amount)node('strong',card,'',amount);
+   if(amount)node('span',card,'wb-label',amount);
   }
   if(shape==='skill'){
    for(const [kind,label] of [['lesson','goalLesson'],['issue','goalIssue'],['progress','goalProgress']] as const){
@@ -211,7 +211,7 @@ export class GoalReviewModal extends Modal {
    if(!card.childElementCount)card.remove();
   }else{
    const progress=planProgress(e.evaluation,plugin.resolvedLocale());
-   if(progress)node('strong',card,'',progress);
+   if(progress)node('span',card,'wb-label',progress);
    const rhythm=node('div',card,'wb-goal-review-rhythm');
    for(const day of e.rhythm){
     const dot=node('span',rhythm);
@@ -231,7 +231,7 @@ export class GoalReviewModal extends Modal {
   if(previous&&adjustment){
    const card=node('div',host,'wb-goal-decision');
    const head=node('div',card,'wb-goal-decision-head');
-   node('strong',head,'',t('reviewPrevious')+' · '+previous.heading);
+   node('span',head,'wb-label',t('reviewPrevious')+' · '+previous.heading);
    button(head,t('reviewOpenPrevious'),()=>{
     const target=plugin.goals.reviewTarget(previous);
     return this.openLine(target.path,target.line);
@@ -480,7 +480,7 @@ export class GoalReviewModal extends Modal {
   this.titleEl.textContent=goal.title;
   const main=node('div',host,'wb-goal-followup');
   const receipt=node('div',main,'wb-goal-receipt');
-  const heading=node('strong',receipt);
+  const heading=node('span',receipt,'wb-label');
   icon(heading,'circle-check');node('span',heading,'',t('reviewSaved'));
   node('div',receipt,'wb-hint',path);
   const links=node('div',receipt,'wb-goal-task-actions');
