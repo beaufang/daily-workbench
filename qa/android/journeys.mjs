@@ -106,6 +106,13 @@ async function navigation({d,check}){
  check(await d.evaluate(()=>!document.querySelector('.wb-record-search').getClientRects().length&&!document.activeElement?.matches('.wb-topics-search')),'空搜索离开后收起且筛选不主动弹键盘');
  await d.screenshot('filters');
  check(await d.evaluate(()=>!!document.querySelector('.wb-topics-popup .wb-topic-chip')?.getClientRects().length),'键盘收起后筛选选项保持可用');
+ await d.wait('keyboard closed after filters',()=>/^(0px|)$/.test(getComputedStyle(document.documentElement).getPropertyValue('--keyboard-height').trim())&&!document.body.classList.contains('keyboard-animating'));
+ check(await d.evaluate(()=>{
+  const a=document.querySelector('[data-wb-focus="records-topics"]');
+  const r=a.getBoundingClientRect();
+  const p=document.querySelector('.wb-topics-popup').getBoundingClientRect();
+  return a.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2))&&(p.top>=r.bottom||p.bottom<=r.top);
+ }),'键盘收起后筛选浮层跟随触发按钮且不遮挡它');
  await d.tap('[data-wb-focus="records-topics"]');
  await d.wait('close filters',()=>!document.querySelector('.wb-topics-popup'));
  await d.tap('.wb-record-menu');

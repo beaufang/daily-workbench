@@ -131,10 +131,12 @@ export class RecordTopicsPopover {
    if(!current?.isConnected||!popup.isConnected)return;
    const rect=current.getBoundingClientRect();
    const box=popup.getBoundingClientRect();
-   popup.style.left=Math.max(gap,Math.min(rect.right-box.width,viewport.innerWidth-box.width-gap))+'px';
+   const left=Math.max(gap,Math.min(rect.right-box.width,viewport.innerWidth-box.width-gap))+'px';
+   if(popup.style.left!==left)popup.style.left=left;
    const below=rect.bottom+gap;
    const above=rect.top-box.height-gap;
-   popup.style.top=Math.max(gap,Math.min(below+box.height<=viewport.innerHeight-gap?below:above,viewport.innerHeight-box.height-gap))+'px';
+   const top=Math.max(gap,Math.min(below+box.height<=viewport.innerHeight-gap?below:above,viewport.innerHeight-box.height-gap))+'px';
+   if(popup.style.top!==top)popup.style.top=top;
   };
   position();
   const keydown=(event:KeyboardEvent)=>{
@@ -159,19 +161,27 @@ export class RecordTopicsPopover {
    if(!target||current?.contains(target)||popup.contains(target))return;
    this.close(false);
   };
-  const resize=anchor.closest('.is-phone')?position:()=>this.close(false);
+  const phone=!!anchor.closest('.is-phone');
+  const resize=phone?position:()=>this.close(false);
   const scroll=(event:Event)=>{
    if(isNodeTarget(event.target)&&popup.contains(event.target))return;
    resize();
   };
   const observer=new ResizeObserver(position);
   observer.observe(popup);
+  let frame=0;
+  const track=()=>{
+   position();
+   if(popup.isConnected)frame=viewport.requestAnimationFrame(track);
+  };
+  if(phone)frame=viewport.requestAnimationFrame(track);
   doc.addEventListener('keydown',keydown,true);
   doc.addEventListener('pointerdown',dismiss,true);
   doc.addEventListener('scroll',scroll,true);
   viewport.addEventListener('resize',resize);
   const unbindPrivacy=bindRecordPrivacy(this.plugin,[popup],{keyTarget:popup});
   this.cleanup=()=>{
+   viewport.cancelAnimationFrame(frame);
    observer.disconnect();
    doc.removeEventListener('keydown',keydown,true);
    doc.removeEventListener('pointerdown',dismiss,true);
