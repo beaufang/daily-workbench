@@ -1,3 +1,7 @@
+import { createRef, render, type VNode, type ComponentChildren } from 'preact';
+import { Icon } from './modal';
+import { mountRegion } from './region';
+import { PRIORITY_SHORT, boardSignals, rowSignals, tooltip, type SignalActions } from './task-signals';
 import { statusSlot } from '../workbench/status-slot';
 import { navigationPrefs } from '../navigation';
 import { Component, MarkdownRenderer, Menu, Notice, Platform, Scope, setTooltip } from 'obsidian';
@@ -9,7 +13,7 @@ import { normalizeTag } from '../markdown-tokens';
 import { hardenRendered, inlinePreview, markHits } from '../render-safe';
 import { readLists, visibleLists } from '../workbench/lists';
 import { dueDisplay, formatSpentDuration, priorities, scheduledDisplay, shortDate } from '../workbench/metadata';
-import { ancestorTrail, dailyTaskSummary, focusBoardRows, queryRecords, smartRows, splitCompleted, splitStates, subtreeDue, taskHasTag, topLevelRows, viewKey, weekStartOf, type SmartKind, type TaskScope } from '../workbench/query';
+import { ancestorTrail, dailyTaskSummary, focusBoardRows, queryRecords, smartRows, splitCompleted, splitStates, taskHasTag, topLevelRows, viewKey, weekStartOf, type SmartKind, type TaskScope } from '../workbench/query';
 import { BOARD_GROUPS, emptyQuery, emptyTaskView, TASK_PAGE, type BoardGroup, type CompletedRange, type Priority, type TaskFilterState, type TaskViewState, type WorkbenchQuery } from '../task-view-settings';
 import { BOARD_GROUP_LABELS } from '../workbench/layout';
 import { GOAL_TASK_SECTION, subtreeProgress, subtreeSpentMinutes, unresolvedDescendants, type WorkbenchRecord, type WorkbenchSnapshot } from '../workbench/parse';
@@ -24,10 +28,10 @@ import { formatTaskCopyText, type TaskCopyFormat } from '../workbench/copy';
 import { applyTaskTagEdits, collectScopeTags, taskTags, type TaskTagCount } from '../workbench/tags';
 import { parseQuickTask, scheduleColumns, taskScheduleBucket } from '../workbench/scheduling';
 import { formatRecurrenceLabel, parseRecurrenceRule } from '../workbench/recurrence';
-import { staleTasks, taskAgeDays, taskOriginDate } from '../workbench/triage';
+import { staleTasks, taskOriginDate } from '../workbench/triage';
 import { completeVaultTask, scanVaultTasks } from '../workbench/vault-tasks';
 import { coreDailyConfig } from '../features/capture';
-import { accessibleName, button, copyText, docId, errorText, icon, isNodeTarget, modKey, neighborKey, node, recoveryNotice, ringStep, showMenuAt, staleItems } from './dom';
+import { accessibleName, nextAccessibleNameId, runAction, button, copyText, docId, errorText, icon, isNodeTarget, modKey, neighborKey, node, recoveryNotice, ringStep, showMenuAt, staleItems } from './dom';
 import { DeleteModal, ProposalModal } from './modals/confirm';
 import { DetailModal } from './modals/task-detail';
 import { AddModal, type TaskDraft } from './modals/task-add';
@@ -64,20 +68,13 @@ type BatchState=TaskFilterState;
 const STATE_LABELS:Record<TaskFilterState,string>={active:'未完成',doing:'仅进行中',done:'已完成',abandoned:'已取消',paused:'已暂停'};
 const SORT_LABELS:Record<WorkbenchQuery['sort'],string>={source:'按记录日期',manual:'按原日记顺序',completed:'按完成日期',due:'按截止日期',priority:'按优先级',title:'按名称'};
 const DATE_LABELS:Record<WorkbenchQuery['date'],string>={all:'全部日期',overdue:'已逾期',dated:'有日期',undated:'无日期'};
-const PRIORITY_SHORT:Record<Priority,string>={highest:'最高',high:'高',medium:'中',normal:'无',low:'低',lowest:'最低'};
 interface BatchView{list:HTMLElement;bar:HTMLElement;count:HTMLElement;selectAll:HTMLButtonElement;actions:HTMLElement;progress:HTMLElement;state:BatchState}
 interface QuickDefaults {list?:string;priority?:Priority;due?:string;scheduled?:string;focused?:boolean;pinned?:boolean;state?:'pending'|'doing';recurrence?:string}
 interface QuickDraft {title:string;due:string;scheduled?:string;priority:Priority;parentId?:string;goalPath?:string}
 interface BoardColumn{key:string;title:string;tone:string;rows:WorkbenchRecord[];addDefaults:QuickDefaults}
 
-function insertMetaSeparators(metadata:HTMLElement){
- if(!metadata.childElementCount){metadata.remove();return;}
- const doc=metadata.ownerDocument;
- for(const item of Array.from(metadata.children).slice(1)){
-  const sep=doc.defaultView!.createSpan('wb-meta-sep');
-  sep.setAttribute('aria-hidden','true');sep.textContent='·';item.before(sep);
- }
-}
+interface RowView {smart:boolean;flat:boolean;query:string;inDoingGroup?:boolean}
+type RenderQueue=Array<()=>Promise<void>>;
 
 export class TasksPane {
  private dailyScope:TaskScope={scope:'smart',smart:'focus'};
@@ -1058,33 +1055,41 @@ export class TasksPane {
    const sliceRows=activeSlice?sliceBase.flatMap(root=>[...walk(root)]).filter(r=>r.depth<=3&&!r.problem&&((r.state==='done'&&r.completed===activeSlice)||taskOriginDate(r)===activeSlice)):undefined;
    const activeShown=sliceRows??shown;
    const rowView={smart:!!sliceRows||scope.scope==='smart',flat:!!sliceRows||flat,query:view.query.text};
+   const content:ComponentChildren[]=[];
+   const markdown:RenderQueue=[];
    if(this.createdReceipt){
-    const receipt=this.createdReceipt;const visible=activeShown.some(row=>row.id===receipt.id||(!rowView.flat&&descendants(row).some(child=>child.id===receipt.id)));
-    if(!visible){const echo=node('div',list,'wb-create-receipt');node('span',echo,'','已添加到「'+(this.activeGoal?.title??receipt.list)+'」，当前筛选未显示这项任务。');button(echo,'查看任务',()=>this.showCreated(receipt.id,receipt.list),'wb-text-button');button(echo,'关闭',()=>this.receiptFlash.clear(),'wb-text-button');}
+    const receipt=this.createdReceipt;
+    const visible=activeShown.some(row=>row.id===receipt.id||(!rowView.flat&&descendants(row).some(child=>child.id===receipt.id)));
+    if(!visible)content.push(<div class="wb-create-receipt">
+     <span>{'已添加到「'+(this.activeGoal?.title??receipt.list)+'」，当前筛选未显示这项任务。'}</span>
+     <button type="button" class="wb-text-button" onClick={()=>this.showCreated(receipt.id,receipt.list)}>查看任务</button>
+     <button type="button" class="wb-text-button" onClick={()=>this.receiptFlash.clear()}>关闭</button>
+    </div>);
    }
    if(sliceRows){
-    if(!sliceRows.length){
-     const empty=node('div',list,'wb-empty');icon(empty,'calendar');
-     node('p',empty,'',activeSlice+' 当日没有创建或完成的任务。');
-     button(empty,this.plugin.t('daySliceExit'),()=>{this.session.daySlice=undefined;void this.shell.render();},'wb-text-button');
-    }else{
-     for(const row of sliceRows){await this.renderRow(list,row,component,today,rowView);if(!current()||this.taskRender!==component)return;}
-    }
+    if(!sliceRows.length)content.push(<div class="wb-empty">
+     <Icon name="calendar"/><p>{activeSlice+' 当日没有创建或完成的任务。'}</p>
+     <button type="button" class="wb-text-button" onClick={()=>{this.session.daySlice=undefined;void this.shell.render();}}>{this.plugin.t('daySliceExit')}</button>
+    </div>);
+    else for(const row of sliceRows)content.push(this.taskRow(row,component,today,rowView,markdown));
    }else if(!visibleRows.length){
-    const empty=node('div',list,'wb-empty');icon(empty,view.state==='done'?'check':view.state==='paused'?'pause':kind==='focus'?'star':'leaf');
+    const iconName=view.state==='done'?'check':view.state==='paused'?'pause':kind==='focus'?'star':'leaf';
     const labels:Record<SmartKind,string>={focus:'今日聚焦还是空的。标记星标、开始进行或设置今天截止的任务会出现在这里。',all:'没有未完成的任务。',due:'没有设置截止日期的任务。',today:'今天没有到期的未完成任务。',overdue:'没有已逾期的未完成任务。',board:'暂无任务。'};
     let scopeLabel=labels[kind];
     if(scope.scope==='list'){const st=(!scoped.length&&view.state==='active')?'':STATE_LABELS[view.state]+'的';scopeLabel='「'+selectedList+'」还没有'+st+'任务。';}
     else if(view.state!=='active')scopeLabel='当前范围没有'+STATE_LABELS[view.state]+'的任务。';
     const text=view.query.text.trim();
-    node('p',empty,'',sourceRows.length?(text?'搜索「'+text+'」没有匹配。':'没有符合筛选条件的任务。'):scopeLabel);
-    if(sourceRows.length)button(empty,'清除全部筛选',()=>this.clearTaskFilters(key,view),'wb-text-button');
-    else if(kind==='focus'&&view.state==='active')button(empty,'查看全部任务',()=>choose('all'),'wb-text-button');
-    else if(view.state==='active')button(empty,'＋ 添加任务',()=>this.shell.addTask(),'wb-text-button');
+    content.push(<div class="wb-empty">
+     <Icon name={iconName}/><p>{sourceRows.length?(text?'搜索「'+text+'」没有匹配。':'没有符合筛选条件的任务。'):scopeLabel}</p>
+     {sourceRows.length?<button type="button" class="wb-text-button" onClick={()=>this.clearTaskFilters(key,view)}>清除全部筛选</button>:
+      kind==='focus'&&view.state==='active'?<button type="button" class="wb-text-button" onClick={()=>choose('all')}>查看全部任务</button>:
+      view.state==='active'&&<button type="button" class="wb-text-button" onClick={()=>runAction(()=>this.shell.addTask())}>＋ 添加任务</button>}
+    </div>);
    }else if(!listed.length){
-    const empty=node('div',list,'wb-empty');icon(empty,'check');
-    node('p',empty,'',view.range==='today'?'今天还没有完成的任务。':view.range==='week'?'本周还没有完成的任务。':'还没有记录完成日期的任务。');
-    if(view.range!=='all')button(empty,'查看全部完成',()=>{view.range='all';void this.shell.render();},'wb-text-button');
+    content.push(<div class="wb-empty"><Icon name="check"/>
+     <p>{view.range==='today'?'今天还没有完成的任务。':view.range==='week'?'本周还没有完成的任务。':'还没有记录完成日期的任务。'}</p>
+     {view.range!=='all'&&<button type="button" class="wb-text-button" onClick={()=>{view.range='all';void this.shell.render();}}>查看全部完成</button>}
+    </div>);
    }
    const scheduleGroupNames:Record<string,string>={overdue:'已逾期',today:'今天',tomorrow:'明天',week:'本周内',later:'以后',none:'无日期'};
    const showGroupHeads=(kind==='focus'&&view.query.sort==='source')||(kind==='due'&&(view.query.sort==='source'||view.query.sort==='due'));
@@ -1093,26 +1098,50 @@ export class TasksPane {
     if(showGroupHeads){
      const label=row.pinned?'已置顶':kind==='focus'?(row.state==='doing'?'进行中':row.due&&row.due<today?'已逾期':row.due===today?'今天到期':row.scheduled&&row.scheduled<=today?'今日计划':'已关注'):(scheduleGroupNames[taskScheduleBucket(row,today)]??'以后');
      if(label!==group){
-      const headEl=node('div',list,'wb-task-group');
-      node('span',headEl,'wb-task-group-dot'+(label==='已置顶'?' is-pinned':label==='已逾期'?' is-overdue':label==='进行中'?' is-doing':label==='已关注'?' is-focus':''));
-      node('span',headEl,'',label);
-      if(label==='进行中'&&wip)node('span',headEl,'wb-wip-hint',wip);
+      const tone=label==='已置顶'?' is-pinned':label==='已逾期'?' is-overdue':label==='进行中'?' is-doing':label==='已关注'?' is-focus':'';
+      content.push(<div class="wb-task-group">
+       <span class={'wb-task-group-dot'+tone}/><span>{label}</span>
+       {label==='进行中'&&wip&&<span class="wb-wip-hint">{wip}</span>}
+      </div>);
       group=label;
      }
     }
-    await this.renderRow(list,row,component,today,{...rowView,inDoingGroup:showGroupHeads&&group==='进行中'});if(!current()||this.taskRender!==component)return;
+    content.push(this.taskRow(row,component,today,{...rowView,inDoingGroup:showGroupHeads&&group==='进行中'},markdown));
    }
    if(!sliceRows&&listed.length>shown.length){
-    const more=button(list,'',()=>{view.limit=shown.length+TASK_PAGE;this.rememberView(key,view);this.session.pendingFocus=listed.length>view.limit?'tasks-more':'title-'+listed[Math.min(view.limit,listed.length)-1].id;void this.shell.render();},'wb-load-more');
-    more.dataset.wbFocus='tasks-more';icon(more,'chevron-down');node('span',more,'','继续加载 · 已显示 '+shown.length+' / '+listed.length);
+    content.push(<button type="button" class="wb-load-more" data-wb-focus="tasks-more" onClick={()=>{
+     view.limit=shown.length+TASK_PAGE;this.rememberView(key,view);
+     this.session.pendingFocus=listed.length>view.limit?'tasks-more':'title-'+listed[Math.min(view.limit,listed.length)-1].id;
+     void this.shell.render();
+    }}><Icon name="chevron-down"/><span>{'继续加载 · 已显示 '+shown.length+' / '+listed.length}</span></button>);
    }
+   mountRegion(list,this.renderAbort.signal,content);
+   for(const paint of markdown){
+    if(!current()||this.taskRender!==component)return;
+    await paint();
+   }
+   if(!current()||this.taskRender!==component)return;
    if(this.session.selecting)this.renderBatchBar(panel,list,view.state);
    if(listed.length||visibleRows.length!==sourceRows.length){
     const footer=node('footer',panel,'wb-footer');const footerInfo=node('span',footer,'wb-footer-info');
     if(visibleRows.length!==sourceRows.length)node('span',footerInfo,'wb-state-summary','筛选后 '+visibleRows.length+' / '+sourceRows.length);
     node('span',footerInfo,'wb-list-count',listed.length?(flat?'共 '+listed.length+' 项':listed.length+' 项根任务'):'');
    }
-   if(done?.undated.length){const legacy=node('details',panel,'wb-legacy wb-done-undated');node('summary',legacy,'','完成日期未知 · '+done.undated.length);let ready=false;legacy.addEventListener('toggle',()=>{if(!legacy.open||ready)return;ready=true;node('p',legacy,'wb-hint','这些任务早于完成日期记录，不补造日期，仍可在这里找到。');for(const row of done.undated)void this.renderRow(legacy,row,component,today,rowView);});}
+   if(done?.undated.length){
+    const legacy=node('details',panel,'wb-legacy wb-done-undated');
+    const heading=<summary>{'完成日期未知 · '+done.undated.length}</summary>;
+    mountRegion(legacy,this.renderAbort.signal,heading);
+    const expand=()=>{
+     if(!legacy.open||this.taskRender!==component)return;
+     legacy.removeEventListener('toggle',expand);
+     const pending:RenderQueue=[];
+     render(<>{heading}<p class="wb-hint">这些任务早于完成日期记录，不补造日期，仍可在这里找到。</p>
+      {done.undated.map(row=>this.taskRow(row,component,today,rowView,pending))}
+     </>,legacy);
+     runAction(async()=>{for(const paint of pending){if(this.taskRender!==component)return;await paint();}});
+    };
+    legacy.addEventListener('toggle',expand,{signal:this.renderAbort.signal});
+   }
    if(!goalMode&&kind==='all'&&view.state==='active'&&this.plugin.settings.vaultTasks.enabled&&!activeSlice){
     this.renderVaultTasks(panel,current,component);
    }
@@ -1356,149 +1385,120 @@ export class TasksPane {
    columns.push({key:'normal',title:'普通',tone:'pending',rows:open.filter(row=>row.priority==='normal'),addDefaults:{list:defaultList,priority:'normal',focused:scopeTab==='focus'}});
   }
 
-  const wrap=node('div',panel,'wb-kanban-wrap');wrap.dataset.wbBoardGroup=group;
-  for(const col of columns){
-   const colEl=node('section',wrap,'wb-kanban-col');colEl.dataset.wbCol=col.key;
-   const colHead=node('header',colEl,'wb-kcol-head');
-   const titleWrap=node('div',colHead,'wb-kcol-title');
-   node('span',titleWrap,'wb-kcol-dot is-'+col.tone);
-   node('h4',titleWrap,'',col.title);
-   node('span',colHead,'wb-kcol-count',String(col.rows.length));
-   if(group==='stage'&&col.key==='doing'&&wip)node('div',colEl,'wb-wip-hint',wip);
-   const body=node('div',colEl,'wb-kcol-body');
+  const wrap=node('div',panel,'wb-kanban-wrap');
+  wrap.dataset.wbBoardGroup=group;
+  mountRegion(wrap,this.renderAbort!.signal,columns.map(col=>{
    const canSchedule=(group!=='due'||col.addDefaults.due!==undefined)&&(group!=='list'||col.key!=='__goals__');
    const canDropRecord=canSchedule&&(group!=='stage'||(col.key!=='done'&&col.key!=='paused'));
-   colEl.addEventListener('dragover',event=>{
-    const recDrag=Array.from(event.dataTransfer?.types??[]).includes('application/x-wb-record')||this.session.crossDrag?.kind==='record';
-    if(this.goalReadOnly||(recDrag&&(this.goalsOpen||!canDropRecord))||(!this.boardDragId&&!recDrag)||!canSchedule)return;
-    event.preventDefault();if(event.dataTransfer)event.dataTransfer.dropEffect=recDrag?'copy':'move';colEl.classList.add('is-drag-over');
-   });
-   colEl.addEventListener('dragleave',event=>{if(isNodeTarget(event.relatedTarget)&&colEl.contains(event.relatedTarget))return;colEl.classList.remove('is-drag-over');});
-   colEl.addEventListener('drop',event=>{
-    event.preventDefault();colEl.classList.remove('is-drag-over');
-    const recId=event.dataTransfer?.getData('application/x-wb-record')||(this.session.crossDrag?.kind==='record'?this.session.crossDrag.key:'');
-    if(recId&&!this.goalsOpen&&this.shell.promoteRecordDrop&&canDropRecord){
-     this.session.crossDrag=undefined;
-     void this.shell.promoteRecordDrop(recId,{list:col.addDefaults.list,due:col.addDefaults.due,state:col.addDefaults.state,priority:col.addDefaults.priority});
-     return;
-    }
-    const id=event.dataTransfer?.getData('application/x-wb-board-task')||this.boardDragId;this.boardDragId=undefined;
-    if(!id||!canSchedule||this.goalReadOnly)return;
-    const row=this.findRow(id);if(!row)return;
-    void this.handleBoardDrop(row,group,col);
-   });
-   if(!col.rows.length){
-    const empty=canSchedule?'拖入任务卡片到此处':col.key==='overdue'?'没有逾期任务':'本周剩余日期已在今天和明天列';
-    node('div',body,'wb-kcol-empty',empty);
-   }else{
-    for(const row of col.rows)this.renderKanbanCard(body,row,group,today,columns);
-   }
-   if(!this.goalReadOnly&&canSchedule&&col.key!=='done'&&col.key!=='paused'){
-    if(this.boardAddCol===col.key){
-     const form=node('div',colEl,'wb-kcol-add-form');
-     const input=node('input',form,'wb-kcol-add-input');input.type='text';input.placeholder=this.goalsOpen?'输入任务名称…（!高 @明天 @进行中 *）':'输入任务名称…（#清单 !高 @明天 *）';input.dataset.wbFocus='board-add-'+col.key;
-     const draftKey=this.scopeKey+':'+group+':'+col.key;
-     input.value=this.boardDrafts.get(draftKey)??'';
-     input.disabled=this.session.quickAdding;
-     input.setAttribute('aria-label',col.title+'列添加任务');
-     const boardSuggest=attachQuickTaskSuggest(this.plugin,input,{
-      now:()=>this.plugin.workbench.capture.environment.now(),
-      today:()=>calendarDate(localCalendar(this.plugin.workbench.capture.environment.now())),
-      lists:this.goalsOpen?undefined:()=>this.quickListOptions(),
-      tags:()=>this.availableTaskTags(),
-     });
-     this.taskRender?.register(()=>boardSuggest.dispose());
-     attachTaskFormatKeys(this.plugin.app,input);
-     attachLinkTitlePaste(input);
-     input.addEventListener('input',()=>this.boardDrafts.set(draftKey,input.value));
-     this.quickPreview(form,input,today,()=>this.quickValues(input.value,now,today,col.addDefaults));
-     input.addEventListener('keydown',event=>{
-      if(event.isComposing)return;
-      if(event.key==='Escape'){event.preventDefault();boardSuggest.dismiss();this.boardAddCol=undefined;void this.shell.render();}
-      else if(event.key==='Enter'){if(boardSuggest.justSelected())return;boardSuggest.dismiss();event.preventDefault();void this.submitBoardAdd(input,col,draftKey);}
-     });
-     input.addEventListener('blur',()=>{if(!input.value.trim()){this.boardAddCol=undefined;void this.shell.render();}});
-    }else{
-     const addBtn=button(colEl,'',()=>{this.boardAddCol=col.key;this.session.pendingFocus='board-add-'+col.key;void this.shell.render();},'wb-kcol-add');
-     icon(addBtn,'plus');node('span',addBtn,'','添加任务');
-    }
-   }
-  }
+   const empty=canSchedule?'拖入任务卡片到此处':col.key==='overdue'?'没有逾期任务':'本周剩余日期已在今天和明天列';
+   const draftKey=this.scopeKey+':'+group+':'+col.key;
+   return <section class="wb-kanban-col" key={col.key} data-wb-col={col.key}
+    onDragOver={event=>{
+     const recDrag=Array.from(event.dataTransfer?.types??[]).includes('application/x-wb-record')||this.session.crossDrag?.kind==='record';
+     if(this.goalReadOnly||(recDrag&&(this.goalsOpen||!canDropRecord))||(!this.boardDragId&&!recDrag)||!canSchedule)return;
+     event.preventDefault();
+     if(event.dataTransfer)event.dataTransfer.dropEffect=recDrag?'copy':'move';
+     event.currentTarget.classList.add('is-drag-over');
+    }}
+    onDragLeave={event=>{
+     if(isNodeTarget(event.relatedTarget)&&event.currentTarget.contains(event.relatedTarget))return;
+     event.currentTarget.classList.remove('is-drag-over');
+    }}
+    onDrop={event=>{
+     event.preventDefault();event.currentTarget.classList.remove('is-drag-over');
+     const recId=event.dataTransfer?.getData('application/x-wb-record')||(this.session.crossDrag?.kind==='record'?this.session.crossDrag.key:'');
+     if(recId&&!this.goalsOpen&&!this.goalReadOnly&&this.shell.promoteRecordDrop&&canDropRecord){
+      this.session.crossDrag=undefined;
+      void this.shell.promoteRecordDrop(recId,{list:col.addDefaults.list,due:col.addDefaults.due,state:col.addDefaults.state,priority:col.addDefaults.priority});
+      return;
+     }
+     const id=event.dataTransfer?.getData('application/x-wb-board-task')||this.boardDragId;
+     this.boardDragId=undefined;
+     if(!id||!canSchedule||this.goalReadOnly)return;
+     const row=this.findRow(id);if(row)void this.handleBoardDrop(row,group,col);
+    }}>
+    <header class="wb-kcol-head">
+     <div class="wb-kcol-title"><span class={'wb-kcol-dot is-'+col.tone}/><h4>{col.title}</h4></div>
+     <span class="wb-kcol-count">{col.rows.length}</span>
+    </header>
+    {group==='stage'&&col.key==='doing'&&wip&&<div class="wb-wip-hint">{wip}</div>}
+    <div class="wb-kcol-body">
+     {col.rows.length?col.rows.map(row=>this.kanbanCard(row,group,today,columns)):<div class="wb-kcol-empty">{empty}</div>}
+    </div>
+    {!this.goalReadOnly&&canSchedule&&col.key!=='done'&&col.key!=='paused'&&(this.boardAddCol===col.key?
+     <div class="wb-kcol-add-form">
+      <input type="text" class="wb-kcol-add-input" data-wb-focus={'board-add-'+col.key} disabled={this.session.quickAdding}
+       placeholder={this.goalsOpen?'输入任务名称…（!高 @明天 @进行中 *）':'输入任务名称…（#清单 !高 @明天 *）'}
+       defaultValue={this.boardDrafts.get(draftKey)??''} aria-label={col.title+'列添加任务'}
+       ref={input=>{if(input)return this.bindBoardEntry(input,col,draftKey,today,now);}}/>
+     </div>:<button type="button" class="wb-kcol-add" onClick={()=>{
+      this.boardAddCol=col.key;this.session.pendingFocus='board-add-'+col.key;void this.shell.render();
+     }}><Icon name="plus"/><span>添加任务</span></button>)}
+   </section>;
+  }));
  }
-
- private renderKanbanCard(parent:HTMLElement,row:WorkbenchRecord,group:BoardGroup,today:string,columns:BoardColumn[]){
-  const cardFocusing=this.isActivelyFocusing(row);
-  const cardFocusPaused=cardFocusing&&this.plugin.focus.state?.phase==='paused';
-  const card=node('article',parent,'wb-kcard'+(row.state==='done'?' is-done':row.state==='doing'?' is-doing':row.state==='paused'?' is-paused':'')+(row.pinned?' is-pinned':'')+(cardFocusing?' is-focusing':'')+(this.detail?.row.id===row.id?' is-selected':'')+(this.justAddedId===row.id?' is-just-added':''));
-  card.dataset.wbId=row.id;
-  if(!Platform.isMobile){
-   card.draggable=!this.goalReadOnly&&!row.problem;
-   card.addEventListener('dragstart',event=>{
+ private bindBoardEntry(input:HTMLInputElement,col:BoardColumn,draftKey:string,today:string,now:Date){
+  const suggest=attachQuickTaskSuggest(this.plugin,input,{
+   now:()=>this.plugin.workbench.capture.environment.now(),
+   today:()=>calendarDate(localCalendar(this.plugin.workbench.capture.environment.now())),
+   lists:this.goalsOpen?undefined:()=>this.quickListOptions(),
+   tags:()=>this.availableTaskTags(),
+  });
+  const stop=attachTaskFormatKeys(this.plugin.app,input);
+  attachLinkTitlePaste(input);
+  input.addEventListener('input',()=>this.boardDrafts.set(draftKey,input.value));
+  this.quickPreview(input.parentElement!,input,today,()=>this.quickValues(input.value,now,today,col.addDefaults));
+  input.addEventListener('keydown',event=>{
+   if(event.isComposing)return;
+   if(event.key==='Escape'){event.preventDefault();suggest.dismiss();this.boardAddCol=undefined;void this.shell.render();}
+   else if(event.key==='Enter'){if(suggest.justSelected())return;suggest.dismiss();event.preventDefault();void this.submitBoardAdd(input,col,draftKey);}
+  });
+  const blur=()=>{if(!input.value.trim()){this.boardAddCol=undefined;void this.shell.render();}};
+  input.addEventListener('blur',blur);
+  return ()=>{input.removeEventListener('blur',blur);suggest.dispose();stop();};
+ }
+ private kanbanCard(row:WorkbenchRecord,group:BoardGroup,today:string,columns:BoardColumn[]){
+  const actions=this.signals(row,today);
+  const cls='wb-kcard'+(row.state==='done'||row.state==='doing'||row.state==='paused'?' is-'+row.state:'')
+   +(row.pinned?' is-pinned':'')+(actions.focusing?' is-focusing':'')+(this.detail?.row.id===row.id?' is-selected':'')+(this.justAddedId===row.id?' is-just-added':'');
+  const trail=row.parentId?ancestorTrail(row,id=>this.findAncestor(row,id)):undefined;
+  const name=this.plugin.workbench.display(row)||'未命名任务';
+  const star=this.goalsOpen?'已关注':'今日聚焦';
+  const board={group,columns};
+  return <article class={cls} key={taskKey(row)} data-wb-id={row.id} draggable={Platform.isMobile?undefined:!actions.locked}
+   onDragStart={event=>{
+    if(Platform.isMobile||actions.locked)return;
     const dragKey=taskKey(row);
-    this.boardDragId=dragKey;card.classList.add('is-dragging');event.dataTransfer?.setData('application/x-wb-board-task',dragKey);
+    this.boardDragId=dragKey;event.currentTarget.classList.add('is-dragging');event.dataTransfer?.setData('application/x-wb-board-task',dragKey);
     if(!this.goalsOpen){this.session.crossDrag={kind:'task',id:dragKey};event.dataTransfer?.setData('application/x-wb-task',dragKey);}
     if(event.dataTransfer)event.dataTransfer.effectAllowed='move';
-   });
-   card.addEventListener('dragend',()=>{this.boardDragId=undefined;if(this.session.crossDrag?.kind==='task')this.session.crossDrag=undefined;card.classList.remove('is-dragging');this.shell.contentEl.querySelectorAll('.wb-kanban-col.is-drag-over').forEach(el=>el.classList.remove('is-drag-over'));});
-  }
-  if(row.parentId){
-   const trail=ancestorTrail(row,id=>this.findAncestor(row,id));
-   if(trail.text){
-    const eyebrow=node('div',card,'wb-kcard-eyebrow');
-    const crumb=node('span',eyebrow,'wb-ancestor-chip',trail.text);setTooltip(crumb,trail.full);
-   }
-  }
-  const top=node('div',card,'wb-kcard-top');
-  this.checkbox(top,row);
-  const name=this.plugin.workbench.display(row)||'未命名任务';
-  const title=button(top,name,()=>this.details(row),'wb-kcard-title');
-  title.dataset.wbFocus='title-'+row.id;
-  title.addEventListener('keydown',event=>this.rowKey(event,title,row));
-  if(row.pinned){
-   const pin=node('span',top,'wb-kcard-pin');icon(pin,'pin');setTooltip(pin,'已置顶');
-   node('span',pin,'wb-visually-hidden','已置顶');
-  }
-  if(row.focused){
-   const label=this.goalsOpen?'已关注':'今日聚焦';
-   const star=node('span',top,'wb-kcard-star');icon(star,'star');setTooltip(star,label);
-   node('span',star,'wb-visually-hidden',label);
-  }
-  const menu=button(top,'',()=>this.rowMenu(menu,row,{board:{group,columns}}),'wb-icon-button wb-kcard-menu');
-  menu.tabIndex=-1;
-  icon(menu,'ellipsis');menu.setAttribute('aria-label','更多操作 '+name);
-  const meta=node('div',card,'wb-kcard-meta');
-  if(cardFocusing){
-   const focusState=this.plugin.focus.state!;
-   const focusBadge=button(meta,'',()=>this.requestFocus(row),'wb-badge wb-badge-focusing'+(cardFocusPaused?' is-paused':''));
-   focusBadge.tabIndex=-1;focusBadge.dataset.wbFocus='focus-live-'+row.id;
-   icon(focusBadge,'timer');
-   node('span',focusBadge,'wb-badge-focusing-time',cardFocusPaused?this.plugin.t('focusStatusPaused'):displayClock(focusState,Date.now()));
-   setTooltip(focusBadge,this.plugin.t(cardFocusPaused?'focusResume':'focusImmersive'));
-  }
-  if(group!=='stage'&&row.state==='doing')node('span',meta,'wb-badge wb-badge-doing','进行中');
-  if((group!=='list'||!!row.goalPath)&&!this.goalsOpen)this.renderListBadge(meta,row);
-  if(group!=='priority'&&row.priority!=='normal')node('span',meta,'wb-badge wb-badge-prio wb-priority-'+row.priority,PRIORITY_SHORT[row.priority]);
-  if(row.scheduled){
-   const info=scheduledDisplay(row.scheduled,today,row.state==='done');
-   const sameDay=!!row.due&&row.scheduled===row.due;
-   node('span',meta,'wb-badge wb-badge-sched'+(row.state!=='done'&&row.scheduled<today?' wb-sched-past':' wb-sched-'+info.level),sameDay?'计划同日':(info.phrase||info.text));
-  }
-  if(row.due){const info=dueDisplay(row.due,today,row.state==='done');node('span',meta,'wb-badge wb-badge-due wb-due-'+info.level+(info.level==='overdue'?' is-overdue':''),info.phrase||info.text);}
-  this.renderRecurrence(meta,row,'wb-badge');
-  if(row.spentMinutes>0&&!cardFocusing){
-   const spentBadge=node('span',meta,'wb-badge wb-badge-spent');
-   icon(spentBadge,'clock');
-   node('span',spentBadge,'',formatSpentDuration(row.spentMinutes,this.plugin.resolvedLocale(),true));
-   setTooltip(spentBadge,this.spentTooltip(row));
-  }
-  const progress=subtreeProgress(row);
-  if(progress.total)node('span',meta,'wb-kcard-sub',progress.done+'/'+progress.total);
-  if(!meta.childElementCount)meta.remove();
-  card.addEventListener('keydown',event=>this.rowArrow(event,()=>Array.from(card.querySelectorAll<HTMLElement>('.wb-checkbox,.wb-kcard-title,.wb-kcard-menu,button.wb-meta-list')).filter(el=>!(el as HTMLButtonElement).disabled)));
-  card.addEventListener('click',event=>{const target=event.target as HTMLElement;if(target.closest('button,a'))return;this.details(row);});
-  card.addEventListener('contextmenu',event=>{event.preventDefault();this.rowMenu(card,row,{event,board:{group,columns}});});
+   }}
+   onDragEnd={event=>{
+    if(Platform.isMobile)return;
+    this.boardDragId=undefined;
+    if(this.session.crossDrag?.kind==='task')this.session.crossDrag=undefined;
+    event.currentTarget.classList.remove('is-dragging');
+    this.shell.contentEl.querySelectorAll('.wb-kanban-col.is-drag-over').forEach(el=>el.classList.remove('is-drag-over'));
+   }}
+   onKeyDown={event=>{
+    const card=event.currentTarget;
+    this.rowArrow(event,()=>Array.from(card.querySelectorAll<HTMLButtonElement>('.wb-checkbox,.wb-kcard-title,.wb-kcard-menu,button.wb-meta-list')).filter(el=>!el.disabled));
+   }}
+   onClick={event=>{if(!(event.target as HTMLElement).closest('button,a'))this.details(row);}}
+   onContextMenu={event=>{event.preventDefault();this.rowMenu(event.currentTarget,row,{event,board});}}>
+   {trail?.text&&<div class="wb-kcard-eyebrow"><span class="wb-ancestor-chip" ref={tooltip(trail.full)}>{trail.text}</span></div>}
+   <div class="wb-kcard-top">
+    {this.check(row)}
+    <button type="button" class="wb-kcard-title" data-wb-focus={'title-'+row.id} onClick={()=>this.details(row)}
+     onKeyDown={event=>this.rowKey(event,event.currentTarget,row)}>{name}</button>
+    {row.pinned&&<span class="wb-kcard-pin" ref={tooltip('已置顶')}><Icon name="pin"/><span class="wb-visually-hidden">已置顶</span></span>}
+    {row.focused&&<span class="wb-kcard-star" ref={tooltip(star)}><Icon name="star"/><span class="wb-visually-hidden">{star}</span></span>}
+    <button type="button" class="wb-icon-button wb-kcard-menu" tabIndex={-1} aria-label={'更多操作 '+name}
+     onClick={event=>this.rowMenu(event.currentTarget,row,{board})}><Icon name="ellipsis"/></button>
+   </div>
+   {boardSignals(actions,group)}
+  </article>;
  }
-
  private async handleBoardDrop(row:WorkbenchRecord,group:BoardGroup,col:BoardColumn){
   if(row.problem||this.session.busy.has(row.id))return;
   const targetKey=col.key;
@@ -1628,163 +1628,119 @@ export class TasksPane {
   anchor.append(content);
   return anchor;
  }
- private async renderRowSignals(body:HTMLElement,main:HTMLElement,row:WorkbenchRecord,today:string,name:string,needle:string,component:Component,{smart=false,flat=false,nested=false,inDoingGroup=false}:{smart?:boolean;flat?:boolean;nested?:boolean;inDoingGroup?:boolean}){
-  const locked=!!row.problem||this.goalReadOnly;
-  const badges=node('div',main,'wb-task-badges');
-  const metadata=node('div',body,'wb-row-metadata');
-  const rowFocusing=this.isActivelyFocusing(row);
-  if(rowFocusing){
-   const focusState=this.plugin.focus.state!;
-   const focusPaused=focusState.phase==='paused';
-   const focusBadge=button(badges,'',()=>this.requestFocus(row),'wb-badge wb-badge-focusing'+(focusPaused?' is-paused':''));
-   focusBadge.tabIndex=-1;focusBadge.dataset.wbFocus='focus-live-'+row.id;
-   icon(focusBadge,'timer');
-   node('span',focusBadge,'wb-badge-focusing-time',focusPaused?this.plugin.t('focusStatusPaused'):displayClock(focusState,Date.now()));
-   setTooltip(focusBadge,this.plugin.t(focusPaused?'focusResume':'focusImmersive'));
-  }
-  if(row.state==='doing'&&!inDoingGroup){
-   const doingBadge=button(metadata,'',()=>void this.mutateStage(row,'pending'),'wb-meta-doing');
-   doingBadge.tabIndex=-1;doingBadge.disabled=locked||this.session.busy.has(row.id);doingBadge.setAttribute('aria-label','进行中，点击退出进行中');
-   node('span',doingBadge,'wb-doing-dot');node('span',doingBadge,'','进行中');
-  }
-  if(smart&&!this.goalsOpen)this.renderListBadge(metadata,row);
-  if(!nested&&(flat||row.parentId)){const trail=ancestorTrail(row,id=>this.findAncestor(row,id));if(trail.text){const crumb=node('span',metadata,'wb-ancestor-chip',trail.text);setTooltip(crumb,trail.full);}}
-  this.progressRow(metadata,row,needle,flat);
-  this.renderRecurrence(metadata,row);
-  if(row.spentMinutes>0&&!rowFocusing){
-   const spentEl=node('span',metadata,'wb-meta-spent');
-   icon(spentEl,'clock');
-   node('span',spentEl,'',formatSpentDuration(row.spentMinutes,this.plugin.resolvedLocale(),true));
-   setTooltip(spentEl,this.spentTooltip(row));
-  }
-  if(row.scheduled){
-   const schedInfo=scheduledDisplay(row.scheduled,today,row.state==='done');
-   const urgent=row.state!=='done'&&(row.scheduled<=today||schedInfo.level==='tomorrow');
-   const host=urgent?badges:metadata;
-   const cls=(urgent?'wb-badge wb-badge-sched':'wb-meta-sched')+(row.state!=='done'&&row.scheduled<today?' wb-sched-past':' wb-sched-'+schedInfo.level);
-   const sameDay=!!row.due&&row.scheduled===row.due;
-   const label=sameDay?'计划同日':(schedInfo.phrase||schedInfo.text);
-   const schedEl:HTMLElement=locked?node('span',host,cls,label):button(host,label,()=>this.showScheduledMenu(schedEl,row),cls);
-   schedEl.tabIndex=-1;setTooltip(schedEl,locked?schedInfo.title:'计划日期：'+schedInfo.title+'，点击修改');
-   if(!locked)schedEl.dataset.wbFocus='sched-'+row.id;
-  }
-  if(row.due){
-   const dueInfo=dueDisplay(row.due,today,row.state==='done');
-   const urgent=['overdue','today','tomorrow'].includes(dueInfo.level);
-   const host=urgent?badges:metadata;
-   const cls=(urgent?'wb-badge wb-badge-due':'wb-meta-due')+' wb-due-'+dueInfo.level+(dueInfo.level==='overdue'?' is-overdue':'');
-   const dueEl:HTMLElement=locked?node('span',host,cls,dueInfo.phrase||dueInfo.text):button(host,dueInfo.phrase||dueInfo.text,()=>this.showDueMenu(dueEl,row),cls);
-   dueEl.tabIndex=-1;setTooltip(dueEl,locked?dueInfo.title:'截止日期：'+dueInfo.title+'，点击改期');
-   if(!locked)dueEl.dataset.wbFocus='date-'+row.id;
-  }
-  if(row.priority!=='normal'){
-   const high=row.priority==='high'||row.priority==='highest';
-   const prioBtn=button(high?badges:metadata,PRIORITY_SHORT[row.priority]+(high?'':'优'),()=>this.showPriorityMenu(prioBtn,row),(high?'wb-badge wb-badge-prio':'wb-meta-prio')+' wb-priority-'+row.priority);
-   prioBtn.tabIndex=-1;prioBtn.disabled=locked||this.session.busy.has(row.id);prioBtn.dataset.wbFocus='priority-'+row.id;
-   prioBtn.setAttribute('aria-label',priorities[row.priority].label+'优先级，点击修改');
-  }
-  if(row.pinned){
-   const pin=button(badges,'',()=>this.togglePinned(row),'wb-badge-pin is-pinned');
-   icon(pin,'pin');pin.tabIndex=-1;pin.dataset.wbFocus='pin-'+row.id;pin.setAttribute('aria-pressed','true');pin.setAttribute('aria-label','取消置顶：'+name);pin.disabled=locked||this.session.busy.has(row.id);
-  }
-  if(row.focused){
-   const star=button(badges,'',()=>this.toggleFocused(row),'wb-badge-star is-starred');
-   icon(star,'star');star.tabIndex=-1;star.dataset.wbFocus='focus-'+row.id;star.setAttribute('aria-pressed','true');star.setAttribute('aria-label','取消关注：'+name);star.disabled=locked||this.session.busy.has(row.id);
-  }
-  if(!badges.childElementCount)badges.remove();
-  this.subtreeDueNotes(metadata,row,today);
-  if(row.state==='done'&&row.completed){const el=node('span',metadata,'wb-completed','完成 '+shortDate(row.completed,today));setTooltip(el,'完成于 '+row.completed);}
-  if(row.state==='abandoned'&&row.cancelled){const el=node('span',metadata,'wb-cancelled','取消 '+shortDate(row.cancelled,today));setTooltip(el,'取消于 '+row.cancelled);}
-  if(row.state==='paused'&&row.paused){const el=node('span',metadata,'wb-paused','暂停 '+shortDate(row.paused,today));setTooltip(el,'暂停于 '+row.paused);}
-  if(row.state==='pending'&&!row.due&&!row.scheduled&&!row.focused&&this.plugin.settings.staleDays>0){
-   const age=taskAgeDays(row,today);
-   if(age!==null&&age>=this.plugin.settings.staleDays){
-    const ageEl=node('span',metadata,'wb-task-age',age+'天前');
-    setTooltip(ageEl,'已静置 '+age+' 天，未设截止日期');
-   }
-  }
-  if(row.note){const note=node('span',metadata,'wb-note-preview');setTooltip(note,this.plugin.data.sanitize(row.note,row.path).text);if(needle&&row.note.toLocaleLowerCase().includes(needle))note.classList.add('is-hit');const renderedNote=await this.renderInline('n:'+row.path+':'+row.id+'@'+row.version,row.note,row.path,component,true,needle,note.ownerDocument);if(this.taskRender!==component)return;note.append(renderedNote);}
-  insertMetaSeparators(metadata);
+ private signals(row:WorkbenchRecord,today:string):SignalActions{
+  return {
+   pane:this,row,today,locked:!!row.problem||this.goalReadOnly,focusing:this.isActivelyFocusing(row),
+   start:()=>this.requestFocus(row),spentTitle:()=>this.spentTooltip(row),openGoal:()=>this.openProjectedGoal(row),
+   move:button=>this.showListMoveMenu(button,row),pin:()=>this.togglePinned(row),star:()=>this.toggleFocused(row)
+  };
  }
- private renderListBadge(parent:HTMLElement,row:WorkbenchRecord){
-  if(row.goalPath&&row.goalTitle){
-   const badge=button(parent,'',()=>this.openProjectedGoal(row),'wb-meta-list wb-meta-goal');
-   icon(badge,'target');node('span',badge,'',row.goalTitle);
-   badge.tabIndex=0;badge.disabled=this.session.busy.has(row.id);
-   badge.dataset.wbFocus='task-goal-'+row.id;
-   badge.setAttribute('aria-label',this.plugin.t('openGoalDetail').replace('{title}',row.goalTitle));
-   setTooltip(badge,this.plugin.t('openGoalDetail').replace('{title}',row.goalTitle));
-   return;
-  }
-  const reason=row.problem||structureReason(row);
-  if(reason){setTooltip(node('span',parent,'wb-meta-list',row.list),reason);return;}
-  const badge=button(parent,row.list,()=>this.showListMoveMenu(badge,row),'wb-meta-list');
-  badge.tabIndex=0;badge.disabled=this.session.busy.has(row.id);
-  badge.dataset.wbFocus='task-list-'+row.id;
-  badge.setAttribute('aria-haspopup','menu');
-  badge.setAttribute('aria-label','更改清单，当前为 '+row.list);
-  setTooltip(badge,row.parentId?'更改清单，将移出原上层任务':'更改清单');
-  icon(badge,'chevron-down');
- }
- private renderHoverActions(parent:HTMLElement,row:WorkbenchRecord,name:string,locked:boolean,menuClass:string){
-  const hoverActs=node('div',parent,'wb-row-hover-actions');hoverActs.dataset.wbTaskActions='';
-  const open=row.state==='pending'||row.state==='doing';
-  if(this.canAddChildren(row)&&this.session.stepAdd!==row.id)this.stepAddEntry(hoverActs,row);
-  if(open&&!locked&&!this.isActivelyFocusing(row)){
-   const focusAct=button(hoverActs,'',()=>this.requestFocus(row),'wb-row-act-btn wb-focus-act-btn');
-   icon(focusAct,'timer');focusAct.tabIndex=-1;focusAct.setAttribute('aria-label',this.plugin.t('focusTaskStart'));
-   setTooltip(focusAct,this.plugin.t('focusTaskStart'));
-   focusAct.dataset.wbFocus='focus-start-'+row.id;
-  }
-  const info=button(hoverActs,'',()=>this.rowMenu(info,row,{locked}),'wb-row-act-btn '+menuClass);icon(info,'ellipsis');info.tabIndex=-1;info.setAttribute('aria-label','更多操作：'+name);info.disabled=locked;info.dataset.wbFocus='source-'+row.id;
- }
- private async renderRow(list:HTMLElement,row:WorkbenchRecord,component:Component,today:string,{smart,flat,query,inDoingGroup=false}:{smart:boolean;flat:boolean;query:string;inDoingGroup?:boolean}){
-  if(this.taskRender!==component)return;
-  const selectable=!!this.session.selecting&&!row.problem;
+
+ private taskRow(row:WorkbenchRecord,component:Component,today:string,view:RowView,markdown:RenderQueue,nested=false):VNode{
+  const {smart,query,inDoingGroup}=view;
+  const flat=!nested&&view.flat;
   const needle=query.trim().toLocaleLowerCase();
-  const stateCls=(row.state==='done'?' is-done':'')+(row.state==='doing'?' is-doing':'')+(row.state==='abandoned'?' is-abandoned':'')+(row.state==='paused'?' is-paused':'')+(row.pinned?' is-pinned':'')+(this.isActivelyFocusing(row)?' is-focusing':'');
-  const section=node('article',list,'wb-item'+stateCls+(selectable&&this.session.selecting!.has(row.id)?' is-selected':'')+(this.justAddedId===row.id?' is-just-added':''));
-  section.dataset.wbId=row.id;section.classList.toggle('is-detail-selected',this.detail?.row.id===row.id);this.depthTrack(section,flat?1:row.depth);
-  const top=node('div',section,'wb-row');
-  this.attachTaskDrag(top,row,section);
+  const key=taskKey(row);
+  const depth=flat?1:row.depth;
+  const attrs={'data-wb-id':row.id,'data-wb-depth':depth,style:{'--wb-depth':String(depth)}};
+  if(nested&&row.depth>3)return <div key={key} class="wb-subtask wb-limit-row" {...attrs} aria-disabled="true">
+   <span class="wb-check-spacer"/><span class="wb-limit-title">{this.plugin.workbench.display(row)||'未命名任务'}</span>
+   <p class="wb-warning wb-row-warning">{row.problem||'超出三层上限，请在'+this.originOf(row)+'中处理'}</p>
+   <button type="button" class="wb-text-button wb-format-repair" ref={tooltip('打开'+this.originOf(row)+'，调整任务缩进至三层以内')}
+    onClick={()=>runAction(()=>this.plugin.openTarget({kind:'note',path:row.path,line:row.line}))}>打开原文修复</button>
+  </div>;
+  const actions=this.signals(row,today);
+  const {locked,focusing}=actions;
   const name=this.plugin.workbench.display(row)||'未命名任务';
-  if(!flat)this.foldSlot(top,row,needle);
-  if(this.session.selecting)this.selectBox(top,row);else this.checkbox(top,row);
-  const body=node('div',top,'wb-row-body');
-  const mainLine=node('div',body,'wb-row-main');
-  const titleSlot=node('div',mainLine,'wb-row-title-slot');
-  const title=node('div',titleSlot,'wb-item-title');
-  title.setAttribute('role','button');title.tabIndex=0;
-  title.addEventListener('click',event=>{const target=event.target as HTMLElement;if(target.closest('a'))return;this.details(row);});
-  accessibleName(title,'任务详情：'+name);
-  this.bindHover(title,row,name);
-  const renderedTitle=await this.renderInline('t:'+row.path+':'+row.id+'@'+row.version,row.title,row.path,component,false,needle,title.ownerDocument);if(this.taskRender!==component)return;
-  title.append(await this.linkifyTitle(renderedTitle,row));if(this.taskRender!==component)return;
-  title.addEventListener('keydown',event=>this.rowKey(event,title,row));
-  title.dataset.wbFocus='title-'+row.id;
-
-  this.renderHoverActions(titleSlot,row,name,!!row.problem||this.goalReadOnly,'wb-source-button');
-  await this.renderRowSignals(body,mainLine,row,today,name,needle,component,{smart,flat,inDoingGroup});
-  if(this.taskRender!==component)return;
-
+  const renderText=(el:HTMLElement,note:boolean)=>markdown.push(async()=>{
+   if(this.taskRender!==component)return;
+   const content=await this.renderInline((note?'n:':'t:')+row.path+':'+row.id+'@'+row.version,note?row.note:row.title,row.path,component,note,needle,el.ownerDocument);
+   if(this.taskRender!==component)return;
+   const body=note?content:await this.linkifyTitle(content,row);
+   if(this.taskRender===component)el.append(body);
+  });
+  const {badges,metadata}=rowSignals(actions,{smart:!nested&&smart,flat,nested,inDoingGroup:!nested&&inDoingGroup,name,needle,note:el=>renderText(el,true)});
+  const selected=!nested&&!row.problem&&this.session.selecting?.has(row.id);
+  const cls=(nested?'wb-subtask':'wb-item')+(['done','doing','abandoned','paused'].includes(row.state)?' is-'+row.state:'')
+   +(row.pinned?' is-pinned':'')+(focusing?' is-focusing':'')+(selected?' is-selected':'')+(this.justAddedId===row.id?' is-just-added':'')
+   +(!nested&&this.detail?.row.id===row.id?' is-detail-selected':'');
+  const label=nextAccessibleNameId();
+  const error=this.session.rowError?.id===row.id?this.session.rowError.text:undefined;
+  const errorId=error?'wb-row-error-'+row.id:undefined;
+  const open=row.state==='pending'||row.state==='doing';
+  const main=<>
+   {!flat&&this.foldSlot(row,needle)}
+   {this.session.selecting?this.selectBox(row):this.check(row,errorId)}
+   <div class="wb-row-body">
+    <div class="wb-row-main">
+     <div class="wb-row-title-slot">
+      <span hidden id={label}>{'任务详情：'+name}</span>
+      <div class={nested?'wb-subtask-title':'wb-item-title'} role="button" tabIndex={nested?-1:0} aria-labelledby={label}
+       aria-describedby={errorId} data-wb-focus={'title-'+row.id} ref={el=>{if(el){this.bindHover(el,row,name);renderText(el,false);}}}
+       onClick={e=>{if(!(e.target as HTMLElement).closest('a'))this.details(row);}} onKeyDown={e=>this.rowKey(e,e.currentTarget,row)}/>
+      <div class="wb-row-hover-actions" data-wb-task-actions="">
+       {this.canAddChildren(row)&&this.session.stepAdd!==row.id&&<button type="button" class="wb-row-act-btn wb-step-entry"
+        tabIndex={-1} data-wb-focus={'step-add-entry-'+row.id} aria-label={'添加子任务：'+(this.plugin.workbench.display(row)||'任务')}
+        aria-describedby={errorId} onClick={()=>{
+         this.session.stepAdd=row.id;this.session.collapsedSteps.delete(row.id);this.session.rowError=undefined;
+         this.session.pendingFocus='step-add-'+row.id;void this.shell.render();
+        }}><Icon name="plus"/></button>}
+       {open&&!locked&&!focusing&&<button type="button" class="wb-row-act-btn wb-focus-act-btn" data-wb-focus={'focus-start-'+row.id}
+        tabIndex={-1} aria-label={this.plugin.t('focusTaskStart')} ref={tooltip(this.plugin.t('focusTaskStart'))}
+        onClick={actions.start}><Icon name="timer"/></button>}
+       <button type="button" class={'wb-row-act-btn '+(nested?'wb-step-menu':'wb-source-button')} data-wb-focus={'source-'+row.id}
+        tabIndex={-1} aria-label={'更多操作：'+name} disabled={locked} aria-describedby={errorId}
+        onClick={e=>this.rowMenu(e.currentTarget,row,{locked})}><Icon name="ellipsis"/></button>
+      </div>
+     </div>
+     {badges}
+    </div>
+    {metadata}
+   </div>
+  </>;
+  const warnings=<>
+   {row.problem&&<p class="wb-warning wb-row-warning">{row.problem}</p>}
+   {error&&<p class="wb-warning wb-row-warning" id={errorId} role="alert">{error}</p>}
+  </>;
   const gate=this.session.gate?.id===row.id?this.gateConfig(row):undefined;
-  if(gate)this.renderGate(section,row,gate);
-  if(row.problem)node('p',section,'wb-warning wb-row-warning',row.problem);
-  if(this.session.rowError?.id===row.id){const alert=node('p',section,'wb-warning wb-row-warning',this.session.rowError.text);alert.id='wb-row-error-'+row.id;alert.setAttribute('role','alert');}
-  if(row.children.length&&!flat&&!this.foldClosed(row,needle)){
-   const tree=this.visibleTree(row,needle);
-   if(tree.length){const steps=node('div',section,'wb-subtasks');steps.setAttribute('role','group');accessibleName(steps,'子任务');for(const child of tree){await this.renderSubtask(steps,child,component,today,needle);if(this.taskRender!==component)return;}}
-  }
-  if(this.session.stepAdd===row.id)this.stepAddInput(section,row);
-  if(this.session.rowError?.id===row.id){const alert=section.querySelector<HTMLElement>('.wb-row-warning[id]');if(alert)for(const control of Array.from(section.querySelectorAll<HTMLElement>('.wb-checkbox,.wb-item-title,.wb-source-button,.wb-step-entry,.wb-step-input')))control.setAttribute('aria-describedby',alert.id);}
-  section.addEventListener('keydown',event=>this.rowArrow(event,()=>this.rowControls(section)));
-  section.addEventListener('contextmenu',event=>{const target=event.target as HTMLElement;if(target.closest('.wb-subtask,a,.tag,button,[contenteditable],input,textarea,.wb-check-hit'))return;event.preventDefault();this.rowMenu(section,row,{event});});
+  const children=!nested&&row.children.length&&!flat&&!this.foldClosed(row,needle)?this.visibleTree(row,needle):[];
+  const group=children.length?nextAccessibleNameId():'';
+  const Tag=nested?'div':'article';
+  return <Tag key={key} class={cls} {...attrs}
+   ref={(el:HTMLElement|null)=>{if(el&&nested)this.attachTaskDrag(el,row);}}
+   onKeyDown={event=>{const el=event.currentTarget;this.rowArrow(event,()=>this.rowControls(el));}}
+   onContextMenu={event=>{
+    if((event.target as HTMLElement).closest((nested?'':'.wb-subtask,')+'a,.tag,button,[contenteditable],input,textarea,.wb-check-hit'))return;
+    event.preventDefault();this.rowMenu(event.currentTarget,row,{event,locked:nested?locked:undefined});
+   }}>
+   {nested?main:<div class="wb-row" ref={el=>{if(el)this.attachTaskDrag(el,row,el.parentElement!);}}>{main}</div>}
+   {nested&&warnings}
+   {gate&&this.gate(row,gate)}
+   {!nested&&warnings}
+   {children.length>0&&<>
+    <span hidden id={group}>子任务</span>
+    <div class="wb-subtasks" role="group" aria-labelledby={group}>{children.map(child=>this.taskRow(child,component,today,view,markdown,true))}</div>
+   </>}
+   {this.session.stepAdd===row.id&&this.stepAddInput(row,errorId)}
+  </Tag>;
+ }
+
+ private foldSlot(row:WorkbenchRecord,needle:string){
+  if(!row.children.length)return <span class="wb-fold-slot"/>;
+  const closed=this.foldClosed(row,needle);
+  const progress=subtreeProgress(row),problems=this.pendingProblems(row);
+  const label='子任务 '+(progress.total?progress.done+'/'+progress.total+'，':'')+(closed?'展开':'折叠')+(problems?'；含 '+problems+' 项待处理':'');
+  return <span class="wb-fold-slot">
+   <button type="button" class={'wb-step-toggle'+(closed?' is-collapsed':'')} tabIndex={-1} data-wb-focus={'steps-toggle-'+row.id}
+    aria-expanded={!closed} aria-label={label} onClick={()=>this.toggleFold(row,'steps-toggle-'+row.id)}>
+    <Icon name={closed?'chevron-right':'chevron-down'}/>{problems>0&&<span class="wb-fold-warn">!</span>}
+   </button>
+  </span>;
  }
  rowControls(section:HTMLElement){
   const selector='.wb-row :is(.wb-checkbox,.wb-step-toggle,.wb-item-title,.wb-row-act-btn,.wb-badge,.wb-badge-star,.wb-badge-pin),.wb-row-metadata :is(button.wb-step-progress,button.wb-meta-list,button.wb-meta-doing,button.wb-meta-sched,button.wb-meta-due,button.wb-meta-prio),.wb-subtask :is(.wb-checkbox,.wb-step-toggle,.wb-subtask-title,.wb-row-act-btn,.wb-badge,.wb-badge-star,.wb-badge-pin,button.wb-step-progress)';
   return Array.from(section.querySelectorAll<HTMLElement>(selector)).filter(el=>!(el as HTMLButtonElement).disabled&&!el.hasAttribute('aria-hidden'));
  }
- depthTrack(el:HTMLElement,depth:number){el.dataset.wbDepth=String(depth);el.style.setProperty('--wb-depth',String(depth));}
  subtreeHit(row:WorkbenchRecord,needle:string){return !!needle&&descendants(row).some(child=>this.searchText(child).toLocaleLowerCase().includes(needle));}
  foldClosed(row:WorkbenchRecord,needle:string){return this.session.collapsedSteps.has(row.id)&&!this.subtreeHit(row,needle);}
  toggleFold(row:WorkbenchRecord,focus:string){if(this.session.collapsedSteps.has(row.id))this.session.collapsedSteps.delete(row.id);else this.session.collapsedSteps.add(row.id);this.session.pendingFocus=focus;void this.shell.render();}
@@ -1798,81 +1754,6 @@ export class TasksPane {
  bindHover(el:HTMLElement,row:WorkbenchRecord,name:string){const signal=this.renderAbort?.signal;if(signal)this.hoverCard.bind(el,signal,row,name);}
  pendingProblems(row:WorkbenchRecord){return descendants(row).filter(child=>!!child.problem).length;}
  canAddChildren(row:WorkbenchRecord){return !this.goalReadOnly&&canHostChildren(row);}
- foldSlot(parent:HTMLElement,row:WorkbenchRecord,needle:string){
-  const slot=node('span',parent,'wb-fold-slot');
-  if(!row.children.length)return;
-  const closed=this.foldClosed(row,needle);
-  const progress=subtreeProgress(row);const problems=this.pendingProblems(row);
-  const toggle=button(slot,'',()=>this.toggleFold(row,'steps-toggle-'+row.id),'wb-step-toggle'+(closed?' is-collapsed':''));
-  toggle.tabIndex=-1;toggle.dataset.wbFocus='steps-toggle-'+row.id;toggle.setAttribute('aria-expanded',String(!closed));
-  toggle.setAttribute('aria-label','子任务 '+(progress.total?progress.done+'/'+progress.total+'，':'')+(closed?'展开':'折叠')+(problems?'；含 '+problems+' 项待处理':''));
-  icon(toggle,closed?'chevron-right':'chevron-down');
-  if(problems)node('span',toggle,'wb-fold-warn','!');
- }
- progressRow(parent:HTMLElement,row:WorkbenchRecord,needle:string,flat=false){
-  const progress=subtreeProgress(row);if(!progress.total)return;
-  const cancelled=scopedDescendants(row).filter(child=>child.state==='abandoned').length;
-  const tip='子任务进度 '+progress.done+'/'+progress.total+(cancelled?'（另有 '+cancelled+' 项已取消）':'');
-  if(flat){const readout=node('span',parent,'wb-step-progress wb-step-readout');setTooltip(readout,tip);icon(readout,'git-branch');node('span',readout,'wb-step-count',progress.done+'/'+progress.total);return;}
-  const closed=this.foldClosed(row,needle);
-  const el=button(parent,'',()=>this.toggleFold(row,'steps-count-'+row.id),'wb-step-progress'+(closed?' is-collapsed':''));
-  el.tabIndex=-1;el.dataset.wbFocus='steps-count-'+row.id;
-  el.setAttribute('aria-label',tip+'，点击'+(closed?'展开':'折叠'));
-  icon(el,'git-branch');node('span',el,'wb-step-count',progress.done+'/'+progress.total);
- }
- subtreeDueNotes(parent:HTMLElement,row:WorkbenchRecord,today:string){
-  if(this.taskScope.scope!=='list')return;
-  const notes:['today'|'overdue',string,string][]=[['today','今天到期','wb-due-today'],['overdue','已逾期','wb-due-overdue is-overdue']];
-  for(const [kind,label,className] of notes){
-   const due=subtreeDue(row,kind,today);if(!due.length)continue;
-   const note=node('span',parent,'wb-subtask-due-note '+className,due.length+' 项子任务'+label);
-   setTooltip(note,(note.textContent??'')+'：'+due.map(item=>this.plugin.workbench.display(item)||'未命名任务').join('、'));
-  }
- }
- async renderSubtask(parent:HTMLElement,row:WorkbenchRecord,component:Component,today:string,needle:string){
-  if(this.taskRender!==component)return;
-  if(row.depth>3){this.renderLimitRow(parent,row);return;}
-  const locked=!!row.problem||this.goalReadOnly;
-  const stateCls=(row.state==='done'?' is-done':'')+(row.state==='doing'?' is-doing':'')+(row.state==='abandoned'?' is-abandoned':'')+(row.state==='paused'?' is-paused':'')+(row.pinned?' is-pinned':'')+(this.isActivelyFocusing(row)?' is-focusing':'');
-  const item=node('div',parent,'wb-subtask'+stateCls+(this.justAddedId===row.id?' is-just-added':''));
-  item.dataset.wbId=row.id;this.depthTrack(item,row.depth);
-  this.attachTaskDrag(item,row,item);
-  this.foldSlot(item,row,needle);
-  if(this.session.selecting)this.selectBox(item,row);else this.checkbox(item,row,locked);
-  const name=this.plugin.workbench.display(row)||'未命名任务';
-  const body=node('div',item,'wb-row-body');
-  const mainLine=node('div',body,'wb-row-main');
-  const titleSlot=node('div',mainLine,'wb-row-title-slot');
-  const title=node('div',titleSlot,'wb-subtask-title');title.setAttribute('role','button');title.tabIndex=-1;
-  accessibleName(title,'任务详情：'+name);
-  title.addEventListener('click',event=>{const target=event.target as HTMLElement;if(target.closest('a'))return;this.details(row);});
-  this.bindHover(title,row,name);
-  const renderedTitle=await this.renderInline('t:'+row.path+':'+row.id+'@'+row.version,row.title,row.path,component,false,needle,title.ownerDocument);if(this.taskRender!==component)return;
-  title.append(await this.linkifyTitle(renderedTitle,row));if(this.taskRender!==component)return;
-  title.addEventListener('keydown',event=>this.rowKey(event,title,row));
-  title.dataset.wbFocus='title-'+row.id;
-
-  this.renderHoverActions(titleSlot,row,name,locked,'wb-step-menu');
-  await this.renderRowSignals(body,mainLine,row,today,name,needle,component,{nested:true});
-  if(this.taskRender!==component)return;
-
-  if(row.problem)node('p',item,'wb-warning wb-row-warning',row.problem);
-  if(this.session.rowError?.id===row.id){const alert=node('p',item,'wb-warning wb-row-warning',this.session.rowError.text);alert.id='wb-row-error-'+row.id;alert.setAttribute('role','alert');}
-  const gate=this.session.gate?.id===row.id?this.gateConfig(row):undefined;
-  if(gate)this.renderGate(item,row,gate);
-  if(this.session.stepAdd===row.id)this.stepAddInput(item,row);
-  item.addEventListener('keydown',event=>this.rowArrow(event,()=>this.rowControls(item)));
-  item.addEventListener('contextmenu',event=>{const target=event.target as HTMLElement;if(target.closest('a,.tag,button,[contenteditable],input,textarea,.wb-check-hit'))return;event.preventDefault();this.rowMenu(item,row,{event,locked});});
- }
- renderLimitRow(parent:HTMLElement,row:WorkbenchRecord){
-  const item=node('div',parent,'wb-subtask wb-limit-row');item.dataset.wbId=row.id;this.depthTrack(item,row.depth);
-  item.setAttribute('aria-disabled','true');
-  node('span',item,'wb-check-spacer');
-  node('span',item,'wb-limit-title',this.plugin.workbench.display(row)||'未命名任务');
-  node('p',item,'wb-warning wb-row-warning',row.problem||'超出三层上限，请在'+this.originOf(row)+'中处理');
-  const repair=button(item,'打开原文修复',()=>this.plugin.openTarget({kind:'note',path:row.path,line:row.line}),'wb-text-button wb-format-repair');
-  setTooltip(repair,'打开'+this.originOf(row)+'，调整任务缩进至三层以内');
- }
  rowArrow(event:KeyboardEvent,controls:()=>HTMLElement[]){
   const key=event.key;if(key!=='ArrowLeft'&&key!=='ArrowRight')return;
   if(event.defaultPrevented||event.isComposing||event.altKey||event.ctrlKey||event.metaKey)return;
@@ -2002,48 +1883,59 @@ export class TasksPane {
   });
  }
 
- stepAddEntry(parent:HTMLElement,row:WorkbenchRecord){
-  const entry=button(parent,'',()=>{this.session.stepAdd=row.id;this.session.collapsedSteps.delete(row.id);this.session.rowError=undefined;this.session.pendingFocus='step-add-'+row.id;void this.shell.render();},'wb-row-act-btn wb-step-entry');icon(entry,'plus');entry.tabIndex=-1;
-  entry.dataset.wbFocus='step-add-entry-'+row.id;entry.setAttribute('aria-label','添加子任务：'+(this.plugin.workbench.display(row)||'任务'));
- }
- stepAddInput(parent:HTMLElement,row:WorkbenchRecord){
+ private stepAddInput(row:WorkbenchRecord,errorId?:string){
   const now=this.plugin.workbench.capture.environment.now();
   const today=calendarDate(localCalendar(now));
-  const wrap=node('div',parent,'wb-step-add');
-  const bar=node('div',wrap,'wb-step-add-bar');
-  const input=node('input',bar,'wb-step-input');input.type='text';input.placeholder='输入子任务…（!高 @明天 @进行中 *）';input.setAttribute('aria-label','添加子任务：'+(this.plugin.workbench.display(row)||'任务'));input.dataset.wbFocus='step-add-'+row.id;input.disabled=this.session.busy.has(row.id);
-  const suggest=attachQuickTaskSuggest(this.plugin,input,{
-   now:()=>this.plugin.workbench.capture.environment.now(),
-   today:()=>calendarDate(localCalendar(this.plugin.workbench.capture.environment.now())),
-  });
-  this.taskRender?.register(()=>suggest.dispose());
-  attachTaskFormatKeys(this.plugin.app,input);
-  attachLinkTitlePaste(input);
+  const input=createRef<HTMLInputElement>();
+  const save=createRef<HTMLButtonElement>(),more=createRef<HTMLButtonElement>(),cancel=createRef<HTMLButtonElement>();
+  let suggest:ReturnType<typeof attachQuickTaskSuggest>;
   const close=()=>{
    if(this.session.busy.has(row.id))return;
    suggest.dismiss();this.session.stepAdd=undefined;this.session.rowError=undefined;
    this.session.pendingFocus='title-'+row.id;void this.shell.render();
   };
+  const sync=()=>{
+   if(!input.current||!save.current||!more.current||!cancel.current)return;
+   save.current.disabled=more.current.disabled=input.current.disabled||!input.current.value.trim();
+   cancel.current.disabled=input.current.disabled;
+  };
   const submit=(keepOpen:boolean)=>{
-   if(!input.value.trim()){close();return;}
+   const el=input.current;if(!el)return;
+   if(!el.value.trim()){close();return;}
    suggest.dismiss();
-   const pending=this.submitStepAdd(row,input,keepOpen);
+   const pending=this.submitStepAdd(row,el,keepOpen);
    sync();void pending.finally(sync);
   };
-  const save=button(bar,'添加',()=>submit(false),'wb-primary');
-  save.dataset.wbFocus='step-save-'+row.id;setTooltip(save,'添加并收起（Enter）');
-  const more=button(bar,'添加并继续',()=>submit(true),'wb-text-button');
-  more.dataset.wbFocus='step-more-'+row.id;setTooltip(more,'添加并继续输入（Shift+Enter）');
-  const cancel=button(bar,'',close,'wb-icon-button');icon(cancel,'x');
-  cancel.dataset.wbFocus='step-cancel-'+row.id;cancel.setAttribute('aria-label','取消添加子任务（Esc）');
-  const sync=()=>{save.disabled=more.disabled=input.disabled||!input.value.trim();cancel.disabled=input.disabled;};
-  input.addEventListener('input',sync);sync();
-  this.quickPreview(wrap,input,today,()=>this.quickValues(input.value,now,today,{list:row.list},undefined,false),undefined,row);
-  input.addEventListener('keydown',event=>{
-   if(event.isComposing)return;
-   if(event.key==='Enter'){if(suggest.justSelected())return;event.preventDefault();submit(event.shiftKey);}
-   else if(event.key==='Escape'){event.preventDefault();close();}
-  });
+  const bind=(host:HTMLDivElement|null)=>{
+   const el=input.current;
+   if(!host||!el)return;
+   suggest=attachQuickTaskSuggest(this.plugin,el,{
+    now:()=>this.plugin.workbench.capture.environment.now(),
+    today:()=>calendarDate(localCalendar(this.plugin.workbench.capture.environment.now())),
+   });
+   const stop=attachTaskFormatKeys(this.plugin.app,el);
+   attachLinkTitlePaste(el);
+   this.quickPreview(host,el,today,()=>this.quickValues(el.value,now,today,{list:row.list},undefined,false),undefined,row);
+   if(errorId)el.setAttribute('aria-describedby',errorId);
+   el.addEventListener('keydown',event=>{
+    if(event.isComposing)return;
+    if(event.key==='Enter'){if(suggest.justSelected())return;event.preventDefault();submit(event.shiftKey);}
+    else if(event.key==='Escape'){event.preventDefault();close();}
+   });
+   sync();
+   return ()=>{suggest.dispose();stop();};
+  };
+  return <div class="wb-step-add" ref={bind}>
+   <div class="wb-step-add-bar">
+    <input type="text" class="wb-step-input" ref={input} onInput={sync} placeholder="输入子任务…（!高 @明天 @进行中 *）"
+     aria-label={'添加子任务：'+(this.plugin.workbench.display(row)||'任务')} data-wb-focus={'step-add-'+row.id} disabled={this.session.busy.has(row.id)}/>
+    <button type="button" class="wb-primary" ref={el=>{save.current=el;if(el)setTooltip(el,'添加并收起（Enter）');}}
+     data-wb-focus={'step-save-'+row.id} onClick={()=>submit(false)}>添加</button>
+    <button type="button" class="wb-text-button" ref={el=>{more.current=el;if(el)setTooltip(el,'添加并继续输入（Shift+Enter）');}}
+     data-wb-focus={'step-more-'+row.id} onClick={()=>submit(true)}>添加并继续</button>
+    <button type="button" class="wb-icon-button" ref={cancel} data-wb-focus={'step-cancel-'+row.id} aria-label="取消添加子任务（Esc）" onClick={close}><Icon name="x"/></button>
+   </div>
+  </div>;
  }
  private async submitStepAdd(row:WorkbenchRecord,input:HTMLInputElement,keepOpen:boolean){
   const raw=input.value.trim();
@@ -2094,142 +1986,54 @@ export class TasksPane {
    onUpdate?.(result);
    const hasToken=result.show&&(!fixedParent||!!(result.due||result.scheduled||result.priority!=='normal'||result.focused||result.pinned||result.state==='doing'||result.recurrence));
    preview.hidden=!hasToken;
-   preview.replaceChildren();
-   if(!hasToken)return;
-   const targetParent=fixedParent??result.parent;
-   if(targetParent){
-    const name=this.plugin.workbench.display(targetParent)||'未命名任务';
-    node('span',preview,'wb-qp-pill is-parent','作为「'+name+'」的'+(targetParent.depth===2?'孙任务':'子任务'));
-   }else if(result.goal){
-    node('span',preview,'wb-qp-pill is-goal',this.plugin.t('goalQuickTarget').replace('{title}',result.goal.title));
-   }else{
-    node('span',preview,'wb-qp-pill','写入 '+(this.activeGoal?.title??result.list));
-   }
-   if(result.scheduled)node('span',preview,'wb-qp-pill is-scheduled','计划 '+shortDate(result.scheduled,today));
-   if(result.due)node('span',preview,'wb-qp-pill is-due','截止 '+shortDate(result.due,today));
-   if(result.priority!=='normal')node('span',preview,'wb-qp-pill is-prio-'+result.priority,priorities[result.priority].label+'优先级');
-   if(result.state==='doing')node('span',preview,'wb-qp-pill is-doing','进行中');
-   if(result.focused)node('span',preview,'wb-qp-pill is-focus',this.goalsOpen?'关注':'聚焦');
-   if(result.pinned)node('span',preview,'wb-qp-pill is-pin','置顶');
-   if(result.recurrence){
-    const rule=parseRecurrenceRule(result.recurrence);
-    node('span',preview,'wb-qp-pill is-recur','重复 '+(rule?formatRecurrenceLabel(rule):result.recurrence));
-   }
+   const parent=fixedParent??result.parent;
+   const rule=result.recurrence?parseRecurrenceRule(result.recurrence):undefined;
+   render(hasToken?<>{parent?<span class="wb-qp-pill is-parent">{'作为「'+(this.plugin.workbench.display(parent)||'未命名任务')+'」的'+(parent.depth===2?'孙任务':'子任务')}</span>:
+    result.goal?<span class="wb-qp-pill is-goal">{this.plugin.t('goalQuickTarget').replace('{title}',result.goal.title)}</span>:
+     <span class="wb-qp-pill">{'写入 '+(this.activeGoal?.title??result.list)}</span>}
+    {result.scheduled&&<span class="wb-qp-pill is-scheduled">{'计划 '+shortDate(result.scheduled,today)}</span>}
+    {result.due&&<span class="wb-qp-pill is-due">{'截止 '+shortDate(result.due,today)}</span>}
+    {result.priority!=='normal'&&<span class={'wb-qp-pill is-prio-'+result.priority}>{priorities[result.priority].label+'优先级'}</span>}
+    {result.state==='doing'&&<span class="wb-qp-pill is-doing">进行中</span>}
+    {result.focused&&<span class="wb-qp-pill is-focus">{this.goalsOpen?'关注':'聚焦'}</span>}
+    {result.pinned&&<span class="wb-qp-pill is-pin">置顶</span>}
+    {result.recurrence&&<span class="wb-qp-pill is-recur">{'重复 '+(rule?formatRecurrenceLabel(rule):result.recurrence)}</span>}
+   </>:null,preview);
   };
+  this.renderAbort?.signal.addEventListener('abort',()=>{input.removeEventListener('input',update);render(null,preview);},{once:true});
   input.addEventListener('input',update);
   update();
   return update;
  }
  quickAddRow(parent:HTMLElement,target:string,today:string,now:Date){
-  if(this.quickDraft.parentId){const existing=this.findRow(this.quickDraft.parentId);if(!existing||!this.canAddChildren(existing))this.quickDraft.parentId=undefined;}
+  if(this.quickDraft.parentId){
+   const existing=this.findRow(this.quickDraft.parentId);
+   if(!existing||!this.canAddChildren(existing))this.quickDraft.parentId=undefined;
+  }
   const draftGoal=this.activeDraftGoal();
   const activeGoals=this.goalsOpen?[]:this.activeGoals();
-  const wrap=node('div',parent,'wb-quick-add');
-  const mark=node('span',wrap,'wb-quick-add-icon');icon(mark,'plus');mark.setAttribute('aria-hidden','true');
-  const parentChip=node('span',wrap,'wb-quick-parent');
-  const parentChipText=node('span',parentChip,'wb-quick-parent-text');
-  const parentClear=button(parentChip,'',()=>{
-   this.quickDraft.parentId=undefined;syncParentChip();refreshPreview();input.focus({preventScroll:true});
-  },'wb-quick-parent-clear');
-  icon(parentClear,'x');parentClear.setAttribute('aria-label','取消加入子任务');
-  const input=node('input',wrap,'wb-quick-input');input.type='text';
-  const defaultPlaceholder=this.goalsOpen?'添加目标任务…':target?(this.addingFocused?'添加任务到今日聚焦…':'添加任务到「'+target+'」…'):draftGoal?'':'请先配置日记来源';
-  input.placeholder=draftGoal?this.plugin.t('goalQuickTarget').replace('{title}',draftGoal.title)+'…':defaultPlaceholder;
-  input.value=this.quickDraft.title;input.disabled=(!target&&!draftGoal)||this.session.quickAdding;input.dataset.wbFocus='quick-add';
-  let refreshPreview=()=>undefined as void;
-  const syncParentChip=()=>{
-   const host=this.quickDraft.parentId?this.findRow(this.quickDraft.parentId):undefined;
-   const active=host&&this.canAddChildren(host)?host:undefined;
-   if(!active&&this.quickDraft.parentId)this.quickDraft.parentId=undefined;
-   parentChip.hidden=!active;
-   if(active){
-    const title=this.plugin.workbench.display(active)||'未命名任务';
-    parentChipText.textContent='↳ '+title;
-    setTooltip(parentChip,'将作为「'+title+'」的'+(active.depth===2?'孙任务':'子任务')+'创建，点击 × 取消');
-   }
-   if(listChip)listChip.hidden=!!active;
-  };
-  const suggest=attachQuickTaskSuggest(this.plugin,input,{
-   now:()=>this.plugin.workbench.capture.environment.now(),
-   today:()=>calendarDate(localCalendar(this.plugin.workbench.capture.environment.now())),
-   lists:this.goalsOpen?undefined:()=>this.quickListOptions(),
-   goals:this.goalsOpen?undefined:()=>this.activeGoals().map(goal=>({path:goal.path,title:goal.title,detail:this.plugin.t('goalSuggestDetail').replace('{n}',String(goal.pending))})),
-   tags:()=>this.availableTaskTags(),
-   onPickGoal:picked=>{
-    this.quickDraft.goalPath=picked.path;
-    this.quickDraft.parentId=undefined;
-    this.quickDraft.title=input.value;
-    syncParentChip();
-    refreshPreview();
-   },
-   parents:()=>this.hostableParents(),
-   onPickParent:picked=>{
-    this.quickDraft.parentId=picked.id;
-    this.quickDraft.goalPath=undefined;
-    this.quickDraft.title=input.value;
-    syncParentChip();
-    refreshPreview();
-   },
-  });
-  this.taskRender?.register(()=>suggest.dispose());
-  attachTaskFormatKeys(this.plugin.app,input);
-  attachLinkTitlePaste(input);
-  input.setAttribute('aria-label',draftGoal?this.plugin.t('goalQuickTarget').replace('{title}',draftGoal.title)+'：Enter 添加，Esc 离开':target?'添加任务到「'+(this.activeGoal?.title??target)+'」：Enter 添加，Esc 离开':'请先设置日记来源');
-  input.addEventListener('input',()=>{this.quickDraft.title=input.value;});
-  input.addEventListener('keydown',event=>{
-   if(event.isComposing)return;
-   if(event.key==='Backspace'&&!input.value&&this.quickDraft.parentId){
-    event.preventDefault();this.quickDraft.parentId=undefined;syncParentChip();refreshPreview();return;
-   }
-   if(event.key==='Backspace'&&!input.value&&!this.goalsOpen&&this.quickDraft.goalPath){
-    event.preventDefault();this.quickDraft.goalPath=undefined;refreshPreview();return;
-   }
-   if(event.key==='Enter'){if(suggest.justSelected())return;suggest.dismiss();event.preventDefault();void this.submitQuickAdd(input,target);}
-   else if(event.key==='Escape'){event.preventDefault();suggest.dismiss();input.blur();}
-  });
-
-  const chips=node('div',wrap,'wb-quick-chips');
   const lists=visibleLists(readLists(this.plugin.settings));
-  const listChip=this.goalsOpen?undefined:button(chips,'',()=>{
+  const wrap=node('div',parent,'wb-quick-add');
+  const defaultPlaceholder=this.goalsOpen?'添加目标任务…':target?(this.addingFocused?'添加任务到今日聚焦…':'添加任务到「'+target+'」…'):draftGoal?'':'请先配置日记来源';
+  const label=draftGoal?this.plugin.t('goalQuickTarget').replace('{title}',draftGoal.title)+'：Enter 添加，Esc 离开':target?'添加任务到「'+(this.activeGoal?.title??target)+'」：Enter 添加，Esc 离开':'请先设置日记来源';
+  const field=createRef<HTMLInputElement>();
+  const values=()=>this.quickValues(field.current?.value??this.quickDraft.title,now,today,{list:target,focused:this.addingFocused},this.quickDraft);
+  const refresh=()=>{this.session.pendingFocus='quick-add';void this.shell.render();};
+  const pickList=(anchor:HTMLButtonElement)=>{
    const menu=new Menu();
-   const currentGoal=this.activeDraftGoal();
-   for(const list of lists)menu.addItem(item=>item.setTitle(list.name).setChecked(!currentGoal&&list.name===target).onClick(()=>{this.quickTarget=list.name;this.quickDraft.goalPath=undefined;this.session.pendingFocus='quick-add';void this.shell.render();}));
+   const current=this.activeDraftGoal();
+   for(const list of lists)menu.addItem(item=>item.setTitle(list.name).setChecked(!current&&list.name===target).onClick(()=>{
+    this.quickTarget=list.name;this.quickDraft.goalPath=undefined;refresh();
+   }));
    if(activeGoals.length){
     menu.addSeparator();
-    for(const goal of activeGoals)menu.addItem(item=>item.setTitle(goal.title).setIcon('target').setChecked(currentGoal?.path===goal.path).onClick(()=>{this.quickDraft.goalPath=goal.path;this.quickDraft.parentId=undefined;this.session.pendingFocus='quick-add';void this.shell.render();}));
+    for(const goal of activeGoals)menu.addItem(item=>item.setTitle(goal.title).setIcon('target').setChecked(current?.path===goal.path).onClick(()=>{
+     this.quickDraft.goalPath=goal.path;this.quickDraft.parentId=undefined;refresh();
+    }));
    }
-   if(listChip)showMenuAt(listChip,menu);
-  },'wb-quick-chip');
-  const listChipIcon=listChip?node('span',listChip,'wb-quick-chip-icon'):undefined;
-  let lastChipIcon:'folder'|'target'|''='';
-  const syncListChipIcon=(kind:'folder'|'target')=>{
-   if(!listChipIcon||lastChipIcon===kind)return;
-   lastChipIcon=kind;
-   listChipIcon.replaceChildren();
-   icon(listChipIcon,kind);
+   showMenuAt(anchor,menu);
   };
-  const listChipLabel=listChip?node('span',listChip,'',draftGoal?.title||target||'清单'):undefined;
-  if(listChip){syncListChipIcon(draftGoal?'target':'folder');listChip.dataset.wbFocus='quick-list';listChip.disabled=this.session.quickAdding||(!lists.length&&!activeGoals.length);listChip.setAttribute('aria-haspopup','menu');listChip.setAttribute('aria-label',draftGoal?this.plugin.t('goalQuickTarget').replace('{title}',draftGoal.title):'目标清单：'+(target||'未选择'));}
-
-  const formatQuickDate=(due:string,scheduled?:string)=>due&&scheduled?shortDate(scheduled,today)+'→'+shortDate(due,today):due?'截止 '+shortDate(due,today):scheduled?'计划 '+shortDate(scheduled,today):'日期';
-  const formatQuickDateAria=(due:string,scheduled?:string)=>due&&scheduled?'计划 '+shortDate(scheduled,today)+'，截止 '+shortDate(due,today):due?'截止日期：'+shortDate(due,today):scheduled?'计划日期：'+shortDate(scheduled,today):'日期：未设置（可设截止或计划日期）';
-  const dueChip=button(chips,'',()=>{
-   showTaskDueMenu(dueChip,this.plugin.app,this.quickDraft.due,now,'draft',due=>{
-    this.quickDraft.due=due;this.session.pendingFocus='quick-add';void this.shell.render();
-   },{
-    current:this.quickDraft.scheduled,
-    select:scheduled=>{this.quickDraft.scheduled=scheduled||undefined;this.session.pendingFocus='quick-add';void this.shell.render();}
-   });
-  },'wb-quick-chip'+((this.quickDraft.due||this.quickDraft.scheduled)?' is-set':''));
-  icon(dueChip,'calendar');const dueChipLabel=node('span',dueChip,'',formatQuickDate(this.quickDraft.due,this.quickDraft.scheduled));dueChip.dataset.wbFocus='quick-due';dueChip.disabled=this.session.quickAdding;dueChip.setAttribute('aria-haspopup','menu');dueChip.setAttribute('aria-label',formatQuickDateAria(this.quickDraft.due,this.quickDraft.scheduled));
-
-  const prioChip=button(chips,'',()=>{
-   showTaskPriorityMenu(prioChip,this.quickDraft.priority,value=>{this.quickDraft.priority=value;this.session.pendingFocus='quick-add';void this.shell.render();});
-  },'wb-quick-chip'+(this.quickDraft.priority!=='normal'?' is-set':''));
-  icon(prioChip,'flag');const prioChipLabel=node('span',prioChip,'',this.quickDraft.priority==='normal'?'优先级':PRIORITY_SHORT[this.quickDraft.priority]);prioChip.dataset.wbFocus='quick-prio';prioChip.disabled=this.session.quickAdding;prioChip.setAttribute('aria-haspopup','menu');prioChip.setAttribute('aria-label','优先级：'+(this.quickDraft.priority==='normal'?'未设置':priorities[this.quickDraft.priority].label));
-
-  const values=()=>this.quickValues(input.value,now,today,{list:target,focused:this.addingFocused},this.quickDraft);
-  const fullBtn=button(chips,'',()=>{
+  const full=()=>{
    const current=values();
    const draft:TaskDraft={
     ...current,goalPath:current.goal?.path,note:'',source:'',modalTitle:'添加任务',
@@ -2243,40 +2047,94 @@ export class TasksPane {
     void this.shell.render();
    },draft.focused,source).open();
    else this.shell.addTask(draft);
-  },'wb-icon-button wb-quick-full');
-  icon(fullBtn,'maximize-2');fullBtn.setAttribute('aria-label','打开完整表单');
-  const batchBtn=button(chips,'',()=>{
+  };
+  const batch=()=>{
    const current=values();
    this.openBatchAdd({list:current.list||target,goalPath:current.goal?.path,focused:current.focused});
-  },'wb-icon-button wb-quick-batch');
-  icon(batchBtn,'list-plus');batchBtn.dataset.wbFocus='quick-batch-add';batchBtn.setAttribute('aria-label','批量添加任务');batchBtn.disabled=this.session.quickAdding;
-  syncParentChip();
-  refreshPreview=this.quickPreview(parent,input,today,values,result=>{
-   if(listChip&&listChipLabel){
-    if(result.goal){
-     syncListChipIcon('target');
-     listChipLabel.textContent=result.goal.title;
-     listChip.classList.add('is-set','is-goal');
-     listChip.setAttribute('aria-label',this.plugin.t('goalQuickTarget').replace('{title}',result.goal.title));
-     input.placeholder=this.plugin.t('goalQuickTarget').replace('{title}',result.goal.title)+'…（!高 @明天 *）';
-    }else{
-     syncListChipIcon('folder');
-     listChipLabel.textContent=result.list||'清单';
-     listChip.classList.remove('is-goal');
-     listChip.classList.toggle('is-set',!!result.list&&result.list!==target);
-     listChip.setAttribute('aria-label','目标清单：'+(result.list||'未选择'));
-     input.placeholder=defaultPlaceholder;
-    }
+  };
+  const busy=this.session.quickAdding;
+  const content=(result:ReturnType<typeof values>)=>{
+   const {parent:host,goal,list,due,scheduled,priority}=result;
+   const name=host?(this.plugin.workbench.display(host)||'未命名任务'):'';
+   const goalLabel=goal?this.plugin.t('goalQuickTarget').replace('{title}',goal.title):'';
+   const date=due&&scheduled?shortDate(scheduled,today)+'→'+shortDate(due,today):due?'截止 '+shortDate(due,today):scheduled?'计划 '+shortDate(scheduled,today):'日期';
+   const dateLabel=due&&scheduled?'计划 '+shortDate(scheduled,today)+'，截止 '+shortDate(due,today):due?'截止日期：'+shortDate(due,today):scheduled?'计划日期：'+shortDate(scheduled,today):'日期：未设置（可设截止或计划日期）';
+   return <>
+    <span class="wb-quick-add-icon" aria-hidden="true"><Icon name="plus"/></span>
+    <span class="wb-quick-parent" hidden={!host} ref={host?tooltip('将作为「'+name+'」的'+(host.depth===2?'孙任务':'子任务')+'创建，点击 × 取消'):undefined}>
+     <span class="wb-quick-parent-text">{host?'↳ '+name:''}</span>
+     <button type="button" class="wb-quick-parent-clear" aria-label="取消加入子任务" onClick={()=>{
+      this.quickDraft.parentId=undefined;refreshPreview();field.current?.focus({preventScroll:true});
+     }}><Icon name="x"/></button>
+    </span>
+    <input class="wb-quick-input" type="text" ref={field} defaultValue={this.quickDraft.title}
+     placeholder={goalLabel?goalLabel+'…（!高 @明天 *）':defaultPlaceholder} disabled={(!target&&!draftGoal)||busy}
+     data-wb-focus="quick-add" aria-label={label} onInput={e=>{this.quickDraft.title=e.currentTarget.value;}}/>
+    <div class="wb-quick-chips">
+     {!this.goalsOpen&&<button type="button" class={'wb-quick-chip'+(goal?' is-set is-goal':list&&list!==target?' is-set':'')}
+      data-wb-focus="quick-list" hidden={!!host} disabled={busy||(!lists.length&&!activeGoals.length)} aria-haspopup="menu"
+      aria-label={goalLabel||'目标清单：'+(list||'未选择')} onClick={e=>pickList(e.currentTarget)}>
+      <span class="wb-quick-chip-icon"><Icon name={goal?'target':'folder'}/></span><span>{goal?.title||list||'清单'}</span>
+     </button>}
+     <button type="button" class={'wb-quick-chip'+(due||scheduled?' is-set':'')} data-wb-focus="quick-due" disabled={busy}
+      aria-haspopup="menu" aria-label={dateLabel} onClick={e=>showTaskDueMenu(e.currentTarget,this.plugin.app,this.quickDraft.due,now,'draft',value=>{
+       this.quickDraft.due=value;refresh();
+      },{current:this.quickDraft.scheduled,select:value=>{this.quickDraft.scheduled=value||undefined;refresh();}})}>
+      <Icon name="calendar"/><span>{date}</span>
+     </button>
+     <button type="button" class={'wb-quick-chip'+(priority!=='normal'?' is-set':'')} data-wb-focus="quick-prio" disabled={busy}
+      aria-haspopup="menu" aria-label={'优先级：'+(priority==='normal'?'未设置':priorities[priority].label)}
+      onClick={e=>showTaskPriorityMenu(e.currentTarget,this.quickDraft.priority,value=>{this.quickDraft.priority=value;refresh();})}>
+      <Icon name="flag"/><span>{priority==='normal'?'优先级':PRIORITY_SHORT[priority]}</span>
+     </button>
+     <button type="button" class="wb-icon-button wb-quick-full" aria-label="打开完整表单" onClick={()=>runAction(full)}><Icon name="maximize-2"/></button>
+     <button type="button" class="wb-icon-button wb-quick-batch" aria-label="批量添加任务" disabled={busy}
+      data-wb-focus="quick-batch-add" onClick={()=>runAction(batch)}><Icon name="list-plus"/></button>
+    </div>
+   </>;
+  };
+  const signal=this.renderAbort!.signal;
+  mountRegion(wrap,signal,content(values()));
+  const input=field.current!;
+  const suggest=attachQuickTaskSuggest(this.plugin,input,{
+   now:()=>this.plugin.workbench.capture.environment.now(),
+   today:()=>calendarDate(localCalendar(this.plugin.workbench.capture.environment.now())),
+   lists:this.goalsOpen?undefined:()=>this.quickListOptions(),
+   goals:this.goalsOpen?undefined:()=>this.activeGoals().map(goal=>({path:goal.path,title:goal.title,detail:this.plugin.t('goalSuggestDetail').replace('{n}',String(goal.pending))})),
+   tags:()=>this.availableTaskTags(),
+   onPickGoal:picked=>{
+    this.quickDraft.goalPath=picked.path;
+    this.quickDraft.parentId=undefined;
+    this.quickDraft.title=input.value;
+    refreshPreview();
+   },
+   parents:()=>this.hostableParents(),
+   onPickParent:picked=>{
+    this.quickDraft.parentId=picked.id;
+    this.quickDraft.goalPath=undefined;
+    this.quickDraft.title=input.value;
+    refreshPreview();
+   },
+  });
+  const stop=attachTaskFormatKeys(this.plugin.app,input);
+  signal.addEventListener('abort',()=>{stop();suggest.dispose();},{once:true});
+  attachLinkTitlePaste(input);
+  input.addEventListener('keydown',event=>{
+   if(event.isComposing)return;
+   if(event.key==='Backspace'&&!input.value&&this.quickDraft.parentId){
+    event.preventDefault();this.quickDraft.parentId=undefined;refreshPreview();return;
    }
-   dueChipLabel.textContent=formatQuickDate(result.due,result.scheduled);
-   dueChip.classList.toggle('is-set',!!(result.due||result.scheduled));
-   dueChip.setAttribute('aria-label',formatQuickDateAria(result.due,result.scheduled));
-   prioChipLabel.textContent=result.priority==='normal'?'优先级':PRIORITY_SHORT[result.priority];
-   prioChip.classList.toggle('is-set',result.priority!=='normal');
-   prioChip.setAttribute('aria-label','优先级：'+(result.priority==='normal'?'未设置':priorities[result.priority].label));
+   if(event.key==='Backspace'&&!input.value&&!this.goalsOpen&&this.quickDraft.goalPath){
+    event.preventDefault();this.quickDraft.goalPath=undefined;refreshPreview();return;
+   }
+   if(event.key==='Enter'){if(suggest.justSelected())return;suggest.dismiss();event.preventDefault();void this.submitQuickAdd(input,target);}
+   else if(event.key==='Escape'){event.preventDefault();suggest.dismiss();input.blur();}
   });
 
-  if(this.session.quickError){const error=node('p',parent,'wb-warning wb-quick-add-warning',this.session.quickError);error.setAttribute('role','alert');}
+  const refreshPreview=this.quickPreview(parent,input,today,values,result=>render(content(result),wrap));
+  if(this.session.quickError){
+   const error=node('p',parent,'wb-warning wb-quick-add-warning',this.session.quickError);error.setAttribute('role','alert');
+  }
  }
  async submitQuickAdd(input:HTMLInputElement,target:string){
   const draftGoal=this.activeDraftGoal();
@@ -2346,23 +2204,22 @@ export class TasksPane {
   finally{this.session.busy.delete(row.id);await this.shell.render();}
  }
 
- checkbox(parent:HTMLElement,row:WorkbenchRecord,locked=false){
+ private check(row:WorkbenchRecord,describedBy?:string){
   const done=row.state==='done';
   const cls='wb-checkbox wb-checkbox-btn'+(done?' is-done':row.state==='doing'?' is-doing':row.state==='paused'?' is-paused':row.state==='abandoned'?' is-abandoned':'');
-  const box=node('button',parent,cls);box.type='button';
-  box.addEventListener('click',event=>{
-   if(box.disabled)return;
-   if(event.shiftKey&&!row.problem&&!this.session.selecting&&!box.closest('.wb-kanban-wrap')){
-    event.preventDefault();
-    this.session.selecting=new Set([row.id]);this.session.selectAnchor=row.id;this.session.pendingFocus='select-'+row.id;
-    void this.shell.render();return;
-   }
-   box.disabled=true;void this.toggleCheckbox(row,!done);
-  });
-  box.setAttribute('role','checkbox');box.setAttribute('aria-checked',row.state==='unknown'?'mixed':String(done));
-  box.tabIndex=-1;box.setAttribute('aria-label',(done?'重新打开：':row.state==='paused'?'恢复：':'完成：')+(this.plugin.workbench.display(row)||'任务'));
-  box.disabled=locked||!!row.problem||this.goalReadOnly||this.session.busy.has(row.id);box.dataset.wbFocus='check-'+row.id;
-  if(done)icon(box,'check');else if(row.state==='paused')icon(box,'pause');else if(row.state==='abandoned')icon(box,'x');
+  const label=(done?'重新打开：':row.state==='paused'?'恢复：':'完成：')+(this.plugin.workbench.display(row)||'任务');
+  return <button type="button" class={cls} role="checkbox" aria-checked={row.state==='unknown'?'mixed':done} tabIndex={-1}
+   aria-label={label} aria-describedby={describedBy} disabled={!!row.problem||this.goalReadOnly||this.session.busy.has(row.id)}
+   data-wb-focus={'check-'+row.id} onClick={event=>{
+    const box=event.currentTarget;
+    if(box.disabled)return;
+    if(event.shiftKey&&!row.problem&&!this.session.selecting&&!box.closest('.wb-kanban-wrap')){
+     event.preventDefault();
+     this.session.selecting=new Set([row.id]);this.session.selectAnchor=row.id;this.session.pendingFocus='select-'+row.id;
+     void this.shell.render();return;
+    }
+    box.disabled=true;void this.toggleCheckbox(row,!done);
+   }}>{done?<Icon name="check"/>:row.state==='paused'?<Icon name="pause"/>:row.state==='abandoned'?<Icon name="x"/>:null}</button>;
  }
  async toggleCheckbox(row:WorkbenchRecord,done:boolean){
   if(this.session.busy.has(row.id))return;
@@ -2757,12 +2614,6 @@ export class TasksPane {
   }catch(error){this.failRow(row.id,error);}
   finally{this.session.busy.delete(row.id);await this.shell.render();}
  }
- private renderRecurrence(parent:HTMLElement,row:WorkbenchRecord,extra=''){
-  if(!row.recurrenceRule)return;
-  const badge=node('span',parent,'wb-meta-recur wb-badge-recur'+(extra?' '+extra:''));
-  icon(badge,'repeat');node('span',badge,'',formatRecurrenceLabel(row.recurrenceRule));
-  setTooltip(badge,'重复规则：'+row.recurrenceRule.raw);
- }
  rowKey(event:KeyboardEvent,title:HTMLElement,row:WorkbenchRecord){
   const key=event.key;if(event.isComposing)return;
   const mod=event.ctrlKey||event.metaKey;
@@ -2814,19 +2665,21 @@ export class TasksPane {
   const progress=subtreeProgress(row);
   return progress.total&&progress.done>=progress.total?{text:'子任务已全部完成（'+progress.done+'/'+progress.total+'）',confirm:'完成任务'}:undefined;
  }
- renderGate(parent:HTMLElement,row:WorkbenchRecord,config:{text:string;confirm:string;allOpen?:WorkbenchRecord[]}){
-  const strip=node('div',parent,'wb-gate');strip.setAttribute('role','group');strip.setAttribute('aria-label',config.text);
-  node('span',strip,'wb-gate-text',config.text);
-  const confirm=button(strip,config.confirm,async()=>{const offer=this.session.gate?.kind==='offer';this.session.gate=undefined;if(await this.mutate(row,true)&&offer&&row.parentId)await this.proposeCompletion(row.parentId,this.sourceFor(row));},'wb-text-button wb-gate-confirm');confirm.dataset.wbFocus='gate-confirm-'+row.id;
-  if(config.allOpen?.length){
-   const completeAll=button(strip,'连同子任务完成',async()=>{
-    this.session.gate=undefined;
-    await this.completeSubtree(row,config.allOpen!);
-   },'wb-text-button wb-gate-all');
-   completeAll.dataset.wbFocus='gate-all-'+row.id;
-  }
-  button(strip,'先不',()=>{this.session.gate=undefined;this.session.pendingFocus='check-'+row.id;void this.shell.render();},'wb-text-button');
-  strip.addEventListener('keydown',event=>{if(event.key!=='Escape')return;event.preventDefault();this.session.gate=undefined;this.session.pendingFocus='check-'+row.id;void this.shell.render();});
+ private gate(row:WorkbenchRecord,config:{text:string;confirm:string;allOpen?:WorkbenchRecord[]}){
+  const cancel=()=>{this.session.gate=undefined;this.session.pendingFocus='check-'+row.id;void this.shell.render();};
+  return <div class="wb-gate" role="group" aria-label={config.text} onKeyDown={event=>{
+   if(event.key==='Escape'){event.preventDefault();cancel();}
+  }}>
+   <span class="wb-gate-text">{config.text}</span>
+   <button type="button" class="wb-text-button wb-gate-confirm" data-wb-focus={'gate-confirm-'+row.id} onClick={()=>runAction(async()=>{
+    const offer=this.session.gate?.kind==='offer';this.session.gate=undefined;
+    if(await this.mutate(row,true)&&offer&&row.parentId)await this.proposeCompletion(row.parentId,this.sourceFor(row));
+   })}>{config.confirm}</button>
+   {!!config.allOpen?.length&&<button type="button" class="wb-text-button wb-gate-all" data-wb-focus={'gate-all-'+row.id} onClick={()=>runAction(()=>{
+    this.session.gate=undefined;return this.completeSubtree(row,config.allOpen!);
+   })}>连同子任务完成</button>}
+   <button type="button" class="wb-text-button" onClick={cancel}>先不</button>
+  </div>;
  }
  private async completeSubtree(row:WorkbenchRecord,open:WorkbenchRecord[]){
   if(this.session.busy.has(row.id)||this.session.batchBusy)return;
@@ -2865,13 +2718,12 @@ export class TasksPane {
   }finally{this.session.batchBusy=false;await this.shell.render();}
  }
  exitSelection(){this.session.selecting=undefined;this.session.selectAnchor=undefined;this.session.pendingFocus='filters-toggle';void this.shell.render();}
- selectBox(parent:HTMLElement,row:WorkbenchRecord){
-  const hit=node('label',parent,'wb-check-hit');
+ private selectBox(row:WorkbenchRecord){
   const state=this.taskView(this.scopeKey).state;
   const allowed=state==='active'?(row.state==='pending'||row.state==='doing'):state==='doing'?row.state==='doing':row.state===state;
-  const box=node('input',hit,'wb-checkbox wb-select-box');box.type='checkbox';box.checked=!!this.session.selecting?.has(row.id);box.disabled=!!row.problem||!allowed;box.tabIndex=-1;
-  box.setAttribute('aria-label','选择：'+(this.plugin.workbench.display(row)||'任务'));box.dataset.wbFocus='select-'+row.id;
-  box.addEventListener('click',event=>this.toggleSelect(row.id,event.shiftKey,box.checked));
+  return <label class="wb-check-hit"><input type="checkbox" class="wb-checkbox wb-select-box" checked={!!this.session.selecting?.has(row.id)}
+   disabled={!!row.problem||!allowed} tabIndex={-1} aria-label={'选择：'+(this.plugin.workbench.display(row)||'任务')} data-wb-focus={'select-'+row.id}
+   onClick={event=>this.toggleSelect(row.id,event.shiftKey,event.currentTarget.checked)}/></label>;
  }
  batchBoxes(){const list=this.batch?.list;if(!list?.isConnected)return [];return Array.from(list.querySelectorAll<HTMLInputElement>('.wb-select-box')).filter(box=>!box.disabled);}
  batchChosen(){const set=this.session.selecting;if(!set)return [];return this.batchBoxes().map(box=>box.dataset.wbFocus!.slice('select-'.length)).filter(id=>set.has(id)).map(id=>this.rowIndex.get(id)).filter((row):row is WorkbenchRecord=>!!row);}
@@ -3490,11 +3342,10 @@ export class TasksPane {
    node('span',subHead,'','子任务');
    node('span',subHead,'wb-hint',`${progress.done}/${progress.total}`);
    const subList=node('div',subSec,'wb-focus-canvas-subs');
-   for(const child of sortSubtasks(row.children)){
-    const line=node('div',subList,'wb-focus-canvas-sub'+(child.state==='done'?' is-done':''));
-    this.checkbox(line,child,!!child.problem||this.goalReadOnly);
-    node('span',line,'wb-focus-canvas-sub-title',this.plugin.workbench.display(child)||'未命名子任务');
-   }
+   mountRegion(subList,this.renderAbort!.signal,sortSubtasks(row.children).map(child=>
+    <div key={taskKey(child)} class={'wb-focus-canvas-sub'+(child.state==='done'?' is-done':'')}>
+     {this.check(child)}<span class="wb-focus-canvas-sub-title">{this.plugin.workbench.display(child)||'未命名子任务'}</span>
+    </div>));
   }
   if(row.note.trim()){
    const noteSec=node('div',body,'wb-focus-canvas-section');

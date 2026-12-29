@@ -2,6 +2,7 @@ import { Menu, Notice, Platform, setIcon } from 'obsidian';
 export const modKey=()=>Platform.isMacOS?'Cmd':'Ctrl';
 export const node=<K extends keyof HTMLElementTagNameMap>(tag:K,parent:HTMLElement,className='',text='')=>{const el=parent.createEl(tag);el.className=className;el.textContent=text;return el;};
 let accessibleNameId=0;
+export const nextAccessibleNameId=()=>'wb-accessible-name-'+(++accessibleNameId);
 const documentIds=new WeakMap<Document,number>();
 let nextDocumentId=0;
 export function docId(doc:Document):number{
@@ -11,7 +12,7 @@ export function docId(doc:Document):number{
 }
 export function accessibleName(el:HTMLElement,text:string){
  const label=el.ownerDocument.defaultView!.createSpan();
- label.hidden=true;label.id='wb-accessible-name-'+(++accessibleNameId);label.textContent=text;
+ label.hidden=true;label.id=nextAccessibleNameId();label.textContent=text;
  el.before(label);el.setAttribute('aria-labelledby',label.id);
 }
 export function isNodeTarget(target:unknown):target is Node {
