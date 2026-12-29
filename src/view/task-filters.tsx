@@ -1,5 +1,5 @@
+import { render, type ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
-import type { ComponentChildren } from 'preact';
 import type { TaskFilterState, TaskViewState, WorkbenchQuery } from '../task-view-settings';
 import type { TaskTagCount } from '../workbench/tags';
 import type { LongTermGoal } from '../workbench/long-term-goals';
@@ -64,44 +64,48 @@ interface SwitchProps {
  children:ComponentChildren;
 }
 
-export function GoalSwitcher({active,archived,current,choose,children}:SwitchProps){
- const [query,setQuery]=useState('');
- const [cursor,setCursor]=useState<number|undefined>(undefined);
- const needle=query.trim().toLocaleLowerCase();
- const match=(item:LongTermGoal)=>!needle||item.title.toLocaleLowerCase().includes(needle);
- const open=active.filter(match),closed=archived.filter(match);
- const visible=open.concat(closed);
- const index=cursor??(needle?0:Math.max(0,visible.findIndex(item=>item.path===current.path)));
- const group=(label:string,items:LongTermGoal[],isArchive:boolean)=>items.length>0&&<>
-  <div class="wb-goal-switch-group">{label+' · '+items.length}</div>
-  {items.map((item,i)=>{
-   const selected=item.path===current.path;
-   const highlight=i+(isArchive?open.length:0)===index;
-   const meta=item.status==='active'?(item.total?item.done+'/'+item.total+' · ':'')+item.pending+' 项待办':
-    (item.status==='completed'?'已完成':'已废弃')+(item.closedOn?' · '+item.closedOn:'');
-   return <button type="button" key={item.path} class={'wb-goal-switch-item'+(selected?' is-current':'')+(highlight?' is-highlighted':'')}
-    data-wb-goal-path={item.path} onClick={()=>choose(item,isArchive)} ref={el=>{if(el&&highlight)el.scrollIntoView({block:'nearest'});}}>
-    <span class="wb-goal-switch-check">{selected&&<Icon name="check"/>}</span>
-    <div class="wb-goal-switch-info"><span class="wb-goal-switch-name">{item.title}</span><span class="wb-goal-switch-meta">{meta}</span></div>
-   </button>;
-  })}
- </>;
- return <>
-  <div class="wb-goal-switch-search-wrap"><Icon name="search"/>
-   <input class="wb-goal-switch-search" type="search" placeholder="搜索或切换目标…" aria-label="搜索或切换目标"
-    value={query} onInput={e=>{setQuery(e.currentTarget.value);setCursor(undefined);}} onKeyDown={event=>{
-     if(event.isComposing||!visible.length)return;
-     if(event.key==='ArrowDown'||event.key==='ArrowUp'){
-      event.preventDefault();setCursor(ringStep(index,event.key==='ArrowDown',visible.length));
-     }else if(event.key==='Enter'){
-      event.preventDefault();choose(visible[index],index>=open.length);
-     }
-    }}/>
-  </div>
-  <div class="wb-goal-switch-list">
-   {group('进行中',open,false)}{group('已归档',closed,true)}
-   {!visible.length&&<p class="wb-goal-switch-empty">没有匹配的目标</p>}
-  </div>
-  <div class="wb-goal-switch-foot">{children}</div>
- </>;
+export function mountGoalSwitcher(host:HTMLElement,{active,archived,current,choose,children}:SwitchProps){
+ let query='';
+ let cursor:number|undefined=undefined;
+ const paint=()=>{
+  const needle=query.trim().toLocaleLowerCase();
+  const match=(item:LongTermGoal)=>!needle||item.title.toLocaleLowerCase().includes(needle);
+  const open=active.filter(match),closed=archived.filter(match);
+  const visible=open.concat(closed);
+  const index=cursor??(needle?0:Math.max(0,visible.findIndex(item=>item.path===current.path)));
+  const group=(label:string,items:LongTermGoal[],isArchive:boolean)=>items.length>0&&<>
+   <div class="wb-goal-switch-group">{label+' · '+items.length}</div>
+   {items.map((item,i)=>{
+    const selected=item.path===current.path;
+    const highlight=i+(isArchive?open.length:0)===index;
+    const meta=item.status==='active'?(item.total?item.done+'/'+item.total+' · ':'')+item.pending+' 项待办':
+     (item.status==='completed'?'已完成':'已废弃')+(item.closedOn?' · '+item.closedOn:'');
+    return <button type="button" key={item.path} class={'wb-goal-switch-item'+(selected?' is-current':'')+(highlight?' is-highlighted':'')}
+     data-wb-goal-path={item.path} onClick={()=>choose(item,isArchive)} ref={el=>{if(el&&highlight)el.scrollIntoView({block:'nearest'});}}>
+     <span class="wb-goal-switch-check">{selected&&<Icon name="check"/>}</span>
+     <div class="wb-goal-switch-info"><span class="wb-goal-switch-name">{item.title}</span><span class="wb-goal-switch-meta">{meta}</span></div>
+    </button>;
+   })}
+  </>;
+  render(<>
+   <div class="wb-goal-switch-search-wrap"><Icon name="search"/>
+    <input class="wb-goal-switch-search" type="search" placeholder="搜索或切换目标…" aria-label="搜索或切换目标"
+     value={query} onInput={e=>{query=e.currentTarget.value;cursor=undefined;paint();}} onKeyDown={event=>{
+      if(event.isComposing||!visible.length)return;
+      if(event.key==='ArrowDown'||event.key==='ArrowUp'){
+       event.preventDefault();cursor=ringStep(index,event.key==='ArrowDown',visible.length);paint();
+      }else if(event.key==='Enter'){
+       event.preventDefault();choose(visible[index],index>=open.length);
+      }
+     }}/>
+   </div>
+   <div class="wb-goal-switch-list">
+    {group('进行中',open,false)}{group('已归档',closed,true)}
+    {!visible.length&&<p class="wb-goal-switch-empty">没有匹配的目标</p>}
+   </div>
+   <div class="wb-goal-switch-foot">{children}</div>
+  </>,host);
+ };
+ paint();
+ return ()=>render(null,host);
 }

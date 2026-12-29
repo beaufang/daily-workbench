@@ -113,6 +113,7 @@ export class RecordsPane {
  private captureInput?:RecordInput;
  private captureExpanded=false;
  private captureExpanding=false;
+ private captureSubmitting=false;
  private composeModal?:RecordComposeModal;
  private captureAttachments:string[]=[];
  private createdRecord?:{target:Target;text:string};
@@ -121,6 +122,7 @@ export class RecordsPane {
  private inlineEditor?:RecordEditor;
  private inlineSource?:RecordEntry;
  private mountedHost?:HTMLElement;
+ private paintRecordsColumn?:()=>void;
  private readonly refCard:RecordRefCard;
  private readonly taskHoverCard:TaskHoverCard;
  private recordTasksAbort?:AbortController;
@@ -132,7 +134,7 @@ export class RecordsPane {
   this.refCard=new RecordRefCard(this.plugin,this.shell.contentEl);
   this.taskHoverCard=new TaskHoverCard(this.plugin,this.shell.contentEl);
   this.topicsPopover=new RecordTopicsPopover(this.plugin,this.shell.contentEl);
-  this.receiptFlash.attach(text=>{if(!text){this.createdRecord=undefined;this.shell.contentEl.querySelector('.wb-record-receipt')?.remove();}});
+  this.receiptFlash.attach(text=>{if(!text){this.createdRecord=undefined;this.paintRecordsColumn?.();}});
  }
  private clearSaveLayout(){window.clearTimeout(this.saveLayoutTimer);this.saveLayoutTimer=undefined;}
  private scheduleSaveLayout(){
@@ -150,6 +152,7 @@ export class RecordsPane {
   this.inlineSource=undefined;
  }
  private unmountTree(){
+  this.paintRecordsColumn=undefined;
   if(this.mountedHost){render(null,this.mountedHost);this.mountedHost=undefined;}
  }
  dispose(){
@@ -284,11 +287,14 @@ export class RecordsPane {
    if(!this.captureError)this.paintCapture();
   },CAPTURE_FLASH);
  }
- async capture(submit:HTMLButtonElement){
-  const draft=this.captureDraft();if(draft.busy||this.captureInput?.isComposing)return;
+ async capture(){
+  const draft=this.captureDraft();if(draft.busy||this.captureSubmitting||this.captureInput?.isComposing)return;
   if(!this.captureText.trim()){this.captureError='先输入要记录的内容';this.captureMessage='';await this.shell.render();return;}
   const content=this.captureText;const target=draft.target;
-  draft.input=content;submit.disabled=true;this.captureInput?.setDisabled(true);const ok=await draft.submit();draft.input='';
+  this.captureSubmitting=true;this.paintCapture(draft);this.captureInput?.setDisabled(true);
+  let ok=false;
+  try{draft.input=content;ok=await draft.submit();draft.input='';}
+  finally{this.captureSubmitting=false;}
   if(ok){
    this.receiptFlash.clear();
    const heading=this.plugin.records.sectionHeading();
@@ -495,7 +501,7 @@ export class RecordsPane {
   const phone=this.shell.phone();
   capture.classList.toggle('is-focused',this.captureExpanded||(phone&&!!(this.captureText||this.captureError)));
   const targetLabel=captureTargetLabel(draft.target);
-  const submitDisabled=!this.captureText.trim()||!!draft.error||!draft.target||draft.busy;
+  const submitDisabled=!this.captureText.trim()||!!draft.error||!draft.target||draft.busy||this.captureSubmitting;
   render(<RecordCaptureInner plugin={this.plugin} phone={phone} expanded={!!this.composeModal}
    captureError={this.captureError} captureMessage={this.captureMessage} target={draft.target}
    targetLabel={targetLabel} submitDisabled={submitDisabled} mountField={this.mountCaptureField}
@@ -503,7 +509,7 @@ export class RecordsPane {
    onFiles={files=>this.captureInput?.receiveFiles(files)}
    onExpand={()=>void this.expandCapture()}
    onStudio={()=>void this.openCaptureInStudio(this.captureInput?.selection)}
-   onSubmit={btn=>void this.capture(btn)}/>,capture);
+   onSubmit={()=>void this.capture()}/>,capture);
   if(this.captureInput){
    if(this.captureInput.value!==this.captureText)this.captureInput.value=this.captureText;
    this.captureInput.setDisabled(draft.busy);
@@ -685,15 +691,13 @@ export class RecordsPane {
    activeCrossDragTaskId:()=>this.session.crossDrag?.kind==='task'?this.session.crossDrag.id:'',
   }:undefined;
 
-  const selectedRows=this.session.recordSelecting?items.filter(row=>this.session.recordSelecting!.has(recordId(row))):[];
   const hasActiveFilters=!!this.recordText.trim()||this.recordTags.length>0||!!this.recordNote||this.recordStarred||!!this.recordLink||this.recordRange!=='all';
-  const detachedEditor=!!this.inlineEditor&&(!records||!shown.some(row=>this.isInlineRow(row)));
   let toolsEl:HTMLDivElement|null=null;
 
   const mountColumn=(col:HTMLElement|null)=>{
    if(!col)return;
    if(!phone){
-    col.prepend(captureHost);
+    if(col.firstElementChild!==captureHost&&!this.composeModal)col.prepend(captureHost);
     this.composeModal?.mount(captureHost);
    }
   };
@@ -703,99 +707,108 @@ export class RecordsPane {
    this.shell.renderDaily(wrap,now,today,records);
    this.composeModal?.mount(captureHost);
   };
+  const mountRail=railOptions?(el:HTMLElement|null)=>{if(el)return mountSoloRecordsRail(el,railOptions);}:undefined;
 
-  const column:ComponentChildren=<section class="wb-records-col" ref={mountColumn}>
-   {phone&&<div class="wb-phone-compose" ref={mountPhoneCompose}/>}
-   <RecordToolbar plugin={this.plugin} phone={phone} solo={solo} railCollapsed={railCollapsed}
-    recordText={this.recordText} pendingSearchFocus={this.session.pendingFocus==='records-search'}
-    recordRange={this.recordRange} recordDate={this.recordDate} calendarOpen={this.calendarOpen}
-    recordLink={this.recordLink} linkLabel={this.linkFilterLabel}
-    topicsActive={this.recordTags.length>0||!!this.recordNote||this.recordStarred||(phone&&!!this.recordLink)}
-    topicsOpen={this.topicsPopover.open} selectActive={!!this.session.recordSelecting}
-    toolsRef={el=>{toolsEl=el;}}
-    onToggleRail={()=>this.shell.toggleRecordsRail()}
-    onSearchInput={value=>{this.recordText=value;this.recordLimit=RECORD_PAGE;this.rememberRecordView();this.shell.scheduleSearchRender();}}
-    onSearchClear={()=>{this.recordText='';this.recordLimit=RECORD_PAGE;this.rememberRecordView();this.session.pendingFocus='records-search';void this.shell.render();}}
-    onSelectRange={value=>{this.recordRange=value;this.recordDate=undefined;this.recordLimit=RECORD_PAGE;this.rememberRecordView();void this.shell.render();}}
-    onToggleCalendar={()=>{if(this.calendarOpen)this.closeCalendar();else this.openCalendar();}}
-    onOpenReview={mode=>this.openReview(mode)}
-    onToggleLink={()=>{this.recordLink=this.recordLink?undefined:'web';this.session.pendingFocus='records-link';this.refreshTopics();}}
-    onOpenTopics={anchor=>void this.openTopics(anchor,allRecords)}
-    onToggleSelect={()=>{this.session.recordSelecting=this.session.recordSelecting?undefined:new Set();void this.shell.render();}}/>
-   <RecordFilterChips plugin={this.plugin} recordLink={this.recordLink} linkLabel={this.linkFilterLabel}
-    recordStarred={this.recordStarred} recordTags={this.recordTags} recordNote={this.recordNote}
-    recordRange={this.recordRange} recordDate={this.recordDate}
-    onSelectLink={kind=>{this.recordLink=kind;this.session.pendingFocus=kind?'records-link-chip':(phone?'records-topics':'records-link');this.refreshTopics();}}
-    onClearStarred={()=>{this.recordStarred=false;this.refreshTopics();}}
-    onRemoveTag={tag=>{this.session.pendingFocus='records-topics';this.filterByTag(tag);}}
-    onClearNote={()=>{this.recordNote=undefined;this.session.pendingFocus='records-topics';this.refreshTopics();}}
-    onClearDate={()=>{this.recordRange='all';this.recordDate=undefined;if(this.session.daySlice)this.session.daySlice=undefined;this.rememberRecordView();void this.shell.render();}}/>
-   <RecordErrorBanner recordError={this.recordError} records={records} onRetry={()=>this.retryRecords()} onSettings={()=>this.plugin.openSettings()}/>
-   {records&&this.recordNote&&<RecordThreadBar plugin={this.plugin} notePath={this.recordNote} items={items} sortOrder={this.recordSortOrder}
-    onToggleOrder={()=>{this.recordSortOrder=this.recordSortOrder==='asc'?'desc':'asc';this.rememberRecordView();void this.shell.render();}}
-    onOpenNote={()=>{void this.plugin.openTarget({kind:'note',path:this.recordNote!});}}
-    onShare={()=>{
-     const noteName=this.recordNote!.replace(/\.md$/i,'').split('/').pop()||this.recordNote!;
-     openCustomShare(this.plugin,buildRecordCollectionShareCard(items,{
-      path:items[0].path,title:noteName,sanitize:row=>this.plugin.data.sanitize(row.text,row.path).text,locale:this.plugin.resolvedLocale(),
-     }));
-    }}
-    onDistill={()=>this.distillRecords(items)}/>}
-   {records&&this.session.recordSelecting&&<RecordBatchBar plugin={this.plugin} selectedCount={selectedRows.length}
-    onSelectAll={()=>{for(const r of items.slice(0,this.recordLimit))this.session.recordSelecting!.add(recordId(r));void this.shell.render();}}
-    onShare={()=>{
-     if(!selectedRows.length)return;
-     openCustomShare(this.plugin,buildRecordCollectionShareCard(selectedRows,{
-      path:selectedRows[0].path,title:this.plugin.resolvedLocale()==='zh'?'记录合集':'Record collection',
-      sanitize:row=>this.plugin.data.sanitize(row.text,row.path).text,locale:this.plugin.resolvedLocale(),
-     }));
-    }}
-    onDistill={()=>this.distillRecords(selectedRows)}
-    onExit={()=>{this.session.recordSelecting=undefined;void this.shell.render();}}/>}
-   {showReceipt&&this.createdRecord&&<RecordReceipt onShow={()=>void this.showCreatedRecord(this.createdRecord!)} onClose={()=>this.receiptFlash.clear()}/>}
-   <RecordTimeline plugin={this.plugin} phone={phone} hasRecords={!!records} hasAnyItems={!!records?.items.length}
-    hasActiveFilters={hasActiveFilters} totalFiltered={items.length} shownCount={shown.length} groups={groups} meta={meta}
-    markdownNodes={markdownNodes} selecting={this.session.recordSelecting} busyIds={this.session.busy}
-    expandedAnnotations={this.expandedAnnotations} expandedRecordTasks={this.expandedRecordTasks}
-    expandedDoneRecordTasks={this.expandedDoneRecordTasks} inlineEditor={this.inlineEditor}
-    isInlineRow={row=>this.isInlineRow(row)} detachedEditor={detachedEditor} refCard={this.refCard}
-    taskHoverCard={this.taskHoverCard} hoverSignal={this.recordTasksAbort?.signal}
-    linkedTasks={this.shell.linkedTasks?row=>this.shell.linkedTasks!(row):undefined} canToggleTask={!!this.shell.toggleLinkedTask}
-    onToggleTask={this.shell.toggleLinkedTask?task=>void this.shell.toggleLinkedTask!(task):undefined}
-    onOpenTask={this.shell.openLinkedTask?task=>this.shell.openLinkedTask!(task):undefined}
-    linkedTaskParent={this.shell.linkedTaskParent?task=>this.shell.linkedTaskParent!(task):undefined}
-    onToggleSelect={(id,checked)=>{if(checked)this.session.recordSelecting?.add(id);else this.session.recordSelecting?.delete(id);void this.shell.render();}}
-    onDragStart={(event,row,id)=>{
-     this.session.crossDrag={kind:'record',key:id};
-     event.dataTransfer?.setData('application/x-wb-record',id);
-     this.plugin.recordDrag.start(event,row);
-    }}
-    onDragEnd={()=>{if(this.session.crossDrag?.kind==='record')this.session.crossDrag=undefined;}}
-    onToggleStar={row=>void this.toggleRecordStar(row)}
-    onPromote={row=>void this.promote(row)}
-    onMenu={(anchor,row,article,link,noteAnn)=>this.recordMenu(anchor,row,article,link,noteAnn)}
-    onOpenRefSource={link=>void this.showRecordRow(rows=>annotationSources(link,rows),'原记录已删除，无法跳转。')}
-    onOpenDistilled={(target,sourcePath)=>{const resolved=this.plugin.data.resolveLink(target,sourcePath);if(resolved)void this.plugin.openTarget(resolved);}}
-    onOpenAmbiguous={row=>void this.plugin.openTarget({kind:'note',path:row.path,line:row.line})}
-    onToggleAnnotations={foldKey=>{if(this.expandedAnnotations.has(foldKey))this.expandedAnnotations.delete(foldKey);else this.expandedAnnotations.add(foldKey);void this.shell.render();}}
-    onJumpAnnotation={entry=>void this.showRecordRow(rows=>rows.filter(candidate=>candidate.path===entry.path&&candidate.heading===entry.heading&&candidate.text===entry.text),'该批注已不存在，请刷新后重试。')}
-    onToggleTasksFold={foldKey=>{if(this.expandedRecordTasks.has(foldKey))this.expandedRecordTasks.delete(foldKey);else this.expandedRecordTasks.add(foldKey);void this.shell.render();}}
-    onToggleDoneTasksFold={(foldKey,open)=>{if(open)this.expandedDoneRecordTasks.add(foldKey);else this.expandedDoneRecordTasks.delete(foldKey);void this.shell.render();}}
-    onToggleClamp={(article,row)=>{const id=recordId(row);if(this.expandedRecords.has(id))this.expandedRecords.delete(id);else this.expandedRecords.add(id);this.syncRecordClamp(article);}}
-    onRowKey={(event,article,row)=>this.recordRowKey(event,article,row)}
-    onEditInline={(article,row)=>this.editInline(article,row)}
-    onClearFilters={()=>{this.clearRecordFilters();void this.shell.render();}}
-    onLoadMore={()=>{this.recordLimit+=RECORD_PAGE;this.rememberRecordView();void this.shell.render();}}/>
-  </section>;
+  const paintColumn=()=>{
+   if(this.mountedHost!==page)return;
+   const selectedRows=this.session.recordSelecting?items.filter(row=>this.session.recordSelecting!.has(recordId(row))):[];
+   const detachedEditor=!!this.inlineEditor&&(!records||!shown.some(row=>this.isInlineRow(row)));
+   const receiptActive=showReceipt&&!!this.createdRecord;
+   const column:ComponentChildren=<section class="wb-records-col" ref={mountColumn}>
+    {phone&&<div class="wb-phone-compose" ref={mountPhoneCompose}/>}
+    <RecordToolbar plugin={this.plugin} phone={phone} solo={solo} railCollapsed={railCollapsed}
+     recordText={this.recordText} pendingSearchFocus={this.session.pendingFocus==='records-search'}
+     recordRange={this.recordRange} recordDate={this.recordDate} calendarOpen={this.calendarOpen}
+     recordLink={this.recordLink} linkLabel={this.linkFilterLabel}
+     topicsActive={this.recordTags.length>0||!!this.recordNote||this.recordStarred||(phone&&!!this.recordLink)}
+     topicsOpen={this.topicsPopover.open} selectActive={!!this.session.recordSelecting}
+     toolsRef={el=>{toolsEl=el;}}
+     onToggleRail={()=>this.shell.toggleRecordsRail()}
+     onSearchInput={value=>{this.recordText=value;this.recordLimit=RECORD_PAGE;this.rememberRecordView();this.shell.scheduleSearchRender();}}
+     onSearchClear={()=>{this.recordText='';this.recordLimit=RECORD_PAGE;this.rememberRecordView();this.session.pendingFocus='records-search';void this.shell.render();}}
+     onSelectRange={value=>{this.recordRange=value;this.recordDate=undefined;this.recordLimit=RECORD_PAGE;this.rememberRecordView();void this.shell.render();}}
+     onToggleCalendar={()=>{if(this.calendarOpen)this.closeCalendar();else this.openCalendar();}}
+     onOpenReview={mode=>this.openReview(mode)}
+     onToggleLink={()=>{this.recordLink=this.recordLink?undefined:'web';this.session.pendingFocus='records-link';this.refreshTopics();}}
+     onOpenTopics={anchor=>void this.openTopics(anchor,allRecords)}
+     onToggleSelect={()=>{this.session.recordSelecting=this.session.recordSelecting?undefined:new Set();void this.shell.render();}}/>
+    <RecordFilterChips plugin={this.plugin} recordLink={this.recordLink} linkLabel={this.linkFilterLabel}
+     recordStarred={this.recordStarred} recordTags={this.recordTags} recordNote={this.recordNote}
+     recordRange={this.recordRange} recordDate={this.recordDate}
+     onSelectLink={kind=>{this.recordLink=kind;this.session.pendingFocus=kind?'records-link-chip':(phone?'records-topics':'records-link');this.refreshTopics();}}
+     onClearStarred={()=>{this.recordStarred=false;this.refreshTopics();}}
+     onRemoveTag={tag=>{this.session.pendingFocus='records-topics';this.filterByTag(tag);}}
+     onClearNote={()=>{this.recordNote=undefined;this.session.pendingFocus='records-topics';this.refreshTopics();}}
+     onClearDate={()=>{this.recordRange='all';this.recordDate=undefined;if(this.session.daySlice)this.session.daySlice=undefined;this.rememberRecordView();void this.shell.render();}}/>
+    <RecordErrorBanner recordError={this.recordError} records={records} onRetry={()=>this.retryRecords()} onSettings={()=>this.plugin.openSettings()}/>
+    {records&&this.recordNote&&<RecordThreadBar plugin={this.plugin} notePath={this.recordNote} items={items} sortOrder={this.recordSortOrder}
+     onToggleOrder={()=>{this.recordSortOrder=this.recordSortOrder==='asc'?'desc':'asc';this.rememberRecordView();void this.shell.render();}}
+     onOpenNote={()=>{void this.plugin.openTarget({kind:'note',path:this.recordNote!});}}
+     onShare={()=>{
+      const noteName=this.recordNote!.replace(/\.md$/i,'').split('/').pop()||this.recordNote!;
+      openCustomShare(this.plugin,buildRecordCollectionShareCard(items,{
+       path:items[0].path,title:noteName,sanitize:row=>this.plugin.data.sanitize(row.text,row.path).text,locale:this.plugin.resolvedLocale(),
+      }));
+     }}
+     onDistill={()=>this.distillRecords(items)}/>}
+    {records&&this.session.recordSelecting&&<RecordBatchBar plugin={this.plugin} selectedCount={selectedRows.length}
+     onSelectAll={()=>{for(const r of items.slice(0,this.recordLimit))this.session.recordSelecting!.add(recordId(r));void this.shell.render();}}
+     onShare={()=>{
+      if(!selectedRows.length)return;
+      openCustomShare(this.plugin,buildRecordCollectionShareCard(selectedRows,{
+       path:selectedRows[0].path,title:this.plugin.resolvedLocale()==='zh'?'记录合集':'Record collection',
+       sanitize:row=>this.plugin.data.sanitize(row.text,row.path).text,locale:this.plugin.resolvedLocale(),
+      }));
+     }}
+     onDistill={()=>this.distillRecords(selectedRows)}
+     onExit={()=>{this.session.recordSelecting=undefined;void this.shell.render();}}/>}
+    {receiptActive&&this.createdRecord&&<RecordReceipt onShow={()=>void this.showCreatedRecord(this.createdRecord!)} onClose={()=>this.receiptFlash.clear()}/>}
+    <RecordTimeline plugin={this.plugin} phone={phone} hasRecords={!!records} hasAnyItems={!!records?.items.length}
+     hasActiveFilters={hasActiveFilters} totalFiltered={items.length} shownCount={shown.length} groups={groups} meta={meta}
+     markdownNodes={markdownNodes} selecting={this.session.recordSelecting} busyIds={this.session.busy}
+     expandedAnnotations={this.expandedAnnotations} expandedRecordTasks={this.expandedRecordTasks}
+     expandedDoneRecordTasks={this.expandedDoneRecordTasks} inlineEditor={this.inlineEditor}
+     isInlineRow={row=>this.isInlineRow(row)} detachedEditor={detachedEditor} refCard={this.refCard}
+     taskHoverCard={this.taskHoverCard} hoverSignal={this.recordTasksAbort?.signal}
+     linkedTasks={this.shell.linkedTasks?row=>this.shell.linkedTasks!(row):undefined} canToggleTask={!!this.shell.toggleLinkedTask}
+     onToggleTask={this.shell.toggleLinkedTask?task=>void this.shell.toggleLinkedTask!(task):undefined}
+     onOpenTask={this.shell.openLinkedTask?task=>this.shell.openLinkedTask!(task):undefined}
+     linkedTaskParent={this.shell.linkedTaskParent?task=>this.shell.linkedTaskParent!(task):undefined}
+     onToggleSelect={(id,checked)=>{if(checked)this.session.recordSelecting?.add(id);else this.session.recordSelecting?.delete(id);void this.shell.render();}}
+     onDragStart={(event,row,id)=>{
+      this.session.crossDrag={kind:'record',key:id};
+      event.dataTransfer?.setData('application/x-wb-record',id);
+      this.plugin.recordDrag.start(event,row);
+     }}
+     onDragEnd={()=>{if(this.session.crossDrag?.kind==='record')this.session.crossDrag=undefined;}}
+     onToggleStar={row=>void this.toggleRecordStar(row)}
+     onPromote={row=>void this.promote(row)}
+     onMenu={(anchor,row,article,link,noteAnn)=>this.recordMenu(anchor,row,article,link,noteAnn)}
+     onOpenRefSource={link=>void this.showRecordRow(rows=>annotationSources(link,rows),'原记录已删除，无法跳转。')}
+     onOpenDistilled={(target,sourcePath)=>{const resolved=this.plugin.data.resolveLink(target,sourcePath);if(resolved)void this.plugin.openTarget(resolved);}}
+     onOpenAmbiguous={row=>void this.plugin.openTarget({kind:'note',path:row.path,line:row.line})}
+     onToggleAnnotations={foldKey=>{if(this.expandedAnnotations.has(foldKey))this.expandedAnnotations.delete(foldKey);else this.expandedAnnotations.add(foldKey);void this.shell.render();}}
+     onJumpAnnotation={entry=>void this.showRecordRow(rows=>rows.filter(candidate=>candidate.path===entry.path&&candidate.heading===entry.heading&&candidate.text===entry.text),'该批注已不存在，请刷新后重试。')}
+     onToggleTasksFold={foldKey=>{if(this.expandedRecordTasks.has(foldKey))this.expandedRecordTasks.delete(foldKey);else this.expandedRecordTasks.add(foldKey);void this.shell.render();}}
+     onToggleDoneTasksFold={(foldKey,open)=>{if(open)this.expandedDoneRecordTasks.add(foldKey);else this.expandedDoneRecordTasks.delete(foldKey);void this.shell.render();}}
+     onToggleClamp={(article,row)=>{const id=recordId(row);if(this.expandedRecords.has(id))this.expandedRecords.delete(id);else this.expandedRecords.add(id);this.syncRecordClamp(article);}}
+     onRowKey={(event,article,row)=>this.recordRowKey(event,article,row)}
+     onEditInline={(article,row)=>this.editInline(article,row)}
+     onClearFilters={()=>{this.clearRecordFilters();void this.shell.render();}}
+     onLoadMore={()=>{this.recordLimit+=RECORD_PAGE;this.rememberRecordView();void this.shell.render();}}/>
+   </section>;
+
+   render(solo?(
+    <div class={'wb-records-solo-shell'+(railCollapsed?' is-rail-collapsed':'')}>
+     {mountRail&&<aside class="wb-records-rail" aria-label={this.plugin.t('railAria')} ref={mountRail}/>}
+     {column}
+    </div>
+   ):column,page);
+  };
 
   this.mountedHost=page;
-  render(solo?(
-   <div class={'wb-records-solo-shell'+(railCollapsed?' is-rail-collapsed':'')}>
-    {railOptions&&<aside class="wb-records-rail" aria-label={this.plugin.t('railAria')}
-     ref={el=>{if(el)return mountSoloRecordsRail(el,railOptions);}}/>}
-    {column}
-   </div>
-  ):column,page);
+  this.paintRecordsColumn=paintColumn;
+  paintColumn();
 
   if(this.calendarOpen&&toolsEl){
    this.renderCalendar(toolsEl,calendarCounts,today);
@@ -992,8 +1005,16 @@ export class RecordsPane {
     const wasCurrent=this.inlineSource?.path===row.path&&this.inlineSource?.line===row.line&&this.inlineSource?.version===row.version;
     if(!wasCurrent)return;
     this.clearInlineEditor();
-    this.session.pendingFocus=recordKey(savedRow??row);
-    void this.shell.render();
+    if(savedRow){this.session.pendingFocus=recordKey(savedRow);void this.shell.render();return;}
+    if(this.paintRecordsColumn&&this.mountedHost?.isConnected){
+     this.paintRecordsColumn();
+     this.syncRecords();
+     const restored=Array.from(this.mountedHost.querySelectorAll<HTMLElement>('.wb-record')).find(el=>el.dataset.wbRecord===recordId(row));
+     restored?.focus({preventScroll:true});
+    }else{
+     this.session.pendingFocus=recordKey(row);
+     void this.shell.render();
+    }
    };
    const annotation=parseNoteAnnotation(row,this.plugin.data,path=>this.plugin.workbench.isDaily(path));
    const container=article.ownerDocument.defaultView!.createDiv();
@@ -1003,7 +1024,10 @@ export class RecordsPane {
     saved:(current,undo)=>{this.rememberRecordUndo(undo,'已保存记录修改');finish(current);},
     seamless:true
    });
-   void this.shell.render().then(()=>{this.inlineEditor?.focus();});
+   if(this.paintRecordsColumn&&this.mountedHost?.isConnected){
+    this.paintRecordsColumn();
+    this.inlineEditor?.focus();
+   }else void this.shell.render().then(()=>{this.inlineEditor?.focus();});
   };
   if(this.inlineEditor)this.inlineEditor.requestClose(open);else open();
  }

@@ -44,11 +44,13 @@ it('does not replace the active editor or lose typing while an earlier auto-save
  const name=field('name'),note=field('note');
  name.focus();type(name,'正在写入');note.focus();
  await vi.waitFor(()=>expect(edit).toHaveBeenCalledOnce());
+ expect(modal.contentEl.querySelector('.wb-insp-sync')?.textContent).toContain('正在同步');
  type(note,'正在编辑的备注');
  note.setSelectionRange(1,3,'backward');
  modal.syncFocus();
  resume();
  await vi.waitFor(()=>expect(mutated).toHaveBeenCalledOnce());
+ expect(modal.contentEl.querySelector('.wb-insp-sync.is-saved')).not.toBeNull();
  expect(field('note')).toBe(note);
  expect(document.activeElement).toBe(note);
  expect([note.selectionStart,note.selectionEnd,note.selectionDirection]).toEqual([1,3,'backward']);

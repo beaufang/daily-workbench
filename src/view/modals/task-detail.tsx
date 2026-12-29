@@ -83,7 +83,14 @@ export class DetailModal extends Modal {
   win.addEventListener('keydown',this.submitKeys,true);
  }
  onOpen(){this.built=true;this.contentEl.addEventListener('keydown',this.keys);this.bindSubmitKeys();this.build();}
- onClose(){this.finished=true;this.releaseInputs?.();this.releaseInputs=undefined;render(null,this.contentEl);this.contentEl.removeEventListener('keydown',this.keys);this.boundSubmitWin?.removeEventListener('keydown',this.submitKeys,true);this.boundSubmitWin=undefined;this.options.closed?.();}
+ onClose(){
+  this.finished=true;this.releaseInputs?.();this.releaseInputs=undefined;
+  if(this.headHost.current)render(null,this.headHost.current);
+  if(this.quickHost.current)render(null,this.quickHost.current);
+  if(this.related)render(null,this.related);
+  render(null,this.contentEl);
+  this.contentEl.removeEventListener('keydown',this.keys);this.boundSubmitWin?.removeEventListener('keydown',this.submitKeys,true);this.boundSubmitWin=undefined;this.options.closed?.();
+ }
  private submitKeys=(event:KeyboardEvent)=>{
   if(event.key!=='Enter'||!(event.ctrlKey||event.metaKey)||event.isComposing)return;
   const target=event.target;
@@ -301,7 +308,6 @@ export class DetailModal extends Modal {
  private paintRelated(){
   if(!this.related)return;
   const expanded=this.related.querySelector('details')?.open;
-  this.related.replaceChildren();
   this.options.renderRelatedRecords?.(this.related,this.row,record=>this.runAfterFlush(()=>this.options.revealRecord?.(record)));
   this.related.hidden=!this.related.childElementCount;
   const details=this.related.querySelector('details');
@@ -522,16 +528,39 @@ export class DetailModal extends Modal {
   input.addEventListener('keydown',keydown);
   return ()=>{input.removeEventListener('keydown',keydown);suggest.dispose();stop();};
  };
- private readonly badge=createRef<SyncBadge>();
- private readonly timer=createRef<FocusButton>();
+ private readonly headHost=createRef<HTMLElement>();
+ private readonly quickHost=createRef<HTMLDivElement>();
  private readonly name=createRef<HTMLTextAreaElement>();
  private readonly link=createRef<HTMLInputElement>();
  private readonly note=createRef<HTMLTextAreaElement>();
  private readonly relatedHost=createRef<HTMLDivElement>();
  private releaseInputs?:()=>void;
 
- private paintSync(){this.badge.current?.forceUpdate();}
- syncFocus(){this.timer.current?.forceUpdate();}
+ private paintSync(){
+  if(!this.headHost.current)return;
+  render(<>
+   <SyncBadge state={this.syncState} goal={!!this.source.goal}/>
+   <button type="button" class="wb-icon-button" aria-label="关闭任务详情" data-wb-focus="detail-close" onClick={()=>this.requestClose()}><Icon name="x"/></button>
+  </>,this.headHost.current);
+ }
+ syncFocus(){
+  if(!this.quickHost.current)return;
+  const canFocus=!this.options.readonly&&!this.row.problem&&(this.row.state==='pending'||this.row.state==='doing')&&!!this.options.requestFocus;
+  render(<>
+   {this.options.logProgress&&!this.options.readonly&&<button type="button" class="wb-insp-chip wb-log-progress"
+    aria-haspopup="menu" data-wb-focus="detail-progress" disabled={this.locked}
+    onClick={e=>showMenuAt(e.currentTarget,taskCaptureMenu(this.plugin,kind=>this.runAfterFlush(()=>this.options.logProgress?.(this.row,kind))))}>
+    <Icon name="notebook-pen"/><span>{this.plugin.t('taskCapture')}</span><Icon name="chevron-down"/>
+   </button>}
+   {canFocus&&<FocusButton plugin={this.plugin} row={this.row} state={this.options.focusState}
+    disabled={this.locked} start={()=>this.runAfterFlush(()=>this.options.requestFocus?.(this.row),false)}/>}
+   <button type="button" class="wb-insp-chip wb-detail-copy-btn" aria-haspopup="menu" aria-label="复制任务" data-wb-focus="detail-copy"
+    onClick={event=>{
+     const button=event.currentTarget;
+     this.runAfterFlush(()=>showTaskCopyMenu(button,format=>this.copyCurrent(format)),false);
+    }}><Icon name="copy"/><span>复制</span><Icon name="chevron-down"/></button>
+  </>,this.quickHost.current);
+ }
 
  private grow(name:HTMLTextAreaElement){
   name.classList.add('wb-auto-grow','wb-auto-measure');
@@ -564,24 +593,6 @@ export class DetailModal extends Modal {
   })).load();
  }
 
- private quickActions(){
-  const canFocus=!this.options.readonly&&!this.row.problem&&(this.row.state==='pending'||this.row.state==='doing')&&!!this.options.requestFocus;
-  return <div class="wb-detail-quick-actions">
-   {this.options.logProgress&&!this.options.readonly&&<button type="button" class="wb-insp-chip wb-log-progress"
-    aria-haspopup="menu" data-wb-focus="detail-progress" disabled={this.locked}
-    onClick={e=>showMenuAt(e.currentTarget,taskCaptureMenu(this.plugin,kind=>this.runAfterFlush(()=>this.options.logProgress?.(this.row,kind))))}>
-    <Icon name="notebook-pen"/><span>{this.plugin.t('taskCapture')}</span><Icon name="chevron-down"/>
-   </button>}
-   {canFocus&&<FocusButton ref={this.timer} plugin={this.plugin} row={this.row} state={this.options.focusState}
-    disabled={this.locked} start={()=>this.runAfterFlush(()=>this.options.requestFocus?.(this.row),false)}/>}
-   <button type="button" class="wb-insp-chip wb-detail-copy-btn" aria-haspopup="menu" aria-label="复制任务" data-wb-focus="detail-copy"
-    onClick={event=>{
-     const button=event.currentTarget;
-     this.runAfterFlush(()=>showTaskCopyMenu(button,format=>this.copyCurrent(format)),false);
-    }}><Icon name="copy"/><span>复制</span><Icon name="chevron-down"/></button>
-  </div>;
- }
-
  private build(){
   if(this.finished)return;
   const el=this.contentEl;
@@ -593,10 +604,7 @@ export class DetailModal extends Modal {
   this.rebuilding=true;
   try{
    render(<>
-    {this.host&&<header class="wb-detail-head">
-     <SyncBadge ref={this.badge} status={()=>this.syncState} goal={!!this.source.goal}/>
-     <button type="button" class="wb-icon-button" aria-label="关闭任务详情" data-wb-focus="detail-close" onClick={()=>this.requestClose()}><Icon name="x"/></button>
-    </header>}
+    {this.host&&<header class="wb-detail-head" ref={this.headHost}/>}
     <div class="wb-detail-body">
      <div class="wb-insp-title-row">
       <TaskCheck row={row} disabled={this.locked} label={row.state==='done'?'重新打开任务':'完成任务'} toggle={()=>this.completeRowWithGate(row,'任务')}/>
@@ -612,7 +620,7 @@ export class DetailModal extends Modal {
         input.dispatchEvent(new input.ownerDocument.defaultView!.Event('input',{bubbles:true}));
        }} onBlur={flush}/>
      </div>
-     {this.quickActions()}
+     <div class="wb-detail-quick-actions" ref={this.quickHost}/>
      {this.properties()}
      <div class="wb-insp-section">
       <div class="wb-insp-section-title">链接或笔记</div>
@@ -646,6 +654,8 @@ export class DetailModal extends Modal {
     </footer>
    </>,el);
   }finally{this.rebuilding=false;}
+  this.paintSync();
+  this.syncFocus();
   this.bindInputs();
   this.paintRelated();
  }

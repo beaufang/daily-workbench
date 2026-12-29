@@ -80,6 +80,7 @@ abstract class AnnotationModal<Result> extends WorkbenchModal {
     finally{this.receiving--;this.update();}
    }
   });
+  this.input.setDisabled(false);
   this.unbindPrivacy=bindRecordPrivacy(this.plugin,[this.modalEl,this.contentEl]);
   this.focusTimer=window.setTimeout(()=>this.focus(),0);
  }

@@ -90,7 +90,6 @@ function LinkedTaskRow({plugin,entry,today,busyIds,taskHoverCard,hoverSignal,can
    aria-checked={task.state==='unknown'?'mixed':done} aria-label={(done?'重新打开：':paused?'恢复：':'完成：')+displayName}
    disabled={disabled} onClick={event=>{
     if(!onToggleTask||event.currentTarget.disabled)return;
-    event.currentTarget.disabled=true;
     onToggleTask(task);
    }}>
    {done?<Icon name="check"/>:paused?<Icon name="pause"/>:abandoned?<Icon name="x"/>:null}
@@ -160,7 +159,7 @@ function RecordTextHost({node}:{node:HTMLElement}){
   el.replaceChildren(...Array.from(node.childNodes));
   return ()=>{node.replaceChildren(...Array.from(el.childNodes));};
  },[node]);
- return <div class="wb-record-text" ref={mount}/>;
+ return <div class="wb-record-text wb-md" ref={mount}/>;
 }
 
 export interface TimelineProps {

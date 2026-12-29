@@ -1,7 +1,7 @@
 import { createRef, render, type VNode, type ComponentChildren } from 'preact';
 import { ConfirmSpent, FocusBar, FocusCanvas, type FocusControls } from './task-focus';
 import { GoalList, TaskNavigation, TaskTools } from './task-navigation';
-import { TaskFilters, GoalSwitcher, DATE_LABELS, STATE_LABELS, SORT_LABELS } from './task-filters';
+import { TaskFilters, mountGoalSwitcher, DATE_LABELS, STATE_LABELS, SORT_LABELS } from './task-filters';
 import { Icon } from './modal';
 import { mountRegion } from './region';
 import { PRIORITY_SHORT, boardSignals, rowSignals, tooltip, type SignalActions } from './task-signals';
@@ -447,19 +447,23 @@ export class TasksPane {
   const activeRows=this.peerGoals(goals,false);
   const archivedRows=this.peerGoals(goals,true);
   this.openTaskPopup(anchor,'wb-goal-switch-popup','切换目标',popup=>{
-   render(<GoalSwitcher current={current} active={activeRows} archived={archivedRows} choose={(item,archived)=>{
-    this.closeFilterPopup(false);
-    if(item.path!==current.path)this.selectGoal(item.path,archived,'goal-switch');
-   }}>
-    <button type="button" class="wb-tfp-act" data-wb-focus="goal-quick-create"
-     onClick={()=>{this.closeFilterPopup(false);this.openNewGoalModal();}}><Icon name="plus"/><span>{this.plugin.t('goalCreate')}</span></button>
-    <button type="button" class="wb-tfp-act" onClick={()=>{this.closeFilterPopup(false);this.selectGoal(undefined,this.archivedGoals,'long-term-goals');}}>
-     <Icon name="layout-list"/><span>全部目标</span>
-    </button>
-   </GoalSwitcher>,popup);
+   const dispose=mountGoalSwitcher(popup,{
+    current,active:activeRows,archived:archivedRows,
+    choose:(item,archived)=>{
+     this.closeFilterPopup(false);
+     if(item.path!==current.path)this.selectGoal(item.path,archived,'goal-switch');
+    },
+    children:<>
+     <button type="button" class="wb-tfp-act" data-wb-focus="goal-quick-create"
+      onClick={()=>{this.closeFilterPopup(false);this.openNewGoalModal();}}><Icon name="plus"/><span>{this.plugin.t('goalCreate')}</span></button>
+     <button type="button" class="wb-tfp-act" onClick={()=>{this.closeFilterPopup(false);this.selectGoal(undefined,this.archivedGoals,'long-term-goals');}}>
+      <Icon name="layout-list"/><span>全部目标</span>
+     </button>
+    </>,
+   });
    const win=popup.ownerDocument.defaultView??window;
    const frame=win.requestAnimationFrame(()=>popup.querySelector('input')?.focus({preventScroll:true}));
-   return ()=>{win.cancelAnimationFrame(frame);render(null,popup);};
+   return ()=>{win.cancelAnimationFrame(frame);dispose();};
   },'left');
  }
  private goalHeading(goal:LongTermGoal,goals:LongTermGoal[],today:string){

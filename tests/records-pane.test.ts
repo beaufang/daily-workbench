@@ -98,6 +98,7 @@ describe('records pane',()=>{
   await repaint();
   expect(qa('.wb-day',col)).toHaveLength(2);
   expect(qa('.wb-record',col)).toHaveLength(2);
+  expect(q('.wb-record-text',col).classList.contains('wb-md')).toBe(true);
   expect(q('.wb-record-text',col).textContent).toBe('第一条记录 #开发');
   expect(q<HTMLButtonElement>('[data-wb-focus="capture-submit"]',col).disabled).toBe(true);
 
@@ -108,7 +109,7 @@ describe('records pane',()=>{
 
   const firstCard=qa('.wb-record',col)[0];
   firstCard.dispatchEvent(new MouseEvent('dblclick',{bubbles:true,cancelable:true}));
-  await vi.waitFor(()=>expect(q('.wb-record.is-editing .wb-record-editor',col)).not.toBeNull());
+  expect(q('.wb-record.is-editing .wb-record-editor',col)).not.toBeNull();
   const editorField=q<HTMLTextAreaElement>('.wb-record-editor .wb-record-input',col);
   editorField.value='原位改写';
   editorField.dispatchEvent(new Event('input',{bubbles:true}));

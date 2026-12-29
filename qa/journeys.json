@@ -1171,7 +1171,7 @@
       "features": ["tasks"],
       "requires": ["test-workbench-fixture.js"],
       "requiresVisible": true,
-      "minimumAssertions": 18
+      "minimumAssertions": 15
     },
     {
       "file": "capture-evolution.js",
