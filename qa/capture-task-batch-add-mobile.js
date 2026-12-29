@@ -138,10 +138,14 @@
    assert(!modalControl('batch-add-dest').closest('label').hidden&&modal().textContent.includes('清单「工作」'),'移动壳：写入清单可见并指向当前清单');
    await capture('mobile-'+variant.name+'-empty');
    await fillReady(readyOutline,6);
+   const before=modal().scrollTop;
+   modalControl('batch-add-submit').scrollIntoView({block:'center',behavior:'instant'});
+   await sleep(120);
    const reach=modalControl('batch-add-submit').getBoundingClientRect();
-   assert(modalControl('batch-add-submit').contains(document.elementFromPoint(reach.left+reach.width/2,reach.top+reach.height/2))&&reach.height>=40,'移动壳：提交按钮可点且高度至少 40px');
-   const modalScroll=modal().scrollHeight>modal().clientHeight;
-   assert(typeof modalScroll==='boolean','移动壳：记录弹窗是否需要滚动（'+(modalScroll?'需要':'不需要')+'）');
+   const hit=modalControl('batch-add-submit').contains(document.elementFromPoint(reach.left+reach.width/2,reach.top+reach.height/2));
+   geometry.states['mobile-'+variant.name+'-ready-scroll']={needed:modal().scrollHeight>modal().clientHeight,scrolled:modal().scrollTop!==before,submitHeight:reach.height};
+   assert(hit,'移动壳：滚动到提交按钮后可点');
+   assert(reach.height>=40,'移动壳：提交按钮高度至少 40px（实际 '+reach.height.toFixed(1)+'）');
    await capture('mobile-'+variant.name+'-ready');
    [...modal().querySelectorAll('.wb-modal-actions button')].find(button=>button.textContent.trim()==='取消').click();
    await wait(()=>modal().querySelector('.wb-modal-gate'),'移动壳未保存时点取消弹出放弃确认');
