@@ -87,6 +87,7 @@ function segments<T extends string>(host:HTMLElement,items:readonly (readonly [T
 export class GoalReviewModal extends Modal {
  private previewComponent?:Component;
  private previewRun=0;
+ private unmountPlan?:()=>void;
  constructor(private readonly plugin:HomePlugin,private goal:LongTermGoal,private readonly options:{initialRange?:'week'|'last';onReturn?:()=>void}={}){super(plugin.app);}
  private clearPreview(){
   this.previewRun++;
@@ -94,6 +95,8 @@ export class GoalReviewModal extends Modal {
   this.previewComponent=undefined;
  }
  onClose(){
+  this.unmountPlan?.();
+  this.unmountPlan=undefined;
   this.clearPreview();
  }
  onOpen(){
@@ -503,8 +506,10 @@ export class GoalReviewModal extends Modal {
   if(e.shape==='project')stalledTasks(plugin,main,saved,e,onChanged);
   if(goal.checkinEnabled||goal.plan){
    const panel=node('section',main,'wb-goal-adjust');
-   node('h4',panel,'',t('planAdjust'));
-   planEditor(plugin,panel,saved,true,()=>{if(!panel.querySelector('.wb-goal-plan-saved'))panel.remove();promote();});
+   this.unmountPlan=planEditor(plugin,panel,saved,true,()=>{
+    if(!panel.querySelector('.wb-goal-plan-saved')){this.unmountPlan?.();this.unmountPlan=undefined;panel.remove();}
+    promote();
+   });
   }
   if(e.shape==='habit'&&adjustment.trim())tasks();
   main.append(footer);
