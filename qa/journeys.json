@@ -228,6 +228,19 @@
       "minimumAssertions": 146
     },
     {
+      "file": "test-inline-emphasis.js",
+      "kind": "journey",
+      "features": [
+        "records",
+        "tasks"
+      ],
+      "requires": [
+        "test-workbench-fixture.js"
+      ],
+      "requiresVisible": true,
+      "minimumAssertions": 14
+    },
+    {
       "file": "test-ui-review-fixes.js",
       "kind": "retired",
       "features": [
