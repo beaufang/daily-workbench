@@ -697,7 +697,7 @@ export class RecordsPane {
   const mountColumn=(col:HTMLElement|null)=>{
    if(!col)return;
    if(!phone){
-    if(col.firstElementChild!==captureHost&&!this.composeModal)col.prepend(captureHost);
+    if(col.firstElementChild!==captureHost)col.prepend(captureHost);
     this.composeModal?.mount(captureHost);
    }
   };
