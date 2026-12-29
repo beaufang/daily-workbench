@@ -101,6 +101,7 @@ body .wb-topics-popup .wb-topics-search-wrap input.wb-topics-search:focus,
 body .wb-topics-popup .wb-topics-search-wrap input.wb-topics-search:focus-visible { flex:1; min-width:0; height:100%; min-height:0; border:0; border-radius:0; background:transparent; color:var(--wb-ink); font:inherit; font-size:var(--wb-fs-sm); outline:none; box-shadow:none; padding:0; margin:0; }
 .wb-topics-search::placeholder { color:var(--wb-faint); opacity:1; }
 body .wb-topics-popup button.wb-topics-search-clear { display:inline-flex; align-items:center; justify-content:center; width:20px; height:20px; border:0; border-radius:var(--wb-r-compact); background:transparent; color:var(--wb-faint); cursor:pointer; padding:0; }
+body .wb-topics-popup button.wb-topics-search-clear[hidden] { display:none; }
 body .wb-topics-popup button.wb-topics-search-clear:hover { color:var(--wb-ink); background:var(--wb-hover); }
 .wb-topics-body { flex:1 1 auto; min-height:0; overflow-y:auto; display:flex; flex-direction:column; gap:12px; padding-right:2px; }
 .wb-topics-sec { display:flex; flex-direction:column; gap:6px; }

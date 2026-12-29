@@ -104,6 +104,7 @@ async function navigation({d,check}){
  await d.tap('[data-wb-focus="records-topics"]');
  await d.wait('filters',()=>document.querySelector('.wb-topics-popup')?.getClientRects().length);
  check(await d.evaluate(()=>!document.querySelector('.wb-record-search').getClientRects().length&&!document.activeElement?.matches('.wb-topics-search')),'空搜索离开后收起且筛选不主动弹键盘');
+ check(await d.evaluate(()=>document.querySelector('.wb-topics-popup button[aria-label="清空筛选词"]')?.getClientRects().length===0),'空查询时隐藏筛选浮层清空按钮');
  await d.screenshot('filters');
  check(await d.evaluate(()=>!!document.querySelector('.wb-topics-popup .wb-topic-chip')?.getClientRects().length),'键盘收起后筛选选项保持可用');
  await d.wait('keyboard closed after filters',()=>/^(0px|)$/.test(getComputedStyle(document.documentElement).getPropertyValue('--keyboard-height').trim())&&!document.body.classList.contains('keyboard-animating'));

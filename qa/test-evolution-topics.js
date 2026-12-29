@@ -27,6 +27,13 @@
 
   await click(()=>control('records-topics'),'打开主题标签');
   const topicsPopup=await wait(()=>document.querySelector('.wb-topics-popup'),'主题浮层已打开');
+  const clearBtn=topicsPopup.querySelector('button[aria-label="清空筛选词"]');
+  const topicSearch=topicsPopup.querySelector('input[aria-label="筛选主题"]');
+  assert(!!clearBtn&&clearBtn.getClientRects().length===0,'空查询时隐藏筛选清空按钮');
+  type(topicSearch,'ai');
+  await wait(()=>clearBtn.getClientRects().length>0,'有查询时显示筛选清空按钮');
+  clearBtn.click();
+  await wait(()=>topicSearch.value===''&&clearBtn.getClientRects().length===0,'点击清空按钮恢复空查询并重新隐藏');
   const popupText=topicsPopup.textContent;
   assert(!/hidden|urlfrag|aaffcc/.test(popupText),'主题计数跳过代码、URL 片段和色值');
   const topicBtn=(pattern)=>Array.from(document.querySelectorAll('.wb-topics-popup button')).find(el=>typeof pattern==='string'?el.textContent.trim().includes(pattern):pattern.test(el.textContent.trim()));
