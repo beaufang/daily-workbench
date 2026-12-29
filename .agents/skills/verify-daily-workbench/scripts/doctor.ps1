@@ -9,7 +9,8 @@ param(
   [string]$ObsidianCli,
   [int]$EvalTimeoutSeconds = 25,
   [switch]$RequireBaseline,
-  [switch]$RequireTasks
+  [switch]$RequireTasks,
+  [switch]$Mobile
 )
 $ErrorActionPreference = 'Continue'
 $issues = New-Object System.Collections.Generic.List[string]
@@ -102,7 +103,7 @@ if (-not (Test-Path -LiteralPath $leasePath)) {
 # 3. 窗口 eval 通道 + 插件状态（带超时，避免窗口未就绪时挂起）
 $status = $null
 if ($issues.Count -eq 0) {
-  $evalCode = "code=(()=>{const p=app.plugins.plugins['daily-workbench'];const dn=app.internalPlugins.getPluginById('daily-notes');const o=dn?.instance?.options||{};const folder=o.folder||'';const w=require('@electron/remote').getCurrentWindow();const leaf=app.workspace.getLeavesOfType('daily-workbench')[0];const contentWidth=leaf?.view?.contentEl?.getBoundingClientRect().width||app.workspace.rootSplit?.containerEl?.getBoundingClientRect().width||0;return JSON.stringify({tasksQuery:typeof app.plugins.plugins['obsidian-tasks-plugin']?.apiV1?.queryTasks==='function',contentWidth,vault:app.vault.getName(),plugin:!!p,version:p?.manifest?.version||'',workbench:!!p?.workbench,dailyEnabled:!!dn?.enabled&&!!folder,folder,format:o.format||'',folderAllowed:p?.data?.allowed?.(folder)??false,windowOnTop:w.isAlwaysOnTop(),windowMinimized:w.isMinimized(),layoutMode:p?.settings?.layout?.mode||''})})()"
+  $evalCode = "code=(()=>{const p=app.plugins.plugins['daily-workbench'];const dn=app.internalPlugins.getPluginById('daily-notes');const o=dn?.instance?.options||{};const folder=o.folder||'';const w=require('@electron/remote').getCurrentWindow();const leaf=app.workspace.getLeavesOfType('daily-workbench')[0];const contentWidth=leaf?.view?.contentEl?.getBoundingClientRect().width||app.workspace.rootSplit?.containerEl?.getBoundingClientRect().width||0;return JSON.stringify({tasksQuery:typeof app.plugins.plugins['obsidian-tasks-plugin']?.apiV1?.queryTasks==='function',contentWidth,vault:app.vault.getName(),plugin:!!p,version:p?.manifest?.version||'',workbench:!!p?.workbench,dailyEnabled:!!dn?.enabled&&!!folder,folder,format:o.format||'',folderAllowed:p?.data?.allowed?.(folder)??false,windowOnTop:w.isAlwaysOnTop(),windowMinimized:w.isMinimized(),layoutMode:p?.settings?.layout?.mode||'',phone:document.body.classList.contains('is-phone'),contentHeight:leaf?.view?.contentEl?.getBoundingClientRect().height||0})})()"
   $job = Start-Job -ScriptBlock { param($cli, $vault, $code) & $cli "vault=$vault" eval $code | Out-String } -ArgumentList $ObsidianCli, $VaultName, $evalCode
   $finished = Wait-Job $job -Timeout $EvalTimeoutSeconds
   if ($finished) { $evalOut = (Receive-Job $job | Out-String).Trim() } else { Stop-Job $job; $evalOut = '' }
@@ -147,7 +148,14 @@ if ($issues.Count -eq 0) {
       }
       # 布局基线：工作台默认双栏。单栏选择会持久化，所以平时只 WARN。
       # 批量跑旅程前用 -RequireBaseline 升成 FAIL —— 布局漂移会让依赖默认布局的断言报出与改动无关的失败。
-      if ($status.layoutMode -ceq 'dual') {
+      if ($Mobile) {
+        # 移动仿真下不可能满足桌面双栏宽度；改为核对宿主确实处于手机布局。
+        if ($status.phone -and $status.contentWidth -le 430 -and $status.contentHeight -ge 700) {
+          $oks.Add(('移动仿真已开启：手机布局，内容区 {0}×{1}' -f [Math]::Round($status.contentWidth), [Math]::Round($status.contentHeight)))
+        } else {
+          $issues.Add(('移动仿真未就绪：is-phone={0}，内容区 {1}×{2}。用 Run-MigrationBatch.ps1 -EmulateMobile 先开启仿真再体检。' -f $status.phone, [Math]::Round($status.contentWidth), [Math]::Round($status.contentHeight)))
+        }
+      } elseif ($status.layoutMode -ceq 'dual') {
         $oks.Add('布局为默认双栏（记录 + 任务）')
         # 与 src/home-view.ts 的窄窗断点一致；尚未打开工作台时使用中央工作区宽度。
         $dualWidth = 920

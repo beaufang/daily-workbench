@@ -7,6 +7,7 @@ param(
   [ValidateSet('full','visual','tasks','records','layout','settings')][string]$Profile = 'full',
   [ValidateSet('smoke','share','navigation','batchadd','full')][string]$Android,
   [switch]$EmulateMobile,
+  [switch]$NoTheme,
   [string]$EvidenceRoot,
   [string]$ThemeName = 'Minimal',
   [string]$ThemeSource,
@@ -71,7 +72,8 @@ try {
       $batch.status = 'passed'
       return
     }
-    if (-not $ThemeSource) {
+    if ($NoTheme) { $ThemeSource = $null }
+    if (-not $ThemeSource -and -not $NoTheme) {
       foreach ($candidate in Get-AttachedQaVaults -State $state) {
         if ($candidate.path -eq $vault) { continue }
         $probe = Join-Path $candidate.path ('.obsidian/themes/' + $ThemeName)
@@ -114,7 +116,7 @@ try {
       } | Out-Null
     }
     Step 'deploy' { & (Join-Path $plugin 'qa/Deploy-Plugin.ps1') -VaultName $vaultName -VaultPath $vault -BuildDirectory $plugin -Track $Track 2>&1 | ForEach-Object { Log "        $_" }; if ($LASTEXITCODE) { throw 'deploy failed' } } | Out-Null
-    Step 'doctor' { & (Join-Path $plugin '.agents/skills/verify-daily-workbench/scripts/doctor.ps1') -VaultName $vaultName -VaultPath $vault -RequireBaseline -RequireTasks 2>&1 | ForEach-Object { Log "        $_" }; if ($LASTEXITCODE) { throw 'doctor failed' } } | Out-Null
+    Step 'doctor' { & (Join-Path $plugin '.agents/skills/verify-daily-workbench/scripts/doctor.ps1') -VaultName $vaultName -VaultPath $vault -RequireBaseline -RequireTasks -Mobile:$EmulateMobile 2>&1 | ForEach-Object { Log "        $_" }; if ($LASTEXITCODE) { throw 'doctor failed' } } | Out-Null
     $wantsMousePark = $ParkMouse -eq 'on' -or ($ParkMouse -eq 'auto' -and ($Scripts.Count -gt 0 -or $Profile -eq 'visual'))
     if ($wantsMousePark) { Step 'park-mouse' { Invoke-QaEval -Code 'require("@electron/remote").getCurrentWindow().webContents.sendInputEvent({type:"mouseMove",x:2,y:2});({ok:true})' -Label 'park-mouse' -VaultName $vaultName -VaultPath $vault | Out-Null } | Out-Null }
     $out = Join-Path $evidence $(if ($Scripts.Count) { 'subset' } else { $Profile })

@@ -38,7 +38,7 @@ Copy-Item ./qa/instrument-home.js ./.tmp/preact-qa/
 | 工具 | 职责 |
 | --- | --- |
 | `New-BaselineTrack.ps1 -Commit <提交或分支>` | 以给定提交建独立轨道（slug 默认 `<当前轨道>-old`，共享当前轨道的测试库），把当前工作树的 `qa/` 镜像过去并提交、构建；用于在旧版产品代码上跑同一套旅程与采集。`-Sync` 只把当前 `qa/` 重新镜像到已有基线轨道并提交、构建 |
-| `Run-MigrationBatch.ps1 -Track <轨道> -Label <标签> [-Scripts a.js,b.js \|-Profile visual \|-Android full] [-EmulateMobile]` | 依次 check → build →（可选主题）→（可选移动仿真：窗口 390×844 + `app.emulateMobile(true)`，结束后关闭）→ deploy → doctor →（鼠标停放）→ 桌面套件；给 `-Android <档位>` 时改为 check → build → `Run-AndroidSuite.ps1`。证据写到 `<证据根>/migration/<轨道>/<标签>/`，附 `batch.json`（提交、源码摘要、三件套哈希、套件状态与断言数） |
+| `Run-MigrationBatch.ps1 -Track <轨道> -Label <标签> [-Scripts a.js,b.js \|-Profile visual \|-Android full] [-EmulateMobile] [-NoTheme]` | 依次 check → build →（可选主题，`-NoTheme` 跳过）→（可选移动仿真：窗口 390×844 + `app.emulateMobile(true)`，结束后关闭；doctor 改为核对手机布局）→ deploy → doctor →（鼠标停放）→ 桌面套件；给 `-Android <档位>` 时改为 check → build → `Run-AndroidSuite.ps1`。证据写到 `<证据根>/migration/<轨道>/<标签>/`，附 `batch.json`（提交、源码摘要、三件套哈希、套件状态与断言数） |
 | `Compare-Captures.mjs <旧目录> <新目录> <输出目录> [--tolerance N] [--text-pattern 正则]` | 对比两次采集：`geometry.json` 的 DOM 树、几何与样式读数（数值容差 0.011，可按正则归一文本），逐张截图像素差并生成 `*.diff.png`；写 `compare.json`，有差异退出码 1 |
 | `Show-Result.mjs <suite.json\|journeys.json\|compare.json\|*.result.txt\|*.failure.json> [--labels]` | 统一打印 passed / error / access / 跳过与失败脚本，任一失败退出码 1 |
 
