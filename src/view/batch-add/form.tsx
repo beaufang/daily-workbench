@@ -1,66 +1,45 @@
-import { Platform, setIcon } from 'obsidian';
+import { Platform } from 'obsidian';
 import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { TargetedEvent, TargetedKeyboardEvent } from 'preact';
 import type HomePlugin from '../../main';
-import type { Target } from '../../settings';
+import { Icon } from '../modal';
+import { useTaskDestination } from '../task-destination';
 import type { Priority } from '../../task-view-settings';
 import { indentOutlineText } from '../../workbench/batch-outline';
-import { readLists, visibleLists } from '../../workbench/lists';
-import type { LongTermGoal } from '../../workbench/long-term-goals';
 import { priorities } from '../../workbench/metadata';
 import { GOAL_TASK_SECTION } from '../../workbench/parse';
 import type { WorkbenchService } from '../../workbench/service';
 import { errorText, modKey, runAction } from '../dom';
 import { attachLinkSuggest } from '../task-parts';
 import { commitBatch } from './commit';
-import { BATCH_DESTINATION_LOADING_TEXT, BATCH_PARENT_UNAVAILABLE_TEXT, BATCH_PREVIEW_EMPTY_TEXT, batchDestinationFailure, batchGoalName, buildBatchPreview, describeBatchDestination, parseBatchOutlineInput } from './preview';
-import type { BatchAddHandle, BatchAddOptions, BatchAddResultInfo } from './types';
+import { BATCH_PREVIEW_EMPTY_TEXT, buildBatchPreview, parseBatchOutlineInput } from './preview';
+import type { TaskEntryHandle } from '../modals/task-entry';
+import type { BatchAddOptions, BatchAddResultInfo } from './types';
 
 export interface BatchAddFormProps {
  plugin:HomePlugin;
  options:BatchAddOptions;
  taskSource:WorkbenchService;
- handle:{current?:BatchAddHandle};
+ handle:{current?:TaskEntryHandle};
  requestClose:()=>void;
  onWritten:(info:BatchAddResultInfo)=>void;
 }
 
-type Destination = {state:'loading'}|{state:'failed';text:string}|{state:'ready';text:string;source:WorkbenchService;target:Target};
-
 const STATE_OPTIONS:readonly ['pending'|'doing',string][]=[['pending','待开始'],['doing','进行中']];
-const goalKey=(path:string)=>'wb-goal::'+path;
-
-function Icon({name}:{name:string}){
- const host=useRef<HTMLSpanElement>(null);
- useLayoutEffect(()=>{const el=host.current;if(el)setIcon(el,name);},[name]);
- return <span class="wb-icon" aria-hidden="true" ref={host} />;
-}
-
 export function BatchAddForm({plugin,options,taskSource,handle,requestClose,onWritten}:BatchAddFormProps){
  const parent=options.parent;
  const baseDepth:(1|2|3)=parent?(parent.depth===2?3:2):1;
  const childTerm=parent?(parent.depth===2?'孙任务':'子任务'):'任务';
- const allowGoalPick=!taskSource.goal&&!parent;
  const placeholder=baseDepth===1
   ?'每行一条任务，可用 2 空格或 Tab 缩进创建子任务与孙任务（最多三层）\n例如：\n准备周报 !高 @明天\n  整理数据 @计划今天\n    核对口径\n  发给团队'
   :baseDepth===2
    ?'每行一条子任务，可用 2 空格或 Tab 缩进继续拆孙任务\n例如：\n整理数据 !高 @今天\n  核对口径\n发给团队 @明天'
    :'每行一条孙任务（三层已是上限，不支持继续缩进）\n例如：\n核对口径 !高\n确认截图 @明天';
 
- const [lists]=useState(()=>{
-  const entries=taskSource.goal?[]:visibleLists(readLists(plugin.settings));
-  if(options.list&&!taskSource.goal&&!entries.some(entry=>entry.name===options.list))entries.push({name:options.list,hidden:false});
-  return entries;
- });
- const listNames=useMemo(()=>lists.map(entry=>entry.name),[lists]);
-
  const inputRef=useRef<HTMLTextAreaElement>(null);
- const destRef=useRef<HTMLSelectElement>(null);
  const submitRef=useRef<HTMLButtonElement>(null);
  const busyRef=useRef(false);
  const closedRef=useRef(false);
- const userPickedDest=useRef(false);
- const [revision,setRevision]=useState(0);
 
  const [text,setText]=useState('');
  const [priority,setPriority]=useState<Priority>('normal');
@@ -69,19 +48,12 @@ export function BatchAddForm({plugin,options,taskSource,handle,requestClose,onWr
  const [due,setDue]=useState('');
  const [focused,setFocused]=useState(!!options.focused);
  const [descendants,setDescendants]=useState(false);
- const [dest,setDest]=useState(options.list??'');
- const [goals,setGoals]=useState<LongTermGoal[]|undefined>(undefined);
- const [pendingGoalPath,setPendingGoalPath]=useState<string|undefined>(allowGoalPick?options.goalPath:undefined);
- const [destination,setDestination]=useState<Destination>({state:'loading'});
  const [status,setStatus]=useState('');
  const [busy,setBusy]=useState(false);
  const [written,setWritten]=useState(false);
 
- const goalMap=useMemo(()=>new Map((goals??[]).map(goal=>[goalKey(goal.path),goal] as const)),[goals]);
- const goal=allowGoalPick?goalMap.get(dest):undefined;
- const goalTarget=!!(goal||pendingGoalPath||taskSource.goal);
- const selectedGoalPath=goal?.path??pendingGoalPath;
- const listName=dest||options.list||'';
+ const destination=useTaskDestination(plugin,taskSource,options,setStatus);
+ const {goalTarget,listName,listNames}=destination;
  const parseNow=(value:string)=>parseBatchOutlineInput({
   text:value,
   baseDepth,
@@ -95,48 +67,8 @@ export function BatchAddForm({plugin,options,taskSource,handle,requestClose,onWr
  const preview=useMemo(()=>buildBatchPreview(parsed,{goal:goalTarget,listName}),[parsed,goalTarget,listName]);
 
  const controlsDisabled=busy||written;
- const submitDisabled=controlsDisabled||preview.kind!=='tree'||destination.state!=='ready'||preview.total===0;
+ const submitDisabled=controlsDisabled||preview.kind!=='tree'||!destination.ready||preview.total===0;
  const submitLabel=preview.kind==='tree'?`添加 ${preview.total} 条${childTerm}`:'添加'+childTerm;
-
- useLayoutEffect(()=>{
-  if(parent){
-   if(!plugin.data.allowed(parent.path)){
-    setDestination({state:'failed',text:BATCH_PARENT_UNAVAILABLE_TEXT});
-    return;
-   }
-   const target:Target={kind:'note',path:parent.path};
-   const text=describeBatchDestination({parent:{path:parent.path,name:taskSource.display(parent)||'未命名任务',childTerm},target,listName});
-   setDestination({state:'ready',text,target,source:taskSource});
-   setStatus('');
-   return;
-  }
-  let cancelled=false;
-  const source=selectedGoalPath?plugin.goalTasks(selectedGoalPath):taskSource;
-  const view={goalSource:!!source.goal,listName,goal,goalPath:selectedGoalPath};
-  setDestination({state:'loading'});
-  void source.preview().then(target=>{
-   if(cancelled)return;
-   setDestination({state:'ready',target,source,text:describeBatchDestination({...view,target})});
-   setStatus('');
-  },()=>{
-   if(!cancelled)setDestination({state:'failed',text:batchDestinationFailure({goal:!!selectedGoalPath,goalSource:!!source.goal})});
-  });
-  return ()=>{cancelled=true;};
- },[plugin,taskSource,parent,childTerm,listName,goal,selectedGoalPath,revision]);
- useLayoutEffect(()=>{const el=destRef.current;if(el)el.value=dest;},[dest,goals]);
-
- useLayoutEffect(()=>{
-  if(!allowGoalPick)return;
-  let cancelled=false;
-  void plugin.goals.list(false).then(all=>{
-   if(cancelled)return;
-   const active=all.filter(item=>item.status==='active').sort((a,b)=>Number(b.pinned)-Number(a.pinned)||a.title.localeCompare(b.title,'zh-CN'));
-   if(active.length)setGoals(active);
-   if(!userPickedDest.current&&pendingGoalPath&&active.some(item=>item.path===pendingGoalPath))setDest(goalKey(pendingGoalPath));
-   setPendingGoalPath(undefined);
-  }).catch(()=>{if(!cancelled)setPendingGoalPath(undefined);});
-  return ()=>{cancelled=true;};
- },[allowGoalPick,plugin]);
 
  useLayoutEffect(()=>{
   const el=inputRef.current;
@@ -158,19 +90,17 @@ export function BatchAddForm({plugin,options,taskSource,handle,requestClose,onWr
  },[handle]);
 
  const submit=async()=>{
-  if(busyRef.current||written||destination.state!=='ready')return;
-  if(allowGoalPick&&destRef.current?.value!==dest)return;
-  const {source,target}=destination;
+  const current=destination.selection();
+  if(busyRef.current||written||!current)return;
+  const {source,target,goalPath,goalName}=current;
   const {result}=parseNow(inputRef.current?.value??text);
   if(!result.totalNodes||result.errors.length)return;
   busyRef.current=true;
   setBusy(true);
   setStatus('正在写入…');
-  const goalPath=selectedGoalPath??taskSource.goal?.path;
-  const goalName=goal?.title??(goalPath?batchGoalName(goalPath):'');
   let info:BatchAddResultInfo;
   try{
-   info=await commitBatch({source,parent,goalPath,goalName,defaultList:goalPath?GOAL_TASK_SECTION.heading:dest,roots:result.roots,target});
+   info=await commitBatch({source,parent,goalPath,goalName,defaultList:goalPath?GOAL_TASK_SECTION.heading:listName,roots:result.roots,target});
   }catch(error){
    setStatus(errorText(error)+'。输入已保留。');
    return;
@@ -182,11 +112,6 @@ export function BatchAddForm({plugin,options,taskSource,handle,requestClose,onWr
   onWritten(info);
  };
 
- const onDestChange=(event:TargetedEvent<HTMLSelectElement>)=>{
-  userPickedDest.current=true;
-  setPendingGoalPath(undefined);
-  setDest(event.currentTarget.value);
- };
  const onPriority=(event:TargetedEvent<HTMLSelectElement>)=>setPriority(event.currentTarget.value as Priority);
  const onState=(event:TargetedEvent<HTMLSelectElement>)=>setState(event.currentTarget.value==='doing'?'doing':'pending');
  const onScheduled=(event:TargetedEvent<HTMLInputElement>)=>setScheduled(event.currentTarget.value);
@@ -208,21 +133,7 @@ export function BatchAddForm({plugin,options,taskSource,handle,requestClose,onWr
 
  return (
   <>
-   <div class="wb-destination wb-batch-dest">
-    <label class="wb-destination-list" hidden={!!(taskSource.goal||parent)}>
-     <span>写入位置</span>
-     <select ref={destRef} aria-label="写入清单或目标" data-wb-focus="batch-add-dest" disabled={controlsDisabled} value={dest} onChange={onDestChange} onInput={onDestChange}>
-      {goals?(
-       <>
-        <optgroup label={plugin.t('listDestGroup')}>{lists.map(entry=><option value={entry.name}>{entry.name}</option>)}</optgroup>
-        <optgroup label={plugin.t('goalDestGroup')}>{goals.map(item=><option value={goalKey(item.path)}>{item.title}</option>)}</optgroup>
-       </>
-      ):lists.map(entry=><option value={entry.name}>{entry.name}</option>)}
-     </select>
-    </label>
-    <p class="wb-hint">{destination.state==='loading'?BATCH_DESTINATION_LOADING_TEXT:destination.text}</p>
-    <button type="button" class="wb-text-button" disabled={controlsDisabled} onClick={()=>setRevision(n=>n+1)}>刷新写入位置</button>
-   </div>
+   {destination.field(controlsDisabled,true)}
    <div class="wb-batch-defaults">
     <div class="wb-batch-defaults-grid">
      <label class="wb-field">默认优先级<select aria-label="默认优先级" data-wb-focus="batch-add-priority" disabled={controlsDisabled} value={priority} onChange={onPriority} onInput={onPriority}>{Object.entries(priorities).map(([value,info])=><option value={value}>{value==='normal'?'无优先级':info.label}</option>)}</select></label>

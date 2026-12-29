@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { calendarDate, localCalendar } from '../src/capture-service';
-import { BATCH_PREVIEW_EMPTY_TEXT, batchDestinationFailure, batchGoalName, buildBatchPreview, describeBatchDestination, parseBatchOutlineInput } from '../src/view/batch-add/preview';
+import { destinationFailure, goalNameFromPath, describeDestination } from '../src/view/task-target';
+import { BATCH_PREVIEW_EMPTY_TEXT, buildBatchPreview, parseBatchOutlineInput } from '../src/view/batch-add/preview';
 import { shortDate } from '../src/workbench/metadata';
 import { formatRecurrenceLabel, parseRecurrenceRule } from '../src/workbench/recurrence';
 
@@ -75,19 +76,19 @@ describe('批量添加预览模型',()=>{
  });
 
  it('写入位置文案覆盖父任务、目标、清单与不可用分支',()=>{
-  expect(describeBatchDestination({})).toBe('正在读取写入位置…');
-  expect(describeBatchDestination({parent:{path:'Daily/Workbench/2026-12-29.md',name:'既有任务',childTerm:'子任务'}})).toBe('父任务所在笔记目前不可用。');
+  expect(describeDestination({})).toBe('正在读取写入位置…');
+  expect(describeDestination({parent:{path:'Daily/Workbench/2026-12-29.md',name:'既有任务',childTerm:'子任务'}})).toBe('父任务所在笔记目前不可用。');
   const target={kind:'daily' as const,path:'Daily/Workbench/2026-12-29.md'};
-  expect(describeBatchDestination({parent:{path:'Daily/Workbench/2026-12-29.md',name:'既有任务',childTerm:'孙任务'},target})).toBe('写入：Daily/Workbench/2026-12-29.md · 作为「既有任务」的孙任务');
-  expect(describeBatchDestination({target,goalSource:false,listName:'工作'})).toBe('写入：Daily/Workbench/2026-12-29.md · 清单「工作」');
-  expect(describeBatchDestination({target,goal:{title:'发布'},listName:'工作'})).toBe('写入：Daily/Workbench/2026-12-29.md · 目标「发布」');
-  expect(describeBatchDestination({target,goalPath:'Notes/Goals/发布.md',listName:'工作'})).toBe('写入：Daily/Workbench/2026-12-29.md · 目标「发布」');
-  expect(describeBatchDestination({target,goalSource:true,listName:'任务'})).toBe('写入：Daily/Workbench/2026-12-29.md');
-  expect(batchGoalName('Notes/Goals/发布.md')).toBe('发布');
-  expect(batchGoalName('Goals')).toBe('Goals');
-  expect(batchDestinationFailure({goal:false,goalSource:false})).toBe('请启用核心日记，并在工作台设置中允许日记目录。');
-  expect(batchDestinationFailure({goal:true,goalSource:false})).toBe('请检查目标笔记是否仍在指定目录。');
-  expect(batchDestinationFailure({goal:false,goalSource:true})).toBe('请检查目标笔记是否仍在指定目录。');
+  expect(describeDestination({parent:{path:'Daily/Workbench/2026-12-29.md',name:'既有任务',childTerm:'孙任务'},target})).toBe('写入：Daily/Workbench/2026-12-29.md · 作为「既有任务」的孙任务');
+  expect(describeDestination({target,goalSource:false,listName:'工作'})).toBe('写入：Daily/Workbench/2026-12-29.md · 清单「工作」');
+  expect(describeDestination({target,goal:{title:'发布'},listName:'工作'})).toBe('写入：Daily/Workbench/2026-12-29.md · 目标「发布」');
+  expect(describeDestination({target,goalPath:'Notes/Goals/发布.md',listName:'工作'})).toBe('写入：Daily/Workbench/2026-12-29.md · 目标「发布」');
+  expect(describeDestination({target,goalSource:true,listName:'任务'})).toBe('写入：Daily/Workbench/2026-12-29.md');
+  expect(goalNameFromPath('Notes/Goals/发布.md')).toBe('发布');
+  expect(goalNameFromPath('Goals')).toBe('Goals');
+  expect(destinationFailure({goal:false,goalSource:false})).toBe('请启用核心日记，并在工作台设置中允许日记目录。');
+  expect(destinationFailure({goal:true,goalSource:false})).toBe('请检查目标笔记是否仍在指定目录。');
+  expect(destinationFailure({goal:false,goalSource:true})).toBe('请检查目标笔记是否仍在指定目录。');
  });
 });
 

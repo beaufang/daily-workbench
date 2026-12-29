@@ -30,10 +30,3 @@ export interface BatchCommitInput {
  roots:BatchTaskNode[];
  target:Target;
 }
-
-export interface BatchAddHandle {
- isDirty:()=>boolean;
- isBusy:()=>boolean;
- focusInput:()=>void;
- submit:()=>void;
-}

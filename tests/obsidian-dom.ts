@@ -12,3 +12,4 @@ export class Modal {
  open(){this.modalEl.append(this.titleEl,this.contentEl);document.body.append(this.modalEl);this.onOpen();}
  close(){this.onClose();this.modalEl.remove();}
 }
+export const Platform={isMobile:false,isMacOS:false};

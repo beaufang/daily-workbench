@@ -1,7 +1,7 @@
 import { AbstractInputSuggest, Menu, Platform, prepareFuzzySearch, TFile, type App } from 'obsidian';
 import type HomePlugin from '../main';
 import { calendarDate, calendarShiftParts, localCalendar } from '../capture-service';
-import { dueDisplay, priorities, scheduledDisplay, shortDate, type TaskDetails } from '../workbench/metadata';
+import { priorities, shortDate } from '../workbench/metadata';
 import { formatRecurrenceLabel, parseRecurrenceRule, RECURRENCE_PRESETS } from '../workbench/recurrence';
 import { quickAtOptions, quickTaskCompletion, type QuickTaskCompletion } from '../workbench/scheduling';
 import type { Priority } from '../task-view-settings';
@@ -11,8 +11,8 @@ import type { TaskCopyFormat } from '../workbench/copy';
 import type { TaskTagCount } from '../workbench/tags';
 import { recordCompletion, type RecordCompletion } from '../record-completion';
 import { linkCandidates, type LinkCandidateHost, type LinkSuggestion } from '../link-candidates';
-import { button, icon, node, showMenuAt } from './dom';
-import { DueDateModal, NotePickerModal } from './modals/pickers';
+import { icon, node, showMenuAt } from './dom';
+import { DueDateModal } from './modals/pickers';
 import { TaskRecurrenceModal } from './modals/task-recurrence';
 import { refreshAfterComposition } from './input-suggest';
 import { fetchLinkTitle } from '../page-title';
@@ -73,6 +73,7 @@ export function attachTaskFormatKeys(app:App,input:HTMLInputElement|HTMLTextArea
  input.addEventListener('blur',stop);
  input.addEventListener('compositionstart',()=>{composing=true;});
  input.addEventListener('compositionend',()=>{composing=false;});
+ return stop;
 }
 export function attachLinkTitlePaste(input:HTMLInputElement|HTMLTextAreaElement){
  let plainPasteAt=0;
@@ -108,20 +109,6 @@ export function attachLinkTitlePaste(input:HTMLInputElement|HTMLTextAreaElement)
    input.dispatchEvent(new Event('input',{bubbles:true}));
   });
  });
-}
-export function detailFields(parent:HTMLElement,app:App,today:string,initial:Pick<TaskDetails,'priority'|'due'|'scheduled'|'note'>={priority:'normal',due:'',scheduled:'',note:''}){
- const priorityLabel=node('label',parent,'wb-field','优先级');const priority=node('select',priorityLabel);priority.setAttribute('aria-label','优先级');for(const [value,info] of Object.entries(priorities)){const option=node('option',priority,'',value==='normal'?'无优先级':info.label);option.value=value;}priority.value=initial.priority;
- const grid=node('div',parent,'wb-field-grid');
- const schedLabel=node('label',grid,'wb-field','计划日期');const scheduled=node('input',schedLabel);scheduled.type='date';scheduled.setAttribute('aria-label','计划日期');scheduled.value=initial.scheduled??'';const schedHint=node('p',schedLabel,'wb-due-hint wb-sched-hint');
- const syncSchedHint=()=>{schedHint.textContent='';schedHint.className='wb-due-hint wb-sched-hint';if(!scheduled.value)return;const info=scheduledDisplay(scheduled.value,today,false);schedHint.textContent=info.phrase||info.text;schedHint.classList.add('is-scheduled');};
- scheduled.addEventListener('input',syncSchedHint);syncSchedHint();
- const dateLabel=node('label',grid,'wb-field','截止日期');const due=node('input',dateLabel);due.type='date';due.setAttribute('aria-label','截止日期');due.value=initial.due;const hint=node('p',dateLabel,'wb-due-hint');
- const syncHint=()=>{hint.textContent='';hint.className='wb-due-hint';if(!due.value)return;const info=dueDisplay(due.value,today,false);hint.textContent=info.phrase;hint.classList.add('is-'+info.level);};
- due.addEventListener('input',syncHint);syncHint();
- const noteLabel=node('label',parent,'wb-field','备注');const note=node('textarea',noteLabel);note.setAttribute('aria-label','备注');note.rows=4;note.value=initial.note;note.placeholder='补充背景、操作说明或相关信息';
- attachLinkTitlePaste(note);
- attachTaskFormatKeys(app,note);
- return {priority,scheduled,due,note};
 }
 class LinkSuggest extends AbstractInputSuggest<LinkSuggestion> {
  private cleanups:(()=>void)[]=[];
@@ -430,12 +417,6 @@ export function attachQuickTaskSuggest(plugin:HomePlugin,input:HTMLInputElement,
   fuzzySearch:query=>prepareFuzzySearch(query)
  };
  return new QuickTaskSuggest(plugin.app,input,host,options);
-}
-export function linkField(parent:HTMLElement,plugin:HomePlugin,label:string,initial:string,register?:(suggest:{dispose():void})=>void){
- const group=node('label',parent,'wb-field',label);const row=node('div',group,'wb-field-row');const input=node('input',row);input.type='text';input.setAttribute('aria-label',label);input.value=initial;input.placeholder='https://… 或 [[笔记]]';
- const suggest=attachLinkSuggest(plugin,input);register?.(suggest);
- const pick=button(row,'',()=>{void new NotePickerModal(plugin,path=>{void plugin.data.shortestLinkPath(path).then(link=>{input.value='[['+link+']]';input.dispatchEvent(new Event('input',{bubbles:true}));});}).load();},'wb-pick');icon(pick,'file-search');pick.setAttribute('aria-label','选择笔记');
- return input;
 }
 export function showMoveMenu(anchor:HTMLElement,options:string[],pick:(name:string)=>void){
  const menu=new Menu();
