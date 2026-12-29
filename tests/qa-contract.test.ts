@@ -51,7 +51,7 @@ describe('QA 契约', () => {
     expect(contract.styleOnlySelectors.filter((name:string)=>!declares(styles.replaceAll('--wb-','wb-'),name))).toEqual([]);
   });
   it('登记成员确实属于 HomeView，不能用其他类的同名词掩盖缺失', () => {
-    const entry = join(root,'src','home-view.ts');
+    const entry = join(root,'src','home-view.tsx');
     const config = ts.readConfigFile(join(root,'tsconfig.json'),ts.sys.readFile).config;
     const program = ts.createProgram([entry],ts.convertCompilerOptionsFromJson(config.compilerOptions,root).options);
     const checker = program.getTypeChecker();

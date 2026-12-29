@@ -148,5 +148,5 @@ export function ShortcutList({rows,className='wb-shortcut-list',locale='zh'}:{ro
 export function renderShortcutList(parent:HTMLElement,rows:ShortcutRow[],className='wb-shortcut-list',locale:'zh'|'en'='zh'){
  const list=node('dl',parent,className);
  render(<ShortcutItems rows={rows} locale={locale}/>,list);
- return list;
+ return ()=>render(null,list);
 }

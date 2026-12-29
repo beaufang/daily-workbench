@@ -42,4 +42,4 @@
 - `test-knowledge-flow.js` 核对星标、单条沉淀写回、来源双链和专题正序切换。核对多条合成时，选择两条记录并新建笔记，读回两段正文和各自的时间锚点。
 - 截图使用 `capture-record-longform.js`、`capture-record-editing.js`、`capture-record-sidebar.js`。可见窗口条件以清单为准。
 
-实机写回后读合成日记的时间标题和正文。实现入口在 `src/view/records-pane.ts`、`src/view/record-sidebar.ts`、`src/record-service.ts` 与 `src/features/capture.ts`。
+实机写回后读合成日记的时间标题和正文。实现入口在 `src/view/records-pane.tsx`、`src/view/record-sidebar.tsx`、`src/record-service.ts` 与 `src/features/capture.tsx`。

@@ -33,4 +33,4 @@
 - 在目标菜单设置周计划，核对生效日期、配额和统计进度。点「写复盘」，检查周期、上期约定、证据勾选和草稿恢复。保存后在目标笔记核对阶段复盘。另存独立笔记时核对双链、目标内精简索引和下次决定。重名或外部修改不得覆盖已有内容。
 - 从复盘决定转任务时只写选中项，重复操作不重复创建。回到「本周复盘」核对已复盘标记，重载后从目标历史回看。
 
-实现入口见 `src/workbench/long-term-goals.ts`、`src/view/tasks-pane.ts` 和 `src/view/modals/goal-recovery.ts`。
+实现入口见 `src/workbench/long-term-goals.ts`、`src/view/tasks-pane.tsx` 和 `src/view/modals/goal-recovery.tsx`。

@@ -17,4 +17,4 @@
 - `capture-workbench-v2.js` 保存宽窗浅深色和 820px 窗口下的双栏页签截图。拖动分隔条或切换窄窗页签时，另核对 `.wb-studio`、`.wb-narrow-switch` 与 `view-state.json` 的对应状态。
 - 启动套件前用 `doctor.ps1 -RequireBaseline` 核对双栏和实际内容区宽度。见 [后台窗口](../references/operations.md#后台窗口)。
 
-实现入口在 `src/home-view.ts`、`src/view/navigation-menu.tsx`、`src/workbench/layout.ts` 与 `src/main.ts`。
+实现入口在 `src/home-view.tsx`、`src/view/home-shell.tsx`、`src/view/navigation-menu.tsx`、`src/workbench/layout.ts` 与 `src/main.ts`。

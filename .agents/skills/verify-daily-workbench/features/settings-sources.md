@@ -34,4 +34,4 @@
 - `test-theme-task-list.js` 核对内置配色、跟随宿主的浅深切换、设置和浮层颜色、重载恢复。
 - `capture-settings.js` 在当前主题下保存常规、记录双链、排除目录与帮助截图，覆盖宽、窄及浅、深色。Obsidian 的设置页可能在独立窗口，见 [界面契约](../references/ui-contract.md)。
 
-实现入口在 `src/settings-view.ts`、`src/record-link-settings.ts`、`src/data-service.ts`、`src/protocol.ts` 与 `src/main.ts`。
+实现入口在 `src/settings-view.ts`、`src/record-link-settings.tsx`、`src/data-service.ts`、`src/protocol.ts` 与 `src/main.ts`。

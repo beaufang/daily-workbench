@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { Fragment, h, render } from 'preact';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Platform, setIcon, setTooltip } from 'obsidian';
 import type HomePlugin from '../src/main';
@@ -340,10 +341,10 @@ describe('DailyPicker',()=>{
 function menuFixture(options:{navigation?:unknown;locale?:string}={}){
   const plugin={resolvedLocale:()=>options.locale??'zh',settings:{navigation:options.navigation??{pins:['goals'],recent:['weekly','daily']}},savePrefs:vi.fn().mockResolvedValue(undefined)} as unknown as HomePlugin;
   const root=el('div');const page=el('div','wb-page');const top=el('header');
-  top.append(el('span','wb-keep'));root.append(page,top);document.body.append(root);
+  root.append(page,top);document.body.append(root);
   const run=vi.fn();const update=vi.fn();
   const menu=new NavigationMenu(plugin,root,run,update);
-  menu.renderTrigger(top);
+  render(h(Fragment,null,h('span',{class:'wb-keep'}),menu.triggerButton()),top);
   return {menu,plugin,root,page,top,trigger:q<HTMLButtonElement>('.wb-nav-trigger',top),run,update};
 }
 
@@ -352,16 +353,15 @@ const items=()=>qa('.wb-nav-body [data-nav]');
 
 describe('NavigationMenu',()=>{
   it('renders the trigger and pins into the shell host without touching its siblings',()=>{
-    const top=el('header');top.append(el('span','wb-keep'));document.body.append(top);
+    const top=el('header');document.body.append(top);
     const {menu,trigger}=menuFixture();
-    menu.renderPins(top);
-    menu.renderTrigger(top);
+    render(h(Fragment,null,h('span',{class:'wb-keep'}),menu.pins(),menu.triggerButton()),top);
     expect(Array.from(top.children,child=>child.className)).toEqual(['wb-keep','wb-nav-pin','wb-nav-trigger']);
     expect(trigger.type).toBe('button');
     expect(trigger.dataset.wbFocus).toBe('navigation');
     expect(Object.fromEntries(['aria-haspopup','aria-expanded','aria-label'].map(name=>[name,trigger.getAttribute(name)])))
       .toEqual({'aria-haspopup':'dialog','aria-expanded':'false','aria-label':'全部功能'});
-    expect(trigger.innerHTML).toBe('<span class="wb-icon" aria-hidden="true"></span><span class="">功能</span>');
+    expect(trigger.innerHTML).toBe('<span class="wb-icon" aria-hidden="true"></span><span>功能</span>');
     expect(vi.mocked(setTooltip)).toHaveBeenCalledWith(trigger,'全部功能 · Ctrl + K');
     const pin=q<HTMLButtonElement>('.wb-nav-pin',top);
     expect(pin.type).toBe('button');
@@ -378,21 +378,20 @@ describe('NavigationMenu',()=>{
     Object.assign(Platform,{isPhone:true,isMobile:true});
     const top=el('header');document.body.append(top);
     const {menu,trigger}=menuFixture({locale:'en',navigation:{pins:['goals','daily'],recent:[]}});
-    menu.renderPins(top);
-    menu.renderTrigger(top);
-    expect(qa('.wb-nav-pin',top).map(pin=>pin.innerHTML)).toEqual(['<span class="">Goals</span>']);
+    render(h(Fragment,null,menu.pins(),menu.triggerButton()),top);
+    expect(qa('.wb-nav-pin',top).map(pin=>pin.innerHTML)).toEqual(['<span>Goals</span>']);
     expect(qa('.wb-nav-pin',top).map(pin=>pin.getAttribute('aria-label'))).toEqual(['Goals']);
     expect(trigger.getAttribute('aria-label')).toBe('All features');
-    expect(trigger.innerHTML).toBe('<span class="wb-icon" aria-hidden="true"></span><span class="">Tools</span>');
+    expect(trigger.innerHTML).toBe('<span class="wb-icon" aria-hidden="true"></span><span>Tools</span>');
     expect(vi.mocked(setTooltip)).not.toHaveBeenCalled();
     const zhTop=el('header');document.body.append(zhTop);
     const weekly=new NavigationMenu({resolvedLocale:()=>'zh',settings:{navigation:{pins:['weekly'],recent:[]}}} as unknown as HomePlugin,el('div'),vi.fn(),vi.fn());
-    weekly.renderPins(zhTop);
-    expect(q('.wb-nav-pin',zhTop).innerHTML).toBe('<span class="">本周复盘</span>');
+    render(h(Fragment,null,weekly.pins()),zhTop);
+    expect(q('.wb-nav-pin',zhTop).innerHTML).toBe('<span>本周复盘</span>');
     Object.assign(Platform,{isPhone:false,isMobile:false});
     const desktop=menuFixture({navigation:{pins:['daily'],recent:[]}});
     const desktopTop=el('header');document.body.append(desktopTop);
-    desktop.menu.renderPins(desktopTop);
+    render(h(Fragment,null,desktop.menu.pins()),desktopTop);
     expect(desktopTop.children).toHaveLength(0);
   });
 

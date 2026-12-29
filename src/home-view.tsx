@@ -1,17 +1,18 @@
-import { ItemView, Platform, Scope, setTooltip, type ViewStateResult, type WorkspaceLeaf } from 'obsidian';
+import { ItemView, Scope, type ViewStateResult, type WorkspaceLeaf } from 'obsidian';
+import { render } from 'preact';
 import type HomePlugin from './main';
 import type { RecordRange } from './settings';
 import type { BoardGroup, Priority } from './task-view-settings';
 import type { WorkbenchRecord, WorkbenchSnapshot } from './workbench/parse';
-import { dailyTaskSummary, type TaskScope } from './workbench/query';
+import { type TaskScope } from './workbench/query';
 import { projectGoalTasks, type LongTermGoal } from './workbench/long-term-goals';
 import type { FocusState } from './workbench/focus-timer';
 import { calendarDate, localCalendar } from './capture-service';
 import type { RecordEntry, RecordSnapshot } from './record-service';
 import type { ProgressKind } from './workbench/goal-checkins';
 import { taskCapture, RelatedRecordIndex } from './related-records';
-import { button, errorText, icon, isNodeTarget, modKey, node } from './view/dom';
-import { syncPrivacyButton, maskPrivacyToast } from './view/record-compose-parts';
+import { errorText, isNodeTarget, modKey, node } from './view/dom';
+import { maskPrivacyToast } from './view/record-compose-parts';
 import { AddModal, type TaskDraft } from './view/modals/task-add';
 import { ProposalModal } from './view/modals/confirm';
 import { ShortcutsModal } from './view/modals/shortcuts';
@@ -34,7 +35,8 @@ import { RecordsPane, recordErrorText } from './view/records-pane';
 import { TasksPane } from './view/tasks-pane';
 import { RenderQueue } from './view/render-queue';
 import { type FlashTone } from './view/flash';
-import { DEFAULT_SPLIT, MODES, MODE_LABELS, clampSplit, normalizeLayout, type WorkbenchLayout, type WorkspaceMode } from './workbench/layout';
+import { DateGroupInner, HomeLoading, HomeOnboarding, HomeToast, HomeTopBar, NarrowSwitch, type HomeOnboardingProps, type HomeTopBarProps } from './view/home-shell';
+import { DEFAULT_SPLIT, clampSplit, normalizeLayout, type WorkbenchLayout, type WorkspaceMode } from './workbench/layout';
 
 export const HOME_VIEW='daily-workbench';
 export type RenderTarget='shell'|'top'|'records'|'tasks';
@@ -45,12 +47,6 @@ function sameRecords(a:readonly RecordEntry[],b:readonly RecordEntry[]){
  return a.length===b.length&&a.every((row,i)=>row===b[i]||(row.path===b[i].path&&row.version===b[i].version&&row.line===b[i].line&&row.date===b[i].date&&row.ambiguous===b[i].ambiguous));
 }
 
-function formatTopDate(now:Date,locale:'zh'|'en'='zh'){
- if(locale==='en')return new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',weekday:'short'}).format(now);
- const weekday='周'+'日一二三四五六'[now.getDay()];
- return (now.getMonth()+1)+'月'+now.getDate()+'日 '+weekday;
-}
-
 export class HomeView extends ItemView {
  private layoutTimer?:number;private dragCleanup?:()=>void;private dayKey?:string;
  private liveEl?:HTMLElement;private announceTimer?:number;
@@ -58,9 +54,13 @@ export class HomeView extends ItemView {
  private readonly renders=new RenderQueue(current=>this.renderOnce(current));
  private dirtyTargets=new Set<RenderTarget>();
  private searchTargets=new Set<'records'|'tasks'>();
+ private loadingShown=false;
  private shellPage?:HTMLElement;private shellTop?:HTMLElement;private shellStudio?:HTMLElement;
  private shellOnboarding?:HTMLElement;private shellNarrow?:HTMLElement;
  private shellRecCol?:HTMLElement;private shellTaskCol?:HTMLElement;private shellHandle?:HTMLElement;
+ private phoneDateGroup?:HTMLElement;
+ private lastTopProps?:HomeTopBarProps;
+ private lastOnboardingProps?:HomeOnboardingProps;
  private lastSoloRail=false;
  private lastRecordDate?:string;private relatedItems?:RecordEntry[];private relatedTasksSnap?:WorkbenchSnapshot;private relatedToday?:string;private goalsCache?:LongTermGoal[];private relatedGoalsSig?:string;
  private viewId=crypto.randomUUID();
@@ -75,6 +75,7 @@ export class HomeView extends ItemView {
  private taskTriage?:TaskTriageModal;
  private agentTasks?:AgentTaskReviewModal;
  private onboardingActive=false;
+ private onboardingExpanded=false;
  private sandboxBusy=false;
  private narrow=false;private narrowTab:'records'|'tasks'='records';private resizeObserver?:ResizeObserver;
  constructor(leaf:WorkspaceLeaf,readonly plugin:HomePlugin){
@@ -280,37 +281,37 @@ export class HomeView extends ItemView {
   return true;
  }
  private paintToast(text:string,tone:FlashTone){
-  if(!text){this.lastToastKey='';this.toastWrap?.remove();this.toastWrap=undefined;return;}
-  const shown=this.plugin.recordPrivacy?this.maskToastText(text):text;
+  if(!text){
+   this.lastToastKey='';
+   if(this.toastWrap){render(null,this.toastWrap);this.toastWrap.remove();this.toastWrap=undefined;}
+   return;
+  }
+  const shown=this.plugin.recordPrivacy?maskPrivacyToast(text):text;
   const hasUndo=this.session.undoVisible&&this.session.hasUndo;
   const key=`${this.session.messageSeq}|${shown}|${tone}|${hasUndo}`;
   if(this.toastWrap?.isConnected&&this.lastToastKey===key)return;
   this.lastToastKey=key;
   this.session.resumeMessage();
   const wrap=this.toastWrap?.isConnected?this.toastWrap:node('div',this.containerEl,'wb-toast-wrap');
-  this.toastWrap=wrap;wrap.replaceChildren();
-  const pill=node('div',wrap,'wb-toast is-visible'+(tone==='error'?' is-error':''));pill.setAttribute('role','status');
-  pill.addEventListener('mouseenter',()=>this.session.pauseMessage());
-  pill.addEventListener('mouseleave',()=>this.session.resumeMessage());
-  pill.addEventListener('focusin',()=>this.session.pauseMessage());
-  pill.addEventListener('focusout',()=>this.session.resumeMessage());
-  icon(pill,tone==='error'?'alert-circle':'check-circle-2');
-  setTooltip(node('span',pill,'wb-toast-text',shown),shown);
-  if(hasUndo){
-   const undoBtn=button(pill,this.plugin.t('toastUndo'),()=>{this.runLatestUndo();},'wb-toast-undo');
-   undoBtn.setAttribute('aria-label',this.plugin.t('toastUndo'));
-  }
-  const close=button(pill,'',()=>{this.session.message='';},'wb-toast-close');icon(close,'x');close.setAttribute('aria-label',this.plugin.t('toastClose'));
+  this.toastWrap=wrap;
+  render(<HomeToast text={shown} tone={tone} hasUndo={hasUndo} undoLabel={this.plugin.t('toastUndo')}
+   closeLabel={this.plugin.t('toastClose')} onPause={()=>this.session.pauseMessage()}
+   onResume={()=>this.session.resumeMessage()} onUndo={()=>{this.runLatestUndo();}}
+   onClose={()=>{this.session.message='';}}/>,wrap);
  }
  private lastToastKey='';
- private maskToastText(text:string):string{return maskPrivacyToast(text);}
  syncPrivacyClass(){
   const enabled=this.plugin.recordPrivacy;
   const active=this.contentEl.ownerDocument.activeElement as HTMLElement|null;
   if(enabled&&active&&this.contentEl.contains(active)&&active.closest('.wb-record-input,.wb-capture-input'))active.blur();
   this.contentEl.querySelector<HTMLElement>('.wb-page')?.classList.toggle('is-record-privacy',enabled);
-  const btn=this.contentEl.querySelector<HTMLButtonElement>('[data-wb-focus="record-privacy"]');
-  if(btn)syncPrivacyButton(btn,enabled,this.plugin);
+  if(this.shellTop?.isConnected&&this.lastTopProps){
+   this.lastTopProps={...this.lastTopProps,recordPrivacy:enabled};
+   render(<HomeTopBar {...this.lastTopProps}/>,this.shellTop);
+  }
+ }
+ private unmountPhoneDate(){
+  if(this.phoneDateGroup){render(null,this.phoneDateGroup);this.phoneDateGroup=undefined;}
  }
  async onClose(){
   this.featureMenu.close(false);
@@ -318,7 +319,13 @@ export class HomeView extends ItemView {
   this.taskTriage?.close();
   this.agentTasks?.close();
   this.session.setAnnouncer(()=>{});window.clearTimeout(this.announceTimer);this.announceTimer=undefined;this.liveEl?.remove();this.liveEl=undefined;
-  this.lastToastKey='';this.toastWrap?.remove();this.toastWrap=undefined;
+  this.lastToastKey='';if(this.toastWrap){render(null,this.toastWrap);this.toastWrap.remove();this.toastWrap=undefined;}
+  if(this.loadingShown){render(null,this.contentEl);this.loadingShown=false;}
+  this.unmountPhoneDate();
+  if(this.shellTop)render(null,this.shellTop);
+  if(this.shellOnboarding)render(null,this.shellOnboarding);
+  if(this.shellNarrow)render(null,this.shellNarrow);
+  this.lastTopProps=undefined;this.lastOnboardingProps=undefined;this.onboardingExpanded=false;
   this.renders.close();this.dirtyTargets.clear();this.searchTargets.clear();
   this.shellPage?.remove();this.shellPage=this.shellTop=this.shellOnboarding=this.shellNarrow=this.shellStudio=undefined;
   this.shellRecCol=this.shellHandle=this.shellTaskCol=undefined;this.lastSoloRail=false;this.relatedItems=undefined;this.relatedTasksSnap=undefined;this.relatedToday=undefined;this.goalsCache=undefined;this.relatedGoalsSig=undefined;this.relatedRecords=undefined;
@@ -383,7 +390,12 @@ export class HomeView extends ItemView {
  private switchView(scope:TaskScope,focus:string){
   this.tasks.taskScope=scope;this.session.gate=undefined;this.session.echo=undefined;this.session.selecting=undefined;this.session.selectAnchor=undefined;this.session.pendingFocus=focus;void this.render(['top','tasks']);
  }
- private loading(){const root=this.contentEl;root.classList.add('daily-workbench','home-workbench');const body=node('div',root,'wb-loading');icon(body,'loader');node('p',body,'wb-hint',this.plugin.t('loadingDaily'));}
+ private loading(){
+  const root=this.contentEl;
+  root.classList.add('daily-workbench','home-workbench');
+  this.loadingShown=true;
+  render(<HomeLoading text={this.plugin.t('loadingDaily')}/>,root);
+ }
  private ensureTasksVisible(){const layout=this.ensureLayout();if(layout.mode==='records')layout.mode='dual';this.narrowTab='tasks';this.persistLayout();}
  private ensureRecordsVisible(){
   const layout=this.ensureLayout();
@@ -566,7 +578,9 @@ export class HomeView extends ItemView {
   }
 
   if(mount){
-   root.querySelector('.wb-loading')?.remove();root.classList.add('daily-workbench','home-workbench');
+   if(this.loadingShown){render(null,root);this.loadingShown=false;}
+   root.querySelector('.wb-loading')?.remove();
+   root.classList.add('daily-workbench','home-workbench');
    const page=node('div',root,'wb-page');this.shellPage=page;this.shellTop=node('header',page,'wb-top');
    this.shellOnboarding=node('div',page,'wb-onboarding-slot');this.shellNarrow=node('div',page,'wb-narrow-slot');
    this.shellStudio=node('main',page,'wb-studio');
@@ -576,17 +590,20 @@ export class HomeView extends ItemView {
   const studio=this.shellStudio!;
   studio.dataset.wbMode=effectiveMode;studio.style.setProperty('--wb-split-ratio',layout.splitRatio+'%');
   if(paintTop){
-   this.shellTop!.replaceChildren();this.renderTop(this.shellTop!,now,today,records,pulseItems,layout);
-   this.shellOnboarding!.replaceChildren();this.renderOnboarding(this.shellOnboarding!,records,snapshot,error);
+   this.paintTopBar(now,today,records,pulseItems,layout);
+   this.paintOnboarding(records,snapshot,error);
   }
   if(dirty.has('shell')){
-   this.shellNarrow!.replaceChildren();if(this.narrow&&!this.featureMenu.phone)this.renderNarrowSwitch(this.shellNarrow!);
+   render(this.narrow&&!this.featureMenu.phone?<NarrowSwitch plugin={this.plugin} narrowTab={this.narrowTab} onSelectTab={id=>{
+    if(this.narrowTab===id)return;this.narrowTab=id;void this.render(['shell','top']);
+   }}/>:null,this.shellNarrow!);
   }
   if(showRecords){
    this.shellRecCol??=node('div',studio,'wb-col wb-col-records');
    if(studio.firstElementChild!==this.shellRecCol)studio.prepend(this.shellRecCol);
    this.shellRecCol.classList.toggle('is-solo',effectiveMode==='records');
   }else if(this.shellRecCol){
+   this.unmountPhoneDate();
    this.records.unmount();
    this.shellRecCol.remove();this.shellRecCol=undefined;this.lastSoloRail=false;
   }
@@ -606,6 +623,7 @@ export class HomeView extends ItemView {
   if(renderRecordsNow){
    this.lastSoloRail=soloRail;
    this.lastSearch={...this.lastSearch,records:this.searchQueryKey('records')};
+   this.unmountPhoneDate();
    this.records.beforeRender();this.records.recordRender?.unload();this.records.recordRender=undefined;
    this.shellRecCol!.replaceChildren();jobs.push(this.records.renderRecords(this.shellRecCol!,records,today,now,draft,current));
   }
@@ -745,97 +763,46 @@ export class HomeView extends ItemView {
    }
   }
  }
- private renderNarrowSwitch(page:HTMLElement){
-  const bar=node('nav',page,'wb-narrow-switch');bar.setAttribute('aria-label',this.plugin.t('narrowSwitchAria'));
-  for(const [id,label] of [['records',this.plugin.t('modeRecords')],['tasks',this.plugin.t('modeTasks')]] as const){
-   const b=button(bar,label,()=>{if(this.narrowTab===id)return;this.narrowTab=id;void this.render(['shell','top']);},'wb-narrow-tab'+(this.narrowTab===id?' is-active':''));
-   b.setAttribute('aria-pressed',String(this.narrowTab===id));b.dataset.wbFocus='narrow-'+id;
-  }
-  return bar;
- }
- private renderPrivacy(right:HTMLElement){
-  const privacyBtn=button(right,'',()=>this.plugin.setRecordPrivacy(!this.plugin.recordPrivacy),'wb-icon-button wb-top-privacy wb-privacy-toggle');
-  privacyBtn.dataset.wbFocus='record-privacy';
-  privacyBtn.addEventListener('mousedown',event=>event.preventDefault());
-  syncPrivacyButton(privacyBtn,this.plugin.recordPrivacy,this.plugin);
+ private toggleDailyPicker(anchor:HTMLButtonElement,today:string,records:RecordSnapshot|undefined){
+  const noteDates=new Set<string>(records?.dates??(records?.items??[]).map(item=>item.date));
+  this.dailyPicker.toggle({host:this.shellPage!,anchor,today,noteDates,onPick:date=>this.plugin.openDaily(date)});
  }
  private renderDateGroup(left:HTMLElement,now:Date,today:string,records:RecordSnapshot|undefined){
-  const t=(key:Parameters<HomePlugin['t']>[0])=>this.plugin.t(key);
-  const dateText=formatTopDate(now,this.plugin.resolvedLocale());
-  const dateGroup=node('div',left,'wb-date-group');
-  const daily=button(dateGroup,'',()=>this.plugin.openDaily(),'wb-today-btn');
-  icon(daily,'calendar-days');node('span',daily,'wb-today-label',this.featureMenu.phone?(this.plugin.resolvedLocale()==='zh'?'今日日记':'Today'):dateText);
-  daily.dataset.wbFocus='daily';setTooltip(daily,t('topDailyTooltip').replace('{date}',dateText));
-  const dailyMore=node('button',dateGroup,'wb-icon-button wb-daily-more');dailyMore.type='button';dailyMore.dataset.wbFocus='daily-more';dailyMore.setAttribute('aria-haspopup','dialog');dailyMore.setAttribute('aria-expanded','false');dailyMore.setAttribute('aria-label',t('topDailyPickerLabel'));icon(dailyMore,'chevron-down');
-  const noteDates=new Set<string>(records?.dates??(records?.items??[]).map(item=>item.date));
-  dailyMore.addEventListener('click',()=>{
-   this.dailyPicker.toggle({host:this.shellPage!,anchor:dailyMore,today,noteDates,onPick:date=>this.plugin.openDaily(date)});
-  });
+  this.unmountPhoneDate();
+  const group=node('div',left,'wb-date-group');
+  this.phoneDateGroup=group;
+  render(<DateGroupInner plugin={this.plugin} now={now} phone={this.featureMenu.phone}
+   onOpenDaily={()=>void this.plugin.openDaily()}
+   onTogglePicker={anchor=>this.toggleDailyPicker(anchor,today,records)}/>,group);
  }
- private renderTop(top:HTMLElement,now:Date,today:string,records:RecordSnapshot|undefined,pulseItems:readonly WorkbenchRecord[],layout:WorkbenchLayout){
-  const t=(key:Parameters<HomePlugin['t']>[0])=>this.plugin.t(key);
-  if(this.narrow&&this.featureMenu.phone){
-   const bar=this.renderNarrowSwitch(top);
-   this.featureMenu.renderPins(bar);
-   const recordsActive=this.narrowTab==='records';
-   const action=button(bar,'',()=>{
-    if(recordsActive)this.records.focusSearch();
-    else this.plugin.actions.get('capture')?.action();
-   },'wb-icon-button wb-phone-action');
-   icon(action,recordsActive?'search':'pencil');
-   action.dataset.wbFocus=recordsActive?'records-search-toggle':'capture';
-   action.setAttribute('aria-label',recordsActive?(this.plugin.resolvedLocale()==='zh'?'搜索记录':'Search records'):t('quickCapture'));
-   this.renderPrivacy(bar);
-   this.featureMenu.renderTrigger(bar);
-   return;
-  }
-  const left=node('div',top,'wb-top-left');
-  this.renderDateGroup(left,now,today,records);
-
-  const todayRecs=(records?.items??[]).filter(item=>item.date===today&&this.plugin.data.allowed(item.path)).length;
-  const summary=dailyTaskSummary([...pulseItems],today);
-  const done=summary.completed.length;
-  const total=done+summary.focus.length;
-  const pulse=node('div',left,'wb-pulse');
-  pulse.setAttribute('role','group');pulse.setAttribute('aria-label',t('topPulseAria'));
-  const pulseButton=(kind:'records'|'doing'|'completed',iconName:string,prefix:string,value:string,label:string,pressed:boolean,emphasis=false)=>{
-   const control=button(pulse,'',()=>this.togglePulse(kind),'wb-pulse-item'+(emphasis?' is-doing':''));
-   icon(control,iconName);
-   node('span',control,'wb-pulse-label',prefix);
-   node('span',control,'wb-pulse-num',value);
-   control.dataset.wbFocus='pulse-'+kind;
-   control.setAttribute('aria-pressed',String(pressed));
-   control.setAttribute('aria-label',label);
-  };
-  const todayRecords=this.records.recordRange==='today';
-  const doingOnly=this.tasks.pulseActive('doing');
-  const completedOnly=this.tasks.pulseActive('completed');
-  pulseButton('records','pen-line',t('topPulseLogged'),String(todayRecs),t('topPulseLoggedLabel').replace('{n}',String(todayRecs)).replace('{action}',t(todayRecords?'topPulseLoggedShowAll':'topPulseLoggedTodayOnly')),todayRecords);
-  pulseButton('doing','play',t('topPulseDoing'),String(summary.doing),t('topPulseDoingLabel').replace('{n}',String(summary.doing)).replace('{action}',t(doingOnly?'topPulseDoingShowPending':'topPulseDoingShowOnly')),doingOnly,summary.doing>0);
-  pulseButton('completed','check-circle-2',t('topPulseDone'),done+'/'+total,t('topPulseDoneLabel').replace('{d}',String(done)).replace('{t}',String(total)).replace('{action}',t(completedOnly?'topPulseDoneReturnFocus':'topPulseDoneViewCompleted')),completedOnly);
-
-  const center=node('div',top,'wb-mode-switch');center.setAttribute('role','group');center.setAttribute('aria-label',t('topModeSwitchAria'));
-  const modeText:Record<WorkspaceMode,string>={dual:t('modeDual'),records:t('modeRecords'),tasks:t('modeTasks')};
-  for(const mode of MODES){
-   const active=layout.mode===mode;
-   const item=button(center,modeText[mode]||MODE_LABELS[mode],()=>this.setMode(mode),'wb-mode-btn'+(active?' is-active':''));
-   item.dataset.wbFocus='mode-'+mode;item.setAttribute('aria-pressed',String(active));
-  }
-
-  const right=node('div',top,'wb-top-right');
-  this.featureMenu.renderPins(right);this.featureMenu.renderTrigger(right);
-  const review=button(right,'',()=>this.openDailyReview('daily'),'wb-quiet wb-labeled wb-top-review');
-  icon(review,'calendar-check-2');node('span',review,'wb-label-text',this.plugin.resolvedLocale()==='zh'?'收口':'Wrap up');review.setAttribute('aria-label',t('dailyReview'));if(!Platform.isMobile)setTooltip(review,t('dailyReview')+' · '+t('topReviewDesc').replace('{label}',t('weeklyReview')));review.dataset.wbFocus='daily-review';
-  review.addEventListener('contextmenu',event=>{event.preventDefault();this.openDailyReview('weekly');});
+ private paintTopBar(now:Date,today:string,records:RecordSnapshot|undefined,pulseItems:readonly WorkbenchRecord[],layout:WorkbenchLayout){
   const captureAction=this.plugin.actions.get('capture');
-  if(captureAction&&(layout.mode==='tasks'||(this.narrow&&this.narrowTab==='tasks'))){
-   const recall=button(right,'',()=>captureAction.action(),'wb-quiet wb-labeled');
-   icon(recall,'pencil');node('span',recall,'wb-label-text',t('quickCapture'));
-   recall.setAttribute('aria-label',t('quickCapture'));recall.dataset.wbFocus='capture';
-  }
-  this.renderPrivacy(right);
-  const shortcutsBtn=button(right,'',()=>this.openShortcuts(),'wb-icon-button wb-top-shortcuts');
-  icon(shortcutsBtn,'keyboard');shortcutsBtn.setAttribute('aria-label',t('topShortcutsLabel'));shortcutsBtn.dataset.wbFocus='shortcuts';
+  const props:HomeTopBarProps={
+   plugin:this.plugin,now,today,records,pulseItems,layout,
+   narrow:this.narrow,phone:this.featureMenu.phone,narrowTab:this.narrowTab,
+   recordPrivacy:this.plugin.recordPrivacy,
+   todayRecordsActive:this.records.recordRange==='today',
+   doingActive:this.tasks.pulseActive('doing'),
+   completedActive:this.tasks.pulseActive('completed'),
+   showRecallCapture:!!captureAction&&(layout.mode==='tasks'||(this.narrow&&this.narrowTab==='tasks')),
+   navPins:this.featureMenu.pins(),
+   navTrigger:this.featureMenu.triggerButton(),
+   onSelectNarrowTab:id=>{if(this.narrowTab===id)return;this.narrowTab=id;void this.render(['shell','top']);},
+   onPhoneAction:()=>{
+    if(this.narrowTab==='records')this.records.focusSearch();
+    else this.plugin.actions.get('capture')?.action();
+   },
+   onOpenDaily:()=>void this.plugin.openDaily(),
+   onTogglePicker:anchor=>this.toggleDailyPicker(anchor,today,records),
+   onTogglePulse:kind=>this.togglePulse(kind),
+   onSetMode:mode=>this.setMode(mode),
+   onOpenReview:mode=>this.openDailyReview(mode),
+   onRecallCapture:()=>captureAction?.action(),
+   onTogglePrivacy:()=>this.plugin.setRecordPrivacy(!this.plugin.recordPrivacy),
+   onOpenShortcuts:()=>this.openShortcuts(),
+  };
+  this.lastTopProps=props;
+  render(<HomeTopBar {...props}/>,this.shellTop!);
  }
  private addTask(draft?:TaskDraft){
   const list=draft?.list||this.tasks.addDestination;
@@ -853,118 +820,59 @@ export class HomeView extends ItemView {
    this.session.flash(this.session.message,'ok',undefined,true);
   },draft?.focused??this.tasks.addingFocused).open();
  }
- private renderOnboarding(page:HTMLElement,records:RecordSnapshot|undefined,snapshot:WorkbenchSnapshot|undefined,error:string){
-  if(this.plugin.settings.onboardingDismissed)return;
+ private syncOnboardingState(){
+  if(this.shellOnboarding?.isConnected&&this.lastOnboardingProps){
+   this.lastOnboardingProps={...this.lastOnboardingProps,sandboxBusy:this.sandboxBusy,compactExpanded:this.onboardingExpanded};
+   render(<HomeOnboarding {...this.lastOnboardingProps}/>,this.shellOnboarding);
+  }
+ }
+ private paintOnboarding(records:RecordSnapshot|undefined,snapshot:WorkbenchSnapshot|undefined,error:string){
+  const slot=this.shellOnboarding!;
+  if(this.plugin.settings.onboardingDismissed){this.lastOnboardingProps=undefined;this.onboardingExpanded=false;render(null,slot);return;}
   const daily=coreDailyConfig(this.plugin.app,this.plugin.settings.dailySource);
   const dailyUsable=!!daily&&(!daily.folder.path||this.plugin.data.allowed(daily.folder.path))&&(!daily.template||this.plugin.data.allowed(daily.template.path));
   const emptyVault=(records?.items.length??0)===0&&(snapshot?.items.length??0)===0;
   const sandbox=this.plugin.settings.onboardingSandbox;
-  if(dailyUsable&&!error&&!emptyVault&&!sandbox&&!this.onboardingActive)return;
+  if(dailyUsable&&!error&&!emptyVault&&!sandbox&&!this.onboardingActive){this.lastOnboardingProps=undefined;this.onboardingExpanded=false;render(null,slot);return;}
   if(emptyVault||sandbox)this.onboardingActive=true;
   const compact=this.featureMenu.phone&&dailyUsable&&!error&&!sandbox;
-  const card=node('section',page,'wb-onboarding');
-  card.setAttribute('aria-label',this.plugin.t('onboardingTitle'));
-  const head=node('div',card,'wb-onboarding-head');
-  const titleWrap=node('div',head,'wb-onboarding-title-wrap');
-  icon(titleWrap,'sparkles');
-  if(compact){
-   const expand=button(titleWrap,this.plugin.t('onboardingTitle'),()=>{
-    const collapsed=card.classList.toggle('is-compact');
-    expand.setAttribute('aria-expanded',String(!collapsed));
-   },'wb-text-button');
-   icon(expand,'chevron-down');expand.setAttribute('aria-expanded','false');
-   card.classList.add('is-compact');
-  }else node('span',titleWrap,'wb-label',this.plugin.t('onboardingTitle'));
-  node('span',titleWrap,'wb-hint',this.plugin.t('onboardingLead'));
-  const dismiss=button(head,this.plugin.t('onboardingDismiss'),()=>{
-   this.plugin.settings.onboardingDismissed=true;
-   this.onboardingActive=false;
-   void this.plugin.save();
-  },'wb-text-button');
-  dismiss.dataset.wbFocus='onboarding-dismiss';
-
-  if(!dailyUsable||error){
-   const openParen=this.plugin.resolvedLocale()==='zh'?'（':' (';
-   const closeParen=this.plugin.resolvedLocale()==='zh'?'）':')';
-   const steps=node('div',card,'wb-onboarding-steps');
-   const s1=node('div',steps,'wb-onboarding-step'+(dailyUsable?' is-done':''));
-   icon(s1,dailyUsable?'check-circle-2':'circle');
-   const folderLabel=daily?daily.folder.path||this.plugin.t('vaultRoot'):'';
-   node('span',s1,'',daily?(dailyUsable?this.plugin.t('onboardingStepDaily')+openParen+folderLabel+closeParen:this.plugin.t('onboardingExcluded').replace('{folder}',folderLabel)):this.plugin.t('onboardingStepDaily'));
-   if(!daily)button(s1,this.plugin.t('onboardingOpenDaily'),()=>openObsidianSettings(this.plugin.app,'daily-notes'),'wb-text-button');
-   else if(!dailyUsable)button(s1,this.plugin.t('onboardingCheckExclude'),()=>this.plugin.openSettings(),'wb-text-button');
-   const s2=node('div',steps,'wb-onboarding-step is-done');
-   icon(s2,'check-circle-2');
-   node('span',s2,'',this.plugin.t('onboardingStepSections')+openParen+'## '+this.plugin.settings.sections.records+' / ## '+this.plugin.settings.sections.workbench+closeParen);
-   button(s2,this.plugin.t('onboardingOpenSettings'),()=>this.plugin.openSettings(),'wb-text-button');
-  }
-
-  const hasRecord=(records?.items.length??0)>0;
-  const hasAnnotation=!!records?.items.some(row=>row.text.includes('<!-- wb:quote')||/^>\s+/m.test(row.text)&&/^\[\[[^\]\r\n]+#/.test(row.text.trim()));
-  const hasTask=(snapshot?.items.length??0)>0;
-  const hasGoal=(this.goalsCache?.length??0)>0;
-  const checklist=node('div',card,'wb-onboarding-checklist');
-
-  const c1=node('div',checklist,'wb-onboarding-step'+(hasRecord?' is-done':''));
-  icon(c1,hasRecord?'check-circle-2':'circle');
-  node('span',c1,'',this.plugin.t('onboardingCheck1'));
-  if(!hasRecord){
-   const goRec=button(c1,this.plugin.t('onboardingGoCapture'),()=>{
+  if(!compact)this.onboardingExpanded=false;
+  const props:HomeOnboardingProps={
+   plugin:this.plugin,records,snapshot,error,
+   hasDaily:!!daily,
+   dailyFolderLabel:daily?daily.folder.path||this.plugin.t('vaultRoot'):'',
+   dailyUsable,compact,compactExpanded:this.onboardingExpanded,sandbox,sandboxBusy:this.sandboxBusy,
+   hasGoal:(this.goalsCache?.length??0)>0,
+   onToggleCompact:()=>{this.onboardingExpanded=!this.onboardingExpanded;this.syncOnboardingState();},
+   onDismiss:()=>{this.plugin.settings.onboardingDismissed=true;this.onboardingActive=false;this.onboardingExpanded=false;void this.plugin.save();},
+   onOpenDailySettings:()=>openObsidianSettings(this.plugin.app,'daily-notes'),
+   onOpenSettings:()=>this.plugin.openSettings(),
+   onGoCapture:()=>{
     this.ensureRecordsVisible();
-    const input=this.contentEl.querySelector<HTMLElement>('[data-wb-focus="capture-input"]');
-    input?.focus();
-   },'wb-text-button');
-   goRec.dataset.wbFocus='onboarding-go-capture';
-  }
-
-  const c2=node('div',checklist,'wb-onboarding-step'+(hasTask||hasAnnotation?' is-done':''));
-  icon(c2,hasTask||hasAnnotation?'check-circle-2':'circle');
-  node('span',c2,'',this.plugin.t('onboardingCheck2'));
-  const goSide=button(c2,this.plugin.t('onboardingGoSidebar'),()=>void this.plugin.openRecordSidebar(),'wb-text-button');
-  goSide.dataset.wbFocus='onboarding-go-sidebar';
-
-  const step3Done=this.plugin.onboardingSharedPreviewed||hasGoal;
-  const c3=node('div',checklist,'wb-onboarding-step'+(step3Done?' is-done':''));
-  icon(c3,step3Done?'check-circle-2':'circle');
-  node('span',c3,'',this.plugin.t('onboardingCheck3'));
-  const goShare=button(c3,this.plugin.t('onboardingGoShare'),()=>{
-   const sample=shareContent(
-    this.plugin.resolvedLocale()==='zh'
-     ?'# 把每一天，过成一条线\n\n> 好工具不会抢走你的注意力，而是让散落的想法顺着同一天流成一条线。\n\n写下此刻，再让它自然长成任务、批注和回顾。'
-     :'# Turn each day into one line\n\n> Good tools never steal your focus; they let scattered thoughts flow through the same day.\n\nCapture now, then let ideas grow into tasks, annotations, and reviews.',
-    {title:this.plugin.resolvedLocale()==='zh'?'把每一天，过成一条线':'One continuous daily flow'}
-   );
-   openCustomShare(this.plugin,{
-    path:'',
-    title:sample.title,
-    blocks:sample.blocks,
-    annotation:false,
-    recordSensitive:false,
-   });
-  },'wb-text-button');
-  goShare.dataset.wbFocus='onboarding-go-share';
-  const goGoals=button(c3,this.plugin.t('onboardingGoGoals'),()=>void this.plugin.openLongTermGoals(),'wb-text-button');
-  goGoals.dataset.wbFocus='onboarding-go-goals';
-
-  const bar=node('div',card,'wb-onboarding-sandbox');
-  if(!sandbox){
-   node('span',bar,'wb-hint',this.plugin.t('onboardingSandboxLabel').replace('{folder}',SANDBOX_DEFAULT_FOLDER));
-   const createBtn=button(bar,this.plugin.t('onboardingSandboxCreate'),()=>{
+    this.contentEl.querySelector<HTMLElement>('[data-wb-focus="capture-input"]')?.focus();
+   },
+   onGoSidebar:()=>void this.plugin.openRecordSidebar(),
+   onGoShare:()=>{
+    const sample=shareContent(
+     this.plugin.resolvedLocale()==='zh'
+      ?'# 把每一天，过成一条线\n\n> 好工具不会抢走你的注意力，而是让散落的想法顺着同一天流成一条线。\n\n写下此刻，再让它自然长成任务、批注和回顾。'
+      :'# Turn each day into one line\n\n> Good tools never steal your focus; they let scattered thoughts flow through the same day.\n\nCapture now, then let ideas grow into tasks, annotations, and reviews.',
+     {title:this.plugin.resolvedLocale()==='zh'?'把每一天，过成一条线':'One continuous daily flow'}
+    );
+    openCustomShare(this.plugin,{path:'',title:sample.title,blocks:sample.blocks,annotation:false,recordSensitive:false});
+   },
+   onGoGoals:()=>void this.plugin.openLongTermGoals(),
+   onCreateSandbox:()=>{
     new ProposalModal(this.plugin,{
      title:this.plugin.t('onboardingSandboxConfirmTitle'),
      body:this.plugin.t('onboardingSandboxConfirmBody').replace('{folder}',SANDBOX_DEFAULT_FOLDER),
      confirm:this.plugin.t('onboardingSandboxConfirmBtn'),
      onConfirm:async()=>{
       if(this.sandboxBusy)return;
-      this.sandboxBusy=true;
+      this.sandboxBusy=true;this.syncOnboardingState();
       try{
        const today=calendarDate(localCalendar(this.plugin.capture.environment.now()));
-       const created=await createOnboardingSandbox({
-        data:this.plugin.data,
-        records:this.plugin.records,
-        settings:this.plugin.settings,
-        today,
-       });
+       const created=await createOnboardingSandbox({data:this.plugin.data,records:this.plugin.records,settings:this.plugin.settings,today});
        this.plugin.settings.onboardingSandbox=created.state;
        this.onboardingActive=true;
        await this.plugin.save();
@@ -972,36 +880,17 @@ export class HomeView extends ItemView {
       }catch(caught){
        this.notify(errorText(caught),'error');
       }finally{
-       this.sandboxBusy=false;
+       this.sandboxBusy=false;this.syncOnboardingState();
       }
      },
     }).open();
-   },'wb-primary');
-   createBtn.disabled=!dailyUsable||!!error||this.sandboxBusy;
-   createBtn.dataset.wbFocus='onboarding-sandbox-create';
-  }else{
-   node('span',bar,'wb-hint',this.plugin.t('onboardingSandboxLabel').replace('{folder}',sandbox.folder));
-   const acts=node('div',bar,'wb-onboarding-sandbox-actions');
-   const article=sandbox.files[0]?.path;
-   if(article){
-    const openArt=button(acts,this.plugin.t('onboardingSandboxOpenArticle'),()=>void this.plugin.openTarget({kind:'note',path:article}),'wb-text-button');
-    openArt.dataset.wbFocus='onboarding-sandbox-article';
-   }
-   if(sandbox.goalPath){
-    const openGoal=button(acts,this.plugin.t('onboardingSandboxOpenGoal'),()=>void this.plugin.openTarget({kind:'note',path:sandbox.goalPath!}),'wb-text-button');
-    openGoal.dataset.wbFocus='onboarding-sandbox-goal';
-   }
-   const cleanBtn=button(acts,this.plugin.t('onboardingSandboxClean'),async()=>{
-    if(this.sandboxBusy)return;
-    this.sandboxBusy=true;
-    cleanBtn.disabled=true;
+   },
+   onOpenSandboxNote:path=>void this.plugin.openTarget({kind:'note',path}),
+   onCleanSandbox:async()=>{
+    if(!sandbox||this.sandboxBusy)return;
+    this.sandboxBusy=true;this.syncOnboardingState();
     try{
-     const res=await cleanupOnboardingSandbox({
-      data:this.plugin.data,
-      records:this.plugin.records,
-      settings:this.plugin.settings,
-      state:sandbox,
-     });
+     const res=await cleanupOnboardingSandbox({data:this.plugin.data,records:this.plugin.records,settings:this.plugin.settings,state:sandbox});
      delete this.plugin.settings.onboardingSandbox;
      await this.plugin.save();
      const parts:string[]=[];
@@ -1014,13 +903,12 @@ export class HomeView extends ItemView {
     }catch(caught){
      this.notify(errorText(caught),'error');
     }finally{
-     this.sandboxBusy=false;
-     if(cleanBtn.isConnected)cleanBtn.disabled=false;
+     this.sandboxBusy=false;this.syncOnboardingState();
     }
-   },'wb-danger');
-   cleanBtn.disabled=this.sandboxBusy;
-   cleanBtn.dataset.wbFocus='onboarding-sandbox-clean';
-  }
+   },
+  };
+  this.lastOnboardingProps=props;
+  render(<HomeOnboarding {...props}/>,slot);
  }
  openDailyReview(mode:ReviewModalMode='daily',anchorDate?:string){
   if(this.dailyReview)return;

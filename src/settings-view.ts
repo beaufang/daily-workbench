@@ -108,7 +108,14 @@ function listSettings(parent:HTMLElement,p:HomePlugin,editor:SettingsEditor){
 }
 function updown(enabled:boolean,action:()=>void,label:string,focus:string,locale:'zh'|'en'='zh'){const sep=locale==='zh'?'':' ';return (component:ExtraButtonComponent)=>{const el=component.extraSettingsEl;el.textContent='';el.classList.add('wb-list-move');const button=el.createEl('button');button.type='button';button.textContent=label;button.disabled=!enabled;button.dataset.wbFocus=focus;settingsKey(button,focus,label+sep+focus.replace(/^list-(up|down|del)-/,''));button.addEventListener('click',action);};}
 
+const settingsCleanups=new WeakMap<HTMLElement,()=>void>();
+export function disposeHomeSettings(el:HTMLElement){
+ settingsCleanups.get(el)?.();
+ settingsCleanups.delete(el);
+}
+
 export function renderHomeSettings(el:HTMLElement,p:HomePlugin,redisplay:()=>void){
+ disposeHomeSettings(el);
  const editor=settingsEditor(el,p,redisplay);
  if(!editor.redrawing)editor.drafts.clear();
  el.replaceChildren();el.classList.add('wb-settings');
@@ -461,7 +468,7 @@ export function renderHomeSettings(el:HTMLElement,p:HomePlugin,redisplay:()=>voi
   }
   if(id==='entries'){
    section(parent,p.t('settingsTabEntries'));
-   renderRecordLinkSettings(parent,p,editor);
+   cleanups.push(renderRecordLinkSettings(parent,p,editor));
    return;
   }
   if(id==='access'){
@@ -474,11 +481,14 @@ export function renderHomeSettings(el:HTMLElement,p:HomePlugin,redisplay:()=>voi
   line('p',parent,'wb-hint',p.t('settingsHelpHierarchy'));
   new Setting(rows(parent)).setName(p.t('settingsHelpSyntax')).setDesc(p.t('settingsHelpSyntaxDesc'));
   for(const item of shortcutGroups(locale)){
-   new Setting(parent).setName(item.title).setHeading().settingEl.classList.add('wb-settings-subhead');renderShortcutList(parent,item.rows,'wb-settings-keys',locale);
+   new Setting(parent).setName(item.title).setHeading().settingEl.classList.add('wb-settings-subhead');cleanups.push(renderShortcutList(parent,item.rows,'wb-settings-keys',locale));
   }
   line('p',parent,'wb-hint',p.t('settingsHelpInputNote'));
  }
 
+ let cleanups:(()=>void)[]=[];
+ const flushCleanups=()=>{for(const fn of cleanups)fn();cleanups=[];};
+ settingsCleanups.set(el,flushCleanups);
  const buttons=new Map<SettingsTabId,HTMLButtonElement>();
  const syncDrafts=()=>{for(const [id,button] of buttons)button.classList.toggle('has-draft',pendingDrafts(id,editor,p));};
  const syncSettingClasses=(root:HTMLElement)=>{
@@ -491,6 +501,7 @@ export function renderHomeSettings(el:HTMLElement,p:HomePlugin,redisplay:()=>voi
   }
  };
  const repaint=(id:SettingsTabId)=>{
+  flushCleanups();
   panel.setAttribute('aria-labelledby','wb-tab-'+id);panel.replaceChildren();panelContent(panel,id);syncSettingClasses(panel);
   for(const [key,button] of buttons){const on=key===id;button.setAttribute('aria-selected',String(on));button.tabIndex=on?0:-1;}
   syncDrafts();

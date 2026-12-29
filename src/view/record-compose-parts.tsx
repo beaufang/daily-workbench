@@ -1,13 +1,11 @@
 import { Component, Notice, setTooltip, TFile, type App } from 'obsidian';
 import type { HomeDataService } from '../data-service';
 import type { MessageKey } from '../i18n';
-import type HomePlugin from '../main';
 import { extractImageEmbeds, IMAGE_TOKEN_PATTERN } from '../record-render';
 import { renderMarkdown } from '../markdown-render';
 import { recordMetrics } from '../record-studio-state';
 import { hardenRendered } from '../render-safe';
 import type { Target } from '../settings';
-import { render } from 'preact';
 import { Icon } from './modal';
 import { runAction, errorText, node } from './dom';
 import type { RecordInput } from './record-input';
@@ -66,15 +64,6 @@ export function formatMetricsLabel(text:string):string {
  const {chars,paragraphs}=recordMetrics(text);
  if(!chars)return '0 字';
  return chars+' 字 · '+paragraphs+' 段';
-}
-
-export function syncPrivacyButton(el:HTMLButtonElement,enabled:boolean,plugin:HomePlugin){
- render(<Icon name={enabled?'eye-off':'eye'}/>,el);
- const label=enabled?plugin.t('recordPrivacyOff'):plugin.t('recordPrivacyOn');
- el.setAttribute('aria-pressed',String(enabled));
- el.setAttribute('aria-label',label);
- el.classList.toggle('is-active',enabled);
- setTooltip(el,label);
 }
 
 function previewImageNode(plugin:PreviewHost,raw:string,sourcePath:string):HTMLElement|null {

@@ -14,4 +14,4 @@
 - 从任务页签派发 `?`，核对五组标题与关闭后 DOM 焦点，或用命令 ID `daily-workbench:shortcuts` 打开总览。系统焦点下的视觉轮廓需单独验证。
 - `test-theme-task-list.js` 核对跟随宿主的浅深色与浮层。`capture-settings.js` 使用固定色断言，先选择「工作台内置」，结束后恢复原主题。它验证浅、深色下设置页的强调色与复选框色，并保存截图。提示的完整寿命还有 `tests/view-session.test.ts` 的逻辑断言。
 
-实现入口在 `src/home-view.ts`、`src/view/flash.ts`、`src/view/session.ts`、`src/shortcut-help.ts` 与 `styles/50-panes.css`。
+实现入口在 `src/home-view.tsx`、`src/view/home-shell.tsx`、`src/view/flash.ts`、`src/view/session.ts`、`src/shortcut-help.tsx` 与 `styles/50-panes.css`。

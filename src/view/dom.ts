@@ -21,7 +21,6 @@ export function isNodeTarget(target:unknown):target is Node {
 export function runAction(action:()=>unknown){try{void Promise.resolve(action()).catch(error=>new Notice(errorText(error)));}catch(error){new Notice(errorText(error));}}
 export function button(parent:HTMLElement,text:string,action:()=>unknown,className=''){const el=node('button',parent,className,text);el.type='button';el.addEventListener('click',()=>runAction(action));return el;}
 export function icon(parent:HTMLElement,name:string){const el=node('span',parent,'wb-icon');el.setAttribute('aria-hidden','true');setIcon(el,name);return el;}
-export function syncExpandButton(el:HTMLButtonElement,expanded:boolean){el.replaceChildren();icon(el,expanded?'minimize-2':'maximize-2');const label=expanded?'收起编辑':'展开编辑';el.setAttribute('aria-expanded',String(expanded));el.setAttribute('aria-label',label);}
 export function errorText(error:unknown){return error instanceof Error?error.message:'操作失败，请检查来源后重试';}
 export function recoveryNotice(parent:HTMLElement,message:string,options:{stale?:boolean;retry:()=>unknown;settings?:()=>unknown}){
  const panel=node('div',parent,'wb-recovery'+(options.stale?' is-stale':''));
@@ -40,13 +39,6 @@ export async function copyText(text:string){try{await navigator.clipboard.writeT
 export function staleItems<T extends {items:{path:string}[]}>(snapshot:T|undefined,cache:T|undefined,error:string,allowed:(path:string)=>boolean):{snapshot:T|undefined;stale:boolean}{
  if(snapshot||!error||!cache)return {snapshot,stale:false};
  return {snapshot:{...cache,items:cache.items.filter(row=>allowed(row.path))},stale:true};
-}
-export function statusStrip(parent:HTMLElement,initial:string,dismissAction:()=>unknown,label:string){
- const status=node('div',parent,'wb-status');
- const text=node('span',status,'wb-status-text',initial);
- const dismiss=button(status,'关闭',dismissAction,'wb-text-button wb-feedback-dismiss');
- dismiss.setAttribute('aria-label',label);
- return {status,text,dismiss};
 }
 export function ringStep(index:number,forward:boolean,length:number){return (index+(forward?1:length-1))%length;}
 export function neighborKey(order:string[],current:string){const index=order.indexOf(current);return index<0?undefined:order[index+1]??order[index-1];}

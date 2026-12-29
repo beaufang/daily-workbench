@@ -12,7 +12,7 @@ import { quickCheckin } from './view/modals/goal-checkin';
 import type { FeatureHost } from './feature-api';
 import { openSettings as openSettingsTab } from './feature-api';
 import { registerFeatures } from './features';
-import { renderHomeSettings } from './settings-view';
+import { disposeHomeSettings, renderHomeSettings } from './settings-view';
 import { WorkbenchService } from './workbench/service';
 import { mergeDiscovered, readLists, visibleLists, writeLists } from './workbench/lists';
 import { RecordService, type RecordEntry } from './record-service';
@@ -808,4 +808,5 @@ class HomeSettingsTab extends PluginSettingTab {
  private paint(){renderHomeSettings(this.containerEl,this.plugin,()=>this.paint());}
  getSettingDefinitions():SettingDefinitionItem[]{return [];}
  display(){this.paint();}
+ hide(){disposeHomeSettings(this.containerEl);}
 }

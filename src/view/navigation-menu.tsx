@@ -3,7 +3,7 @@ import { useCallback } from 'preact/hooks';
 import { Notice, Platform, setIcon, setTooltip } from 'obsidian';
 import type HomePlugin from '../main';
 import { NAV_GROUPS, NAV_ITEMS, PIN_LIMIT, findNavigation, navigationPrefs, navItem, type NavId, type NavItem } from '../navigation';
-import { button, icon, isNodeTarget, modKey, node, runAction } from './dom';
+import { isNodeTarget, modKey, node, runAction } from './dom';
 import { Icon } from './modal';
 
 function Mark({name}:{name:string}){
@@ -31,26 +31,24 @@ export class NavigationMenu {
   get phone(){return Platform.isPhone||!!this.root.closest('.is-phone');}
   get isOpen(){return !!this.panel;}
 
-  renderPins(host:HTMLElement){
+  pins():ComponentChildren{
     const pins=this.phone?this.prefs.pins:this.prefs.pins.filter(id=>id!=='daily');
-    for(const id of this.phone?pins.slice(0,1):pins){
+    return (this.phone?pins.slice(0,1):pins).map(id=>{
       const item=navItem(id);
-      const pin=button(host,'',()=>this.launch(item),'wb-nav-pin');
-      pin.dataset.wbFocus='nav-'+id;
-      if(this.phone)node('span',pin,'',id==='goals'?this.text('目标','Goals'):item[this.locale]);
-      else{icon(pin,item.icon);setTooltip(pin,item[this.locale]);}
-      pin.setAttribute('aria-label',item[this.locale]);
-    }
+      const label=item[this.locale];
+      return <button type="button" key={id} class="wb-nav-pin" data-wb-focus={'nav-'+id} aria-label={label}
+        ref={this.phone?undefined:el=>{if(el)setTooltip(el,label);}} onClick={()=>runAction(()=>this.launch(item))}>
+        {this.phone?<span>{id==='goals'?this.text('目标','Goals'):label}</span>:<Icon name={item.icon}/>}
+      </button>;
+    });
   }
-  renderTrigger(host:HTMLElement){
-    const trigger=button(host,'',()=>this.toggle(),'wb-nav-trigger');
-    trigger.dataset.wbFocus='navigation';
-    trigger.setAttribute('aria-haspopup','dialog');
-    trigger.setAttribute('aria-expanded',String(this.isOpen));
-    trigger.setAttribute('aria-label',this.text('全部功能','All features'));
-    icon(trigger,'layout-grid');
-    node('span',trigger,'',this.text('功能','Tools'));
-    if(!Platform.isMobile)setTooltip(trigger,this.text('全部功能','All features')+' · '+modKey()+' + K');
+  triggerButton():ComponentChildren{
+    const label=this.text('全部功能','All features');
+    const tip=Platform.isMobile?undefined:(label+' · '+modKey()+' + K');
+    return <button type="button" class="wb-nav-trigger" data-wb-focus="navigation" aria-haspopup="dialog" aria-expanded={this.isOpen}
+      aria-label={label} ref={tip?el=>{if(el)setTooltip(el,tip);}:undefined} onClick={()=>runAction(()=>this.toggle())}>
+      <Icon name="layout-grid"/><span>{this.text('功能','Tools')}</span>
+    </button>;
   }
   private trigger(){return this.root.querySelector<HTMLButtonElement>('.wb-nav-trigger');}
   private launch(item:NavItem){

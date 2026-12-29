@@ -38,4 +38,4 @@
 - `test-knowledge-flow.js` 核对循环任务下一期、专注条、静置分拣和库内笔记任务写回。核对当日切片时，从记录日历选一天，切进切出并比较当日和其他日期的任务。
 - 取消及重新打开可用夹具中的无子级任务验证。从「全部任务」中取消，读回 `[-]` 与取消日期，从「筛选、状态与排序」选择「已取消」，再用行菜单重新打开并核对原行。结构操作的专项验收按改动挑选节点和子树，逐次读回日记。
 
-实现入口在 `src/view/tasks-pane.ts`、`src/view/modals/task-add.ts`、`src/view/modals/task-detail.ts` 与 `src/workbench/`。
+实现入口在 `src/view/tasks-pane.tsx`、`src/view/modals/task-add.tsx`、`src/view/modals/task-detail.tsx` 与 `src/workbench/`。
