@@ -2,6 +2,7 @@ import { render, type ComponentChildren, type TargetedKeyboardEvent } from 'prea
 import { calendarGrid, parseDateJump, shiftDate, shiftMonth } from '../record-calendar';
 import { isNodeTarget, node, ringStep, runAction } from './dom';
 import { Icon } from './modal';
+import { popoverBottomLimit } from './popover-host';
 
 interface DailyPickerOptions {
   host:HTMLElement;
@@ -151,10 +152,11 @@ export class DailyPicker {
     if(!popup||!anchor)return;
     const group=anchor.closest<HTMLElement>('.wb-date-group')??anchor;
     const rect=group.getBoundingClientRect();const box=popup.getBoundingClientRect();
-    const viewport=popup.ownerDocument.defaultView!;const gap=6;
+    const doc=popup.ownerDocument;const viewport=doc.defaultView!;const gap=6;
+    const bottomLimit=popoverBottomLimit(doc,viewport,8);
     popup.style.left=Math.max(8,Math.min(rect.left,viewport.innerWidth-box.width-8))+'px';
     const below=rect.bottom+gap;const above=rect.top-box.height-gap;
-    popup.style.top=Math.max(8,Math.min(below+box.height<=viewport.innerHeight-8?below:above,viewport.innerHeight-box.height-8))+'px';
+    popup.style.top=Math.max(8,Math.min(below+box.height<=bottomLimit?below:above,bottomLimit-box.height))+'px';
   };
 
   private submitJump(){

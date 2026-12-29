@@ -17,6 +17,7 @@ import { MAX_SAVED_RECORD_FILTERS, RECORD_PAGE, normalizeRecordView, type Record
 import { SourceError } from '../source';
 import type { WorkbenchRecord } from '../workbench/parse';
 import { button, copyText, docId, errorText, isNodeTarget, modKey, node, ringStep, showMenuAt } from './dom';
+import { popoverBottomLimit } from './popover-host';
 import { deleteAnnotation } from './annotation-actions';
 import { DeleteModal } from './modals/confirm';
 import { RecordAnnotateModal, NoteAnnotateModal } from './modals/annotate';
@@ -877,9 +878,10 @@ export class RecordsPane {
    const trigger=host.querySelector<HTMLElement>('.wb-record-calendar');
    if(!trigger)return;
    const anchor=trigger.getBoundingClientRect();const box=popup.getBoundingClientRect();
+   const bottomLimit=popoverBottomLimit(doc,viewport,gap);
    popup.style.left=Math.max(gap,Math.min(anchor.right-box.width,viewport.innerWidth-box.width-gap))+'px';
    const below=anchor.bottom+gap;const above=anchor.top-box.height-gap;
-   popup.style.top=Math.max(gap,Math.min(below+box.height<=viewport.innerHeight-gap?below:above,viewport.innerHeight-box.height-gap))+'px';
+   popup.style.top=Math.max(gap,Math.min(below+box.height<=bottomLimit?below:above,bottomLimit-box.height))+'px';
   };position();
   const keydown=(event:KeyboardEvent)=>{
    if(event.isComposing)return;

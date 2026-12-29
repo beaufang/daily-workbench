@@ -93,6 +93,41 @@ describe('record topics popover',()=>{
   expect(listeners.size).toBe(0);
   expect(document.activeElement).toBe(anchor);
  });
+
+ it('keeps phone popover above floating navbar and clamps maxHeight when space is tight',async()=>{
+  const prevH=window.innerHeight;
+  Object.defineProperty(window,'innerHeight',{configurable:true,value:844});
+  document.body.classList.add('is-phone','is-floating-nav');
+  const nav=document.body.appendChild(document.createElement('div'));
+  nav.className='mobile-navbar';
+  nav.getClientRects=()=>({length:1} as DOMRectList);
+  nav.getBoundingClientRect=()=>({top:760,bottom:812,left:38,right:354,width:316,height:52,x:38,y:760,toJSON(){return this;}});
+  const plugin={
+   t:(key:MessageKey)=>msg('zh',key),resolvedLocale:()=>'zh',recordPrivacy:false,
+   onRecordPrivacy:()=>()=>{},setRecordPrivacy:vi.fn(),settings:{savedRecordFilters:[]},
+   data:{allowed:()=>true,ensureLinkCandidates:async()=>{},treeVersion:1,policyVersion:1,hasLinkCandidates:()=>false,resolveLink:(t:string)=>({path:t+'.md'})},
+  } as unknown as HomePlugin;
+  const root=document.body.appendChild(document.createElement('div'));
+  const anchor=root.appendChild(document.createElement('button'));
+  anchor.dataset.wbFocus='records-topics';
+  anchor.getBoundingClientRect=()=>({top:340,bottom:386,left:274,right:320,width:46,height:46,x:274,y:340,toJSON(){return this;}});
+  const host:TopicsHost={
+   getTags:()=>[],getNote:()=>undefined,getStarred:()=>false,getLink:()=>undefined,
+   tagSelected:vi.fn(),noteSelected:vi.fn(),starredToggled:vi.fn(),linkSelected:vi.fn(),filterSelected:vi.fn(),
+   save:vi.fn(async()=>{}),remove:vi.fn(async()=>{}),
+  };
+  const popover=new RecordTopicsPopover(plugin,root);
+  try{
+   await popover.toggle(anchor,[entry('D/2026-12-15.md','2026-12-15','内容 #标签')],host);
+   const popup=q('.wb-topics-popup');
+   expect(parseFloat(popup.style.maxHeight)).toBeLessThanOrEqual(358);
+   expect(parseFloat(popup.style.top)+parseFloat(popup.style.maxHeight)).toBeLessThanOrEqual(752);
+   popover.close(false);
+  }finally{
+   document.body.classList.remove('is-phone','is-floating-nav');
+   Object.defineProperty(window,'innerHeight',{configurable:true,value:prevH});
+  }
+ });
 });
 
 describe('record review modal',()=>{

@@ -6,6 +6,7 @@ import { recordTopics } from '../record-topics';
 import { MAX_SAVED_RECORD_FILTERS, type SavedRecordFilter } from '../settings';
 import { errorText, isNodeTarget, node, ringStep, runAction } from './dom';
 import { Icon } from './modal';
+import { popoverBottomLimit } from './popover-host';
 import { bindRecordPrivacy } from './record-compose-parts';
 
 export interface TopicsHost {
@@ -107,12 +108,19 @@ export class RecordTopicsPopover {
    const current=this.currentAnchor();
    if(!current?.isConnected||!popup.isConnected)return;
    const rect=current.getBoundingClientRect();
+   const bottomLimit=popoverBottomLimit(doc,viewport,gap);
+   if(doc.body.classList.contains('is-phone')){
+    const availBelow=bottomLimit-(rect.bottom+gap);
+    const availAbove=rect.top-gap*2;
+    const maxH=Math.max(160,Math.floor(Math.min(460,Math.max(availBelow,availAbove))))+'px';
+    if(popup.style.maxHeight!==maxH)popup.style.maxHeight=maxH;
+   }
    const box=popup.getBoundingClientRect();
    const left=Math.max(gap,Math.min(rect.right-box.width,viewport.innerWidth-box.width-gap))+'px';
    if(popup.style.left!==left)popup.style.left=left;
    const below=rect.bottom+gap;
    const above=rect.top-box.height-gap;
-   const top=Math.max(gap,Math.min(below+box.height<=viewport.innerHeight-gap?below:above,viewport.innerHeight-box.height-gap))+'px';
+   const top=Math.max(gap,Math.min(below+box.height<=bottomLimit?below:above,bottomLimit-box.height))+'px';
    if(popup.style.top!==top)popup.style.top=top;
   };
   position();

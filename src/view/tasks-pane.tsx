@@ -3,6 +3,7 @@ import { ConfirmSpent, FocusBar, FocusCanvas, type FocusControls } from './task-
 import { GoalList, TaskNavigation, TaskTools } from './task-navigation';
 import { TaskFilters, mountGoalSwitcher, DATE_LABELS, STATE_LABELS, SORT_LABELS } from './task-filters';
 import { Icon } from './modal';
+import { popoverBottomLimit } from './popover-host';
 import { mountRegion } from './region';
 import { PRIORITY_SHORT, boardSignals, rowSignals, tooltip, type SignalActions } from './task-signals';
 import { statusSlot } from '../workbench/status-slot';
@@ -1028,12 +1029,13 @@ export class TasksPane {
    if(!popup.isConnected||!anchor.isConnected)return;
    const margin=8;const gap=6;
    const rect=anchor.getBoundingClientRect();
+   const bottomLimit=popoverBottomLimit(doc,win,margin);
    const w=popup.offsetWidth||312;const h=popup.offsetHeight||280;
    const preferred=align==='left'?rect.left:rect.right-w;
    const left=Math.min(Math.max(margin,preferred),Math.max(margin,win.innerWidth-w-margin));
    let top=rect.bottom+gap;
-   if(top+h>win.innerHeight-margin&&rect.top-h-gap>=margin)top=rect.top-h-gap;
-   if(top+h>win.innerHeight-margin)top=Math.max(margin,win.innerHeight-h-margin);
+   if(top+h>bottomLimit&&rect.top-h-gap>=margin)top=rect.top-h-gap;
+   if(top+h>bottomLimit)top=Math.max(margin,bottomLimit-h);
    popup.style.left=Math.round(left)+'px';popup.style.top=Math.round(top)+'px';
   };
   place();

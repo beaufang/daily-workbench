@@ -112,8 +112,11 @@ async function navigation({d,check}){
   const a=document.querySelector('[data-wb-focus="records-topics"]');
   const r=a.getBoundingClientRect();
   const p=document.querySelector('.wb-topics-popup').getBoundingClientRect();
-  return a.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2))&&(p.top>=r.bottom||p.bottom<=r.top);
- }),'键盘收起后筛选浮层跟随触发按钮且不遮挡它');
+  const nav=document.querySelector('.mobile-navbar');
+  const navRect=nav&&nav.getClientRects().length&&!document.body.classList.contains('is-hidden-nav')?nav.getBoundingClientRect():null;
+  const aboveNav=!navRect||navRect.height<=0||p.bottom<=navRect.top+1;
+  return a.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2))&&(p.top>=r.bottom||p.bottom<=r.top)&&aboveNav;
+ }),'键盘收起后筛选浮层跟随触发按钮且不遮挡按钮或悬浮导航栏');
  await d.tap('[data-wb-focus="records-topics"]');
  await d.wait('close filters',()=>!document.querySelector('.wb-topics-popup'));
  await d.tap('.wb-record-menu');
