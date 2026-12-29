@@ -205,8 +205,10 @@ async function batchAdd({d,check}){
   const visible=innerHeight-kb;
   const box=document.querySelector('.modal.wb-batch-add-modal').getBoundingClientRect();
   const area=document.querySelector('.wb-batch-add .wb-batch-textarea').getBoundingClientRect();
-  return box.bottom<=visible+1&&area.top>=box.top&&area.bottom<=visible+1;
- }),'键盘弹出时弹窗收在键盘上方且大纲输入框可见');
+  const close=document.querySelector('.modal.wb-batch-add-modal .modal-close-button');
+  const closeBox=close?.getBoundingClientRect();
+  return box.left>=0&&box.right<=innerWidth+1&&area.top>=box.top&&area.top<visible&&!!closeBox&&closeBox.bottom<=visible&&close.contains(document.elementFromPoint(closeBox.left+closeBox.width/2,closeBox.top+closeBox.height/2));
+ }),'键盘弹出时大纲输入框顶部与关闭按钮在键盘之上可见且可点');
  await d.screenshot('batch-add-keyboard');
  d.shell('input','keyevent','KEYCODE_BACK');
  await d.wait('keyboard hidden',()=>!parseFloat(getComputedStyle(document.body).getPropertyValue('--keyboard-height'))&&!document.body.classList.contains('keyboard-animating'));
