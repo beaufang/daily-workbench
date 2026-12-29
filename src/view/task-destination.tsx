@@ -31,7 +31,13 @@ export function useTaskDestination(plugin:HomePlugin,taskSource:WorkbenchService
  const [dest,setDest]=useState(options.list);
  const [goals,setGoals]=useState<LongTermGoal[]|undefined>(undefined);
  const [pendingGoalPath,setPendingGoalPath]=useState<string|undefined>(allowGoalPick?options.goalPath:undefined);
- const [destination,setDestination]=useState<Destination>({state:'loading'});
+ const resolveParent=(record:WorkbenchRecord,currentList:string):Destination=>{
+  if(!plugin.data.allowed(record.path))return {state:'failed',text:PARENT_UNAVAILABLE_TEXT};
+  const target:Target={kind:'note',path:record.path};
+  const text=describeDestination({parent:{path:record.path,name:taskSource.display(record)||'未命名任务',childTerm},target,listName:currentList});
+  return {state:'ready',text,target,source:taskSource};
+ };
+ const [destination,setDestination]=useState<Destination>(()=>parent?resolveParent(parent,options.list):{state:'loading'});
  const goalMap=useMemo(()=>new Map((goals??[]).map(goal=>[goalKey(goal.path),goal] as const)),[goals]);
  const goal=allowGoalPick?goalMap.get(dest):undefined;
  const goalTarget=!!(goal||pendingGoalPath||taskSource.goal);
@@ -41,14 +47,9 @@ export function useTaskDestination(plugin:HomePlugin,taskSource:WorkbenchService
  useLayoutEffect(()=>{
   pending.current=false;
   if(parent){
-   if(!plugin.data.allowed(parent.path)){
-    setDestination({state:'failed',text:PARENT_UNAVAILABLE_TEXT});
-    return;
-   }
-   const target:Target={kind:'note',path:parent.path};
-   const text=describeDestination({parent:{path:parent.path,name:taskSource.display(parent)||'未命名任务',childTerm},target,listName});
-   setDestination({state:'ready',text,target,source:taskSource});
-   setStatus('');
+   const next=resolveParent(parent,listName);
+   setDestination(prev=>prev.state!=='loading'&&next.state!=='loading'&&prev.state===next.state&&prev.text===next.text?prev:next);
+   if(next.state==='ready'&&revision>0)setStatus('');
    return;
   }
   let cancelled=false;

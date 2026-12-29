@@ -46,7 +46,7 @@ function Eval-Window([string]$Code) {
   (Invoke-QaEval @session -Code $Code -Label 'migration-window' -TimeoutSec 20).Value
 }
 function Get-WindowState {
-  Eval-Window '(()=>{const w=require("@electron/remote").getCurrentWindow();return {ready:!!app.workspace.layoutReady,phone:document.body.classList.contains("is-phone"),bounds:w.getBounds(),min:w.getMinimumSize(),max:w.isMaximized(),theme:app.customCss.theme||"",width:innerWidth,height:innerHeight}})()'
+  Eval-Window '(()=>{const w=require("@electron/remote").getCurrentWindow();return {ready:!!app.workspace.layoutReady,mobile:!!app.isMobile,phone:document.body.classList.contains("is-phone"),bounds:w.getBounds(),min:w.getMinimumSize(),max:w.isMaximized(),theme:app.customCss.theme||"",width:innerWidth,height:innerHeight}})()'
 }
 function Set-MobileMode([bool]$Enabled) {
   $flag = if ($Enabled) { 'true' } else { 'false' }
@@ -54,7 +54,7 @@ function Set-MobileMode([bool]$Enabled) {
   foreach ($i in 1..30) {
     Start-Sleep -Milliseconds 600
     try { $ready = Get-WindowState } catch { continue }
-    if ($ready.ready -and $ready.phone -eq $Enabled) { return }
+    if ($ready.ready -and $ready.mobile -eq $Enabled -and (!$Enabled -or $ready.phone)) { return }
   }
   throw "移动仿真切换未就绪 $Enabled"
 }
@@ -71,9 +71,13 @@ try {
   $lease = Enter-QaLease -VaultPath $vault -OwnerLabel 'migration' -Track $Track
   $initial = Get-WindowState
   $batch.initial = $initial
-  if ($initial.phone -ne [bool]$EmulateMobile) { Set-MobileMode $EmulateMobile }
   $width = if ($EmulateMobile) { 390 } else { 1400 }
   $height = if ($EmulateMobile) { 844 } else { 900 }
+  if ($EmulateMobile -and !$initial.phone) {
+    $null = Eval-Window "(()=>{const w=require('@electron/remote').getCurrentWindow();if(w.isMaximized())w.unmaximize();w.setMinimumSize(320,600);w.setContentSize($width,$height);return {ok:true}})()"
+    Start-Sleep -Milliseconds 300
+  }
+  if ($initial.mobile -ne [bool]$EmulateMobile -or ($EmulateMobile -and !$initial.phone)) { Set-MobileMode $EmulateMobile }
   $null = Eval-Window "(()=>{const w=require('@electron/remote').getCurrentWindow();if(w.isMaximized())w.unmaximize();w.setMinimumSize(320,600);w.setContentSize($width,$height);w.webContents.sendInputEvent({type:'mouseMove',x:2,y:2});return {ok:true}})()"
   Start-Sleep -Milliseconds 500
   $batch.window = Get-WindowState
@@ -96,11 +100,12 @@ try {
 } finally {
   try {
     if ($initial) {
-      if ((Get-WindowState).phone -ne $initial.phone) { Set-MobileMode $initial.phone }
+      $cur = Get-WindowState
+      if ($cur.mobile -ne $initial.mobile -or $cur.phone -ne $initial.phone) { Set-MobileMode $initial.mobile }
       $saved = $initial | ConvertTo-Json -Compress
       $null = Eval-Window "(async()=>{const s=$saved,w=require('@electron/remote').getCurrentWindow();if((app.customCss.theme||'')!==s.theme)await app.customCss.setTheme(s.theme);w.setMinimumSize(...s.min);w.setBounds(s.bounds);if(s.max)w.maximize();return {ok:true}})()"
       $batch.restored = Get-WindowState
-      if ($batch.restored.phone -ne $initial.phone -or $batch.restored.theme -ne $initial.theme) { throw '测试库状态未还原' }
+      if ($batch.restored.mobile -ne $initial.mobile -or $batch.restored.phone -ne $initial.phone -or $batch.restored.theme -ne $initial.theme) { throw '测试库状态未还原' }
     }
     if ((Get-CleanCommit $plugin) -ne $batch.commit -or (Get-CleanCommit $source) -ne $batch.runnerCommit) { throw '产品或验收脚本已变化' }
   } catch {
