@@ -60,6 +60,9 @@ describe('迁移对比工具', () => {
     expect(report2.summary).toEqual({ treeDiff: 1, metricDiff: 1, boxDiff: 1 });
     expect(report2.states.onlyInCandidate).toEqual(['extra']);
     expect(report2.treeDiff['a-empty']).toContain('is-doing');
+    const meta = diffGeometry({ states: { note: { submitHeight: 34 } } }, { states: { note: { submitHeight: 34 }, note2: { submitHeight: 35 } } });
+    expect(meta.summary.treeDiff).toBe(0);
+    expect(diffGeometry({ states: { note: { submitHeight: 34 } } }, { states: { note: { submitHeight: 35 } } }).treeDiff.note).toBe('metadata differs');
     expect(report2.metricDiff['a-empty']).toContain('measure.status.childNodes: 0 -> 1');
   });
 

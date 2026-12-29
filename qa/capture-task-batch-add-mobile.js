@@ -62,8 +62,18 @@
   out.gridColumns=getComputedStyle(content.querySelector('.wb-batch-defaults-grid')).gridTemplateColumns;
   return out;
  };
+ const settleSheet=async()=>{
+  let last=null;
+  for(let i=0;i<40;i++){
+   const top=modal()?modal().closest('.modal').getBoundingClientRect().top:null;
+   if(top!==null&&last!==null&&Math.abs(top-last)<0.05)return;
+   last=top;
+   await sleep(50);
+  }
+ };
  const capture=async(name,full)=>{
-  await sleep(260);
+  await settleSheet();
+  await sleep(100);
   const box=full?{x:0,y:0,width:Math.floor(window.innerWidth),height:Math.floor(window.innerHeight)}:(()=>{const rect=modal().closest('.modal').getBoundingClientRect();return {x:Math.max(0,Math.floor(rect.x)-12),y:Math.max(0,Math.floor(rect.y)-12),width:Math.ceil(rect.width)+24,height:Math.ceil(rect.height)+24};})();
   const image=await win.webContents.capturePage(box);
   assert(!image.isEmpty(),'截图可读 '+name);

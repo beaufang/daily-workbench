@@ -206,6 +206,10 @@ export function diffGeometry(old, candidate, { textPattern, tolerance = 0.011 } 
   for (const [name, state] of Object.entries(old.states)) {
     const other = candidate.states[name];
     if (!other) continue;
+    if (!state.tree || !state.measure) {
+      if (JSON.stringify(state) !== JSON.stringify(other)) report.treeDiff[name] = 'metadata differs';
+      continue;
+    }
     const oldTree = JSON.stringify(normalizeTree(state.tree, pattern));
     const newTree = JSON.stringify(normalizeTree(other.tree, pattern));
     if (oldTree !== newTree) {
