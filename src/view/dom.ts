@@ -17,7 +17,8 @@ export function accessibleName(el:HTMLElement,text:string){
 export function isNodeTarget(target:unknown):target is Node {
  return !!target&&typeof (target as Node).instanceOf==='function'&&(target as Node).instanceOf(Node);
 }
-export function button(parent:HTMLElement,text:string,action:()=>unknown,className=''){const el=node('button',parent,className,text);el.type='button';el.addEventListener('click',()=>{try{void Promise.resolve(action()).catch(error=>new Notice(errorText(error)));}catch(error){new Notice(errorText(error));}});return el;}
+export function runAction(action:()=>unknown){try{void Promise.resolve(action()).catch(error=>new Notice(errorText(error)));}catch(error){new Notice(errorText(error));}}
+export function button(parent:HTMLElement,text:string,action:()=>unknown,className=''){const el=node('button',parent,className,text);el.type='button';el.addEventListener('click',()=>runAction(action));return el;}
 export function icon(parent:HTMLElement,name:string){const el=node('span',parent,'wb-icon');el.setAttribute('aria-hidden','true');setIcon(el,name);return el;}
 export function syncExpandButton(el:HTMLButtonElement,expanded:boolean){el.replaceChildren();icon(el,expanded?'minimize-2':'maximize-2');const label=expanded?'收起编辑':'展开编辑';el.setAttribute('aria-expanded',String(expanded));el.setAttribute('aria-label',label);}
 export function errorText(error:unknown){return error instanceof Error?error.message:'操作失败，请检查来源后重试';}
