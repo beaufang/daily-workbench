@@ -45,7 +45,7 @@ import { GoalPanel, type GoalPanelHost } from './goal-panel';
 import { GoalFolderPickerModal } from './modals/pickers';
 import type { ViewSession } from './session';
 import { addSubmenuItem, taskCaptureMenu, attachLinkTitlePaste, attachQuickTaskSuggest, attachTaskFormatKeys, canHostChildren, fillTaskCopyMenu, openSource, showMoveMenu, showTaskCopyMenu, showTaskDueMenu, showTaskPriorityMenu, showTaskRecurrenceMenu, showTaskScheduledMenu, structureReason, type QuickTaskParentOption } from './task-parts';
-import { TaskHoverCard } from './task-hover-card';
+import { TaskHoverCard } from './hover-card';
 import { DeferredSave } from './deferred-save';
 import { FlashText } from './flash';
 

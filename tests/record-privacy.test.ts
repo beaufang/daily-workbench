@@ -101,9 +101,9 @@ describe('记录隐私模式绑定与吐司脱敏',()=>{
    'src/view/modals/agent-drafts.tsx',
    'src/view/modals/record-edit.tsx',
    'src/view/modals/annotate.tsx',
-   'src/view/modals/record-review.ts',
+   'src/view/modals/record-review.tsx',
    'src/view/modals/daily-review.tsx',
-   'src/view/record-topic-menu.ts',
+   'src/view/record-topic-menu.tsx',
   ];
   for(const rel of privacyTargets){
    const source=readFileSync(join(root,rel),'utf8');

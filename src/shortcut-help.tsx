@@ -1,7 +1,8 @@
+import { Fragment, render } from 'preact';
 import { node } from './view/dom';
 
-interface ShortcutRow {chords:string[][];action:string}
-interface ShortcutGroup {id:string;title:string;rows:ShortcutRow[]}
+export interface ShortcutRow {chords:string[][];action:string}
+export interface ShortcutGroup {id:string;title:string;rows:ShortcutRow[]}
 
 export const SHORTCUT_GROUPS:ShortcutGroup[]=[
  {id:'global',title:'全局',rows:[
@@ -129,15 +130,23 @@ export function shortcutGroups(locale:'zh'|'en'='zh'):ShortcutGroup[]{
  return locale==='en'?SHORTCUT_GROUPS_EN:SHORTCUT_GROUPS;
 }
 
+function ShortcutItems({rows,locale='zh'}:{rows:readonly ShortcutRow[];locale?:'zh'|'en'}){
+ const orText=locale==='en'?'or':'或';
+ return <>{rows.map((row,i)=><Fragment key={i}>
+  <dt>{row.chords.map((chord,ci)=><Fragment key={ci}>
+   {ci>0&&<span class="wb-shortcut-plus">{orText}</span>}
+   {chord.map((key,ki)=><Fragment key={ki}>{ki>0&&<span class="wb-shortcut-plus">+</span>}<kbd>{key}</kbd></Fragment>)}
+  </Fragment>)}</dt>
+  <dd>{row.action}</dd>
+ </Fragment>)}</>;
+}
+
+export function ShortcutList({rows,className='wb-shortcut-list',locale='zh'}:{rows:readonly ShortcutRow[];className?:string;locale?:'zh'|'en'}){
+ return <dl class={className}><ShortcutItems rows={rows} locale={locale}/></dl>;
+}
+
 export function renderShortcutList(parent:HTMLElement,rows:ShortcutRow[],className='wb-shortcut-list',locale:'zh'|'en'='zh'){
  const list=node('dl',parent,className);
- for(const row of rows){
-  const term=node('dt',list);
-  row.chords.forEach((chord,index)=>{
-   if(index)node('span',term,'wb-shortcut-plus',locale==='en'?'or':'或');
-   chord.forEach((key,index)=>{if(index)node('span',term,'wb-shortcut-plus','+');node('kbd',term,'',key);});
-  });
-  node('dd',list,'',row.action);
- }
+ render(<ShortcutItems rows={rows} locale={locale}/>,list);
  return list;
 }
