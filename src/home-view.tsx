@@ -765,7 +765,7 @@ export class HomeView extends ItemView {
  }
  private toggleDailyPicker(anchor:HTMLButtonElement,today:string,records:RecordSnapshot|undefined){
   const noteDates=new Set<string>(records?.dates??(records?.items??[]).map(item=>item.date));
-  this.dailyPicker.toggle({host:this.shellPage!,anchor,today,noteDates,onPick:date=>this.plugin.openDaily(date)});
+  this.dailyPicker.toggle({app:this.app,host:this.shellPage!,anchor,today,noteDates,onPick:date=>this.plugin.openDaily(date)});
  }
  private renderDateGroup(left:HTMLElement,now:Date,today:string,records:RecordSnapshot|undefined){
   this.unmountPhoneDate();

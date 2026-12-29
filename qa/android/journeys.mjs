@@ -119,6 +119,11 @@ async function navigation({d,check}){
  }),'键盘收起后筛选浮层跟随触发按钮且不遮挡按钮或悬浮导航栏');
  await d.tap('[data-wb-focus="records-topics"]');
  await d.wait('close filters',()=>!document.querySelector('.wb-topics-popup'));
+ await d.tap('[data-wb-focus="records-topics"]');
+ await d.wait('reopen filters for back',()=>document.querySelector('.wb-topics-popup')?.getClientRects().length);
+ d.shell('input','keyevent','KEYCODE_BACK');
+ await d.wait('back closes filters',()=>!document.querySelector('.wb-topics-popup'));
+ check(await d.evaluate(()=>!document.querySelector('.wb-topics-popup')),'Android 返回键关闭筛选浮层');
  await d.tap('.wb-record-menu');
  await d.wait('record menu',()=>document.querySelector('.menu')?.getClientRects().length);
  await d.screenshot('record-menu');

@@ -13,6 +13,14 @@ export class Modal {
  close(){this.onClose();this.modalEl.remove();}
 }
 export const Platform={isMobile:false,isMacOS:false};
+export const backStack:PopoverSuggest[]=[];
+export class PopoverSuggest {
+ scope={keys:[] as unknown[],unregister:vi.fn()};
+ constructor(public app:unknown){}
+ open(){backStack.push(this);}
+ close(){const i=backStack.lastIndexOf(this);if(i>=0)backStack.splice(i,1);}
+ onHistoryBack(){this.close();}
+}
 export class Component {
  load=vi.fn();
  unload=vi.fn();

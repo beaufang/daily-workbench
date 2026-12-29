@@ -6,7 +6,7 @@ import { recordTopics } from '../record-topics';
 import { MAX_SAVED_RECORD_FILTERS, type SavedRecordFilter } from '../settings';
 import { errorText, isNodeTarget, node, ringStep, runAction } from './dom';
 import { Icon } from './modal';
-import { popoverBottomLimit } from './popover-host';
+import { popoverBottomLimit, bindMobileBack } from './popover-host';
 import { bindRecordPrivacy } from './record-compose-parts';
 
 export interface TopicsHost {
@@ -165,7 +165,9 @@ export class RecordTopicsPopover {
   doc.addEventListener('scroll',scroll,true);
   viewport.addEventListener('resize',resize);
   const unbindPrivacy=bindRecordPrivacy(this.plugin,[popup],{keyTarget:popup});
+  const unbindBack=bindMobileBack(this.plugin.app,doc,()=>this.close(false));
   this.cleanup=()=>{
+   unbindBack();
    viewport.cancelAnimationFrame(frame);
    observer.disconnect();
    doc.removeEventListener('keydown',keydown,true);

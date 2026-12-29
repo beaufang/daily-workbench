@@ -5,6 +5,7 @@ import type HomePlugin from '../main';
 import { NAV_GROUPS, NAV_ITEMS, PIN_LIMIT, findNavigation, navigationPrefs, navItem, type NavId, type NavItem } from '../navigation';
 import { isNodeTarget, modKey, node, runAction } from './dom';
 import { Icon } from './modal';
+import { bindMobileBack } from './popover-host';
 
 function Mark({name}:{name:string}){
   const ref=useCallback((el:HTMLSpanElement|null)=>{if(el)setIcon(el,name);},[name]);
@@ -94,7 +95,9 @@ export class NavigationMenu {
     doc.addEventListener('pointerdown',outside,true);
     doc.addEventListener('focusin',outside,true);
     doc.addEventListener('keydown',cancel,true);
+    const unbindBack=bindMobileBack(this.plugin.app,doc,()=>this.close(false));
     this.cleanup=()=>{
+      unbindBack();
       doc.removeEventListener('pointerdown',outside,true);
       doc.removeEventListener('focusin',outside,true);
       doc.removeEventListener('keydown',cancel,true);

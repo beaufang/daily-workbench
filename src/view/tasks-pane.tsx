@@ -3,7 +3,7 @@ import { ConfirmSpent, FocusBar, FocusCanvas, type FocusControls } from './task-
 import { GoalList, TaskNavigation, TaskTools } from './task-navigation';
 import { TaskFilters, mountGoalSwitcher, DATE_LABELS, STATE_LABELS, SORT_LABELS } from './task-filters';
 import { Icon } from './modal';
-import { popoverBottomLimit } from './popover-host';
+import { bindMobileBack, popoverBottomLimit } from './popover-host';
 import { mountRegion } from './region';
 import { PRIORITY_SHORT, boardSignals, rowSignals, tooltip, type SignalActions } from './task-signals';
 import { statusSlot } from '../workbench/status-slot';
@@ -1060,7 +1060,8 @@ export class TasksPane {
   doc.addEventListener('pointerdown',onPointer,true);
   doc.addEventListener('keydown',onKey,true);
   win.addEventListener('resize',onResize);
-  this.filterClean=()=>{dispose?.();doc.removeEventListener('pointerdown',onPointer,true);doc.removeEventListener('keydown',onKey,true);win.removeEventListener('resize',onResize);};
+  const unbindBack=bindMobileBack(this.plugin.app,doc,()=>this.closeFilterPopup(false));
+  this.filterClean=()=>{unbindBack();dispose?.();doc.removeEventListener('pointerdown',onPointer,true);doc.removeEventListener('keydown',onKey,true);win.removeEventListener('resize',onResize);};
   popup.querySelector<HTMLElement>('input:not(:disabled),button:not(:disabled)')?.focus({preventScroll:true});
  }
 

@@ -17,7 +17,7 @@ import { MAX_SAVED_RECORD_FILTERS, RECORD_PAGE, normalizeRecordView, type Record
 import { SourceError } from '../source';
 import type { WorkbenchRecord } from '../workbench/parse';
 import { button, copyText, docId, errorText, isNodeTarget, modKey, node, ringStep, showMenuAt } from './dom';
-import { popoverBottomLimit } from './popover-host';
+import { bindMobileBack, popoverBottomLimit } from './popover-host';
 import { deleteAnnotation } from './annotation-actions';
 import { DeleteModal } from './modals/confirm';
 import { RecordAnnotateModal, NoteAnnotateModal } from './modals/annotate';
@@ -901,7 +901,8 @@ export class RecordsPane {
   const resize=()=>this.closeCalendar();
   const observer=new ResizeObserver(position);observer.observe(host);
   doc.addEventListener('scroll',scroll,true);viewport.addEventListener('resize',resize);
-  this.calendarDismiss=()=>{observer.disconnect();doc.removeEventListener('pointerdown',dismiss,true);doc.removeEventListener('scroll',scroll,true);viewport.removeEventListener('resize',resize);this.shell.contentEl.removeEventListener('keydown',keydown,true);};
+  const unbindBack=bindMobileBack(this.plugin.app,doc,()=>this.closeCalendar(false));
+  this.calendarDismiss=()=>{unbindBack();observer.disconnect();doc.removeEventListener('pointerdown',dismiss,true);doc.removeEventListener('scroll',scroll,true);viewport.removeEventListener('resize',resize);this.shell.contentEl.removeEventListener('keydown',keydown,true);};
  }
  private async locateRecordRow(snapshot:RecordSnapshot,row:RecordEntry,reset:boolean,token:number){
   if(token!==this.navEpoch)return undefined;

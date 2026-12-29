@@ -1,10 +1,12 @@
+import type { App } from 'obsidian';
 import { render, type ComponentChildren, type TargetedKeyboardEvent } from 'preact';
 import { calendarGrid, parseDateJump, shiftDate, shiftMonth } from '../record-calendar';
 import { isNodeTarget, node, ringStep, runAction } from './dom';
 import { Icon } from './modal';
-import { popoverBottomLimit } from './popover-host';
+import { bindMobileBack, popoverBottomLimit } from './popover-host';
 
 interface DailyPickerOptions {
+  app?:App;
   host:HTMLElement;
   anchor:HTMLButtonElement;
   today:string;
@@ -87,7 +89,9 @@ export class DailyPicker {
     const onResize=()=>this.close(false);
     const observer=new ResizeObserver(this.position);observer.observe(host);
     doc.addEventListener('scroll',onScroll,true);viewport.addEventListener('resize',onResize);
+    const unbindBack=bindMobileBack(options.app,doc,()=>this.close(false));
     this.dismiss=()=>{
+      unbindBack();
       observer.disconnect();
       doc.removeEventListener('pointerdown',onDown,true);
       doc.removeEventListener('scroll',onScroll,true);

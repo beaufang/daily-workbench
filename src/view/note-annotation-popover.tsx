@@ -10,6 +10,7 @@ import { AnnotationEditModal, deleteAnnotation } from './annotation-actions';
 import { AnnotationKindBadge } from './annotation-kind';
 import { errorText, isNodeTarget, runAction } from './dom';
 import { Icon } from './modal';
+import { bindMobileBack } from './popover-host';
 
 const HOVER_SHOW_MS=300;
 const HOVER_HIDE_MS=280;
@@ -111,7 +112,9 @@ export class NoteAnnotationPopover {
   doc.addEventListener('keydown',onKey,true);
   doc.addEventListener('scroll',onScroll,true);
   win.addEventListener('resize',onScroll);
+  const unbindBack=bindMobileBack(this.plugin.app,doc,()=>this.close());
   this.activeTeardown=()=>{
+   unbindBack();
    doc.removeEventListener('pointerdown',onDown,true);
    doc.removeEventListener('keydown',onKey,true);
    doc.removeEventListener('scroll',onScroll,true);
