@@ -200,15 +200,23 @@ async function batchAdd({d,check}){
  await d.screenshot('batch-add-empty');
  await d.tap(input);
  await d.wait('keyboard shown',()=>parseFloat(getComputedStyle(document.body).getPropertyValue('--keyboard-height'))>0);
- check(await d.evaluate(()=>{
+ const reach=await d.evaluate(()=>{
   const kb=parseFloat(getComputedStyle(document.body).getPropertyValue('--keyboard-height'));
   const visible=innerHeight-kb;
   const box=document.querySelector('.modal.wb-batch-add-modal').getBoundingClientRect();
   const area=document.querySelector('.wb-batch-add .wb-batch-textarea').getBoundingClientRect();
-  const close=document.querySelector('.modal.wb-batch-add-modal .modal-close-button');
+  const close=document.querySelector('.modal.wb-batch-add-modal .modal-close-button,.modal.wb-batch-add-modal .modal-header-button');
   const closeBox=close?.getBoundingClientRect();
-  return box.left>=0&&box.right<=innerWidth+1&&area.top>=box.top&&area.top<visible&&!!closeBox&&closeBox.bottom<=visible&&close.contains(document.elementFromPoint(closeBox.left+closeBox.width/2,closeBox.top+closeBox.height/2));
- }),'键盘弹出时大纲输入框顶部与关闭按钮在键盘之上可见且可点');
+  const parts={
+   insideWidth:box.left>=0&&box.right<=innerWidth+1,
+   inputTopVisible:area.top>=box.top&&area.top<visible,
+   closeVisible:!!closeBox&&closeBox.bottom<=visible,
+   closeTappable:!!closeBox&&close.contains(document.elementFromPoint(closeBox.left+closeBox.width/2,closeBox.top+closeBox.height/2)),
+  };
+  return {parts,kb,visible,boxBottom:box.bottom,areaTop:area.top,closeBottom:closeBox?.bottom??null};
+ });
+ const failed=Object.entries(reach.parts).filter(([,ok])=>!ok).map(([name])=>name);
+ check(!failed.length,'键盘弹出时大纲输入框顶部与关闭按钮在键盘之上可见且可点'+(failed.length?'（未达标：'+failed.join('、')+' kb='+reach.kb+' visible='+reach.visible+' boxBottom='+reach.boxBottom+' areaTop='+reach.areaTop+' closeBottom='+reach.closeBottom+'）':''));
  await d.screenshot('batch-add-keyboard');
  d.shell('input','keyevent','KEYCODE_BACK');
  await d.wait('keyboard hidden',()=>!parseFloat(getComputedStyle(document.body).getPropertyValue('--keyboard-height'))&&!document.body.classList.contains('keyboard-animating'));
