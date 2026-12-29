@@ -31,6 +31,28 @@ Copy-Item ./qa/instrument-home.js ./.tmp/preact-qa/
 
 核对两种窗口共 10 项检查、访问计数和错误缓冲。生产视图开始使用 Preact 前，接入前后的 `main.js`、`manifest.json`、`styles.css` 应逐字节一致。
 
+## 迁移批次验收
+
+界面替换类改动（如 Preact 分阶段迁移）按「旧版基线 → 候选 → 对比」验收。工具位于 `qa/migration/`，路径全部来自轨道登记表与显式参数：工作树、合成测试库由 `-Track` 解析，证据根目录取 `Get-EvidenceRootDefault`（环境变量 `WB_EVIDENCE_ROOT` 可覆盖），主题目录只从 `-ThemeSource` 或其他已附加测试库查找。源码不留本机路径。
+
+| 工具 | 职责 |
+| --- | --- |
+| `New-BaselineTrack.ps1 -Commit <提交或分支>` | 以给定提交建独立轨道（slug 默认 `<当前轨道>-old`，共享当前轨道的测试库），把当前工作树的 `qa/` 镜像过去并提交、构建；用于在旧版产品代码上跑同一套旅程与采集 |
+| `Run-MigrationBatch.ps1 -Track <轨道> -Label <标签> [-Scripts a.js,b.js \|-Profile visual]` | 依次 check → build →（可选主题）→ deploy → doctor →（鼠标停放）→ 套件，证据写到 `<证据根>/migration/<轨道>/<标签>/`，附 `batch.json`（提交、源码摘要、三件套哈希、套件状态与断言数） |
+| `Compare-Captures.mjs <旧目录> <新目录> <输出目录> [--tolerance N] [--text-pattern 正则]` | 对比两次采集：`geometry.json` 的 DOM 树、几何与样式读数（数值容差 0.011，可按正则归一文本），逐张截图像素差并生成 `*.diff.png`；写 `compare.json`，有差异退出码 1 |
+| `Show-Result.mjs <suite.json\|journeys.json\|compare.json\|*.result.txt\|*.failure.json> [--labels]` | 统一打印 passed / error / access / 跳过与失败脚本，任一失败退出码 1 |
+
+主题：`-ThemeName`（默认 Minimal）与 `-ThemeSource`；不给 `-ThemeSource` 时在其他已附加测试库的 `.obsidian/themes/` 查找。装入后会改 `appearance.json` 并重载渲染进程，`finally` 恢复；主题目录与设置文件都不留在测试库里。
+
+一批的标准顺序：
+
+1. `New-BaselineTrack.ps1 -Commit <旧版提交>`，得到 `<轨道>-old`。
+2. 两条轨道各跑同一组脚本：`Run-MigrationBatch.ps1 -Track <轨道>-old -Label baseline -Scripts <新旅程>,<新采集>` 与候选的 `-Label candidate-r1`。新旅程必须先在旧版通过，期望值来自旧版行为而不是实现。
+3. `Compare-Captures.mjs` 对比两次采集目录；`Show-Result.mjs` 对比两份旅程结果的断言与访问计数。
+4. 候选再跑 `-Profile full`、`-Profile visual -ThemeSource …` 与 `qa/Run-AndroidSuite.ps1 -Profile full`，然后做回退演练与验收记录。
+
+迭代期只跑目标脚本（秒到分钟级）；`-SkipCheck` 用于已在同一提交上跑过检查的情况，`-AllowSkipped`、`-ContinueOnError` 只作调查，不能据此放行。
+
 ## 唯一真源
 
 | 文件 | 职责 |

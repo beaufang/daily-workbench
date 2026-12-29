@@ -4,6 +4,8 @@ import {writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {connect,until} from './cdp.mjs';
 
+const sleep=ms=>Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,ms);
+
 export function device(serial,name,output,errors){
  if(!/^emulator-\d+$/.test(serial)||!/^wbqa_[a-f0-9]{12}$/.test(name))throw Error('Expected an isolated QA emulator');
  const run=(...args)=>execFileSync('adb',['-s',serial,...args],{windowsHide:true,timeout:120000,maxBuffer:16*1024*1024,stdio:['ignore','pipe','pipe']});
@@ -31,8 +33,19 @@ export function device(serial,name,output,errors){
  }
  const evaluate=(...args)=>client.evaluate(...args);
  const wait=(label,fn,...args)=>until(label,()=>evaluate(fn,...args));
+ function dismissAnr(){
+  const xml='/data/local/tmp/wb.xml';
+  if(!shell('uiautomator','dump',xml).includes('dumped to: '+xml))return false;
+  const wait=nativeNodes(shell('cat',xml)).find(n=>/^(Wait|WAIT|等待)$/.test(n.text)&&n.enabled==='true');
+  if(!wait)return false;
+  shell('input','tap',...center(wait.bounds));
+  return true;
+ }
  function foreground(){
-  const current=shell('dumpsys','window').match(/mCurrentFocus=.*/)?.[0];
+  let current=shell('dumpsys','window').match(/mCurrentFocus=.*/)?.[0];
+  if(current?.includes('Application Not Responding')&&current.includes('md.obsidian')&&dismissAnr()){
+   for(let i=0;i<20;i++){sleep(500);current=shell('dumpsys','window').match(/mCurrentFocus=.*/)?.[0];if(current?.includes('md.obsidian/md.obsidian.MainActivity'))break;}
+  }
   if(!current?.includes('md.obsidian/md.obsidian.MainActivity'))throw Error('Android overlay or inactive Obsidian: '+current);
  }
  async function screenshot(file){

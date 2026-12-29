@@ -31,9 +31,25 @@ try{
    step.checks.push(label);
    report.assertions++;
   };
-  d.foreground();
-  await run({d,check,output});
-  d.foreground();
+  let failure;
+  for(let attempt=0;attempt<2;attempt++){
+   const before=report.assertions;
+   try{
+    d.foreground();
+    await run({d,check,output});
+    d.foreground();
+    failure=undefined;
+    break;
+   }catch(error){
+    failure=error;
+    step.checks=[];
+    report.assertions=before;
+    if(!/Not Responding|inactive Obsidian/.test(String(error.message)))break;
+    step.retried=true;
+    console.error('[android] retry '+id+' after overlay: '+error.message);
+   }
+  }
+  if(failure)throw failure;
   if(!step.checks.length)throw Error('No checks: '+id);
   step.passed=true;
  }

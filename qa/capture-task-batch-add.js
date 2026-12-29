@@ -2,6 +2,7 @@
  const qa=eval(require('fs').readFileSync(globalThis.qaScriptRoot+'/evolution-qa.js','utf8'));
  const fs=require('fs'),path=require('path');
  const win=require('@electron/remote').getCurrentWindow();
+ const wc=win.webContents;
  const size=win.getSize(),maximized=win.isMaximized(),throttled=win.webContents.getBackgroundThrottling();
  win.webContents.setBackgroundThrottling(false);
  const {plugin:p,assert,wait,write,cleanup,click,menu,type,home,definitions}=qa;
@@ -85,6 +86,7 @@
    if((app.customCss.theme||'')!=='Minimal'){app.customCss.setTheme(before);throw Error('缺少 Minimal 主题：视觉采集需与主库一致，先把 Minimal 装进合成测试库');}
   }
   if(maximized)win.unmaximize();win.setSize(1400,900);
+  wc.sendInputEvent({type:'mouseMove',x:2,y:2});
   const target=await p.workbench.preview();
   const today=qa.dateFrom(target.path);
   const tomorrow=qa.dateShift(today,1),plus2=qa.dateShift(today,2);

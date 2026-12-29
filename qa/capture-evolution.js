@@ -3,6 +3,7 @@
  const fs=require('fs'),path=require('path');
  const win=require('@electron/remote').getCurrentWindow();
  const bounds=win.getBounds(),maximized=win.isMaximized();
+ win.webContents.sendInputEvent({type:'mouseMove',x:2,y:2});
  const dark=document.body.classList.contains('theme-dark');
  const {plugin:p,assert,wait,write,cleanup,click,type}=qa;
  const target=await p.capture.preview('daily');

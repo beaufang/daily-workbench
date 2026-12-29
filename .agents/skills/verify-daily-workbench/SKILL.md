@@ -89,7 +89,7 @@ New-Item -ItemType Directory -Path $smoke | Out-Null
 
 ## 新增或调整验收
 
-编写旅程前读 [界面契约与句柄](references/ui-contract.md)。用真实 DOM 事件驱动视图、模态框与设置页；直接调写回方法只用于准备与清理夹具。日记写回、界面状态、刷新 / 重载后的状态都要有对应证据。
+编写旅程前读 [界面契约与句柄](references/ui-contract.md)。替换界面渲染方的改动按 [迁移批次验收](references/migration-batches.md) 先在旧版基线上跑通同一套脚本再对比；其中列出的写旅程的坑都实际发生过。用真实 DOM 事件驱动视图、模态框与设置页；直接调写回方法只用于准备与清理夹具。日记写回、界面状态、刷新 / 重载后的状态都要有对应证据。
 
 脚本状态、功能归属、依赖与断言下限登记到 `qa/journeys.json`，共享选择器与视图成员登记到 `qa/contract.json`。`npm run check` 核对清单完整性、活跃脚本与源码的契约及套件失败行为；历史脚本的旧名字不构成活跃脚本的豁免。
 
