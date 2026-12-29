@@ -1,0 +1,156 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import type { App } from 'obsidian';
+import { msg } from '../src/i18n';
+import type HomePlugin from '../src/main';
+import { themes } from '../src/share/art';
+import { openCustomShare, openShare } from '../src/view/modals/share-note';
+
+const notices=vi.hoisted(()=>[] as string[]);
+vi.mock('obsidian',async original=>{
+  const base=await original<typeof import('obsidian')>();
+  return {...base,Modal:class extends base.Modal{constructor(app:App){super(app);this.app=app;}},Notice:class{constructor(message:string){notices.push(message);}}};
+});
+afterEach(()=>{document.body.replaceChildren();expect(notices).toEqual([]);notices.length=0;});
+
+let urls=0;
+const brush=new Proxy({canvas:{width:1600,height:2000,ownerDocument:document}} as Record<string,unknown>,{
+  get:(target,key)=>key in target?Reflect.get(target,key):()=>({width:8,data:[],addColorStop(){}})
+});
+beforeEach(()=>{
+  Object.defineProperty(window,'createEl',{configurable:true,value:(tag:string)=>document.createElement(tag)});
+  HTMLCanvasElement.prototype.getContext=vi.fn(()=>brush) as unknown as HTMLCanvasElement['getContext'];
+  HTMLCanvasElement.prototype.toDataURL=vi.fn(()=>'data:image/png;base64,'+btoa('png'));
+  Object.defineProperty(Blob.prototype,'arrayBuffer',{configurable:true,value(){return new Promise<ArrayBuffer>((resolve,reject)=>{
+    const reader=new FileReader();reader.onload=()=>resolve(reader.result as ArrayBuffer);reader.onerror=()=>reject(reader.error);reader.readAsArrayBuffer(this);
+  });}});
+  URL.createObjectURL=vi.fn(()=>'blob:page-'+ ++urls);
+  URL.revokeObjectURL=vi.fn();
+});
+
+const q=<T extends HTMLElement>(selector:string)=>document.querySelector<T>(selector)!;
+const all=(selector:string)=>Array.from(document.querySelectorAll<HTMLElement>(selector));
+const button=(selector:string)=>q<HTMLButtonElement>(selector);
+const preview=()=>q<HTMLImageElement>('.wb-share-preview');
+const type=(field:HTMLInputElement|HTMLTextAreaElement,value:string)=>{field.value=value;field.dispatchEvent(new Event('input',{bubbles:true}));};
+function setup(){
+  const privacy=new Set<(enabled:boolean)=>void>();
+  const save=vi.fn(async()=>{}),createBinary=vi.fn(async(_path:string,_bytes:ArrayBuffer)=>{}),saveLocalStorage=vi.fn();
+  const plugin={
+    app:{loadLocalStorage:()=>null,saveLocalStorage,fileManager:{getAvailablePathForAttachment:async(name:string)=>name}},
+    data:{allowed:()=>true,createBinary},workbench:{isDaily:()=>true},settings:{shareAuthor:''},
+    t:(key:Parameters<typeof msg>[1])=>msg('zh',key),save,markOnboardingShared:vi.fn(),
+    onRecordPrivacy:(listener:(enabled:boolean)=>void)=>{privacy.add(listener);return ()=>privacy.delete(listener);},
+  } as unknown as HomePlugin;
+  return {plugin,privacy,save,createBinary,saveLocalStorage};
+}
+
+it('renders single-select styles with stable thumbnails, a persisted preference and the same control states',()=>{
+  const {plugin,privacy,saveLocalStorage}=setup();
+  openShare(plugin,'Note.md','# 标题\n\n正文',{title:'标题'});
+  const root=q('.wb-share');
+  expect(document.querySelector('.wb-share-modal')).not.toBeNull();
+  expect(Array.from(root.children).map(el=>el.className)).toEqual(['wb-share-stage','wb-share-panel','wb-share-actions']);
+  expect(q('.wb-share-status').getAttribute('role')).toBe('status');
+  expect(q<HTMLTextAreaElement>('.wb-share-field textarea').value).toBe('标题');
+  const choices=all('.wb-share-theme');
+  expect(choices.map(b=>b.getAttribute('aria-label'))).toEqual(themes.map(theme=>theme.name));
+  expect(choices.map(b=>b.getAttribute('aria-pressed'))).toEqual(['true','false','false','false','false','false']);
+  const canvases=choices.map(b=>b.querySelector('canvas'));
+  expect(canvases.every(canvas=>canvas?.width===400&&canvas.height===200)).toBe(true);
+  const first=preview().src;
+  expect(first).toMatch(/^blob:page-/);
+  choices[3].click();
+  expect(choices.map(b=>b.getAttribute('aria-pressed'))).toEqual(['false','false','false','true','false','false']);
+  expect(saveLocalStorage).toHaveBeenCalledWith('daily-workbench:share-style',themes[3].id);
+  expect(preview().src).not.toBe(first);
+  expect(URL.revokeObjectURL).toHaveBeenCalledWith(first);
+  expect(choices.map(b=>b.querySelector('canvas'))).toEqual(canvases);
+  expect(q('.wb-share-status').textContent).toBe('PNG · 1600 × 2000');
+  expect(q('.wb-share-pager').hidden).toBe(true);
+  expect(button('.wb-share-actions .mod-cta').disabled).toBe(false);
+  expect(Array.from(q('.wb-share-actions').querySelectorAll('button')).filter(b=>!b.hidden).map(b=>b.textContent)).toEqual(['保存全部到附件','下载此张']);
+  for(const listener of privacy)listener(true);
+  expect(document.querySelector('.wb-share')).toBeNull();
+  expect(privacy.size).toBe(0);
+});
+
+it('relayouts debounced input for the optional reflection and title while keeping focus and the typed text',async()=>{
+  const {plugin}=setup();
+  openCustomShare(plugin,{path:'',title:'',blocks:[],recordSensitive:true,reflectionPlaceholder:'写下坚持的理由'});
+  const reflection=q<HTMLInputElement>('[data-wb-focus="share-reflection"]'),title=q<HTMLTextAreaElement>('.wb-share-field textarea');
+  expect(q('.wb-share-status').textContent).toBe('没有可分享的内容');
+  expect(preview().hidden).toBe(true);
+  expect(button('.wb-share-actions .mod-cta').disabled).toBe(true);
+  reflection.focus();
+  type(reflection,'坚持');
+  expect(button('.wb-share-zoom').disabled).toBe(true);
+  await vi.waitFor(()=>expect(preview().hidden).toBe(false));
+  const reflected=preview().src;
+  expect(reflected).toMatch(/^blob:page-/);
+  expect(button('.wb-share-actions .mod-cta').disabled).toBe(false);
+  expect(document.activeElement).toBe(reflection);
+  expect(q('[data-wb-focus="share-reflection"]')).toBe(reflection);
+  expect(reflection.value).toBe('坚持');
+  title.focus();
+  type(title,'标题');
+  expect(button('.wb-share-actions .mod-cta').disabled).toBe(true);
+  await vi.waitFor(()=>expect(preview().src).not.toBe(reflected));
+  expect(button('.wb-share-actions .mod-cta').disabled).toBe(false);
+  expect(document.activeElement).toBe(title);
+  expect(title.value).toBe('标题');
+  expect(q('.wb-share-status').textContent).toBe('PNG · 1600 × 2000');
+});
+
+it('derives the author bar and persists or rolls back the default signature',async()=>{
+  const {plugin,save}=setup();
+  openShare(plugin,'Note.md','正文');
+  const bar=q('.wb-share-author-bar'),author=q<HTMLInputElement>('.wb-share-field input'),action=button('.wb-share-author-action');
+  expect(bar.hidden).toBe(true);
+  type(author,'林间来信');
+  expect(bar.hidden).toBe(false);
+  expect(q('.wb-share-author-hint').textContent).toBe('');
+  expect(action.textContent).toBe('设为默认');
+  action.click();
+  await vi.waitFor(()=>expect(action.textContent).toBe('清除默认'));
+  expect(plugin.settings.shareAuthor).toBe('林间来信');
+  expect(q('.wb-share-author-hint').textContent).toBe(msg('zh','shareAuthorDefaultActive'));
+  expect(q('.wb-share-status').textContent).toBe(msg('zh','shareAuthorDefaultSaved'));
+  type(author,'');
+  expect(q('.wb-share-author-hint').textContent).toBe(msg('zh','shareAuthorDefaultCurrent').replace('{name}','林间来信'));
+  save.mockRejectedValueOnce(Error('disk'));
+  action.click();
+  await vi.waitFor(()=>expect(q('.wb-share-status').textContent).toBe(msg('zh','settingsSaveFailed')));
+  expect(plugin.settings.shareAuthor).toBe('林间来信');
+  expect(action.textContent).toBe('清除默认');
+  action.click();
+  await vi.waitFor(()=>expect(q('.wb-share-author-bar').hidden).toBe(true));
+  expect(plugin.settings.shareAuthor).toBe('');
+  expect(author.value).toBe('');
+});
+
+it('pages a long note, saves every page once and releases resources on privacy close',async()=>{
+  const {plugin,createBinary,privacy}=setup();
+  openShare(plugin,'Daily.md','# 长文\n\n'+Array(40).fill('这是一段足够长的正文，用来把分享图撑到多页。'.repeat(3)).join('\n\n'));
+  const pager=q('.wb-share-pager');
+  await vi.waitFor(()=>expect(pager.hidden).toBe(false));
+  const total=Number(pager.textContent?.split('/').pop());
+  expect(total).toBeGreaterThan(1);
+  const prev=button('.wb-share-pager button:first-child'),next=button('.wb-share-pager button:last-child');
+  expect(pager.textContent?.startsWith('1 /')).toBe(true);
+  expect(prev.disabled).toBe(true);
+  expect(next.disabled).toBe(false);
+  const first=preview().src;
+  next.click();
+  expect(pager.textContent?.startsWith('2 /')).toBe(true);
+  expect(preview().src).not.toBe(first);
+  expect(prev.disabled).toBe(false);
+  button('.wb-share-actions .mod-cta').click();
+  await vi.waitFor(()=>expect(q('.wb-share-status').textContent).toContain('已保存 '+total+' 张到 库根目录'));
+  expect(createBinary.mock.calls.map(call=>call[0].slice(-7))).toEqual(Array.from({length:total},(_,i)=>String(i+1).padStart(3,'0')+'.png'));
+  const last=preview().src;
+  for(const listener of privacy)listener(true);
+  expect(document.querySelector('.wb-share')).toBeNull();
+  expect(privacy.size).toBe(0);
+  expect(URL.revokeObjectURL).toHaveBeenCalledWith(last);
+});
