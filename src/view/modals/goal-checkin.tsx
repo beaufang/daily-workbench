@@ -8,7 +8,7 @@ import type { LongTermGoal } from '../../workbench/long-term-goals';
 import { createRef, type ComponentChildren } from 'preact';
 import { Icon, WorkbenchModal } from '../modal';
 import { checkinCount } from '../goal-summary';
-import { errorText, node } from '../dom';
+import { errorText } from '../dom';
 
 export function canCheckin(goal:LongTermGoal){
  return goal.status==='active'&&goal.checkinEnabled;
@@ -35,14 +35,6 @@ export async function quickCheckin(plugin:HomePlugin){
   if(!goals.length){new Notice(plugin.t('goalNone'));return;}
   new QuickCheckinModal(plugin,goals).open();
  }catch(error){new Notice(errorText(error));}
-}
-
-export function goalValueInput(host:HTMLElement,metric:GoalMetric,value=''){
- const input=node('input',host,'wb-goal-value');
- input.type='text';input.inputMode='decimal';input.value=value;
- input.placeholder=metric.name+' · '+metric.unit;
- input.setAttribute('aria-label',input.placeholder);
- return input;
 }
 
 type Save<T>=(value:T)=>Promise<boolean|void>;

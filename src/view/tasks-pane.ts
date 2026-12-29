@@ -516,15 +516,8 @@ export class TasksPane {
    button(empty,'清除筛选',()=>{this.goalFilterText='';void this.shell.render();},'wb-text-button');
    return;
   }
-  const dates=this.goalPanel.progressDates(today);
   const list=node('ul',panel,'wb-goal-list');
-  for(const goal of rows){
-   const row=node('li',list,'wb-goal-row');
-   const pick=button(row,'',()=>this.selectGoal(goal.path,this.archivedGoals,'goal-switch'),'wb-goal-pick');
-   pick.dataset.wbGoalPath=goal.path;
-   this.goalPanel.overview(pick,row,goal,today,dates.get(goal.path));
-   this.renderGoalMenu(row,goal,true);
-  }
+  this.goalPanel.overview(list,rows,today,this.renderAbort!.signal,goal=>this.selectGoal(goal.path,this.archivedGoals,'goal-switch'),this.openGoalMenu);
   recoveryButton(node('div',panel,'wb-goal-recover-link'));
  }
  private openGoalSwitchPopover(anchor:HTMLElement,current:LongTermGoal,goals:LongTermGoal[]){
@@ -611,21 +604,11 @@ export class TasksPane {
   this.renderGoalBar(crumb,goal);
   head.dataset.wbGoalStatus=goal.status;
   const actions=node('div',head,'wb-goal-actions');
-  this.goalPanel.actions(actions,goal,today);
-  if(this.goalReadOnly){
-   node('span',actions,'wb-goal-count',goal.status==='invalid'?'状态无效':goal.status==='completed'?'已完成':'已废弃');
-   if(goal.status!=='invalid'){
-    const reopen=button(actions,'',()=>void this.setGoalStatus(goal,'active').catch(error=>this.shell.notify(errorText(error),'error')),'wb-pill-trigger wb-goal-reopen');
-    icon(reopen,'rotate-ccw');node('span',reopen,'','重新开启');
-   }
-  }
-  const openNote=button(actions,'',()=>void this.plugin.openTarget({kind:'note',path:goal.path}),'wb-icon-button');
-  icon(openNote,'file-text');openNote.setAttribute('aria-label','打开原笔记');setTooltip(openNote,'打开原笔记');
-  this.renderGoalMenu(actions,goal);
+  const reopen=()=>void this.setGoalStatus(goal,'active').catch(error=>this.shell.notify(errorText(error),'error'));
+  this.goalPanel.actions(actions,goal,today,this.renderAbort!.signal,this.goalReadOnly,reopen,this.openGoalMenu);
   this.goalPanel.render(panel,goal,today,this.renderAbort!.signal);
  }
- private renderGoalMenu(parent:HTMLElement,goal:LongTermGoal,inList=false){
-  const menu=button(parent,'',()=>{
+ private readonly openGoalMenu=(menu:HTMLButtonElement,goal:LongTermGoal)=>{
    const change=(status:GoalStatus)=>void this.setGoalStatus(goal,status).catch(error=>this.shell.notify(errorText(error),'error'));
    const items=new Menu();
    items.addItem(item=>item.setTitle('打开原笔记').setIcon('file-text').onClick(()=>this.plugin.openTarget({kind:'note',path:goal.path})));
@@ -645,13 +628,7 @@ export class TasksPane {
     }));
    }
    showMenuAt(menu,items);
-  },'wb-icon-button');
-  icon(menu,'ellipsis');
-  menu.dataset.wbFocus=inList?'goal-menu-'+encodeURIComponent(goal.path):'goal-menu';
-  const label=inList?goal.title+'的目标操作':'目标操作';
-  menu.setAttribute('aria-label',label);setTooltip(menu,label);
-  menu.setAttribute('aria-haspopup','menu');
- }
+ };
  private clearDetailScope(){if(this.detailScope){this.plugin.app.keymap.popScope(this.detailScope);this.detailScope=undefined;}}
  dispose(){
   this.closeFilterPopup(false);
