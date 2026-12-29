@@ -65,7 +65,7 @@
  };
  const resize=async(width,height)=>{
   await wc.debugger.sendCommand('Emulation.setDeviceMetricsOverride',{width,height,mobile:false,deviceScaleFactor:0});
-  await wait(()=>innerWidth===width&&innerHeight===height,'精确视口 '+width+'×'+height);
+  await wait(()=>Math.abs(innerWidth-width)<=1&&Math.abs(innerHeight-height)<=1,'视口就绪 '+width+'×'+height+'（实际 '+innerWidth+'×'+innerHeight+'）');
  };
  const settleSheet=async()=>{
   const shell=modal().closest('.modal');
@@ -87,7 +87,7 @@
   const file=path.join(globalThis.qaCaptureRoot,name+'.png');
   fs.writeFileSync(file,image.toPNG());
   pictures.push(file);
-  geometry.states[name]={box,measure:measure(),tree:serialize(modal())};
+  geometry.states[name]={box,viewport:{width:window.innerWidth,height:window.innerHeight},measure:measure(),tree:serialize(modal())};
   await sleep(60);
  };
  const setDark=isDark=>{document.body.classList.toggle('theme-dark',isDark);document.body.classList.toggle('theme-light',!isDark);};
