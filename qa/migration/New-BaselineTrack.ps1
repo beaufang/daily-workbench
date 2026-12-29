@@ -12,6 +12,8 @@ param(
 $ErrorActionPreference = 'Stop'
 . (Resolve-Path (Join-Path $PSScriptRoot '../track-lib.ps1')).Path
 
+$syncDirs = @('qa', '.agents/skills/verify-daily-workbench')
+$robocopy = Join-Path $env:SystemRoot 'System32/robocopy.exe'
 $sourcePath = if ($Source) { [System.IO.Path]::GetFullPath($Source).Replace('\', '/') } else { (Get-Location).Path.Replace('\', '/') }
 $state = Read-TrackState
 $sourceEntry = @($state.tracks | Where-Object { $_.path -eq $sourcePath })[0]
@@ -24,9 +26,11 @@ if ($Sync) {
   $target = Get-TrackEntry -State $state -Slug $(if ($Slug) { $Slug } else { $sourceEntry.slug + '-old' })
   if (-not $target) { throw '没有可同步的基线轨道，先不带 -Sync 运行' }
   $targetPath = $target.path
-  & (Join-Path $env:SystemRoot 'System32/robocopy.exe') (Join-Path $sourcePath 'qa') (Join-Path $targetPath 'qa') /MIR /NFL /NDL /NJH /NJS /NP | Out-Null
-  if ($LASTEXITCODE -ge 8) { throw "同步 qa/ 失败：robocopy 退出码 $LASTEXITCODE" }
-  $null = & git -C $targetPath add -A qa
+  foreach ($dir in $syncDirs) {
+    & $robocopy (Join-Path $sourcePath $dir) (Join-Path $targetPath $dir) /MIR /NFL /NDL /NJH /NJS /NP | Out-Null
+    if ($LASTEXITCODE -ge 8) { throw "同步 $dir/ 失败：robocopy 退出码 $LASTEXITCODE" }
+  }
+  $null = & git -C $targetPath add -A qa .agents
   $status = (& git -C $targetPath status --porcelain)
   if ($status) {
     $null = & git -C $targetPath commit -q -m 'test(qa): sync QA scripts onto the baseline'
@@ -57,10 +61,11 @@ $state = Read-TrackState
 $target = Get-TrackEntry -State $state -Slug $Slug
 if (-not $target) { throw "轨道 $Slug 创建后未登记" }
 $targetPath = $target.path
-$robocopy = Join-Path $env:SystemRoot 'System32/robocopy.exe'
-& $robocopy (Join-Path $sourcePath 'qa') (Join-Path $targetPath 'qa') /MIR /NFL /NDL /NJH /NJS /NP | Out-Null
-if ($LASTEXITCODE -ge 8) { throw "同步 qa/ 失败：robocopy 退出码 $LASTEXITCODE" }
-$null = & git -C $targetPath add -A qa
+foreach ($dir in $syncDirs) {
+  & $robocopy (Join-Path $sourcePath $dir) (Join-Path $targetPath $dir) /MIR /NFL /NDL /NJH /NJS /NP | Out-Null
+  if ($LASTEXITCODE -ge 8) { throw "同步 $dir/ 失败：robocopy 退出码 $LASTEXITCODE" }
+}
+$null = & git -C $targetPath add -A qa .agents
 $message = "test(qa): sync QA scripts onto the baseline at $($commitSha.Substring(0, 7))"
 $null = & git -C $targetPath commit -q -m $message
 if ($LASTEXITCODE) { throw '基线轨道提交 QA 脚本失败（提交钩子会跑 npm run check）' }
