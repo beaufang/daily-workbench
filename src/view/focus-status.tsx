@@ -1,7 +1,7 @@
 import { Menu, setTooltip } from 'obsidian';
 import type HomePlugin from '../main';
 import { displayClock, type FocusState } from '../workbench/focus-timer';
-import { node } from './dom';
+import { render } from 'preact';
 
 type AudioCtor=new()=>AudioContext;
 
@@ -33,8 +33,7 @@ export function playSoftChime(){
 
 export class FocusStatusBar {
  private readonly el:HTMLElement;
- private readonly titleEl:HTMLElement;
- private readonly timeEl:HTMLElement;
+
 
  constructor(private readonly plugin:HomePlugin){
   this.el=plugin.addStatusBarItem();
@@ -42,10 +41,7 @@ export class FocusStatusBar {
   this.el.setAttribute('role','button');
   this.el.tabIndex=0;
   this.el.hidden=true;
-  node('span',this.el,'wb-status-focus-dot');
-  this.titleEl=node('span',this.el,'wb-status-focus-title');
-  node('span',this.el,'wb-status-focus-sep','·');
-  this.timeEl=node('span',this.el,'wb-status-focus-time');
+  this.paint('', '');
   this.el.addEventListener('click',()=>{void this.plugin.revealFocusedTask();});
   this.el.addEventListener('keydown',event=>{
    if(event.key==='Enter'||event.key===' '){
@@ -80,15 +76,13 @@ export class FocusStatusBar {
   this.el.classList.toggle('is-paused',state?.phase==='paused');
   this.el.classList.toggle('is-settling',state?.phase==='settling');
   if(!state){
-   this.titleEl.textContent='';
-   this.timeEl.textContent='';
+   this.paint('','');
    this.el.removeAttribute('aria-label');
    return;
   }
   const title=state.title||'未命名任务';
-  this.titleEl.textContent=title;
   const label=this.timeLabel(state,now);
-  this.timeEl.textContent=label;
+  this.paint(title,label);
   const aria=`${title} · ${label}`;
   this.el.setAttribute('aria-label',aria);
   setTooltip(this.el,this.plugin.t('focusStatusTip'));
@@ -96,10 +90,20 @@ export class FocusStatusBar {
 
  tick(state:FocusState,now:number){
   if(this.el.hidden)return;
-  this.timeEl.textContent=this.timeLabel(state,now);
+  this.paint(state.title||'未命名任务',this.timeLabel(state,now));
+ }
+
+ private paint(title:string,label:string){
+  render(<>
+   <span class="wb-status-focus-dot"/>
+   <span class="wb-status-focus-title">{title}</span>
+   <span class="wb-status-focus-sep">·</span>
+   <span class="wb-status-focus-time">{label}</span>
+  </>,this.el);
  }
 
  dispose(){
+  render(null,this.el);
   this.el.remove();
  }
 
