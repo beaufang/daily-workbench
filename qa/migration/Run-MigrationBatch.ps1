@@ -5,6 +5,7 @@ param(
   [Parameter(Mandatory=$true)][string]$Label,
   [string[]]$Scripts = @(),
   [ValidateSet('full','visual','tasks','records','layout','settings')][string]$Profile = 'full',
+  [ValidateSet('smoke','share','navigation','batchadd','full')][string]$Android,
   [string]$EvidenceRoot,
   [string]$ThemeName = 'Minimal',
   [string]$ThemeSource,
@@ -56,6 +57,19 @@ try {
     $buildInfo = Get-Content -Raw -LiteralPath (Join-Path $plugin 'build-info.json') | ConvertFrom-Json
     $batch.sourceHash = $buildInfo.sourceHash
     $batch.artifacts = $buildInfo.artifacts
+    if ($Android) {
+      Step 'android' {
+        $androidOut = Join-Path $evidence 'android'
+        & (Join-Path $plugin 'qa/Run-AndroidSuite.ps1') -Profile $Android -EvidenceRoot $androidOut 2>&1 | ForEach-Object { Log "        $_" }
+        $suitePath = Join-Path $androidOut 'suite.json'
+        if (-not (Test-Path -LiteralPath $suitePath)) { throw 'Android 套件没有写出 suite.json' }
+        $suite = Get-Content -Raw -LiteralPath $suitePath | ConvertFrom-Json
+        $batch.android = [ordered]@{ profile = $Android; status = $suite.status; releaseReady = $suite.releaseReady; assertions = $suite.journeys.assertions; output = $suite.output; journeys = @($suite.journeys.results | ForEach-Object { $_.id + $(if ($_.passed) { '' } else { '(FAIL)' }) }) }
+        if ($suite.status -ne 'passed') { throw "Android 套件未通过：$($suite.status) $($suite.error)" }
+      } | Out-Null
+      $batch.status = 'passed'
+      return
+    }
     if (-not $ThemeSource) {
       foreach ($candidate in Get-AttachedQaVaults -State $state) {
         if ($candidate.path -eq $vault) { continue }

@@ -35,11 +35,13 @@ export function device(serial,name,output,errors){
  const wait=(label,fn,...args)=>until(label,()=>evaluate(fn,...args));
  function dismissAnr(){
   const xml='/data/local/tmp/wb.xml';
-  if(!shell('uiautomator','dump',xml).includes('dumped to: '+xml))return false;
-  const wait=nativeNodes(shell('cat',xml)).find(n=>/^(Wait|WAIT|等待)$/.test(n.text)&&n.enabled==='true');
-  if(!wait)return false;
-  shell('input','tap',...center(wait.bounds));
-  return true;
+  try{
+   if(!shell('uiautomator','dump',xml).includes('dumped to: '+xml))return false;
+   const wait=nativeNodes(shell('cat',xml)).find(n=>/^(Wait|WAIT|等待)$/.test(n.text)&&n.enabled==='true');
+   if(!wait)return false;
+   shell('input','tap',...center(wait.bounds));
+   return true;
+  }catch{return false;}
  }
  function foreground(){
   let current=shell('dumpsys','window').match(/mCurrentFocus=.*/)?.[0];
