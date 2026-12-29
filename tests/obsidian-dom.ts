@@ -13,3 +13,7 @@ export class Modal {
  close(){this.onClose();this.modalEl.remove();}
 }
 export const Platform={isMobile:false,isMacOS:false};
+export class Component {
+ load=vi.fn();
+ unload=vi.fn();
+}

@@ -622,7 +622,7 @@ export class TasksPane {
   const openNote=button(actions,'',()=>void this.plugin.openTarget({kind:'note',path:goal.path}),'wb-icon-button');
   icon(openNote,'file-text');openNote.setAttribute('aria-label','打开原笔记');setTooltip(openNote,'打开原笔记');
   this.renderGoalMenu(actions,goal);
-  this.goalPanel.render(panel,goal,today);
+  this.goalPanel.render(panel,goal,today,this.renderAbort!.signal);
  }
  private renderGoalMenu(parent:HTMLElement,goal:LongTermGoal,inList=false){
   const menu=button(parent,'',()=>{
@@ -1141,7 +1141,7 @@ export class TasksPane {
    }
   }
 
-  if(goal)this.goalPanel.history(panel,goal);
+  if(goal)this.goalPanel.history(panel,goal,this.renderAbort.signal);
   if(this.detail&&current()){
    const detail=node('aside',layout,'wb-task-detail');detail.setAttribute('aria-label','任务详情');this.detail.mount(detail);
    const moveTab=(event:KeyboardEvent)=>{

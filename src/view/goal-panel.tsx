@@ -6,12 +6,12 @@ import type HomePlugin from '../main';
 import type { FlashTone } from './flash';
 import { recordExcerpt, type RecordEntry, type RecordSnapshot } from '../record-service';
 import { currentCheckin, goalActivity, goalMetricStats, goalRelatedNotes, parseGoalValue, summarizeCheckins, type GoalRange, type GoalCheckinInput, type GoalActivityFilter, type GoalCheckinEntry } from '../workbench/goal-checkins';
-import { GOAL_TASK_SECTION, scanWorkbench } from '../workbench/parse';
 import { PIN_LIMIT, type LongTermGoal } from '../workbench/long-term-goals';
 import { button, errorText, icon, node, showMenuAt } from './dom';
 import { checkinCount, metricSummary, quantity, weekSummary } from './goal-summary';
-import { reviewBody } from './goal-review-actions';
-import { evaluateGoalPlan, lastWeekPending, planPeriodBounds, planProgress, recentReviews, splitReviewTasks, type GoalReviewSnapshot } from '../workbench/goal-reviews';
+import { GoalHistory } from './goal-history';
+import { mountRegion } from './region';
+import { evaluateGoalPlan, lastWeekPending, planPeriodBounds, planProgress, recentReviews, type GoalReviewSnapshot } from '../workbench/goal-reviews';
 import { GoalPlanModal } from './modals/goal-plan';
 import { GoalReviewModal } from './modals/goal-review';
 import { ProposalModal } from './modals/confirm';
@@ -408,7 +408,7 @@ export class GoalPanel {
   const totals=this.t('goalStats').replace('{w}',String(stats.weekDays)).replace('{m}',String(stats.last30Days)).replace('{n}',String(stats.totalCount));
   node('span',parent,'wb-goal-stats',totals+(last?' · '+this.t('goalLast')+last:''));
  }
- render(panel:HTMLElement,goal:LongTermGoal,today:string){
+ render(panel:HTMLElement,goal:LongTermGoal,today:string,signal:AbortSignal){
   this.feedback(panel,goal,today);
   const row=node('div',panel,'wb-goal-summary');
   const tabs=node('div',row,'wb-goal-seg');
@@ -443,7 +443,7 @@ export class GoalPanel {
    this.rhythm(rhythmRow,goal,today);
   }
   if(this.activity)this.timeline(panel,goal);
-  if(!this.tasks)this.history(panel,goal,reviews);
+  if(!this.tasks)this.history(panel,goal,signal,reviews);
  }
  private commitment(panel:HTMLElement,goal:LongTermGoal,review:GoalReviewSnapshot){
   const key=goal.path+'\0'+review.heading;
@@ -474,7 +474,7 @@ export class GoalPanel {
   };
   draw();
  }
- history(panel:HTMLElement,goal:LongTermGoal,reviews=recentReviews(goal.reviews)){
+ history(panel:HTMLElement,goal:LongTermGoal,signal:AbortSignal,reviews=recentReviews(goal.reviews)){
   if(!reviews.length)return;
   const list=node('details',panel,'wb-goal-history');
   list.open=!this.tasks||this.openHistory.has(goal.path);
@@ -482,47 +482,7 @@ export class GoalPanel {
    if(!list.isConnected||!this.tasks)return;
    if(list.open)this.openHistory.add(goal.path);else this.openHistory.delete(goal.path);
   });
-  node('summary',list,'',this.t('reviewSection')+' · '+reviews.length);
-  const clean=(value:string)=>this.plugin.data.sanitize(value,goal.path).text;
-  const titlesInGoal=new Set([...scanWorkbench(goal.version,goal.path,GOAL_TASK_SECTION).byId.values()].map(task=>clean(task.title)));
-  for(const review of reviews){
-   const card=node('article',list,'wb-goal-review-card');
-   const head=node('div',card,'wb-goal-decision-head');
-   node('span',head,'wb-label wb-goal-review-heading',review.heading);
-   const status=node('span',head,'wb-goal-review-badge');
-   const open=button(head,'',()=>this.plugin.openTarget(this.plugin.goals.reviewTarget(review)),'wb-icon-button');
-   icon(open,'external-link');hint(open,this.t('reviewOriginal'));
-   const summary=node('div',card,'wb-goal-review-abstract');
-   const metadata=(snapshot:GoalReviewSnapshot)=>{
-    status.textContent=clean(snapshot.status??'');
-    summary.textContent=clean(snapshot.summaryLine??(review.noteLink?this.t('reviewNote'):''));
-   };
-   metadata(review);
-   if(review.noteLink){
-    const load=()=>{
-     if(!list.open)return;
-     list.removeEventListener('toggle',load);
-     void this.plugin.goals.fullReview(review).then(metadata).catch(()=>{summary.textContent=this.t('goalUnavailable');});
-    };
-    if(list.open)load();else list.addEventListener('toggle',load);
-   }
-   const adjustment=clean(review.nextAdjustment??'');
-   if(adjustment)node('div',card,'wb-goal-review-next',this.t('reviewAdjustment')+' · '+adjustment);
-   reviewBody(this.plugin,card,review,this.t('reviewRead'));
-   if(adjustment&&goal.status==='active'){
-    const titles=splitReviewTasks(adjustment);
-    const converted=titles.every(title=>titlesInGoal.has(title));
-    const add=button(card,this.t(converted?'reviewCreated':'reviewConvert'),async()=>{
-     add.disabled=true;
-     try{
-      await this.plugin.goals.convertReviewTasks(this.plugin.goalTasks(goal.path),titles);
-      this.plugin.refresh(goal.path);
-      add.textContent=this.t('reviewCreated');this.host.notify(this.t('reviewCreated'));
-     }catch(error){add.disabled=false;throw error;}
-    },'wb-text-button wb-goal-review-convert');
-    add.disabled=converted;
-   }
-  }
+  mountRegion(list,signal,<GoalHistory plugin={this.plugin} goal={goal} notify={text=>this.host.notify(text)} reviews={reviews} host={list}/>);
  }
  private statistics(panel:HTMLElement,goal:LongTermGoal,today:string){
   const stats=goalMetricStats(goal.checkins,this.range,today,goal.metric);

@@ -1,15 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { CaptureService } from '../src/capture-service';
 import { WorkbenchService } from '../src/workbench/service';
-import { HomeDataService } from '../src/data-service';
 import { RelatedRecordIndex, taskCapture } from '../src/related-records';
 import { goalActivity, progressKind } from '../src/workbench/goal-checkins';
 import { walk } from '../src/workbench/tree';
 import { scanRecords } from '../src/record-service';
-import { defaultSettings } from '../src/settings';
-import type { SafeStore } from '../src/source';
 import { goalReviewIndex, lastWeekPending, splitReviewTasks, weeklyReview, collectGoalReviewEvidence, currentPlanStart, describePlan, evaluateGoalPlan, goalReviewHeading, insertGoalReview, nextPlanStart, parseGoalReviews, planPeriodBounds, planProgress, readGoalPlan, renderGoalReviewMarkdown, reviewContext, reviewSummary, type GoalPlan } from '../src/workbench/goal-reviews';
-import { DEFAULT_GOAL_FOLDER, LongTermGoals } from '../src/workbench/long-term-goals';
+import { goalFixture } from './goal-fixture';
+import { DEFAULT_GOAL_FOLDER } from '../src/workbench/long-term-goals';
 import { GOAL_TASK_SECTION, scanWorkbench } from '../src/workbench/parse';
 
 const path=DEFAULT_GOAL_FOLDER+'/英语.md';
@@ -22,24 +20,7 @@ const header='---\ntype: long-term-goal\nstatus: active\ncustom: "原样" # 保�
 const body='自由正文\n## 任务\n- [x] 无日期\n- [x] 连读 ✅ '+from+'\n- [x] 旧 ✅ 2026-12-06\n- [ ] 未做\n## 打卡\n- '+from+' [时长:: 60 分钟]\n## 结尾\n保留';
 const draft={useful:'',blocker:'',nextAdjustment:'',links:[],tasks:[]};
 
-function fixture(text=header+body){
- const files:Record<string,string>={[path]:text};
- const store:SafeStore={
-  async children(){return Object.keys(files).map(path=>({path,folder:false}));},
-  async read(p){return files[p];},
-  async stat(p){return p in files?{path:p,folder:false}:p.endsWith('.md')?null:{path:p,folder:true};},
-  async process(p,apply){return files[p]=apply(files[p]);},
-  async create(p,text){files[p]=text;},
-  async trash(p){delete files[p];},
-  async mkdir(){},async metadata(){return {};}
- };
- const data=new HomeDataService(store,defaultSettings());
- const goals=new LongTermGoals(data,{
-  parse:source=>Object.fromEntries(source.trim().split(/\r?\n/).map(row=>row.split(': '))),
-  stringify:()=>{throw Error('禁止重排 YAML');}
- },()=>false);
- return {goals,files,data,store,goal:async()=>(await goals.list())[0]};
-}
+function fixture(text=header+body){return goalFixture(path,text);}
 
 describe('自然周期',()=>{
  it('周一、闰月与跨年',()=>{
