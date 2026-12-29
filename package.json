@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "build": "tsc --noEmit && node esbuild.config.mjs",
+    "build:preact-qa": "esbuild qa/preact-lifecycle.tsx --bundle --target=es2022 --format=iife --global-name=probe \"--banner:js=(()=>{\" \"--footer:js=return probe.run()})()\" --outfile=.tmp/preact-qa/lifecycle.js",
     "check": "node scripts/check.mjs",
     "lint": "node scripts/lint.mjs",
     "check:reproducible": "npm run build && node scripts/check-reproducible.mjs",
@@ -31,5 +32,8 @@
   "engines": {
     "node": "^20.19.0 || ^22.12.0 || >=24.0.0"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "dependencies": {
+    "preact": "11.3.0"
+  }
 }

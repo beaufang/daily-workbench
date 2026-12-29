@@ -52,7 +52,8 @@ describe('QA 契约', () => {
   });
   it('登记成员确实属于 HomeView，不能用其他类的同名词掩盖缺失', () => {
     const entry = join(root,'src','home-view.ts');
-    const program = ts.createProgram([entry],{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext,moduleResolution:ts.ModuleResolutionKind.Bundler,skipLibCheck:true,strict:true});
+    const config = ts.readConfigFile(join(root,'tsconfig.json'),ts.sys.readFile).config;
+    const program = ts.createProgram([entry],ts.convertCompilerOptionsFromJson(config.compilerOptions,root).options);
     const checker = program.getTypeChecker();
     const home = program.getSourceFile(entry)!.statements.find(node=>ts.isClassDeclaration(node)&&node.name?.text==='HomeView') as ts.ClassDeclaration;
     const members = new Set(checker.getTypeAtLocation(home).getProperties().map(symbol=>symbol.name));

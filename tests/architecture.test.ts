@@ -142,6 +142,17 @@ describe('架构不变量', () => {
     expect(checked.get(source)?.map(edge => edge.target)).toEqual([included]);
   });
 
+  it('无扩展名导入能解析到 TSX，并检查组件的反向引用', () => {
+    const source = join(root, 'sample.ts');
+    const view = join(root, 'screen.tsx');
+    const { graph: checked } = inspectModules(new Map([
+      [source, "import './screen';"],
+      [view, "import './sample'; export const Screen = () => <div/>;"],
+    ]));
+    expect(checked.get(source)?.map(edge => edge.target)).toEqual([view]);
+    expect(checked.get(view)?.map(edge => edge.target)).toEqual([source]);
+  });
+
   it('JavaScript 和模块扩展名参与可达性与循环检查', () => {
     const source = join(root, 'sample.ts');
     const bridge = join(root, 'bridge.js');

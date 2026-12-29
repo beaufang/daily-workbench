@@ -7,7 +7,7 @@ const required = 'error';
 export default [
   ...obsidianmd.configs.recommended,
   {
-    files: ['src/**/*.ts'],
+    files: ['src/**/*.{ts,tsx}', 'qa/**/*.tsx'],
     languageOptions: {
       parser: tseslint.parser,
       parserOptions: { project: './tsconfig.json', tsconfigRootDir: import.meta.dirname },
@@ -42,6 +42,9 @@ export default [
       'no-restricted-syntax': [required, {
         selector: 'CallExpression[callee.type="MemberExpression"][callee.property.name=/^(createElement|createDocumentFragment)$/]',
         message: 'Use Obsidian createEl or createFragment in the target window.',
+      }, {
+        selector: 'JSXAttribute[name.name="dangerouslySetInnerHTML"]',
+        message: 'Use the existing Markdown renderer for note content.',
       }],
     },
   },

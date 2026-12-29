@@ -19,7 +19,7 @@ if (!process.argv.includes('--readme')) {
   const { ESLint } = await import('eslint');
   const { default: stylelint } = await import('stylelint');
   const eslint = new ESLint();
-  const results = await eslint.lintFiles(['src/**/*.ts', 'manifest.json', 'package.json']);
+  const results = await eslint.lintFiles(['src/**/*.{ts,tsx}', 'qa/**/*.tsx', 'manifest.json', 'package.json']);
   const css = await stylelint.lint({ files: 'styles/**/*.css', formatter: 'string' });
   const summary = process.argv.includes('--summary');
   const report = summary ? ESLint.getErrorResults(results) : results;
@@ -31,7 +31,7 @@ if (!process.argv.includes('--readme')) {
   const failures = results.reduce((n, file) => n + file.errorCount, 0);
   const notices = results.reduce((n, file) => n + file.warningCount, 0);
   const cssWarnings = css.results.reduce((n, file) => n + file.warnings.filter(w => w.severity === 'warning').length, 0);
-  const sources = results.filter(file => file.filePath.endsWith('.ts')).length;
+  const sources = results.filter(file => /\.tsx?$/.test(file.filePath)).length;
   console.log(`[lint] ${sources} TS, ${results.length - sources} JSON, ${css.results.length} CSS. Warnings: ESLint ${notices}, Stylelint ${cssWarnings}.`);
   if (summary && (notices || cssWarnings)) console.log('[lint] See npm run lint for details.');
   if (failures || css.errored) process.exitCode = 1;

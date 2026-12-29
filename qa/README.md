@@ -16,6 +16,21 @@ Android 端使用独立的 [模拟器验收入口](android/README.md)，无需�
 
 套件自动分配库外唯一证据目录；也可显式传 `-OutputDirectory`。需要截图比较时选择 `-Profile visual`，会改变窗口尺寸的 capture 要求测试库窗口可见但无需激活。不要为通过前置而抢焦点或取消最小化。
 
+## Preact 隔离验收
+
+按上面的流程固定提交、构建、部署并体检后，在同一轨道运行下列专项。脚本仅在合成库创建临时工作台页签和独立窗口，分别验证 100 轮挂载、点击、更新和卸载，最后一轮由真实视图关闭触发清理。测试包独立打入 `.tmp`，不进入插件三件套，也不计入 `full`。
+
+```powershell
+npm run build:preact-qa
+if ($LASTEXITCODE) { throw 'Preact QA build failed' }
+$output = Join-Path $evidence 'preact'
+New-Item -ItemType Directory -Path $output -Force | Out-Null
+Copy-Item ./qa/instrument-home.js ./.tmp/preact-qa/
+./qa/Run-QaScript.ps1 -Script lifecycle.js -ScriptRoot "$PWD/.tmp/preact-qa" -PreScript instrument-home.js -VaultName $vaultName -VaultPath $vault -Track $track -StrictBuild -OutputDirectory $output
+```
+
+核对两种窗口共 10 项检查、访问计数和错误缓冲。生产视图开始使用 Preact 前，接入前后的 `main.js`、`manifest.json`、`styles.css` 应逐字节一致。
+
 ## 唯一真源
 
 | 文件 | 职责 |

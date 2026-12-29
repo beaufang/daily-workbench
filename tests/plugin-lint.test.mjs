@@ -4,6 +4,21 @@ import stylelint from 'stylelint';
 import { checkReadme, metadataErrors } from '../scripts/plugin-metadata.mjs';
 
 describe('社区插件检查', () => {
+  it('TSX 继承类型检查规则并拒绝直接注入 HTML', async ({ onTestFinished }) => {
+    vi.stubEnv('CI', 'true');
+    onTestFinished(() => vi.unstubAllEnvs());
+    const eslint = new ESLint({ overrideConfig: { languageOptions: { parserOptions: { disallowAutomaticSingleRunInference: true } } } });
+    const [result] = await eslint.lintText(`
+      declare const load: () => Promise<void>;
+      load();
+      export const Preview = () => <div dangerouslySetInnerHTML={{ __html: 'test' }} />;
+    `, { filePath: 'qa/preact-lifecycle.tsx' });
+    expect(result.messages.filter(m => m.severity === 2).map(m => m.ruleId)).toEqual([
+      '@typescript-eslint/no-floating-promises',
+      'no-restricted-syntax',
+    ]);
+  }, 60000);
+
   it('在 CI 环境用内存样例校验类型解析、最低版本、静态样式和插件卸载范围', async ({ onTestFinished }) => {
     vi.stubEnv('CI', 'true');
     onTestFinished(() => vi.unstubAllEnvs());
