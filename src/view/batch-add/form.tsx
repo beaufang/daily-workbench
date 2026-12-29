@@ -25,6 +25,8 @@ export interface BatchAddFormProps {
  onWritten:(info:BatchAddResultInfo)=>void;
 }
 
+type Destination = {state:'loading'}|{state:'failed';text:string}|{state:'ready';text:string;source:WorkbenchService;target:Target};
+
 const STATE_OPTIONS:readonly ['pending'|'doing',string][]=[['pending','待开始'],['doing','进行中']];
 const goalKey=(path:string)=>'wb-goal::'+path;
 
@@ -58,7 +60,7 @@ export function BatchAddForm({plugin,options,taskSource,handle,requestClose,onWr
  const busyRef=useRef(false);
  const closedRef=useRef(false);
  const userPickedDest=useRef(false);
- const refreshSeq=useRef(0);
+ const [revision,setRevision]=useState(0);
 
  const [text,setText]=useState('');
  const [priority,setPriority]=useState<Priority>('normal');
@@ -70,8 +72,7 @@ export function BatchAddForm({plugin,options,taskSource,handle,requestClose,onWr
  const [dest,setDest]=useState(options.list??'');
  const [goals,setGoals]=useState<LongTermGoal[]|undefined>(undefined);
  const [pendingGoalPath,setPendingGoalPath]=useState<string|undefined>(allowGoalPick?options.goalPath:undefined);
- const [target,setTarget]=useState<Target|undefined>(undefined);
- const [destination,setDestination]=useState<{state:'loading'}|{state:'ready'|'failed';text:string}>({state:'loading'});
+ const [destination,setDestination]=useState<Destination>({state:'loading'});
  const [status,setStatus]=useState('');
  const [busy,setBusy]=useState(false);
  const [written,setWritten]=useState(false);
@@ -79,12 +80,10 @@ export function BatchAddForm({plugin,options,taskSource,handle,requestClose,onWr
  const goalMap=useMemo(()=>new Map((goals??[]).map(goal=>[goalKey(goal.path),goal] as const)),[goals]);
  const goal=allowGoalPick?goalMap.get(dest):undefined;
  const goalTarget=!!(goal||pendingGoalPath||taskSource.goal);
- const activeSource=():WorkbenchService=>goal?plugin.goalTasks(goal.path):pendingGoalPath?plugin.goalTasks(pendingGoalPath):taskSource;
+ const selectedGoalPath=goal?.path??pendingGoalPath;
  const listName=dest||options.list||'';
- const currentText=()=>inputRef.current?.value??text;
-
- const parseNow=()=>parseBatchOutlineInput({
-  text:currentText(),
+ const parseNow=(value:string)=>parseBatchOutlineInput({
+  text:value,
   baseDepth,
   now:taskSource.capture.environment.now(),
   lists:listNames,
@@ -92,63 +91,50 @@ export function BatchAddForm({plugin,options,taskSource,handle,requestClose,onWr
   goal:goalTarget,
   defaults:{priority,scheduled,due,state,focused,applyToDescendants:baseDepth<3&&descendants},
  });
- const parsed=useMemo(parseNow,[text,priority,scheduled,due,state,focused,descendants,baseDepth,goalTarget,listNames,listName,taskSource]);
+ const parsed=useMemo(()=>parseNow(text),[text,priority,scheduled,due,state,focused,descendants,baseDepth,goalTarget,listNames,listName,taskSource]);
  const preview=useMemo(()=>buildBatchPreview(parsed,{goal:goalTarget,listName}),[parsed,goalTarget,listName]);
 
  const controlsDisabled=busy||written;
- const submitDisabled=controlsDisabled||preview.kind!=='tree'||!target||preview.total===0;
+ const submitDisabled=controlsDisabled||preview.kind!=='tree'||destination.state!=='ready'||preview.total===0;
  const submitLabel=preview.kind==='tree'?`添加 ${preview.total} 条${childTerm}`:'添加'+childTerm;
 
- const refresh=async()=>{
-  const seq=++refreshSeq.current;
+ useLayoutEffect(()=>{
   if(parent){
    if(!plugin.data.allowed(parent.path)){
-    setTarget(undefined);
     setDestination({state:'failed',text:BATCH_PARENT_UNAVAILABLE_TEXT});
     return;
    }
-   const nextTarget:Target={kind:'note',path:parent.path};
-   setTarget(nextTarget);
-   setDestination({state:'ready',text:describeBatchDestination({parent:{path:parent.path,name:taskSource.display(parent)||'未命名任务',childTerm},target:nextTarget,listName})});
+   const target:Target={kind:'note',path:parent.path};
+   const text=describeBatchDestination({parent:{path:parent.path,name:taskSource.display(parent)||'未命名任务',childTerm},target,listName});
+   setDestination({state:'ready',text,target,source:taskSource});
    setStatus('');
    return;
   }
-  const source=activeSource();
-  const goalPath=goal?.path??pendingGoalPath;
-  const view={goalSource:!!source.goal,listName};
-  try{
-   const nextTarget=await source.preview();
-   if(closedRef.current||seq!==refreshSeq.current)return;
-   setTarget(nextTarget);
-   setDestination({state:'ready',text:describeBatchDestination({...view,target:nextTarget,...(goal?{goal:{title:goal.title}}:goalPath?{goalPath}:{})})});
+  let cancelled=false;
+  const source=selectedGoalPath?plugin.goalTasks(selectedGoalPath):taskSource;
+  const view={goalSource:!!source.goal,listName,goal,goalPath:selectedGoalPath};
+  setDestination({state:'loading'});
+  void source.preview().then(target=>{
+   if(cancelled)return;
+   setDestination({state:'ready',target,source,text:describeBatchDestination({...view,target})});
    setStatus('');
-  }catch{
-   if(closedRef.current||seq!==refreshSeq.current)return;
-   setTarget(undefined);
-   setDestination({state:'failed',text:batchDestinationFailure({goal:!!goal,...view})});
-  }
- };
- const refreshRef=useRef(refresh);
- refreshRef.current=refresh;
-
- const destinationKey=dest+'\u0000'+(pendingGoalPath??'')+'\u0000'+(goals?goals.length:-1);
- useLayoutEffect(()=>{void refreshRef.current();},[destinationKey]);
+  },()=>{
+   if(!cancelled)setDestination({state:'failed',text:batchDestinationFailure({goal:!!selectedGoalPath,goalSource:!!source.goal})});
+  });
+  return ()=>{cancelled=true;};
+ },[plugin,taskSource,parent,childTerm,listName,goal,selectedGoalPath,revision]);
  useLayoutEffect(()=>{const el=destRef.current;if(el)el.value=dest;},[dest,goals]);
 
  useLayoutEffect(()=>{
   if(!allowGoalPick)return;
   let cancelled=false;
-  const settle=()=>setPendingGoalPath(path=>path?undefined:path);
   void plugin.goals.list(false).then(all=>{
    if(cancelled)return;
    const active=all.filter(item=>item.status==='active').sort((a,b)=>Number(b.pinned)-Number(a.pinned)||a.title.localeCompare(b.title,'zh-CN'));
-   if(!active.length){settle();return;}
-   setGoals(active);
-   if(pendingGoalPath&&!userPickedDest.current){
-    setPendingGoalPath(undefined);
-    if(active.some(item=>item.path===pendingGoalPath))setDest(goalKey(pendingGoalPath));
-   }
-  }).catch(()=>{if(!cancelled)settle();});
+   if(active.length)setGoals(active);
+   if(!userPickedDest.current&&pendingGoalPath&&active.some(item=>item.path===pendingGoalPath))setDest(goalKey(pendingGoalPath));
+   setPendingGoalPath(undefined);
+  }).catch(()=>{if(!cancelled)setPendingGoalPath(undefined);});
   return ()=>{cancelled=true;};
  },[allowGoalPick,plugin]);
 
@@ -172,24 +158,28 @@ export function BatchAddForm({plugin,options,taskSource,handle,requestClose,onWr
  },[handle]);
 
  const submit=async()=>{
-  if(busyRef.current||!target)return;
-  const {result}=parseNow();
+  if(busyRef.current||written||destination.state!=='ready')return;
+  if(allowGoalPick&&destRef.current?.value!==dest)return;
+  const {source,target}=destination;
+  const {result}=parseNow(inputRef.current?.value??text);
   if(!result.totalNodes||result.errors.length)return;
   busyRef.current=true;
   setBusy(true);
   setStatus('正在写入…');
-  const goalPath=goal?.path??pendingGoalPath??taskSource.goal?.path;
+  const goalPath=selectedGoalPath??taskSource.goal?.path;
   const goalName=goal?.title??(goalPath?batchGoalName(goalPath):'');
+  let info:BatchAddResultInfo;
   try{
-   const info=await commitBatch({source:activeSource(),parent,goalPath,goalName,defaultList:goalPath?GOAL_TASK_SECTION.heading:dest,roots:result.roots,target});
-   setWritten(true);
-   onWritten(info);
+   info=await commitBatch({source,parent,goalPath,goalName,defaultList:goalPath?GOAL_TASK_SECTION.heading:dest,roots:result.roots,target});
   }catch(error){
    setStatus(errorText(error)+'。输入已保留。');
+   return;
   }finally{
    busyRef.current=false;
    if(!closedRef.current)setBusy(false);
   }
+  setWritten(true);
+  onWritten(info);
  };
 
  const onDestChange=(event:TargetedEvent<HTMLSelectElement>)=>{
@@ -213,9 +203,8 @@ export function BatchAddForm({plugin,options,taskSource,handle,requestClose,onWr
   const next=indentOutlineText(textarea.value,start,end,event.shiftKey);
   textarea.value=next.text;
   textarea.setSelectionRange(next.start,next.end);
-  textarea.dispatchEvent(new Event('input',{bubbles:true}));
+  textarea.dispatchEvent(new (textarea.ownerDocument.defaultView??window).Event('input',{bubbles:true}));
  };
- const refreshClick=()=>{if(!busyRef.current)return refresh();};
 
  return (
   <>
@@ -232,7 +221,7 @@ export function BatchAddForm({plugin,options,taskSource,handle,requestClose,onWr
      </select>
     </label>
     <p class="wb-hint">{destination.state==='loading'?BATCH_DESTINATION_LOADING_TEXT:destination.text}</p>
-    <button type="button" class="wb-text-button" disabled={controlsDisabled} onClick={()=>runAction(refreshClick)}>刷新写入位置</button>
+    <button type="button" class="wb-text-button" disabled={controlsDisabled} onClick={()=>setRevision(n=>n+1)}>刷新写入位置</button>
    </div>
    <div class="wb-batch-defaults">
     <div class="wb-batch-defaults-grid">

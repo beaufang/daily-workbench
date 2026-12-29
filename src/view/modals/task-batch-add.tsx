@@ -14,6 +14,10 @@ export class BatchAddModal extends Modal {
  private finished=false;
  private submitKeys?:(event:KeyboardEvent)=>void;
  private boundSubmitWin?:Window;
+ private readonly escape=(event:KeyboardEvent)=>{
+  if(event.key!=='Escape'||event.isComposing)return;
+  event.preventDefault();event.stopPropagation();this.requestClose();
+ };
  private readonly taskSource:WorkbenchService;
 
  constructor(readonly plugin:HomePlugin,private readonly options:BatchAddOptions){
@@ -22,6 +26,7 @@ export class BatchAddModal extends Modal {
  }
 
  onClose(){
+  this.contentEl.removeEventListener('keydown',this.escape,true);
   if(this.submitKeys)this.boundSubmitWin?.removeEventListener('keydown',this.submitKeys,true);
   this.boundSubmitWin=undefined;
   this.submitKeys=undefined;
@@ -73,16 +78,12 @@ export class BatchAddModal extends Modal {
    handle={this.handle}
    requestClose={()=>this.requestClose()}
    onWritten={info=>{
-    this.options.created?.(info);
-    this.plugin.refresh();
-    this.finish();
+    try{this.options.created?.(info);}
+    finally{try{this.plugin.refresh();}finally{this.finish();}}
    }}
   />,el);
 
-  el.addEventListener('keydown',event=>{
-   if(event.isComposing)return;
-   if(event.key==='Escape'){event.preventDefault();event.stopPropagation();this.requestClose();}
-  },true);
+  el.addEventListener('keydown',this.escape,true);
 
   this.submitKeys=(event:KeyboardEvent)=>{
    if(event.key!=='Enter'||!(event.ctrlKey||event.metaKey)||event.isComposing)return;

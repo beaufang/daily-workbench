@@ -86,6 +86,26 @@
   await settle();
   await wait(()=>modal().querySelector('.wb-batch-dest .wb-hint')?.textContent.includes('清单「工作」'),'切回写入清单');
   assert(!previewText().includes('#工作'),'切回后不再显示清单标签');
+  const preview=p.workbench.preview;
+  let release;
+  const delayed=new Promise(resolve=>{release=resolve;});
+  let pending=true;
+  p.workbench.preview=async function(...args){
+   if(!pending)return preview.apply(this,args);
+   pending=false;
+   await delayed;
+   throw Error('QA 已过期的位置');
+  };
+  try{
+   setSelect(ctl('batch-add-dest'),'学习');
+   await wait(()=>!pending,'第一次位置请求挂起');
+   setSelect(ctl('batch-add-dest'),'工作');
+   await settle();
+   await wait(()=>!ctl('batch-add-submit').disabled&&modal().querySelector('.wb-batch-dest .wb-hint').textContent.includes('清单「工作」'),'第二次位置请求就绪');
+   release();
+   await settle();
+   assert(!ctl('batch-add-submit').disabled&&modal().querySelector('.wb-batch-dest .wb-hint').textContent.includes('清单「工作」')&&await read(target.path)===before,'旧位置失败晚到时不覆盖新位置或触发写入');
+  }finally{release();p.workbench.preview=preview;}
   type(input(),draft);
   await settle();
 
@@ -133,7 +153,7 @@
   type(control('quick-add'),'QA 未提交草稿 @明天');
   await settle();
   input().focus();
-  const originalAddTrees=p.workbench.addTrees.bind(p.workbench);
+  const originalAddTrees=p.workbench.addTrees;
   let failures=0;
   p.workbench.addTrees=async()=>{failures++;throw new Error('QA 模拟写入失败');};
   try{
