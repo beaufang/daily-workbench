@@ -124,6 +124,7 @@
 .wb-completed,.wb-cancelled,.wb-paused { white-space:nowrap; color:var(--wb-faint); font-variant-numeric:tabular-nums; }
 .wb-note-preview { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; flex:0 1 auto; max-width:360px; color:var(--wb-muted); }
 .wb-note-preview br { display:none; }
+:is(.wb-item,.wb-subtask):is(.is-done,.is-abandoned) .wb-inline :is(strong,em),.wb-note-preview .wb-inline :is(strong,em) { color:inherit; }
 .wb-note-preview .wb-inline,.wb-note-preview .wb-inline * { white-space:nowrap; }
 
 .wb-fold-slot { position:relative; flex:none; width:16px; margin:2px -6px 0 -16px; display:flex; align-items:center; justify-content:center; }

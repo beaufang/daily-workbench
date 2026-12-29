@@ -1,6 +1,6 @@
 import { StateEffect, StateField, type Extension } from '@codemirror/state';
 import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from '@codemirror/view';
-import { Component, Menu, MarkdownRenderer, MarkdownView, Notice, Platform, TFile, editorInfoField, setIcon, setTooltip, type MarkdownPostProcessorContext } from 'obsidian';
+import { Component, Menu, MarkdownView, Notice, Platform, TFile, editorInfoField, setIcon, setTooltip, type MarkdownPostProcessorContext } from 'obsidian';
 import type HomePlugin from './main';
 import {
  locateAnnotationInNote,
@@ -14,7 +14,7 @@ import {
  type LocatedAnnotation,
  type NoteAnnotation,
 } from './note-annotations';
-import { demoteEmbeds } from './record-render';
+import { renderMarkdown } from './markdown-render';
 import type { RecordEntry } from './record-service';
 import { hardenRendered } from './render-safe';
 import { button, errorText, icon, isNodeTarget, node } from './view/dom';
@@ -251,7 +251,7 @@ const annotationStateField=StateField.define<AnnotationStateValue>({
    if(ann.comment){
     const commentEl=node('div',item,'wb-ann-popover-comment');
     try{
-     await MarkdownRenderer.render(this.plugin.app,demoteEmbeds(ann.comment),commentEl,ann.row.path,component);
+     await renderMarkdown(this.plugin.app,ann.comment,commentEl,ann.row.path,component);
      if(this.disposed||this.renderSeq!==seq)return;
      if(!this.plugin.data.hasLinkCandidates()){
       await this.plugin.data.ensureLinkCandidates().catch(()=>undefined);

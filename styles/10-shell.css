@@ -16,7 +16,6 @@ body {
  --wb-toast-bg:#242a22; --wb-toast-ink:#f6f5f0; --wb-toast-border:#384136; --wb-toast-accent:#a2c08d;
  --wb-toast-err-bg:#9e2a23; --wb-toast-err-ink:#ffffff;
  --wb-focus-clock-size:38px;
- --bold-color:currentColor; --italic-color:currentColor;
 }
 .home-workbench {
  padding:0; background:var(--wb-paper); color:var(--wb-ink); overflow:hidden; display:flex; flex-direction:column; height:100%; container-name:wb;
@@ -55,7 +54,15 @@ body {
 }
 .wb-follow-obsidian :is(.home-workbench,.wb-toast-wrap,.wb-modal,.modal-title.wb-modal-title,.wb-topics-popup,.wb-ann-popover,.wb-task-filter-popup,.wb-slot-overflow-popup,.wb-stale-popover,.wb-goal-switch-popup) { font-family:var(--font-interface,system-ui); }
 .wb-label { font-weight:600; }
-:is(.theme-light,.theme-dark) :is(.home-workbench,.wb-toast-wrap,.wb-longform-modal,.wb-record-modal,.wb-shell-modal,.wb-modal-host,.wb-prompt-modal,.wb-modal,.wb-topics-popup,.wb-ann-popover,.wb-task-filter-popup,.wb-slot-overflow-popup,.wb-stale-popover,.wb-goal-switch-popup) :is(strong,em) { color:inherit; }
+.wb-md strong { color:var(--bold-color,inherit); font-weight:var(--bold-weight,700); }
+.wb-md em { color:var(--italic-color,inherit); }
+.wb-md mark:not(.wb-hit) { background-color:var(--highlight-background,var(--text-highlight-bg)); color:inherit; border-radius:var(--wb-r-compact); padding:0 2px; }
+.wb-md mark[data-highlight="red"] { background-color:var(--highlight-background-red); }
+.wb-md mark[data-highlight="orange"] { background-color:var(--highlight-background-orange); }
+.wb-md mark[data-highlight="yellow"] { background-color:var(--highlight-background-yellow); }
+.wb-md mark[data-highlight="green"] { background-color:var(--highlight-background-green); }
+.wb-md mark[data-highlight="blue"] { background-color:var(--highlight-background-blue); }
+.wb-md mark[data-highlight="purple"] { background-color:var(--highlight-background-purple); }
 .workspace-leaf-content .view-content.daily-workbench.home-workbench { background:var(--wb-paper); color:var(--wb-ink); padding:0; }
 .home-workbench select { appearance:none; align-items:center; }
 @supports (appearance:base-select) { .home-workbench select { appearance:base-select; } }

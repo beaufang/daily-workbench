@@ -1,9 +1,10 @@
 import { openCustomShare, openShare } from './modals/share-note';
 import { buildRecordCollectionShareCard } from '../share/cards';
-import { Component, MarkdownRenderer, Menu, Notice, Platform, setTooltip, TFile } from 'obsidian';
+import { Component, Menu, Notice, Platform, setTooltip, TFile } from 'obsidian';
 import { CaptureDraft, RecordTimeError, calendarDate, calendarShiftParts, composeRecord, localCalendar } from '../capture-service';
 import type HomePlugin from '../main';
-import { demoteEmbeds, extractImageEmbeds, IMAGE_TOKEN_PATTERN } from '../record-render';
+import { extractImageEmbeds, IMAGE_TOKEN_PATTERN } from '../record-render';
+import { renderMarkdown } from '../markdown-render';
 import { extractReadingSelectionContext, extractSelectionContext, parseNoteAnnotation, stripHighlightMarks, type NoteAnnotation } from '../note-annotations';
 import { annotationSources, parseAnnotationLink, recordExcerpt, scanRecords, type RecordEntry, type RecordSnapshot } from '../record-service';
 import type { RecordLinkedTasks, RelatedRecords } from '../related-records';
@@ -1076,7 +1077,7 @@ export class RecordsPane {
   else{
    const content=node('div',body,'wb-record-text');
    const extracted=extractImageEmbeds(inner);
-   try{await MarkdownRenderer.render(this.plugin.app,demoteEmbeds(extracted.text),content,row.path,component);if(this.recordRender!==component){content.remove();return;}hardenRendered(content,(raw,sourcePath)=>this.plugin.data.resolveInteractiveLink(raw,sourcePath),row.path,{tags:true,openTag:tag=>this.filterByTag(tag),open:target=>{void this.plugin.openTarget(target).catch(error=>new Notice(errorText(error)));},create:target=>{void this.plugin.openOrCreateLink(target,row.path).catch(error=>new Notice(errorText(error)));},decorateUnresolved:(anchor,target)=>{setTooltip(anchor,this.plugin.t('unresolvedLinkCreate').replace('{name}',target.path.replace(/\.md$/i,'')));},tabbableLinks:false});
+   try{await renderMarkdown(this.plugin.app,extracted.text,content,row.path,component);if(this.recordRender!==component){content.remove();return;}hardenRendered(content,(raw,sourcePath)=>this.plugin.data.resolveInteractiveLink(raw,sourcePath),row.path,{tags:true,openTag:tag=>this.filterByTag(tag),open:target=>{void this.plugin.openTarget(target).catch(error=>new Notice(errorText(error)));},create:target=>{void this.plugin.openOrCreateLink(target,row.path).catch(error=>new Notice(errorText(error)));},decorateUnresolved:(anchor,target)=>{setTooltip(anchor,this.plugin.t('unresolvedLinkCreate').replace('{name}',target.path.replace(/\.md$/i,'')));},tabbableLinks:false});
     this.insertRecordImages(content,extracted.images,row.path);
     this.attachCodeCopyButtons(content);
     markHits(content,this.recordText);

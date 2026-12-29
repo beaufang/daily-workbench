@@ -1,10 +1,10 @@
-import { Component, MarkdownRenderer, Menu, Modal, Notice, setTooltip } from 'obsidian';
+import { Component, Menu, Modal, Notice, setTooltip } from 'obsidian';
 import { calendarDate, calendarShiftParts, localCalendar } from '../../capture-service';
 import type HomePlugin from '../../main';
 import { sampleNoteHighlights, scanNoteHighlights, type NoteHighlight } from '../../note-highlights';
 import { extractReadingSelectionContext, extractSelectionContext, stripHighlightMarks } from '../../note-annotations';
 import { NoteAnnotateModal } from './note-annotate';
-import { demoteEmbeds } from '../../record-render';
+import { renderMarkdown } from '../../markdown-render';
 import { type RecordEntry } from '../../record-service';
 import { historicalRecords, queryVaultReviewNotes, recordTopics, reviewSample, type VaultReviewNote, type VaultReviewQueryResult } from '../../record-topics';
 import { updateVaultNoteDigest, type VaultReviewSort, type VaultReviewStatusFilter } from '../../review-frontmatter';
@@ -358,7 +358,7 @@ export class RecordReviewModal extends Modal {
    const body=node('div',card,'wb-record-text wb-review-text wb-review-highlight');
    const excerpt=this.plugin.data.sanitize(item.text,item.path).text;
    try{
-    await MarkdownRenderer.render(this.plugin.app,demoteEmbeds(excerpt),body,item.path,component);
+    await renderMarkdown(this.plugin.app,excerpt,body,item.path,component);
     if(this.closed||revision!==this.renderRevision)return;
     hardenRendered(body,()=>null,item.path);
     for(const link of Array.from(body.querySelectorAll('a')))link.replaceWith(...Array.from(link.childNodes));
@@ -696,7 +696,7 @@ export class RecordReviewModal extends Modal {
    const body=node('div',card,'wb-record-text wb-review-text');
    const sanitized=this.plugin.data.sanitize(row.text,row.path).text;
    try{
-    await MarkdownRenderer.render(this.plugin.app,demoteEmbeds(sanitized),body,row.path,component);
+    await renderMarkdown(this.plugin.app,sanitized,body,row.path,component);
     if(this.closed||revision!==this.renderRevision)return;
     hardenRendered(body,(raw,sourcePath)=>this.plugin.data.resolveLink(raw,sourcePath),row.path,{
      tags:false,

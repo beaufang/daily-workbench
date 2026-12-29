@@ -23,7 +23,6 @@ body {
  --wb-toast-bg:#242a22; --wb-toast-ink:#f6f5f0; --wb-toast-border:#384136; --wb-toast-accent:#a2c08d;
  --wb-toast-err-bg:#9e2a23; --wb-toast-err-ink:#ffffff;
  --wb-focus-clock-size:38px;
- --bold-color:currentColor; --italic-color:currentColor;
 }
 .home-workbench {
  padding:0; background:var(--wb-paper); color:var(--wb-ink); overflow:hidden; display:flex; flex-direction:column; height:100%; container-name:wb;
@@ -62,7 +61,15 @@ body {
 }
 .wb-follow-obsidian :is(.home-workbench,.wb-toast-wrap,.wb-modal,.modal-title.wb-modal-title,.wb-topics-popup,.wb-ann-popover,.wb-task-filter-popup,.wb-slot-overflow-popup,.wb-stale-popover,.wb-goal-switch-popup) { font-family:var(--font-interface,system-ui); }
 .wb-label { font-weight:600; }
-:is(.theme-light,.theme-dark) :is(.home-workbench,.wb-toast-wrap,.wb-longform-modal,.wb-record-modal,.wb-shell-modal,.wb-modal-host,.wb-prompt-modal,.wb-modal,.wb-topics-popup,.wb-ann-popover,.wb-task-filter-popup,.wb-slot-overflow-popup,.wb-stale-popover,.wb-goal-switch-popup) :is(strong,em) { color:inherit; }
+.wb-md strong { color:var(--bold-color,inherit); font-weight:var(--bold-weight,700); }
+.wb-md em { color:var(--italic-color,inherit); }
+.wb-md mark:not(.wb-hit) { background-color:var(--highlight-background,var(--text-highlight-bg)); color:inherit; border-radius:var(--wb-r-compact); padding:0 2px; }
+.wb-md mark[data-highlight="red"] { background-color:var(--highlight-background-red); }
+.wb-md mark[data-highlight="orange"] { background-color:var(--highlight-background-orange); }
+.wb-md mark[data-highlight="yellow"] { background-color:var(--highlight-background-yellow); }
+.wb-md mark[data-highlight="green"] { background-color:var(--highlight-background-green); }
+.wb-md mark[data-highlight="blue"] { background-color:var(--highlight-background-blue); }
+.wb-md mark[data-highlight="purple"] { background-color:var(--highlight-background-purple); }
 .workspace-leaf-content .view-content.daily-workbench.home-workbench { background:var(--wb-paper); color:var(--wb-ink); padding:0; }
 .home-workbench select { appearance:none; align-items:center; }
 @supports (appearance:base-select) { .home-workbench select { appearance:base-select; } }
@@ -332,6 +339,7 @@ body .wb-toast-wrap button:focus-visible { outline:2px solid var(--wb-toast-acce
 .wb-completed,.wb-cancelled,.wb-paused { white-space:nowrap; color:var(--wb-faint); font-variant-numeric:tabular-nums; }
 .wb-note-preview { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; flex:0 1 auto; max-width:360px; color:var(--wb-muted); }
 .wb-note-preview br { display:none; }
+:is(.wb-item,.wb-subtask):is(.is-done,.is-abandoned) .wb-inline :is(strong,em),.wb-note-preview .wb-inline :is(strong,em) { color:inherit; }
 .wb-note-preview .wb-inline,.wb-note-preview .wb-inline * { white-space:nowrap; }
 
 .wb-fold-slot { position:relative; flex:none; width:16px; margin:2px -6px 0 -16px; display:flex; align-items:center; justify-content:center; }
@@ -797,10 +805,10 @@ body .wb-topics-popup button.wb-topics-save:disabled { opacity:.5; cursor:defaul
 .wb-attachment-remove:hover { color:var(--wb-alert,var(--text-error)); }
 .wb-attachment-remove .wb-icon svg { width:10px; height:10px; }
 .wb-record-input .wb-md-heading { font-size:17px; font-weight:700; letter-spacing:.01em; }
-.wb-record-input .wb-md-strong { font-weight:700; }
-.wb-record-input .wb-md-em { font-style:italic; }
+.wb-record-input .wb-md-strong { font-weight:var(--bold-weight,700); color:var(--bold-color,inherit); }
+.wb-record-input .wb-md-em { font-style:italic; color:var(--italic-color,inherit); }
 .wb-record-input .wb-md-del { text-decoration:line-through; color:var(--text-muted); }
-.wb-record-input .wb-md-highlight { background:var(--text-highlight-bg); border-radius:4px; }
+.wb-record-input .wb-md-highlight { background:var(--highlight-background,var(--text-highlight-bg)); border-radius:4px; }
 .wb-record-input :is(.wb-md-code,.wb-md-fence) { background:var(--background-secondary); color:var(--code-normal); font-family:var(--font-monospace); border-radius:4px; }
 .wb-record-input .wb-md-link { color:var(--link-color); text-decoration:underline; text-underline-offset:4px; }
 .wb-record-input .wb-md-tag { color:var(--tag-color); background:var(--tag-background); border-radius:4px; }

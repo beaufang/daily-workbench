@@ -1,8 +1,8 @@
 .wb-record-input .wb-md-heading { font-size:17px; font-weight:700; letter-spacing:.01em; }
-.wb-record-input .wb-md-strong { font-weight:700; }
-.wb-record-input .wb-md-em { font-style:italic; }
+.wb-record-input .wb-md-strong { font-weight:var(--bold-weight,700); color:var(--bold-color,inherit); }
+.wb-record-input .wb-md-em { font-style:italic; color:var(--italic-color,inherit); }
 .wb-record-input .wb-md-del { text-decoration:line-through; color:var(--text-muted); }
-.wb-record-input .wb-md-highlight { background:var(--text-highlight-bg); border-radius:4px; }
+.wb-record-input .wb-md-highlight { background:var(--highlight-background,var(--text-highlight-bg)); border-radius:4px; }
 .wb-record-input :is(.wb-md-code,.wb-md-fence) { background:var(--background-secondary); color:var(--code-normal); font-family:var(--font-monospace); border-radius:4px; }
 .wb-record-input .wb-md-link { color:var(--link-color); text-decoration:underline; text-underline-offset:4px; }
 .wb-record-input .wb-md-tag { color:var(--tag-color); background:var(--tag-background); border-radius:4px; }

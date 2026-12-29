@@ -1595,7 +1595,7 @@ export class TasksPane {
  async renderInline(key:string,text:string,path:string,component:Component,inline=false,highlight='',doc=this.shell.contentEl.ownerDocument):Promise<HTMLElement>{
   const cacheKey=highlight?'':`${key}#${this.plugin.data.treeVersion}:${this.plugin.data.policyVersion}@${docId(doc)}`;
   if(cacheKey){const cached=this.renderCache.get(cacheKey);if(cached)return cached;}
-  const host=doc.defaultView!.createSpan('wb-inline');
+  const host=doc.defaultView!.createSpan('wb-inline');host.addClass('wb-md');
   if(!inline&&!highlight&&!/(?:[*_`~[#<\\&$]|==|%%|https?:\/\/|www\.)/i.test(text)){
    host.textContent=text;
    this.cacheInline(cacheKey,host);

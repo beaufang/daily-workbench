@@ -1,10 +1,23 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+// @ts-expect-error
+import { sourceModuleFiles } from '../scripts/source-files.mjs';
 
 const stylesDir = join(__dirname, '..', 'styles');
 const shell = readFileSync(join(stylesDir, '10-shell.css'), 'utf8');
 const modals = readFileSync(join(stylesDir, '40-modals.css'), 'utf8');
+const splitSelectors = (text: string) => {
+  const out: string[] = []; let depth = 0; let start = 0;
+  for (let index = 0; index < text.length; index++) {
+    const char = text[index];
+    if (char === '(') depth++; else if (char === ')') depth--; else if (char === ',' && depth === 0) { out.push(text.slice(start, index)); start = index + 1; }
+  }
+  out.push(text.slice(start)); return out;
+};
+const emphasisSelectors = (css: string) => [...css.matchAll(/([^{}]+)\{/g)].flatMap((match) => splitSelectors(match[1]))
+  .filter((selector) => /\b(?:strong|em)\b/.test(selector.replace(/\.[\w-]+/g, '').replace(/\[[^\]]*\]/g, '')))
+  .map((selector) => selector.replace(/\s+/g, ' ').trim());
 const token = (css: string, name: string) => [...css.matchAll(new RegExp(`${name}:(#[0-9a-f]{6})`, 'g'))].map(match => match[1]);
 const controls = token(shell, '--wb-control-line');
 const papers = token(shell, '--wb-paper');
@@ -96,19 +109,24 @@ describe('关键控件与文本对比度', () => {
     }
   });
 
-  it('工作台界面层隔离第三方主题对全局 strong / em 与 --bold-color 的强制染色', () => {
+  it('界面标签不借语义元素撑字重；用户 Markdown 的行内强调只跟库级变量，插件不遮蔽宿主排版变量', () => {
+    const source = (sourceModuleFiles(join(__dirname, '..', 'src')) as string[]).map((file) => readFileSync(file, 'utf8')).join('\n');
+    expect(source).not.toMatch(/\b(?:node|createEl)\(\s*['"](?:strong|em)['"]/);
+    const allowed = new Set([
+      '.wb-md strong', '.wb-md em',
+      ':is(.wb-item,.wb-subtask):is(.is-done,.is-abandoned) .wb-inline :is(strong,em)',
+      '.wb-note-preview .wb-inline :is(strong,em)',
+    ]);
+    for (const name of readdirSync(stylesDir).filter((file) => file.endsWith('.css'))) {
+      const css = readFileSync(join(stylesDir, name), 'utf8');
+      expect(css, name).not.toMatch(/(?:^|[;{\s])--(?:bold-color|italic-color|bold-weight|text-highlight-bg|highlight-background)\s*:/);
+      for (const selector of emphasisSelectors(css)) expect(allowed.has(selector), `${name}: ${selector}`).toBe(true);
+    }
+    expect(readFileSync(join(stylesDir, '50-panes.css'), 'utf8')).toMatch(/\.wb-sidebar-title\s*\{[^}]*color:var\(--wb-ink\)/);
     const goals = readFileSync(join(stylesDir, '96-long-term-goals.css'), 'utf8');
-    const knowledge = readFileSync(join(stylesDir, '90-knowledge-flow.css'), 'utf8');
-    const annotations = readFileSync(join(stylesDir, '97-note-annotations.css'), 'utf8');
-    expect(shell).toContain('--bold-color:currentColor');
-    expect(shell).toMatch(/:is\(\.theme-light,\.theme-dark\)\s+:is\([^)]*\.home-workbench[^)]*\)\s+:is\(strong,em\)\s*\{\s*color:inherit;\s*\}/);
-    expect(goals).toContain('.home-workbench .wb-goal-card .wb-kpi-value');
-    expect(goals).toContain('.home-workbench .wb-goal-card:nth-child(3) .wb-kpi-value');
-    expect(goals).toContain('.home-workbench .wb-goal-chart-head .wb-chart-title');
-    expect(goals).toContain(':is(.home-workbench,.wb-modal) .wb-goal-plan-state');
-    expect(goals).toContain('.wb-goal-converted { color:var(--wb-accent); }');
-    expect(knowledge).toContain('.home-workbench .wb-thread-title');
-    expect(annotations).toContain('.wb-quote-title {');
+    expect(goals).toMatch(/\.wb-goal-heading h3\s*\{[^}]*color:var\(--wb-ink\)/);
+    expect(goals).toMatch(/\.wb-goal-followup h4\s*\{[^}]*color:var\(--wb-ink\)/);
+    expect(modals).toMatch(/\.wb-shortcut-group h3\s*\{[^}]*color:var\(--wb-ink\)/);
   });
 
   it('设计系统与像素级回归护栏：看板元数据、星标竖条、三级灰阶、进行中语义色与移动端触控热区', () => {

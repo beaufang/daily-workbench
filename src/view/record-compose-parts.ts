@@ -1,8 +1,9 @@
-import { Component, MarkdownRenderer, Notice, setTooltip, TFile, type App } from 'obsidian';
+import { Component, Notice, setTooltip, TFile, type App } from 'obsidian';
 import type { HomeDataService } from '../data-service';
 import type { MessageKey } from '../i18n';
 import type HomePlugin from '../main';
-import { demoteEmbeds, extractImageEmbeds, IMAGE_TOKEN_PATTERN } from '../record-render';
+import { extractImageEmbeds, IMAGE_TOKEN_PATTERN } from '../record-render';
+import { renderMarkdown } from '../markdown-render';
 import { recordMetrics } from '../record-studio-state';
 import { hardenRendered } from '../render-safe';
 import type { Target } from '../settings';
@@ -134,7 +135,7 @@ export async function renderMarkdownPreview(plugin:PreviewHost,host:HTMLElement,
  const extracted=extractImageEmbeds(text);
  try{
   await plugin.data.ensureLinkCandidates().catch(()=>undefined);
-  await MarkdownRenderer.render(plugin.app,demoteEmbeds(extracted.text),body,sourcePath,component);
+  await renderMarkdown(plugin.app,extracted.text,body,sourcePath,component);
   hardenRendered(body,(raw,from)=>plugin.data.resolveInteractiveLink(raw,from),sourcePath,{
    tags:false,
    open:target=>{void plugin.openTarget(target).catch(error=>new Notice(errorText(error)));},
