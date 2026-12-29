@@ -159,7 +159,7 @@ export class NoteAnnotationPopover {
   this.renderSeq++;
   this.activeKey=undefined;
   this.resetRender();
-  if(this.card){render(null,this.card);this.card.classList.remove('is-open');}
+  if(this.card){render(null,this.card);this.card.classList.remove('is-open');this.card.remove();}
  }
  private async show(anchor:HTMLElement,notePath:string,ids:string[],pointer?:MouseEvent){
   const seq=++this.renderSeq;

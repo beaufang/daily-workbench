@@ -78,8 +78,8 @@ abstract class FloatingHoverCard {
    win.removeEventListener('resize',onScroll);
   };
  }
- close(){this.cancelShow();this.cancelHide();this.activeTeardown?.();this.activeTeardown=undefined;if(this.card)this.card.classList.remove('is-open');}
- dispose(){this.disposed=true;this.close();if(this.card){render(null,this.card);this.card.remove();this.card=undefined;}}
+ close(){this.cancelShow();this.cancelHide();this.activeTeardown?.();this.activeTeardown=undefined;if(this.card){this.card.classList.remove('is-open');render(null,this.card);this.card.remove();}}
+ dispose(){this.disposed=true;this.close();this.card=undefined;}
 }
 
 export class RecordRefCard extends FloatingHoverCard {
