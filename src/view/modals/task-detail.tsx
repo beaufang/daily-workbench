@@ -124,7 +124,7 @@ export class DetailModal extends Modal {
   if(!this.busy&&this.options.undo&&(event.ctrlKey||event.metaKey)&&!event.shiftKey&&!event.altKey&&event.key.toLowerCase()==='z'&&isNodeTarget(target)&&target.instanceOf(HTMLElement)&&!target.closest('input,textarea,select,[contenteditable]')){
    event.preventDefault();event.stopPropagation();this.options.undo();return;
   }
-  if(event.key==='Escape'){event.preventDefault();event.stopPropagation();this.requestClose();}
+  if(event.key==='Escape'&&!event.defaultPrevented){event.preventDefault();event.stopPropagation();this.requestClose();}
  };
  syncRow(next:WorkbenchRecord){
   if(this.busy)return;

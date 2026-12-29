@@ -32,7 +32,7 @@ export abstract class TaskEntryModal extends Modal {
  }
 
  private readonly escape=(event:KeyboardEvent)=>{
-  if(event.key!=='Escape'||event.isComposing)return;
+  if(event.defaultPrevented||event.key!=='Escape'||event.isComposing)return;
   event.preventDefault();event.stopPropagation();this.close();
  };
 

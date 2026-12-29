@@ -72,3 +72,29 @@ it('preserves the source draft, default priority and editor node through discard
  q('.wb-gate-confirm').click();
  expect(add).not.toHaveBeenCalled();
 });
+
+for(const batch of [false,true]){
+ it((batch?'batch':'single')+' handles host-prevented Escape once to open and dismiss the discard gate',()=>{
+  const {plugin}=fixture();
+  const modal=batch?new BatchAddModal(plugin,{list:'工作'}):new AddModal(plugin,'工作');
+  modal.open();
+  const field=q(batch?'[data-wb-focus=batch-add-input]':'[aria-label=名称]');
+  input(field,'未保存内容');
+  const dispatchHostEsc=()=>{
+   const event=new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true});
+   event.preventDefault();
+   modal.close();
+   field.dispatchEvent(event);
+  };
+  dispatchHostEsc();
+  expect(q('.wb-modal-gate')).not.toBeNull();
+  expect(document.activeElement).toBe(q('.wb-modal-gate button:last-child'));
+  dispatchHostEsc();
+  expect(document.querySelector('.wb-modal-gate')).toBeNull();
+  expect(document.activeElement).toBe(field);
+  expect(field.value).toBe('未保存内容');
+  input(field,'');
+  dispatchHostEsc();
+  expect(modal.contentEl.isConnected).toBe(false);
+ });
+}

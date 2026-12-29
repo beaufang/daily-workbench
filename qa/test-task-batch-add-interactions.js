@@ -140,12 +140,32 @@
   type(input(),draft);
   await settle();
   trustedKey('Escape');
-  await sleep(300);
-  assert(!!modal()&&!gate()&&input().value===draft,'有内容时按 Esc 弹窗保留、不显示确认条（基线行为，缺陷清单 DW-003）');
+  await wait(gate,'有内容时按 Esc 弹出放弃确认条');
+  assert(modal().querySelector('.wb-gate-text')?.textContent==='放弃未保存的批量任务？'&&document.activeElement===gateButton('继续编辑'),'Esc 确认条文案正确且焦点落在继续编辑');
+  trustedKey('Escape');
+  await wait(()=>!gate(),'再次按 Esc 关闭确认条');
+  assert(!!modal()&&document.activeElement===input()&&input().value===draft,'再次按 Esc 焦点回到大纲输入框且内容保留');
   type(input(),'');
   await settle();
   trustedKey('Escape');
   await wait(()=>!modal(),'无内容时 Esc 关闭弹窗');
+
+  await click(()=>view.contentEl.querySelector('.wb-quick-full'),'打开添加任务弹窗验证 Esc 确认');
+  const addModal=()=>document.querySelector('.modal-container .modal-content.wb-modal:not(.wb-batch-add)');
+  const addTitle=()=>addModal()?.querySelector('input[aria-label="名称"]');
+  await wait(()=>addModal()&&addTitle()&&addModal().textContent.includes('写入：'),'添加任务弹窗打开并就绪');
+  type(addTitle(),'QA 单条 Esc 草稿');
+  await settle();
+  trustedKey('Escape');
+  await wait(()=>addModal()?.querySelector('.wb-modal-gate'),'添加任务有内容按 Esc 弹出放弃确认条');
+  assert(document.activeElement===gateButton('继续编辑'),'添加任务 Esc 确认条焦点在继续编辑');
+  trustedKey('Escape');
+  await wait(()=>!addModal()?.querySelector('.wb-modal-gate'),'添加任务再次按 Esc 关闭确认条');
+  assert(!!addModal()&&document.activeElement===addTitle()&&addTitle().value==='QA 单条 Esc 草稿','添加任务再次按 Esc 焦点回名称框且内容保留');
+  type(addTitle(),'');
+  await settle();
+  trustedKey('Escape');
+  await wait(()=>!addModal(),'添加任务无内容按 Esc 关闭弹窗');
 
   await open();
   type(input(),draft);
