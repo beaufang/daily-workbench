@@ -41,7 +41,7 @@
   if(maximized0)win.unmaximize();win.setSize(1440,1024);app.workspace.leftSplit.collapse();app.workspace.rightSplit.collapse();theme(false);
   view.contentEl.querySelector('[data-wb-focus="preset-write"]')?.click();await delay(500);
   view.module='tasks';view.taskScope={scope:'list',list:'工作'};view.taskViews.clear();view.taskView('list:工作').limit=40;
-  view.filtersOpen={};view.searchOpen={};view.collapsedSteps=new Set();view.stepAdd=undefined;view.selecting=undefined;view.echo=undefined;view.gate=undefined;view.undoAction=undefined;view.message='';view.rowError=undefined;view.quickError=undefined;
+  view.searchOpen={};view.collapsedSteps=new Set();view.stepAdd=undefined;view.selecting=undefined;view.echo=undefined;view.gate=undefined;view.undoAction=undefined;view.message='';view.rowError=undefined;view.quickError=undefined;
   await view.render();
   await wait(()=>view.contentEl.querySelector('.wb-item[data-wb-id="rp-root"]'),'fixture rows rendered');
   await delay(300);

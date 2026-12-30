@@ -6,7 +6,7 @@ import { calendarGrid, shiftMonth } from '../record-calendar';
 import type { RecordEntry } from '../record-service';
 import { recordTopics } from '../record-topics';
 import { MAX_SAVED_RECORD_FILTERS, RECORD_RANGES, type RecordRange, type SavedRecordFilter } from '../settings';
-import { errorText, node, runAction } from './dom';
+import { errorText, runAction } from './dom';
 import { Icon } from './modal';
 import type { RecordReviewMode } from './modals/record-review';
 
@@ -222,7 +222,7 @@ class SoloRail {
   private saveBusy=false;
   private readonly saveInput=createRef<HTMLInputElement>();
   private readonly calendar:RecordCalendar;
-  private readonly mountCalendar=(card:HTMLElement|null)=>{if(card)this.calendar.mount(card);};
+  private readonly mountCalendar=(card:HTMLElement|null)=>{if(card){this.calendar.mount(card);return ()=>render(null,card);}};
 
   constructor(private readonly options:SoloRailOptions){
     const {counts,today,range,date,state}=options;
@@ -242,7 +242,7 @@ class SoloRail {
       activeCrossDragTaskId:options.activeCrossDragTaskId,
     });
   }
-  mount(host:HTMLElement){this.host=host;this.paint();}
+  mount(host:HTMLElement){this.host=host;this.paint();return ()=>{this.host=undefined;render(null,host);};}
   private paint(){if(this.host)render(this.content(),this.host);}
   private focus(selector:string){this.host?.querySelector<HTMLElement>(selector)?.focus({preventScroll:true});}
   private readonly submitSave=()=>runAction(async()=>{
@@ -396,12 +396,5 @@ class SoloRail {
 }
 
 export function mountSoloRecordsRail(rail:HTMLElement,options:SoloRailOptions){
-  new SoloRail(options).mount(rail);
-  return ()=>{render(null,rail);};
-}
-
-export function renderSoloRecordsRail(host:HTMLElement,options:SoloRailOptions){
-  const rail=node('aside',host,'wb-records-rail');
-  rail.setAttribute('aria-label',options.plugin.t('railAria'));
-  new SoloRail(options).mount(rail);
+  return new SoloRail(options).mount(rail);
 }

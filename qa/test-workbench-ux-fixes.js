@@ -29,7 +29,7 @@ const qaHome=async()=>{let leaf=app.workspace.getLeavesOfType('daily-workbench')
   for(const row of (await p.workbench.snapshot()).items.filter(r=>isQaTask(r.title)))await p.workbench.remove(row);
   for(const row of (await p.records.snapshot()).items.filter(r=>r.text.includes(demoRecord)))await p.records.remove(row);
   view.module='records';view.recordText='';view.recordRange='all';view.recordLimit=20;view.recordMessage='';view.recordUndo=undefined;
-  view.taskScope={scope:'list',list:'工作'};p.settings.taskViews={};view.taskViews.clear();view.filtersOpen={};view.pendingFocus=undefined;view.rowError=undefined;view.message='';await view.render();await delay(400);
+  view.taskScope={scope:'list',list:'工作'};p.settings.taskViews={};view.taskViews.clear();view.pendingFocus=undefined;view.rowError=undefined;view.message='';await view.render();await delay(400);
   const captureInput=view.contentEl.querySelector('.wb-capture-input');captureInput.textContent=demoRecord;captureInput.dispatchEvent(new Event('input',{bubbles:true}));
   await until(()=>{const b=view.contentEl.querySelector('[data-wb-focus="capture-submit"]');return b&&!b.disabled;},'capture ready');
   view.contentEl.querySelector('[data-wb-focus="capture-submit"]').click();
@@ -115,7 +115,7 @@ const qaHome=async()=>{let leaf=app.workspace.getLeavesOfType('daily-workbench')
   firstPaneTab('course').dispatchEvent(new KeyboardEvent('keydown',{key:'Home',bubbles:true}));
   await wait(()=>document.activeElement?.dataset?.wbFocus==='pane-mod-'+firstPaneId+'-records','Home 聚焦首位页签');
   await wait(()=>firstPane().dataset.wbMod==='records','Home 切回记录模块');
-  view.module='tasks';view.taskScope={scope:'list',list:'工作'};p.settings.taskViews={};view.taskViews.clear();view.filtersOpen={};view.pendingFocus=undefined;view.rowError=undefined;await view.render();await delay(400);
+  view.module='tasks';view.taskScope={scope:'list',list:'工作'};p.settings.taskViews={};view.taskViews.clear();view.pendingFocus=undefined;view.rowError=undefined;await view.render();await delay(400);
   app.commands.executeCommandById('daily-workbench:add-task');await wait(()=>modal(),'add modal');
   const addHint=modal().querySelector('.wb-modal-actions .wb-kbd-hint');assert(addHint,'添加模态有快捷键提示');
   assert(addHint.textContent==='Ctrl + Enter 保存','提示文案 Ctrl + Enter 保存');
@@ -162,7 +162,7 @@ const qaHome=async()=>{let leaf=app.workspace.getLeavesOfType('daily-workbench')
   assert(filterBar&&!filterBar.classList.contains('wb-hidden'),'展开区在查找行下方整行显示');
   const filterStyle=getComputedStyle(filterBar.querySelector('select'));
   assert(filterStyle.appearance===selectAppearance&&filterStyle.backgroundImage.includes('data:image/svg+xml'),'筛选排序下拉使用主题化外观与内联 SVG chevron');
-  view.module='tasks';view.taskScope={scope:'list',list:'工作'};p.settings.taskViews={};view.taskViews.clear();view.filtersOpen={};view.pendingFocus=undefined;view.rowError=undefined;view.message='';await view.render();await delay(350);
+  view.module='tasks';view.taskScope={scope:'list',list:'工作'};p.settings.taskViews={};view.taskViews.clear();view.pendingFocus=undefined;view.rowError=undefined;view.message='';await view.render();await delay(350);
   const addNamedTask=async name=>{app.commands.executeCommandById('daily-workbench:add-task');await wait(()=>modal(),'add modal');const field=[...document.querySelectorAll('.modal-content.wb-modal input')].find(i=>i.getAttribute('aria-label')==='名称');field.value=name;field.dispatchEvent(new Event('input',{bubbles:true}));await until(()=>{const b=mbutton('添加任务');return b&&!b.disabled;},'add ready');mbutton('添加任务').click();await wait(()=>!modal(),'add closed');};
   for(const name of [demoBatch,demoBatch2,demoBatch3])await addNamedTask(name);
   await until(async()=>{const snapshot=await p.workbench.snapshot();return [demoBatch,demoBatch2,demoBatch3].every(title=>snapshot.items.some(row=>row.title===title));},'batch tasks created');
@@ -298,6 +298,6 @@ const qaHome=async()=>{let leaf=app.workspace.getLeavesOfType('daily-workbench')
   for(const row of (await p.workbench.snapshot()).items.filter(r=>isQaTask(r.title)))await p.workbench.remove(row);
   for(const row of (await p.records.snapshot()).items.filter(r=>r.text.includes(demoRecord)))await p.records.remove(row);
   const current=app.workspace.getLeavesOfType('daily-workbench')[0]?.view;
-  if(current){current.recordText='';current.recordRange='all';current.recordLimit=20;current.recordMessage='';current.recordUndo=undefined;current.iterationText='';current.iterationFilter='all';current.taskScope={scope:'list',list:'工作'};current.taskViews.clear();current.filtersOpen={};current.pendingFocus=undefined;current.rowError=undefined;current.message='';current.deletion=undefined;current.module='records';window.clearTimeout(current.searchTimer);current.searchTimer=undefined;current.lastSearch=undefined;await current.render();}
+  if(current){current.recordText='';current.recordRange='all';current.recordLimit=20;current.recordMessage='';current.recordUndo=undefined;current.iterationText='';current.iterationFilter='all';current.taskScope={scope:'list',list:'工作'};current.taskViews.clear();current.pendingFocus=undefined;current.rowError=undefined;current.message='';current.deletion=undefined;current.module='records';window.clearTimeout(current.searchTimer);current.searchTimer=undefined;current.lastSearch=undefined;await current.render();}
  }
 })().catch(error=>({error:error.message,stack:error.stack}));

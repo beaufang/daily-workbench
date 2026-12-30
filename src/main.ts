@@ -737,7 +737,6 @@ export default class HomePlugin extends Plugin implements FeatureHost {
  registerAction(id:string,label:string,action:()=>unknown){this.actions.set(id,{label,action});}
  registerCommand(id:string,name:string,callback:()=>unknown){this.addCommand({id,name,callback:()=>void callback()});}
  registerDaily(action:(date?:string)=>Promise<void>){this.dailyAction=action;}
- button(parent:HTMLElement,label:string,action:()=>unknown){const el=parent.createEl('button');el.type='button';el.textContent=label;el.addEventListener('click',()=>{try{void Promise.resolve(action()).catch(()=>new Notice(this.t('errActionFailed')));}catch{new Notice(this.t('errActionFailed'));}});return el;}
  text(parent:HTMLElement,text:string,className?:string){const el=parent.createEl('p');el.textContent=text;if(className)el.className=className;return el;}
  async openOrCreateLink(target:Target,sourcePath:string){
   if(target.kind!=='note'&&target.kind!=='heading'){await this.openTarget(target);return;}

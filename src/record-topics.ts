@@ -95,14 +95,6 @@ export function historicalRecords(records:readonly RecordEntry[],today:string){
  return exact.length?{records:exact,fallback:false}:{records:older.filter(record=>record.date.slice(5,7)===today.slice(5,7)),fallback:true};
 }
 
-export interface ReviewSampleOptions {
- before:string;
- tag?:string;
- note?:string;
- starredOnly?:boolean;
- data?:HomeDataService;
-}
-
 export function reviewSample(records:readonly RecordEntry[],before:string,tag:string,previous:readonly RecordEntry[],random=Math.random,extra?:{note?:string;starredOnly?:boolean;data?:HomeDataService}):RecordEntry[]{
  const pool=records.filter(record=>{
   if(before&&record.date>before)return false;
@@ -306,15 +298,4 @@ export async function queryVaultReviewNotes(
   }catch{void 0;}
  }
  return {items,totalInFilter:pool.length,counts,folders:availableFolders};
-}
-
-export async function sampleVaultNotes(
- data:HomeDataService,
- folders:readonly string[],
- previous:readonly string[],
- count=3,
- random=Math.random
-):Promise<VaultReviewNote[]> {
- const result=await queryVaultReviewNotes(data,folders,{...defaultReviewFrontmatter(),enabled:false},{today:'',previous,count,random});
- return result.items;
 }

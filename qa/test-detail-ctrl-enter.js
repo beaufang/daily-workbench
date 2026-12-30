@@ -16,7 +16,7 @@
   if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:'daily-workbench',active:false});}
   app.workspace.setActiveLeaf?.(leaf,{focus:false});
   const view=leaf.view;
-  view.module='tasks';view.taskScope={scope:'list',list:'工作'};p.settings.taskViews={};view.taskViews.clear();view.taskView('list:工作').limit=200;view.filtersOpen={};view.pendingFocus=undefined;view.rowError=undefined;view.message='';await view.render();
+  view.module='tasks';view.taskScope={scope:'list',list:'工作'};p.settings.taskViews={};view.taskViews.clear();view.taskView('list:工作').limit=200;view.pendingFocus=undefined;view.rowError=undefined;view.message='';await view.render();
   const root=view.contentEl;
   await wait(()=>root.querySelector('.wb-item[data-wb-id="qa-ctrlenter-row"]'),'fixture row');
   const row=root.querySelector('.wb-item[data-wb-id="qa-ctrlenter-row"] .wb-row');

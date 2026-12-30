@@ -50,7 +50,7 @@
   const gateText=id=>gate(id)?.querySelector('.wb-gate-text')?.textContent||'';
   const pressGate=(id,text)=>{const target=[...(gate(id)?.querySelectorAll('button')||[])].find(el=>el.textContent.trim()===text);if(!target)throw Error('Missing gate button '+text);target.click();};
 
-  view.module='tasks';view.taskScope={scope:'list',list:'工作'};p.settings.taskViews={};view.taskViews.clear();view.filtersOpen={};view.searchOpen={};view.collapsedSteps=new Set();view.stepAdd=undefined;view.selecting=undefined;view.gate=undefined;view.pendingFocus=undefined;view.echo=undefined;view.undoAction=undefined;view.message='';view.rowError=undefined;
+  view.module='tasks';view.taskScope={scope:'list',list:'工作'};p.settings.taskViews={};view.taskViews.clear();view.searchOpen={};view.collapsedSteps=new Set();view.stepAdd=undefined;view.selecting=undefined;view.gate=undefined;view.pendingFocus=undefined;view.echo=undefined;view.undoAction=undefined;view.message='';view.rowError=undefined;
   await view.render();
   await wait(()=>item('recover-root'),'recovery task rows');
   assert(live()&&!root().contains(live()),'工作台常驻播报区位于内容区之外');
@@ -223,7 +223,7 @@
   for(const target of demoFiles)await remove(target);
   p.data.invalidate();p.workbench.resetIndex();p.records.resetIndex();
   const current=app.workspace.getLeavesOfType('daily-workbench')[0]?.view;
-  if(current){current.recordText='';current.recordRange='all';current.recordLimit=20;current.recordMessage='';current.recordUndo=undefined;current.taskScope={scope:'list',list:'工作'};current.taskViews.clear();current.filtersOpen={};current.pendingFocus=undefined;current.rowError=undefined;current.message='';current.deletion=undefined;current.gate=undefined;current.module='records';window.clearTimeout(current.searchTimer);current.searchTimer=undefined;current.lastSearch=undefined;await current.render();}
+  if(current){current.recordText='';current.recordRange='all';current.recordLimit=20;current.recordMessage='';current.recordUndo=undefined;current.taskScope={scope:'list',list:'工作'};current.taskViews.clear();current.pendingFocus=undefined;current.rowError=undefined;current.message='';current.deletion=undefined;current.gate=undefined;current.module='records';window.clearTimeout(current.searchTimer);current.searchTimer=undefined;current.lastSearch=undefined;await current.render();}
   win.webContents.setBackgroundThrottling(throttle);
  }
 })().catch(error=>({error:error.message,stack:error.stack}));

@@ -81,11 +81,6 @@ export function parseRecurrenceRule(raw:string):RecurrenceRule|null {
  return null;
 }
 
-export function parseRecurrence(text:string):RecurrenceRule|null {
- const raw=extractRecurrenceRaw(text);
- return raw?parseRecurrenceRule(raw):null;
-}
-
 function toIso(date:Date):string {
  const y=date.getUTCFullYear();
  const m=String(date.getUTCMonth()+1).padStart(2,'0');

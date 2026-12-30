@@ -35,7 +35,7 @@
   assert(legacy.some(text=>text.includes('清单外保留')),'章节外条目归入只读旧格式');
 const qaHome=async()=>{let leaf=app.workspace.getLeavesOfType('daily-workbench')[0];if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:'daily-workbench',active:false});}app.workspace.setActiveLeaf?.(leaf,{focus:false});};
   await qaHome();let view=app.workspace.getLeavesOfType('daily-workbench')[0].view;
-  view.module='tasks';view.taskScope={scope:'list',list:'工作'};p.settings.taskViews={};view.taskViews.clear();view.filtersOpen={};view.pendingFocus=undefined;view.rowError=undefined;view.message='';await view.render();
+  view.module='tasks';view.taskScope={scope:'list',list:'工作'};p.settings.taskViews={};view.taskViews.clear();view.pendingFocus=undefined;view.rowError=undefined;view.message='';await view.render();
   const root=()=>view.contentEl;const modal=()=>[...document.querySelectorAll('.modal-content.wb-modal,.wb-detail-editor')].at(-1);const buttons=scope=>[...scope.querySelectorAll('button')];
   const click=async(label,scope=root())=>{const b=buttons(scope).find(b=>b.textContent.trim()===label);if(!b)throw Error('Missing '+label);b.click();await sleep(120);};const input=(label,value,scope=modal())=>{const el=scope.querySelector('[aria-label="'+label+'"]');if(!el)throw Error('Missing field '+label);el.value=value;el.dispatchEvent(new Event(el.tagName==='SELECT'?'change':'input',{bubbles:true}));return el;};
   await wait(()=>root().querySelector('.wb-item[data-wb-id="'+originalId+'"]'),'workbench refreshed');await click('QA 手写任务');

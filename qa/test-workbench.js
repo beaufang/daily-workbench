@@ -31,7 +31,7 @@ const qaHome=async()=>{let leaf=app.workspace.getLeavesOfType('daily-workbench')
  p.data.invalidate();p.workbench.resetIndex();
  await home();
  view.contentEl.querySelector('[data-wb-focus="preset-write"]')?.click();await wait(()=>view.contentEl.querySelector('.wb-pane[data-wb-mod="records"]')&&view.contentEl.querySelector('.wb-pane[data-wb-mod="tasks"]'),'reset layout to write preset');
- view.module='tasks';view.taskScope={scope:'list',list:'工作'};p.settings.taskViews={};view.taskViews.clear();view.filtersOpen={};view.pendingFocus=undefined;view.rowError=undefined;view.message='';view.stepAdd=undefined;
+ view.module='tasks';view.taskScope={scope:'list',list:'工作'};p.settings.taskViews={};view.taskViews.clear();view.pendingFocus=undefined;view.rowError=undefined;view.message='';view.stepAdd=undefined;
  await view.render();await sleep(200);
  let root=()=>view.containerEl.querySelector('.daily-workbench')||view.contentEl;
  const modal=title=>{const containers=[...document.querySelectorAll('.modal-container')].filter(container=>{const content=container.querySelector('.modal-content.wb-modal');if(!content)return false;return !title||container.querySelector('.modal-title')?.textContent===title;});return containers.at(-1)?.querySelector('.modal-content.wb-modal')||(!title||title==='任务详情'?root().querySelector('.wb-detail-editor'):undefined);};

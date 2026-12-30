@@ -187,8 +187,6 @@ export class HomeView extends ItemView {
  get taskScope(){return this.tasks.taskScope;}
  set taskScope(value:TaskScope){this.tasks.applyScope(value);}
  get taskViews(){return this.tasks.taskViews;}
- get filtersOpen(){return this.tasks.filtersOpen;}
- set filtersOpen(value:Record<string,boolean|undefined>){this.tasks.filtersOpen=value;}
  get searchOpen(){return this.tasks.searchOpen;}
  set searchOpen(value:Record<string,boolean|undefined>){this.tasks.searchOpen=value;}
  get mode():WorkspaceMode{return this.ensureLayout().mode;}

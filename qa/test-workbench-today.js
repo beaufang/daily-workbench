@@ -11,7 +11,7 @@
  let view,todayBackup;
  try{
   for(const el of document.querySelectorAll('.modal-container .modal-close-button, .modal-container .modal-header-button'))el.click();
-  
+
   await p.save();
   const today=await p.workbench.preview();
   todayBackup={path:today.path,text:await app.vault.adapter.exists(today.path)?await app.vault.adapter.read(today.path):null};
@@ -22,7 +22,7 @@
   if(maximized)win.unmaximize();win.setSize(1440,1024);app.workspace.leftSplit.collapse();app.workspace.rightSplit.collapse();
 const qaHome=async()=>{let leaf=app.workspace.getLeavesOfType('daily-workbench')[0];if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:'daily-workbench',active:false});}app.workspace.setActiveLeaf?.(leaf,{focus:false});};
   await qaHome();view=app.workspace.getLeavesOfType('daily-workbench')[0].view;
-  view.module='tasks';view.taskScope={scope:'list',list:'工作'};p.settings.taskViews={};view.taskViews.clear();view.filtersOpen={};
+  view.module='tasks';view.taskScope={scope:'list',list:'工作'};p.settings.taskViews={};view.taskViews.clear();
   view.pendingFocus=undefined;view.rowError=undefined;view.message='';
   view.module='records';view.quickOpen=false;view.recordText='';view.recordRange='all';view.recordLimit=20;view.recordMessage='';view.recordUndo=undefined;
   await view.render();
@@ -231,7 +231,7 @@ const qaHome=async()=>{let leaf=app.workspace.getLeavesOfType('daily-workbench')
    p.data.invalidate(path);p.records.resetIndex();
   }
   const current=app.workspace.getLeavesOfType('daily-workbench')[0]?.view;
-  if(current){current.captureText='';current.captureMessage='';current.captureError='';current.quickOpen=false;current.recordText='';current.recordRange='all';current.recordLimit=20;current.recordMessage='';current.recordUndo=undefined;current.taskScope={scope:'list',list:'工作'};current.taskViews.clear();current.filtersOpen={};current.pendingFocus=undefined;current.rowError=undefined;current.message='';current.deletion=undefined;current.contentEl.style.removeProperty('width');current.contentEl.style.removeProperty('flex');await current.render();}
+  if(current){current.captureText='';current.captureMessage='';current.captureError='';current.quickOpen=false;current.recordText='';current.recordRange='all';current.recordLimit=20;current.recordMessage='';current.recordUndo=undefined;current.taskScope={scope:'list',list:'工作'};current.taskViews.clear();current.pendingFocus=undefined;current.rowError=undefined;current.message='';current.deletion=undefined;current.contentEl.style.removeProperty('width');current.contentEl.style.removeProperty('flex');await current.render();}
   win.setSize(...size);if(maximized&&!win.isMinimized())win.maximize();win.webContents.setBackgroundThrottling(throttle);
  }
  function close(){for(const el of document.querySelectorAll('.modal-container .modal-header-button, .modal-container .modal-close-button'))el.click();app.setting.close();}

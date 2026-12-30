@@ -52,7 +52,7 @@
   let viewLeaf=app.workspace.getLeavesOfType('daily-workbench')[0];if(!viewLeaf){viewLeaf=app.workspace.getLeaf('tab');await viewLeaf.setViewState({type:'daily-workbench',active:false});}
   app.workspace.setActiveLeaf?.(viewLeaf,{focus:false});
   const view=app.workspace.getLeavesOfType('daily-workbench')[0].view;
-  view.module='tasks';view.taskScope={scope:'list',list:'工作'};p.settings.taskViews={};view.taskViews.clear();view.taskView('list:工作').limit=40;view.filtersOpen={};view.searchOpen={};view.collapsedSteps=new Set();view.stepAdd=undefined;view.selecting=undefined;view.echo=undefined;view.gate=undefined;view.undoAction=undefined;view.message='';view.rowError=undefined;await view.render();
+  view.module='tasks';view.taskScope={scope:'list',list:'工作'};p.settings.taskViews={};view.taskViews.clear();view.taskView('list:工作').limit=40;view.searchOpen={};view.collapsedSteps=new Set();view.stepAdd=undefined;view.selecting=undefined;view.echo=undefined;view.gate=undefined;view.undoAction=undefined;view.message='';view.rowError=undefined;await view.render();
   const body=()=>view.contentEl.querySelector('.wb-pane[data-wb-mod="tasks"] .wb-pane-body');
   const item=id=>body().querySelector('.wb-item[data-wb-id="'+id+'"]');
   const sub=id=>body().querySelector('.wb-subtask[data-wb-id="'+id+'"]');

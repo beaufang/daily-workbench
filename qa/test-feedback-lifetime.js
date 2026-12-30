@@ -18,7 +18,7 @@
  try{
   await p.save();await write(fixture);
   let leaf=app.workspace.getLeavesOfType('daily-workbench')[0];if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:'daily-workbench',active:false});}app.workspace.setActiveLeaf(leaf,{focus:false});view=leaf.view;
-  view.module='tasks';view.taskScope={scope:'list',list:'工作'};view.taskViews.clear();view.filtersOpen={};view.message='';view.undoAction=undefined;await view.render();
+  view.module='tasks';view.taskScope={scope:'list',list:'工作'};view.taskViews.clear();view.message='';view.undoAction=undefined;await view.render();
   const search=pane('tasks').querySelector('[aria-label="搜索任务"]');search.value='反馈寿命任务';search.dispatchEvent(new Event('input',{bubbles:true}));
   await wait(task,'fixture task');const page=root().querySelector('.wb-page');
   const check=task().querySelector('.wb-checkbox');check.checked=true;check.dispatchEvent(new Event('change',{bubbles:true}));

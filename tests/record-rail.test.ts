@@ -5,7 +5,7 @@ import type HomePlugin from '../src/main';
 import { msg, type MessageKey } from '../src/i18n';
 import type { RecordEntry } from '../src/record-service';
 import { RecordSidebarView } from '../src/view/record-sidebar';
-import { renderRecordCalendarBody, renderSoloRecordsRail, type SoloRailOptions, type SoloRailState } from '../src/view/record-solo-rail';
+import { renderRecordCalendarBody, mountSoloRecordsRail, type SoloRailOptions, type SoloRailState } from '../src/view/record-solo-rail';
 
 const q=<T extends Element=HTMLElement>(selector:string,scope:ParentNode=document)=>scope.querySelector<T>(selector)!;
 const qa=<T extends Element=HTMLElement>(selector:string,scope:ParentNode=document)=>Array.from(scope.querySelectorAll<T>(selector));
@@ -36,14 +36,15 @@ function fixture(extra:Partial<SoloRailOptions>={},records?:RecordEntry[]){
   const host=document.createElement('div');document.body.append(host);
   const on=()=>vi.fn();
   const handlers={onToggleCollapse:on(),onResetFilters:on(),onSelectRange:on(),onToggleStarred:on(),onSelectLink:on(),onSelectTag:on(),onSelectNote:on(),onPickDate:on(),onApplySaved:on(),onSaveFilter:vi.fn().mockResolvedValue(undefined),onRemoveFilter:vi.fn().mockResolvedValue(undefined),onOpenReview:on(),...extra};
-  renderSoloRecordsRail(host,{plugin,allRecords:rows,counts:new Map([['2026-12-15',2],['2026-12-14',1]]),today,range:'all',text:'',tags:[],starred:false,state,...handlers});
+  const rail=host.appendChild(document.createElement('aside'));rail.className='wb-records-rail';rail.setAttribute('aria-label',plugin.t('railAria'));
+  const unmount=mountSoloRecordsRail(rail,{plugin,allRecords:rows,counts:new Map([['2026-12-15',2],['2026-12-14',1]]),today,range:'all',text:'',tags:[],starred:false,state,...handlers});
   const sibling=host.appendChild(document.createElement('section'));sibling.className='wb-records-col';
-  return {host,state,handlers};
+  return {host,state,handlers,unmount};
 }
 
 describe('solo records rail',()=>{
   it('owns only its aside, renders counts and reports chip, range and topic selections',()=>{
-    const {host,state,handlers}=fixture();
+    const {host,state,handlers,unmount}=fixture();
     const rail=q('.wb-records-rail',host);
     expect(Array.from(host.children,child=>child.className)).toEqual(['wb-records-rail','wb-records-col']);
     expect(rail.getAttribute('aria-label')).toBe('记录侧边栏');
@@ -64,6 +65,9 @@ describe('solo records rail',()=>{
     expect(handlers.onSelectNote).toHaveBeenCalledExactlyOnceWith('笔记B.md');
     expect(q('.wb-rail-save-trigger, .wb-rail-reset, .wb-rail-empty')).toBeNull();
     expect(state).toMatchObject({allTags:false,allNotes:false,calendarMode:'days'});
+    unmount();
+    expect(rail.childElementCount).toBe(0);
+    expect(host.querySelector('.wb-records-col')).not.toBeNull();
   });
 
   it('moves the roving focus inside the grid, crosses months through the owner and restores focus',()=>{

@@ -162,7 +162,6 @@ export class TasksPane {
  snapshotCache?:WorkbenchSnapshot;
  renderCache=new Map<string,HTMLElement>();
  private pendingDetailRow?:WorkbenchRecord;
- filtersOpen:Record<string,boolean|undefined>={};
  searchOpen:Record<string,boolean|undefined>={};
  taskOrder:string[]=[];
  rowIndex=new Map<string,WorkbenchRecord>();
@@ -1292,7 +1291,7 @@ export class TasksPane {
  }
 
  private changeScope(scope:TaskScope,focus:string){if(this.goalsOpen&&(this.session.quickAdding||this.session.batchBusy||this.session.busy.size))return;const apply=()=>{this.quickTarget=scope.list||'';this.boardAddCol=undefined;this.shell.switchView(scope,focus);};if(this.detail){this.detail.requestClose(apply);return;}apply();}
- private clearTaskFilters(key:string,view:TaskViewState){this.filtersOpen[key]=false;view.state='active';view.query={...emptyQuery(),sort:'source'};view.range='all';view.limit=TASK_PAGE;this.dropSelection();this.rememberView(key,view);void this.shell.render();}
+ private clearTaskFilters(key:string,view:TaskViewState){view.state='active';view.query={...emptyQuery(),sort:'source'};view.range='all';view.limit=TASK_PAGE;this.dropSelection();this.rememberView(key,view);void this.shell.render();}
  private dayBand(all:WorkbenchRecord[],date:string){
   let done=0,created=0;
   for(const root of all)for(const row of walk(root)){

@@ -9,13 +9,13 @@
  const fixture='Daily/Workbench/2026-09-30.md';
  try{
   close();for(const tab of app.setting.pluginTabs)if(tab.id===p.manifest.id)for(const d of tab.containerEl.querySelectorAll('details'))d.open=false;
-  
+
   p.data.updateSettings(p.settings);await new Promise(r=>setTimeout(r,250));
   await write(fixture,'## 工作台\n### 工作\n- [ ] QA 紧凑任务 <!-- wb:id=qa-clean-compact -->\n  - [ ] QA 紧凑子任务 <!-- wb:id=qa-clean-compact-step -->\n');
   p.data.invalidate();p.workbench.resetIndex();
 const qaHome=async()=>{let leaf=app.workspace.getLeavesOfType('daily-workbench')[0];if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:'daily-workbench',active:false});}app.workspace.setActiveLeaf?.(leaf,{focus:false});};
   await qaHome();const view=app.workspace.getLeavesOfType('daily-workbench')[0].view;
-  view.module='tasks';view.taskScope={scope:'list',list:'工作'};p.settings.taskViews={};view.taskViews.clear();view.taskView('list:工作').limit=200;view.filtersOpen={};view.pendingFocus=undefined;view.rowError=undefined;view.message='';await view.render();
+  view.module='tasks';view.taskScope={scope:'list',list:'工作'};p.settings.taskViews={};view.taskViews.clear();view.taskView('list:工作').limit=200;view.pendingFocus=undefined;view.rowError=undefined;view.message='';await view.render();
   const root=view.contentEl;window.qaHomeAccess?.reset();
   await wait(()=>root.querySelector('.wb-item[data-wb-id="qa-clean-compact"]'),'compact fixture row');
   const plain=root.querySelector('.wb-item[data-wb-id="qa-clean-compact"] .wb-row');
@@ -78,5 +78,5 @@ const qaHome=async()=>{let leaf=app.workspace.getLeavesOfType('daily-workbench')
   const access=window.qaHomeAccess?.summary();if(access)assert(access.blocked===0&&access.broadEnumeration===0,'仅访问允许来源，无禁止访问或全库枚举');
   window.qaCleanupResults={passed:results.length,results,access};
   return window.qaCleanupResults;
- }finally{close();const view=app.workspace.getLeavesOfType('daily-workbench')[0]?.view;view?.contentEl.style.removeProperty('width');view?.contentEl.style.removeProperty('flex');p.settings=original;await p.save();const file=app.vault.getAbstractFileByPath(fixture);if(file)await app.vault.delete(file);p.data.invalidate();p.workbench.resetIndex();const current=app.workspace.getLeavesOfType('daily-workbench')[0]?.view;if(current){current.quickOpen=false;current.module='records';current.taskScope={scope:'list',list:'工作'};current.taskViews.clear();current.filtersOpen={};current.pendingFocus=undefined;current.rowError=undefined;current.message='';current.deletion=undefined;await current.render();}win.webContents.setBackgroundThrottling(throttle);}
+ }finally{close();const view=app.workspace.getLeavesOfType('daily-workbench')[0]?.view;view?.contentEl.style.removeProperty('width');view?.contentEl.style.removeProperty('flex');p.settings=original;await p.save();const file=app.vault.getAbstractFileByPath(fixture);if(file)await app.vault.delete(file);p.data.invalidate();p.workbench.resetIndex();const current=app.workspace.getLeavesOfType('daily-workbench')[0]?.view;if(current){current.quickOpen=false;current.module='records';current.taskScope={scope:'list',list:'工作'};current.taskViews.clear();current.pendingFocus=undefined;current.rowError=undefined;current.message='';current.deletion=undefined;await current.render();}win.webContents.setBackgroundThrottling(throttle);}
 })().catch(error=>({error:error.message,stack:error.stack}));

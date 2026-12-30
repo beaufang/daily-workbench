@@ -38,7 +38,7 @@
   const qaHome=async()=>{let leaf=app.workspace.getLeavesOfType('daily-workbench')[0];if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:'daily-workbench',active:false});}app.workspace.setActiveLeaf?.(leaf,{focus:false});};
   await qaHome();view=app.workspace.getLeavesOfType('daily-workbench')[0].view;
   view.contentEl.querySelector('[data-wb-focus="preset-write"]')?.click();await delay(500);
-  view.module='tasks';view.taskScope={scope:'list',list:'工作'};view.taskViews.clear();view.filtersOpen={};view.searchOpen={};view.collapsedSteps=new Set();view.stepAdd=undefined;view.selecting=undefined;view.gate=undefined;
+  view.module='tasks';view.taskScope={scope:'list',list:'工作'};view.taskViews.clear();view.searchOpen={};view.collapsedSteps=new Set();view.stepAdd=undefined;view.selecting=undefined;view.gate=undefined;
   await view.render();await delay(600);
   const search=text=>{const input=tasks()?.querySelector('[data-wb-focus="search"]');input.value=text;input.dispatchEvent(new Event('input',{bubbles:true}));};
   search('三层');await delay(600);

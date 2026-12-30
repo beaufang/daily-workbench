@@ -28,11 +28,11 @@ function Get-DefaultQaVaults {
   return @(@{ name = 'codex-home-qa'; path = ((Get-QaVaultRootDefault) + '/codex-home-qa') })
 }
 $script:DefaultHotFiles = @(
-  'src/home-view.ts',
+  'src/home-view.tsx',
   'styles.css',
   'src/workbench/service.ts',
   'src/workbench/query.ts',
-  'src/view/tasks-pane.ts',
+  'src/view/tasks-pane.tsx',
   'src/indexed-source.ts'
 )
 $script:DefaultIntegratorOnly = @(
@@ -300,6 +300,7 @@ function Get-HotFileHit {
   $needle = $File.Replace('\', '/')
   foreach ($hot in @($State.hotFiles)) {
     if ($needle -eq $hot -or $needle.StartsWith("$hot/")) { return $hot }
+    if ($hot -match '\.tsx?$' -and ($needle -replace '\.tsx?$', '.ts') -eq ($hot -replace '\.tsx?$', '.ts')) { return $needle }
   }
   return $null
 }

@@ -20,7 +20,7 @@ const qaHome=async()=>{let leaf=app.workspace.getLeavesOfType('daily-workbench')
   p.data.invalidate();p.workbench.resetIndex();
   for(const row of (await p.workbench.snapshot()).items.filter(r=>/QA (冲突|撤销条)/.test(r.title)))await p.workbench.remove(row);
   for(const row of (await p.records.snapshot()).items.filter(r=>/QA (冲突|撤销条)/.test(r.text)))await p.records.remove(row);
-  view.module='tasks';view.taskScope={scope:'list',list:'工作'};p.settings.taskViews={};view.taskViews.clear();view.filtersOpen={};view.pendingFocus=undefined;view.rowError=undefined;view.message='';
+  view.module='tasks';view.taskScope={scope:'list',list:'工作'};p.settings.taskViews={};view.taskViews.clear();view.pendingFocus=undefined;view.rowError=undefined;view.message='';
   await view.render();await delay(400);
   app.commands.executeCommandById('daily-workbench:add-task');await wait(()=>modal(),'add modal');
   const nameField=[...document.querySelectorAll('.modal-content.wb-modal input')].find(i=>i.getAttribute('aria-label')==='名称');
@@ -105,7 +105,7 @@ const qaHome=async()=>{let leaf=app.workspace.getLeavesOfType('daily-workbench')
   for(const row of (await p.records.snapshot()).items.filter(r=>/QA (冲突|撤销条)/.test(r.text)))await p.records.remove(row);
   for(const path of demoFiles){const file=app.vault.getAbstractFileByPath(path);if(file)await app.vault.delete(file);}
   const current=app.workspace.getLeavesOfType('daily-workbench')[0]?.view;
-  if(current){current.recordText='';current.recordRange='all';current.recordLimit=20;current.recordMessage='';current.recordUndo=undefined;current.module='records';current.taskScope={scope:'list',list:'工作'};current.taskViews.clear();current.filtersOpen={};current.pendingFocus=undefined;current.rowError=undefined;current.message='';current.deletion=undefined;await current.render();}
+  if(current){current.recordText='';current.recordRange='all';current.recordLimit=20;current.recordMessage='';current.recordUndo=undefined;current.module='records';current.taskScope={scope:'list',list:'工作'};current.taskViews.clear();current.pendingFocus=undefined;current.rowError=undefined;current.message='';current.deletion=undefined;await current.render();}
   win.setSize(...size);if(maximized)win.maximize();
  }
 })().catch(error=>({error:error.message,stack:error.stack}));

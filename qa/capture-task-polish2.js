@@ -51,7 +51,7 @@
   await qaHome();view=app.workspace.getLeavesOfType('daily-workbench')[0].view;
   if(maximized)win.unmaximize();win.setSize(1440,1180);app.workspace.leftSplit.collapse();app.workspace.rightSplit.collapse();theme(false);
   view.contentEl.querySelector('[data-wb-focus="preset-write"]')?.click();await delay(500);
-  view.taskScope={scope:'list',list:'工作'};view.taskViews.clear();view.filtersOpen={};view.searchOpen={};view.collapsedSteps=new Set();view.stepAdd=undefined;view.selecting=undefined;view.echo=undefined;view.gate=undefined;view.undoAction=undefined;view.message='';view.rowError=undefined;p.settings.taskViews={};
+  view.taskScope={scope:'list',list:'工作'};view.taskViews.clear();view.searchOpen={};view.collapsedSteps=new Set();view.stepAdd=undefined;view.selecting=undefined;view.echo=undefined;view.gate=undefined;view.undoAction=undefined;view.message='';view.rowError=undefined;p.settings.taskViews={};
   await view.render();
   const setTaskWidth=async target=>{const layout=p.settings.layout||p.ensureLayout?.();const canvas=view.contentEl.querySelector('.wb-canvas');const total=canvas.clientWidth||canvas.getBoundingClientRect().width;layout.tree.size=Math.round((total-target-6)/total*100)+'%';layout.preset=undefined;await view.render();await settle(520);};
   await setTaskWidth(587);await setQuery('p2');
@@ -170,7 +170,7 @@
   for(const path of demoFiles){const file=app.vault.getAbstractFileByPath(path);if(file)await app.vault.delete(file);}
   p.workbench.resetIndex();p.data.invalidate();
   const current=app.workspace.getLeavesOfType('daily-workbench')[0]?.view;
-  if(current){current.taskScope={scope:'list',list:'工作'};current.taskViews.clear();current.filtersOpen={};current.searchOpen={};current.collapsedSteps=new Set();current.stepAdd=undefined;current.selecting=undefined;current.echo=undefined;current.gate=undefined;current.undoAction=undefined;current.message='';current.rowError=undefined;current.searchTimer&&window.clearTimeout(current.searchTimer);await current.render();
+  if(current){current.taskScope={scope:'list',list:'工作'};current.taskViews.clear();current.searchOpen={};current.collapsedSteps=new Set();current.stepAdd=undefined;current.selecting=undefined;current.echo=undefined;current.gate=undefined;current.undoAction=undefined;current.message='';current.rowError=undefined;current.searchTimer&&window.clearTimeout(current.searchTimer);await current.render();
    current.contentEl.querySelector('[data-wb-focus="preset-write"]')?.click();await delay(400);}
   theme(dark);win.setSize(...size);if(maximized&&!win.isMinimized())win.maximize();win.webContents.setBackgroundThrottling(throttled);
  }

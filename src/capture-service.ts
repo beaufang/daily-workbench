@@ -76,12 +76,6 @@ export function attachmentStem(parts:CalendarParts):string{return parts.year+par
 const ATTACHMENT_IMAGE_EXT=new Set(['avif','bmp','gif','jpeg','jpg','png','svg','webp']);
 export function embedAttachment(path:string){return '![['+path+']]';}
 export function isImagePath(path:string){return ATTACHMENT_IMAGE_EXT.has((path.split('.').pop()??'').toLowerCase());}
-export function removeAttachmentEmbed(text:string,path:string){
- const embed=embedAttachment(path);const index=text.indexOf(embed);if(index<0)return text;
- let start=index;let end=index+embed.length;
- if(end<text.length&&text[end]==='\n')end++;else if(start>0&&text[start-1]==='\n')start--;
- return text.slice(0,start)+text.slice(end);
-}
 export function attachmentDestination(setting:unknown,sourcePath:string):string{
  const folder=typeof setting==='string'?setting.trim().replace(/\\/g,'/'):'';
  if(!folder||folder==='/')return '';

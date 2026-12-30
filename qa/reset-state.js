@@ -79,7 +79,7 @@
 
  try {
   if (view) {
-   view.pendingFocus=undefined;view.filtersOpen={};view.searchOpen={};
+   view.pendingFocus=undefined;view.searchOpen={};
    view.selecting=undefined;view.selectAnchor=undefined;view.clipboard=undefined;view.gate=undefined;view.echo=undefined;
    view.undoAction=undefined;view.recordUndo=undefined;view.stepAdd=undefined;view.quickError=undefined;
    view.collapsedSteps?.clear();view.expandedRecords?.clear();

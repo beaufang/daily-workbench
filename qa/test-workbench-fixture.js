@@ -37,7 +37,7 @@
  let view=null;const home=async()=>{await qaHome();view=app.workspace.getLeavesOfType('daily-workbench')[0].view;return view;};
  p.data.invalidate();p.workbench.resetIndex();p.records.resetIndex();
  await home();
- view.mode='dual';view.boardGroup='stage';view.taskScope={scope:'smart',smart:'all'};p.settings.taskViews={};view.taskViews.clear();view.filtersOpen={};view.pendingFocus=undefined;view.rowError=undefined;view.message='';view.stepAdd=undefined;
+ view.mode='dual';view.boardGroup='stage';view.taskScope={scope:'smart',smart:'all'};p.settings.taskViews={};view.taskViews.clear();view.pendingFocus=undefined;view.rowError=undefined;view.message='';view.stepAdd=undefined;
  await view.render();await sleep(200);
  let root=()=>view.containerEl.querySelector('.daily-workbench')||view.contentEl;
  await wait(()=>root().querySelector('.wb-tasks')&&root().querySelector('.wb-records-col'),'dual columns ready');

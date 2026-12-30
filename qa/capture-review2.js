@@ -53,7 +53,7 @@
   await qaHome();view=app.workspace.getLeavesOfType('daily-workbench')[0].view;
   if(maximized)win.unmaximize();win.setSize(1440,1180);app.workspace.leftSplit.collapse();app.workspace.rightSplit.collapse();theme(false);
   view.contentEl.querySelector('[data-wb-focus="preset-write"]')?.click();await delay(500);
-  view.module='tasks';view.taskScope={scope:'list',list:'工作'};view.taskViews.clear();view.filtersOpen={};view.searchOpen={};view.collapsedSteps=new Set();view.stepAdd=undefined;view.selecting=undefined;
+  view.module='tasks';view.taskScope={scope:'list',list:'工作'};view.taskViews.clear();view.searchOpen={};view.collapsedSteps=new Set();view.stepAdd=undefined;view.selecting=undefined;
   await view.render();await settle(600);
   search('评审');await settle(600);
   await wait(()=>row('rv-parent')&&row('rv-plain'),'fixture rows');
@@ -293,7 +293,7 @@
   theme(dark);
   await closeModals();
   const current=app.workspace.getLeavesOfType('daily-workbench')[0]?.view;
-  if(current){current.contentEl.style.removeProperty('width');current.contentEl.style.removeProperty('flex');current.recordText='';current.recordRange='all';current.recordLimit=20;current.iterationView='board';current.iterationText='';current.iterationFilter='all';current.module='tasks';current.taskScope={scope:'list',list:'工作'};current.taskViews.clear();current.filtersOpen={};current.searchOpen={};current.collapsedSteps=new Set();current.stepAdd=undefined;current.selecting=undefined;current.message='';await current.render();current.contentEl.querySelector('[data-wb-focus="preset-write"]')?.click();await delay(400);}
+  if(current){current.contentEl.style.removeProperty('width');current.contentEl.style.removeProperty('flex');current.recordText='';current.recordRange='all';current.recordLimit=20;current.iterationView='board';current.iterationText='';current.iterationFilter='all';current.module='tasks';current.taskScope={scope:'list',list:'工作'};current.taskViews.clear();current.searchOpen={};current.collapsedSteps=new Set();current.stepAdd=undefined;current.selecting=undefined;current.message='';await current.render();current.contentEl.querySelector('[data-wb-focus="preset-write"]')?.click();await delay(400);}
   p.settings=original;await p.save();
   p.settings.layout=undefined;await p.save();
   try{const snapshot=await p.workbench.snapshot();for(const item of snapshot.items.filter(entry=>/评审/.test(entry.title||'')))await p.workbench.remove(item);}catch(error){}

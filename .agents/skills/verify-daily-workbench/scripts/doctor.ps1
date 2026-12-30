@@ -161,7 +161,7 @@ if ($issues.Count -eq 0) {
         }
       } elseif ($status.layoutMode -ceq 'dual') {
         $oks.Add('布局为默认双栏（记录 + 任务）')
-        # 与 src/home-view.ts 的窄窗断点一致；尚未打开工作台时使用中央工作区宽度。
+        # 与 src/home-view.tsx 的窄窗断点一致；尚未打开工作台时使用中央工作区宽度。
         $dualWidth = 920
         if ($status.contentWidth -gt $dualWidth) {
           $oks.Add(('工作台内容区超过 {0}px，可同时显示记录与任务' -f $dualWidth))

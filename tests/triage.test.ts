@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { localCalendarDate } from '../src/calendar';
 import { HomeDataService } from '../src/data-service';
 import type { RecordEntry } from '../src/record-service';
-import { queryVaultReviewNotes, recordTopics, reviewSample, sampleVaultNotes } from '../src/record-topics';
+import { queryVaultReviewNotes, recordTopics, reviewSample } from '../src/record-topics';
 import { defaultReviewFrontmatter, defaultSettings } from '../src/settings';
 import type { SafeStore } from '../src/source';
 import { scanWorkbench } from '../src/workbench/parse';
@@ -76,7 +76,7 @@ describe('静置任务分拣、周复盘与扩展回顾',()=>{
   ];
   expect(reviewSample(rows,'','',[],()=>0,{note:'Notes/思考.md',data}).map(r=>r.version)).toEqual(['1']);
   expect(reviewSample(rows,'','',[],()=>0,{starredOnly:true}).map(r=>r.version)).toEqual(['1']);
-  const sampled=await sampleVaultNotes(data,['Inbox','Private'],[],3,()=>0);
+  const {items:sampled}=await queryVaultReviewNotes(data,['Inbox','Private'],{...defaultReviewFrontmatter(),enabled:false},{today:'',previous:[],count:3,random:()=>0});
   expect(sampled.map(n=>n.path)).toEqual(['Inbox/待读一.md']);
   expect(sampled[0].excerpt).toContain('待消化笔记的正文');
   const midnightUtc='2026-12-01T20:30:00.000Z';

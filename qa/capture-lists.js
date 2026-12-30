@@ -28,14 +28,14 @@
  const report={outputDir:output};let view;
  try{
   for(const el of document.querySelectorAll('.modal-container .modal-close-button, .modal-container .modal-header-button'))el.click();await delay();
-  
+
   await p.save();
   for(const path of demoFiles)await write(path,files[path]);
   p.workbench.resetIndex();p.data.invalidate();
 const qaHome=async()=>{let leaf=app.workspace.getLeavesOfType('daily-workbench')[0];if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:'daily-workbench',active:false});}app.workspace.setActiveLeaf?.(leaf,{focus:false});};
   await qaHome();view=app.workspace.getLeavesOfType('daily-workbench')[0].view;
   if(maximized)win.unmaximize();win.setSize(1440,1024);app.workspace.leftSplit.collapse();app.workspace.rightSplit.collapse();theme(false);
-  view.module='tasks';view.taskScope={scope:'list',list:'工作'};view.taskViews.clear();view.filtersOpen={};
+  view.module='tasks';view.taskScope={scope:'list',list:'工作'};view.taskViews.clear();
   await view.render();
   view.taskView('list:工作').query={text:'QA·清单',priority:'all',date:'all',sort:'source'};
   await view.render();
@@ -60,7 +60,7 @@ const qaHome=async()=>{let leaf=app.workspace.getLeavesOfType('daily-workbench')
   for(const path of demoFiles){const file=app.vault.getAbstractFileByPath(path);if(file)await app.vault.delete(file);}
   p.workbench.resetIndex();p.data.invalidate();
   const current=app.workspace.getLeavesOfType('daily-workbench')[0]?.view;
-  if(current){current.contentEl.style.removeProperty('width');current.contentEl.style.removeProperty('flex');current.module='records';current.taskScope={scope:'list',list:'工作'};current.taskViews.clear();current.filtersOpen={};await current.render();}
+  if(current){current.contentEl.style.removeProperty('width');current.contentEl.style.removeProperty('flex');current.module='records';current.taskScope={scope:'list',list:'工作'};current.taskViews.clear();await current.render();}
   theme(dark);win.setSize(...size);if(maximized&&!win.isMinimized())win.maximize();win.webContents.setBackgroundThrottling(throttled);
  }
 })().catch(error=>({error:error.message,stack:error.stack}));

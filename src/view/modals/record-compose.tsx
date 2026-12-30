@@ -62,7 +62,7 @@ export class RecordComposeModal extends Modal {
  onOpen(){
   this.modalEl.classList.add('wb-longform-modal');
   this.titleEl.classList.add('wb-modal-title');
-  
+
   this.contentEl.classList.add('wb-modal','home-workbench','wb-longform');
   const head=this.titleEl.parentElement??this.contentEl;
   head.classList.add('wb-longform-head');

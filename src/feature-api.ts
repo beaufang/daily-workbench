@@ -7,7 +7,6 @@ interface FeatureContext {
  app:App; data:HomeDataService; settings:HomeSettings;
  save():Promise<void>; refresh():void; openTarget(target:Target):Promise<void>;
  t(key:MessageKey):string;
- button(parent:HTMLElement,label:string,action:()=>unknown):HTMLButtonElement;
  text(parent:HTMLElement,text:string,className?:string):HTMLElement;
 }
 export interface FeatureHost extends FeatureContext {

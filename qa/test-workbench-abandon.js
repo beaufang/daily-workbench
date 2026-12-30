@@ -13,14 +13,14 @@
  let view;
  try{
   for(const el of document.querySelectorAll('.modal-container .modal-close-button, .modal-container .modal-header-button'))el.click();
-  
+
   await p.save();
   await write(day+'.md',['## 工作台','### 工作','- [ ] QA 取消任务甲 ⏫ 📅 2026-10-30 <!-- wb:id=qa-abandon-work-a -->','  > 备注要保留','- [ ] QA 取消任务乙 <!-- wb:id=qa-abandon-work-b -->','- [/] QA 未知状态 <!-- wb:id=qa-abandon-unknown -->','- [x] QA 已完成任务 ✅ 2026-09-17 <!-- wb:id=qa-abandon-done -->','### 学习','- [ ] QA 取消目标 <!-- wb:id=qa-abandon-goal -->','  - [ ] QA 目标步骤一 <!-- wb:id=qa-abandon-step-1 -->','    - [ ] QA 目标孙任务 <!-- wb:id=qa-abandon-grand -->','  - [ ] QA 目标步骤二 <!-- wb:id=qa-abandon-step-2 -->',''].join('\n'));
   p.data.invalidate();p.workbench.resetIndex();
   if(maximized)win.unmaximize();win.setSize(1440,1024);app.workspace.leftSplit.collapse();app.workspace.rightSplit.collapse();
 const qaHome=async()=>{let leaf=app.workspace.getLeavesOfType('daily-workbench')[0];if(!leaf){leaf=app.workspace.getLeaf('tab');await leaf.setViewState({type:'daily-workbench',active:false});}app.workspace.setActiveLeaf?.(leaf,{focus:false});};
   await qaHome();view=app.workspace.getLeavesOfType('daily-workbench')[0].view;
-  view.module='tasks';view.taskScope={scope:'list',list:'工作'};p.settings.taskViews={};view.taskViews.clear();view.filtersOpen={};view.pendingFocus=undefined;view.rowError=undefined;view.message='';await view.render();
+  view.module='tasks';view.taskScope={scope:'list',list:'工作'};p.settings.taskViews={};view.taskViews.clear();view.pendingFocus=undefined;view.rowError=undefined;view.message='';await view.render();
   const root=()=>view.contentEl;
   const rowOf=id=>root().querySelector('.wb-item[data-wb-id="'+id+'"]');
   const stepRow=id=>root().querySelector('.wb-subtask[data-wb-id="'+id+'"]');
@@ -118,7 +118,7 @@ const qaHome=async()=>{let leaf=app.workspace.getLeavesOfType('daily-workbench')
   const file=app.vault.getAbstractFileByPath(day+'.md');if(file)await app.vault.delete(file);
   cur?.data.invalidate();cur?.workbench.resetIndex();
   const current=app.workspace.getLeavesOfType('daily-workbench')[0]?.view;
-  if(current){current.recordText='';current.recordRange='all';current.recordLimit=20;current.recordMessage='';current.recordUndo=undefined;current.module='records';current.taskScope={scope:'list',list:'工作'};current.taskViews.clear();current.filtersOpen={};current.pendingFocus=undefined;current.rowError=undefined;current.message='';current.deletion=undefined;await current.render();}
+  if(current){current.recordText='';current.recordRange='all';current.recordLimit=20;current.recordMessage='';current.recordUndo=undefined;current.module='records';current.taskScope={scope:'list',list:'工作'};current.taskViews.clear();current.pendingFocus=undefined;current.rowError=undefined;current.message='';current.deletion=undefined;await current.render();}
   win.setSize(...size);if(maximized&&!win.isMinimized())win.maximize();win.webContents.setBackgroundThrottling(throttle);
  }
  function dismissMenuSafe(){return (async()=>{if(document.querySelector('.menu-item')){document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));await sleep(120);if(document.querySelector('.menu-item')){document.body.dispatchEvent(new MouseEvent('mousedown',{bubbles:true}));await sleep(120);}}})().catch(()=>{});}
