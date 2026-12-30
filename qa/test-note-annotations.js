@@ -262,6 +262,7 @@
   const sortBtn=sideLeaf.view.contentEl.querySelector('.wb-sidebar-history-sort');
   assert(!!sortBtn&&sortBtn.getBoundingClientRect().height<=26,'存在紧凑尺寸的原文顺序切换按钮');
   const firstCard=cardsBefore()[0];
+  assert(firstCard.querySelector('[aria-label="更多批注操作"]')&&!firstCard.querySelector('[aria-label="打开所在日记"]'),'批注卡片的打开日记入口仅保留在更多菜单');
   const cardRect=firstCard.getBoundingClientRect();
   const quoteEl=firstCard.querySelector('.wb-sidebar-quote-ref');
   const quoteRect=quoteEl.getBoundingClientRect();

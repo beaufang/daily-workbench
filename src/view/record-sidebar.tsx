@@ -69,7 +69,7 @@ function HistoryMeta({view,row,ann,editing}:{view:RecordSidebarView;row:RecordEn
         {act('pencil','原位编辑（或双击）',()=>view.editHistoryItem(row))}
         {act('maximize-2','弹窗长文编辑',()=>view.editHistoryModal(row))}
       </>:null}
-      {act('book-open','打开所在日记',()=>plugin.openTarget({kind:'note',path:row.path,line:row.line}))}
+      {(!ann||editing)&&act('book-open','打开所在日记',()=>plugin.openTarget({kind:'note',path:row.path,line:row.line}))}
     </div>
   </div>;
 }

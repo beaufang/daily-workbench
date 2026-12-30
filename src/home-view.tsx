@@ -67,7 +67,7 @@ export class HomeView extends ItemView {
  private readonly featureMenu:NavigationMenu;
  private readonly dailyPicker=new DailyPicker();
  private searchTimer?:number;private lastSearch:Partial<Record<'tasks'|'records',string>>={};private composing=0;private composingEl?:EventTarget|null;private searchHold=false;
- private readonly session=new ViewSession();
+ private readonly session=new ViewSession(ready=>this.renders.afterPaint(this.contentEl.ownerDocument.defaultView??window,ready));
  private readonly records:RecordsPane;
  private readonly tasks:TasksPane;
  private relatedRecords?:RelatedRecordIndex;
@@ -628,7 +628,7 @@ export class HomeView extends ItemView {
   if(renderTasksNow){
    this.lastSearch={...this.lastSearch,tasks:this.searchQueryKey('tasks')};this.lastRecordDate=this.activeRecordDate();
    this.records.closeRefCard();this.tasks.unmount();this.shellTaskCol!.replaceChildren();
-   jobs.push(this.tasks.renderTasks(this.shellTaskCol!,snapshot,error,today,'tasks',current));
+   jobs.push(this.tasks.renderTasks(this.shellTaskCol!,snapshot,error,today,'tasks',current,focus));
   }
   await Promise.all(jobs);
   if(!current())return;

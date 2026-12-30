@@ -51,6 +51,21 @@ describe('视图会话态',()=>{
    s.flash('读取失败','error');vi.advanceTimersByTime(10000);expect(s.message).toBe('读取失败');
   }finally{vi.useRealTimers();}
  });
+ it('撤销提示等待界面绘制完成，再开始计时，等待中覆盖与暂停都有效',()=>{
+  vi.useFakeTimers();
+  try{
+   let paint:(()=>void)|undefined;
+   const s=new ViewSession(ready=>{paint=ready;return ()=>{paint=undefined;};});
+   s.flash('撤销','ok',undefined,true);
+   vi.advanceTimersByTime(15000);expect(s.message).toBe('撤销');
+   s.pauseMessage();paint!();vi.advanceTimersByTime(7000);expect(s.message).toBe('撤销');
+   s.resumeMessage();vi.advanceTimersByTime(6499);expect(s.message).toBe('撤销');
+   vi.advanceTimersByTime(1);expect(s.message).toBe('');
+   s.flash('提交','ok',undefined,true);s.flash('复制');expect(paint).toBeUndefined();
+   vi.advanceTimersByTime(3000);expect(s.message).toBe('');
+   s.flash('撤销','ok',undefined,true);s.clear();expect(paint).toBeUndefined();
+  }finally{vi.useRealTimers();}
+ });
  it('连续成功消息覆盖并重置倒计时',()=>{
   vi.useFakeTimers();
   try{

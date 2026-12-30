@@ -1,3 +1,4 @@
+import { BOARD_WINDOW_THRESHOLD, BoardWindow } from './board-window';
 import { indexTasks, taskListModel } from '../workbench/task-list-model';
 import { createRef, render, type VNode, type ComponentChildren } from 'preact';
 import { ConfirmSpent, FocusBar, FocusCanvas, type FocusControls } from './task-focus';
@@ -531,7 +532,7 @@ export class TasksPane {
   this.taskRender?.unload();this.taskRender=undefined;
  }
  retryTasks(){this.plugin.data.invalidate();this.plugin.workbench.resetIndex();this.renderCache.clear();this.session.message='正在重新读取…';this.session.announce('正在重新读取');void this.shell.render();}
- async renderTasks(page:HTMLElement,snapshot:WorkbenchSnapshot|undefined,error:string,today:string,paneId:string|undefined,current:()=>boolean){
+ async renderTasks(page:HTMLElement,snapshot:WorkbenchSnapshot|undefined,error:string,today:string,paneId:string|undefined,current:()=>boolean,restoreFocus?:string){
   if(!current())return;
   if(snapshot)this.snapshotCache=snapshot;
   const staleView=staleItems(snapshot,this.snapshotCache,error,path=>this.plugin.data.allowed(path));
@@ -782,7 +783,7 @@ export class TasksPane {
   const wip=this.wipWarning(goalMode?all:(projectedGoals.length?[...dailyAll,...projectedGoals]:dailyAll),today);
   if(isBoard){
    const boardListBase=goalMode?all:(selectedList?dailyAll:(scopeTab==='focus'||scopeTab==='due'||includeGoalsInAll)?[...dailyAll,...projectedGoals]:dailyAll);
-   this.renderBoard(panel,scoped,boardListBase,lists,view,today,now,selectedList,wip,scopeTab);
+   this.renderBoard(panel,scoped,boardListBase,lists,view,today,now,selectedList,wip,scopeTab,restoreFocus);
   }else{
    if(!this.goalReadOnly)this.quickAddRow(panel,goalMode?selectedList:this.quickTarget||selectedList||lists[0]?.name||'',today,now);
    const list=node('div',panel,'wb-list');list.id='wb-task-panel-'+this.shell.viewId;list.setAttribute('role','group');accessibleName(list,'任务列表');
@@ -962,7 +963,7 @@ export class TasksPane {
   const {doing}=dailyTaskSummary(items,today);
   return doing>limit?'同时进行中 '+doing+' 项，建议先收口':'';
  }
- private renderBoard(panel:HTMLElement,scoped:WorkbenchRecord[],all:WorkbenchRecord[],lists:{name:string}[],view:TaskViewState,today:string,now:Date,selectedList:string,wip:string,scopeTab:SmartKind){
+ private renderBoard(panel:HTMLElement,scoped:WorkbenchRecord[],all:WorkbenchRecord[],lists:{name:string}[],view:TaskViewState,today:string,now:Date,selectedList:string,wip:string,scopeTab:SmartKind,restoreFocus?:string){
   const selectedGroup=this.shell.getBoardGroup();
   const group=this.goalsOpen&&selectedGroup==='list'?'stage':selectedGroup;
   const wide=this.shell.isWideTasks();
@@ -988,6 +989,8 @@ export class TasksPane {
    const canDropRecord=canSchedule&&(group!=='stage'||(col.key!=='done'&&col.key!=='paused'));
    const empty=canSchedule?'拖入任务卡片到此处':col.key==='overdue'?'没有逾期任务':'本周剩余日期已在今天和明天列';
    const draftKey=this.scopeKey+':'+group+':'+col.key;
+   const focus=[restoreFocus,this.session.pendingFocus,this.detailReturnId&&'title-'+this.detailReturnId];
+   const initial=col.rows.length>BOARD_WINDOW_THRESHOLD?focus.flatMap(key=>key?[col.rows.findIndex(row=>key==='title-'+row.id||key==='check-'+row.id||key==='source-'+row.id)]:[]):[];
    return <section class="wb-kanban-col" key={col.key} data-wb-col={col.key}
     onDragOver={event=>{
      const recDrag=Array.from(event.dataTransfer?.types??[]).includes('application/x-wb-record')||this.session.crossDrag?.kind==='record';
@@ -1018,9 +1021,11 @@ export class TasksPane {
      <span class="wb-kcol-count">{col.rows.length}</span>
     </header>
     {group==='stage'&&col.key==='doing'&&wip&&<div class="wb-wip-hint">{wip}</div>}
-    <div class="wb-kcol-body">
-     {col.rows.length?col.rows.map(row=>this.kanbanCard(row,group,today,columns)):<div class="wb-kcol-empty">{empty}</div>}
-    </div>
+    {col.rows.length>BOARD_WINDOW_THRESHOLD?<BoardWindow count={col.rows.length} initial={initial}
+     card={i=>this.kanbanCard(col.rows[i],group,today,columns,i,col.rows.length)}/>:
+     <div class="wb-kcol-body">
+      {col.rows.length?col.rows.map(row=>this.kanbanCard(row,group,today,columns)):<div class="wb-kcol-empty">{empty}</div>}
+     </div>}
     {!this.goalReadOnly&&canSchedule&&col.key!=='done'&&col.key!=='paused'&&(this.boardAddCol===col.key?
      <div class="wb-kcol-add-form">
       <input type="text" class="wb-kcol-add-input" data-wb-focus={'board-add-'+col.key} disabled={this.session.quickAdding}
@@ -1053,7 +1058,7 @@ export class TasksPane {
   input.addEventListener('blur',blur);
   return ()=>{input.removeEventListener('blur',blur);suggest.dispose();stop();};
  }
- private kanbanCard(row:WorkbenchRecord,group:BoardGroup,today:string,columns:BoardColumn[]){
+ private kanbanCard(row:WorkbenchRecord,group:BoardGroup,today:string,columns:BoardColumn[],index?:number,total?:number){
   const actions=this.signals(row,today);
   const cls='wb-kcard'+(row.state==='done'||row.state==='doing'||row.state==='paused'?' is-'+row.state:'')
    +(row.pinned?' is-pinned':'')+(actions.focusing?' is-focusing':'')+(this.detail?.row.id===row.id?' is-selected':'')+(this.justAddedId===row.id?' is-just-added':'');
@@ -1061,7 +1066,7 @@ export class TasksPane {
   const name=this.plugin.workbench.display(row)||'未命名任务';
   const star=this.goalsOpen?'已关注':'今日聚焦';
   const board={group,columns};
-  return <article class={cls} key={taskKey(row)} data-wb-id={row.id} draggable={Platform.isMobile?undefined:!actions.locked}
+  return <article class={cls} key={taskKey(row)} data-wb-id={row.id} data-wb-card-index={index} aria-posinset={index===undefined?undefined:index+1} aria-setsize={total} draggable={Platform.isMobile?undefined:!actions.locked}
    onDragStart={event=>{
     if(Platform.isMobile||actions.locked)return;
     const dragKey=taskKey(row);

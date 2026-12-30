@@ -1,9 +1,10 @@
-import { FEEDBACK_MS, FlashText, UNDO_FEEDBACK_MS, type FlashTone } from './flash';
+import { FEEDBACK_MS, FlashText, UNDO_FEEDBACK_MS, type AfterPaint, type FlashTone } from './flash';
 export interface UndoDeletion {undo:()=>Promise<void>}
 export interface UndoEntry {kind:'tasks'|'records';label:string;run:()=>Promise<unknown>}
 const UNDO_STACK_MAX=10;
 
 export class ViewSession {
+ constructor(private readonly afterPaint?:AfterPaint){}
  private focusTarget?:string;
  private announcer?:(message:string)=>void;
  private readonly messageFlash=new FlashText();
@@ -21,7 +22,7 @@ export class ViewSession {
  flash(text:string,tone:FlashTone='ok',ttl?:number,undo=false){
   this.undoVisible=undo;if(!undo)this.echo=undefined;
   const resolved=ttl===undefined?(undo?UNDO_FEEDBACK_MS:FEEDBACK_MS):ttl;
-  this.messageFlash.set(text,tone,resolved);
+  this.messageFlash.set(text,tone,resolved,undo?this.afterPaint:undefined);
  }
  pauseMessage(){this.messageFlash.pause();}
  resumeMessage(){this.messageFlash.resume();}

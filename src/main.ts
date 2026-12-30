@@ -616,6 +616,7 @@ export default class HomePlugin extends Plugin implements FeatureHost {
   if(!this.data.allowed(row.path)||!this.records.isDaily(row.path)){new Notice(this.t('errSourceUnavailable'));return;}
   await this.openHome();
   const home=await this.agentHome();
+  this.app.workspace.setActiveLeaf(home.leaf,{focus:false});
   await home.revealRecord(row);
  }
  async revealAnnotationInSidebar(notePath:string,recordId:string){

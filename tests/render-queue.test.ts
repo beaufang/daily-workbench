@@ -46,3 +46,21 @@ describe('视图渲染生命周期',()=>{
   await queue.request();expect(run).toHaveBeenCalledTimes(2);
  });
 });
+
+it('撤销计时等待最新一轮渲染和浏览器绘制，并能在关闭时取消',async()=>{
+ const next=deferred(),frames=new Map<number,()=>void>();
+ let id=0;
+ const win={requestAnimationFrame(fn:()=>void){frames.set(++id,fn);return id;},cancelAnimationFrame(key:number){frames.delete(key);}} as unknown as Window;
+ const tick=()=>{const f=[...frames.values()];frames.clear();for(const cb of f)cb();};
+ const queue=new RenderQueue(()=>next.promise);queue.open();
+ const ready=vi.fn();
+ queue.afterPaint(win,ready);
+ await Promise.resolve();tick();
+ const rendered=queue.request();tick();expect(ready).not.toHaveBeenCalled();
+ next.resolve();await rendered;await Promise.resolve();
+ tick();expect(ready).not.toHaveBeenCalled();tick();expect(ready).toHaveBeenCalledOnce();
+ const cancel=queue.afterPaint(win,ready);await Promise.resolve();tick();cancel();
+ expect(frames.size).toBe(0);
+ queue.afterPaint(win,ready);queue.close();await Promise.resolve();tick();tick();
+ expect(ready).toHaveBeenCalledOnce();
+});
