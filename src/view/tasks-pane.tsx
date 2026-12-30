@@ -990,8 +990,9 @@ export class TasksPane {
    const empty=canSchedule?'拖入任务卡片到此处':col.key==='overdue'?'没有逾期任务':'本周剩余日期已在今天和明天列';
    const draftKey=this.scopeKey+':'+group+':'+col.key;
    const focus=[restoreFocus,this.session.pendingFocus,this.detailReturnId&&'title-'+this.detailReturnId];
-   const initial=col.rows.length>BOARD_WINDOW_THRESHOLD?focus.flatMap(key=>key?[col.rows.findIndex(row=>key==='title-'+row.id||key==='check-'+row.id||key==='source-'+row.id)]:[]):[];
-   return <section class="wb-kanban-col" key={col.key} data-wb-col={col.key}
+   const windowed=col.rows.length>BOARD_WINDOW_THRESHOLD;
+   const initial=windowed?focus.flatMap(key=>key?[col.rows.findIndex(row=>key==='title-'+row.id||key==='check-'+row.id||key==='source-'+row.id)]:[]):[];
+   return <section class={'wb-kanban-col'+(windowed?' is-windowed':'')} key={col.key} data-wb-col={col.key}
     onDragOver={event=>{
      const recDrag=Array.from(event.dataTransfer?.types??[]).includes('application/x-wb-record')||this.session.crossDrag?.kind==='record';
      if(this.goalReadOnly||(recDrag&&(this.goalsOpen||!canDropRecord))||(!this.boardDragId&&!recDrag)||!canSchedule)return;
@@ -1021,7 +1022,7 @@ export class TasksPane {
      <span class="wb-kcol-count">{col.rows.length}</span>
     </header>
     {group==='stage'&&col.key==='doing'&&wip&&<div class="wb-wip-hint">{wip}</div>}
-    {col.rows.length>BOARD_WINDOW_THRESHOLD?<BoardWindow count={col.rows.length} initial={initial}
+    {windowed?<BoardWindow count={col.rows.length} initial={initial}
      card={i=>this.kanbanCard(col.rows[i],group,today,columns,i,col.rows.length)}/>:
      <div class="wb-kcol-body">
       {col.rows.length?col.rows.map(row=>this.kanbanCard(row,group,today,columns)):<div class="wb-kcol-empty">{empty}</div>}
