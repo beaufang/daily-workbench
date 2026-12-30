@@ -1,5 +1,5 @@
 import { Platform } from 'obsidian';
-import { render, type ComponentChildren, type TargetedPointerEvent } from 'preact';
+import { render, type ComponentChildren, type JSX, type TargetedPointerEvent } from 'preact';
 import type HomePlugin from '../main';
 import { recordExcerpt, type RecordEntry } from '../record-service';
 import { formatSpentDuration } from '../workbench/metadata';
@@ -92,10 +92,12 @@ export class RecordRefCard extends FloatingHoverCard {
  }
  protected override isResizing(){return this.resizing;}
  protected override allowScrollInside(){return true;}
- bind(el:HTMLElement,source:RecordEntry,stamp:string,body?:string){
-  if(Platform.isMobile)return;
-  el.addEventListener('mouseenter',()=>this.scheduleShow(el,()=>this.show(el,source,stamp,body)));
-  el.addEventListener('mouseleave',()=>{this.cancelShow();this.scheduleHide();});
+ events(source:RecordEntry,stamp:string,body?:string):Pick<JSX.IntrinsicElements['span'],'onMouseEnter'|'onMouseLeave'>{
+  if(Platform.isMobile)return {};
+  return {
+   onMouseEnter:({currentTarget:el})=>this.scheduleShow(el,()=>this.show(el,source,stamp,body)),
+   onMouseLeave:()=>{this.cancelShow();this.scheduleHide();}
+  };
  }
  private show(el:HTMLElement,source:RecordEntry,stamp:string,body?:string){
   if(!this.plugin.data.allowed(source.path))return;

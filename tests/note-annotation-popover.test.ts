@@ -13,7 +13,7 @@ vi.mock('obsidian',async()=>{
   Notice:class{},
   AbstractInputSuggest:class{},
   TFile:class{},
-  MarkdownRenderer:{render:async(_app:unknown,md:string,el:HTMLElement)=>{const p=el.ownerDocument.createElement('p');p.textContent=md;el.append(p);}},
+  MarkdownRenderer:{render:async(_app:unknown,md:string,el:HTMLElement)=>{const p=el.ownerDocument.createElement('strong');p.textContent=md;el.append(p);}},
  };
 });
 
@@ -31,6 +31,7 @@ const ann=(line:number,quote:string,comment:string,kind?:NoteAnnotation['kind'])
 });
 
 beforeAll(()=>{
+ Object.defineProperty(HTMLElement.prototype,'addClass',{configurable:true,value(cls:string){this.classList.add(cls);}});
  Object.defineProperty(Node.prototype,'instanceOf',{configurable:true,value(this:unknown,ctor:new(...args:never[])=>unknown){return this instanceof ctor;}});
  Object.defineProperty(window,'createDiv',{configurable:true,writable:true,value(cls?:string){const d=document.createElement('div');if(cls)d.className=cls;return d;}});
 });
@@ -63,6 +64,7 @@ describe('note annotation popover',()=>{
   await vi.waitFor(()=>expect(popover.visible()).toBe(true));
 
   const card=q('.wb-ann-popover');
+  expect(q('.wb-ann-popover-comment strong',card).matches('.wb-md strong')).toBe(true);
   expect(q('.wb-ann-popover-head',card).textContent).toContain('2 条');
   expect(qa('.wb-ann-popover-item',card)).toHaveLength(2);
   expect(q('.wb-ann-popover-comment',card).textContent).toBe('第一条想法');

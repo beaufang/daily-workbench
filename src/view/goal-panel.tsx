@@ -1,3 +1,4 @@
+import type { RecordRefCard } from './hover-card';
 import { createRef } from 'preact';
 import { useState } from 'preact/hooks';
 import { Icon } from './modal';
@@ -31,7 +32,7 @@ export interface GoalPanelHost {
  addGoalTask(goal:LongTermGoal,openModal?:boolean):void;
  batchAddGoalTasks(goal:LongTermGoal):void;
  goalRecords():RecordSnapshot|undefined;
- previewProgress(el:HTMLElement,record:RecordEntry,text:string):void;
+ previewProgress(record:RecordEntry,text:string):ReturnType<RecordRefCard['events']>;
  revealRecord(record:RecordEntry):void;
 }
 
@@ -594,7 +595,7 @@ export class GoalPanel {
  private progressItem(record:RecordEntry){
   const text=this.plugin.data.sanitize(record.text,record.path).text;
   return <>
-   <button type="button" class="wb-goal-excerpt" ref={el=>{if(el)this.host.previewProgress(el,record,text);}}
+   <button type="button" class="wb-goal-excerpt" {...this.host.previewProgress(record,text)}
     onClick={()=>this.host.revealRecord(record)}>{recordExcerpt(text.replace(/\r?\n/g,' '))||record.heading}</button>
    <button type="button" class="wb-icon-button" {...tip(this.t('goalDiary'))}
     onClick={()=>runAction(()=>this.plugin.openTarget({kind:'note',path:record.path,line:record.line}))}><Icon name="file-pen-line"/></button>

@@ -61,7 +61,7 @@ beforeAll(()=>{
 afterEach(()=>{document.body.replaceChildren();vi.clearAllMocks();});
 
 describe('records pane',()=>{
- it('renders capture, filters, cached markdown records, inline editing and detached edit on filter',async()=>{
+ async function setup(){
   const root=document.body.appendChild(document.createElement('div'));
   const col=root.appendChild(document.createElement('div'));
   const today='2026-12-15';
@@ -96,6 +96,10 @@ describe('records pane',()=>{
   });
 
   await repaint();
+  return {root,col,rows,pane,repaint};
+ }
+ it('renders capture, filters, cached markdown records, inline editing and detached edit on filter',async()=>{
+  const {root,col,rows,pane,repaint}=await setup();
   expect(qa('.wb-day',col)).toHaveLength(2);
   expect(qa('.wb-record',col)).toHaveLength(2);
   expect(q('.wb-record-text',col).classList.contains('wb-md')).toBe(true);
@@ -132,5 +136,53 @@ describe('records pane',()=>{
 
   await pane.dispose();
   expect(col.childElementCount).toBe(0);
+ });
+
+ it('restores the source text after a filtered editor is remounted and discarded',async()=>{
+  const {pane,col,repaint,rows}=await setup();
+  q('.wb-record',col).dispatchEvent(new MouseEvent('dblclick',{bubbles:true,cancelable:true}));
+  const input=q<HTMLTextAreaElement>('.wb-record-editor .wb-record-input',col);
+  input.value='不保存的修改';
+  input.dispatchEvent(new Event('input',{bubbles:true}));
+  pane.recordText='不会命中';await repaint();
+  pane.recordText='';await repaint();
+  q('.wb-record-editor .wb-detail-actions button.wb-text-button:not([hidden])',col).click();
+  q('.wb-record-editor .wb-gate-confirm',col).click();
+  expect(col.querySelector('.wb-record-editor')).toBeNull();
+  expect(q('.wb-record',col).querySelector('.wb-record-text')?.textContent).toBe(rows[0].text);
+  await pane.dispose();
+ });
+
+ function expectOneHover(el:HTMLElement){
+  const timer=vi.spyOn(window,'setTimeout');
+  try{
+   el.dispatchEvent(new MouseEvent('mouseenter'));
+   expect(timer).toHaveBeenCalledTimes(1);
+  }finally{timer.mockRestore();}
+ }
+
+ it('schedules a single annotation preview after repeated column updates',async()=>{
+  const {pane,col,repaint,rows}=await setup();
+  rows[0].heading='09:30:00';
+  rows[1].text='[[Daily/2026-12-15#09:30:00]]\n批注内容';
+  pane['expandedAnnotations'].add(rows[0].path+'#'+rows[0].heading);
+  await repaint();
+  const ann=q('.wb-ann-item',col);
+  for(let i=0;i<5;i++)pane['paintRecordsColumn']!();
+  expect(q('.wb-ann-item',col)).toBe(ann);
+  expectOneHover(ann);
+  await pane.dispose();
+ });
+
+ it('schedules one related-record preview after refreshing the same task',async()=>{
+  const {root,pane,rows}=await setup();
+  const host=root.appendChild(document.createElement('div'));
+  const paint=()=>pane.renderTaskRecords(host,{sources:[rows[0]],progress:[],missing:false,ambiguous:false},vi.fn());
+  paint();
+  const link=q('.wb-related-record',host);
+  for(let i=0;i<5;i++)paint();
+  expect(q('.wb-related-record',host)).toBe(link);
+  expectOneHover(link);
+  await pane.dispose();
  });
 });

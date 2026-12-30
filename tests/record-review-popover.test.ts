@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { h, render } from 'preact';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type HomePlugin from '../src/main';
 import { msg, type MessageKey } from '../src/i18n';
@@ -237,11 +238,11 @@ describe('annotation range, shortcuts and hover cards',()=>{
    t:(key:MessageKey)=>msg('zh',key),data:{allowed:()=>true},openTarget:vi.fn(),
   } as unknown as HomePlugin;
   const refCard=new RecordRefCard(plugin,mount);
-  refCard.bind(target,entry('D/2026-12-15.md','2026-12-15','测试内容'),'12-15 09:00');
-  target.dispatchEvent(new MouseEvent('mouseenter'));
+  render(h('span',refCard.events(entry('D/2026-12-15.md','2026-12-15','测试内容'),'12-15 09:00')),target);
+  target.firstElementChild!.dispatchEvent(new MouseEvent('mouseenter'));
   vi.advanceTimersByTime(500);
   expect(q('.wb-hover-card.is-open',mount).textContent).toContain('测试内容');
-  refCard.dispose();
+  render(null,target);refCard.dispose();
   expect(mount.querySelector('.wb-hover-card')).toBeNull();
 
   const ac=new AbortController();

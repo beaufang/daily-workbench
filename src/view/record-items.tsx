@@ -1,3 +1,4 @@
+import { MarkdownHost } from './markdown-host';
 import { Platform, setTooltip } from 'obsidian';
 import type { TargetedDragEvent, TargetedKeyboardEvent, TargetedMouseEvent } from 'preact';
 import { useCallback } from 'preact/hooks';
@@ -153,15 +154,6 @@ function RecordLinkedTasksView(props:LinkedTasksProps){
  </div>;
 }
 
-function RecordTextHost({node}:{node:HTMLElement}){
- const mount=useCallback((el:HTMLDivElement|null)=>{
-  if(!el)return;
-  el.replaceChildren(...Array.from(node.childNodes));
-  return ()=>{node.replaceChildren(...Array.from(el.childNodes));};
- },[node]);
- return <div class="wb-record-text wb-md" ref={mount}/>;
-}
-
 export interface TimelineProps {
  plugin:HomePlugin;
  phone:boolean;
@@ -228,12 +220,7 @@ function RecordCard({row,props}:{row:RecordEntry;props:TimelineProps}){
   if(body&&editing&&inlineEditor)inlineEditor.mount(body);
  },[editing,inlineEditor]);
 
- const bindRefBadge=useCallback((el:HTMLButtonElement|null)=>{
-  if(el&&refSource){
-   const stamp=refSource.date===meta.today?refSource.time.slice(0,5):refSource.date.slice(5)+' '+refSource.time.slice(0,5);
-   refCard.bind(el,refSource,stamp);
-  }
- },[refCard,refSource,meta.today]);
+ const reference=refSource&&refCard.events(refSource,refSource.date===meta.today?refSource.time.slice(0,5):refSource.date.slice(5)+' '+refSource.time.slice(0,5));
 
  const noteName=noteAnn?(noteAnn.notePath.replace(/\.md$/i,'').split('/').pop()||noteAnn.notePath):'';
  const noteTip=noteAnn?'打开文章并定位到批注片段：'+noteAnn.notePath+(noteAnn.heading?' #'+noteAnn.heading:''):'';
@@ -278,7 +265,7 @@ function RecordCard({row,props}:{row:RecordEntry;props:TimelineProps}){
       }}><Icon name="ellipsis"/></button>
     </div>
     {refSource&&refLink?(
-     <button type="button" class="wb-record-annref" tabIndex={-1} aria-description="跳转到原记录" ref={bindRefBadge}
+     <button type="button" class="wb-record-annref" tabIndex={-1} aria-description="跳转到原记录" {...reference}
       onClick={()=>runAction(()=>props.onOpenRefSource(refLink))}>
       <Icon name="corner-up-left"/>
       <span class="wb-record-annref-time">{refSource.date===meta.today?refSource.time.slice(0,5):refSource.date.slice(5)+' '+refSource.time.slice(0,5)}</span>
@@ -294,7 +281,7 @@ function RecordCard({row,props}:{row:RecordEntry;props:TimelineProps}){
       <Icon name="arrow-up-right"/>
      </button>
     ):null}
-    {mdNode&&<RecordTextHost node={mdNode}/>}
+    {mdNode&&<MarkdownHost source={mdNode} className="wb-record-text"/>}
     {row.distilled&&row.distilled.length>0&&<div class="wb-record-distilled">
      {row.distilled.map(target=>{
       const label=target.split('/').pop()||target;
@@ -322,7 +309,7 @@ function RecordCard({row,props}:{row:RecordEntry;props:TimelineProps}){
        const stamp=(entry.date===meta.today?'今天':entry.date.slice(5))+' '+entry.time.slice(0,5);
        const comment=entry.text.split('\n').slice(1).join('\n').trim();
        return <button type="button" key={entry.path+'#'+entry.line+'@'+entry.version} class="wb-ann-item" aria-description="跳转到这条批注"
-        ref={el=>{if(el&&comment)refCard.bind(el,entry,stamp,comment);}} onClick={()=>runAction(()=>props.onJumpAnnotation(entry))}>
+        {...(comment?refCard.events(entry,stamp,comment):{})} onClick={()=>runAction(()=>props.onJumpAnnotation(entry))}>
         <span class="wb-ann-item-time">{stamp}</span>
         <span class="wb-ann-item-text">{comment?recordExcerpt(comment):'仅引用'}</span>
        </button>;
@@ -378,7 +365,7 @@ export function TaskRelatedRecords({plugin,related,refCard,open}:{
   const text=plugin.data.sanitize(record.text,record.path).text;
   const snippet=recordExcerpt(text.replace(/\r?\n/g,' '))||'记录';
   return <button type="button" key={recordId(record)} class="wb-related-record" data-wb-focus={'related-'+recordId(record)}
-   ref={el=>{if(el)refCard.bind(el,record,stamp,text);}} onClick={()=>runAction(()=>open(record))}>
+   {...refCard.events(record,stamp,text)} onClick={()=>runAction(()=>open(record))}>
    <span class="wb-related-top">
     <span class="wb-related-time">{stamp}</span>
     <Icon name="arrow-up-right"/>

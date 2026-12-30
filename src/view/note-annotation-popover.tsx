@@ -1,6 +1,6 @@
 import { Component, Notice, Platform, setTooltip } from 'obsidian';
 import { render } from 'preact';
-import { useCallback } from 'preact/hooks';
+import { MarkdownHost } from './markdown-host';
 import type HomePlugin from '../main';
 import { renderMarkdown } from '../markdown-render';
 import { normalizeQueryText, type NoteAnnotation } from '../note-annotations';
@@ -16,15 +16,6 @@ const HOVER_SHOW_MS=300;
 const HOVER_HIDE_MS=280;
 
 const recordKey=(row:Pick<RecordEntry,'path'|'line'>)=>row.path+'#'+row.line;
-
-function CommentHost({source}:{source:HTMLElement}){
- const mount=useCallback((el:HTMLDivElement|null)=>{
-  if(!el)return;
-  el.replaceChildren(...Array.from(source.childNodes));
-  return ()=>{source.replaceChildren(...Array.from(el.childNodes));};
- },[source]);
- return <div class="wb-ann-popover-comment" ref={mount}/>;
-}
 
 interface PopoverBodyProps {
  plugin:HomePlugin;
@@ -51,7 +42,7 @@ function PopoverBody({plugin,doc,items,onClose}:PopoverBodyProps){
       {ann.kind&&<AnnotationKindBadge plugin={plugin} kind={ann.kind}/>}
      </div>
      {(!ann.comment||multi)&&<blockquote class="wb-ann-popover-quote">{normalizeQueryText(ann.quote)||ann.quote}</blockquote>}
-     {commentNode&&<CommentHost source={commentNode}/>}
+     {commentNode&&<MarkdownHost source={commentNode} className="wb-ann-popover-comment"/>}
      <div class="wb-ann-popover-actions">
       <button type="button" class="wb-ann-home" onClick={()=>runAction(()=>{onClose();return plugin.revealAnnotationInHome(ann.row);})}>
        在工作台查看<Icon name="arrow-up-right"/>

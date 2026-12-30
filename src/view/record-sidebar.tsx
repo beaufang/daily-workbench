@@ -21,7 +21,7 @@ import { deleteAnnotation, annotationNotice } from './annotation-actions';
 import { AnnotationKindPicker, annotationKindLabel } from './annotation-kind';
 import { errorText, modKey, runAction, showMenuAt } from './dom';
 import { RecordEditor } from './record-editor';
-import { maskPrivacyToast } from './record-compose-parts';
+import { distillMessage } from './record-privacy';
 import { NoteAnnotationSynthesisModal } from './modals/record-distill';
 import { openCustomShare } from './modals/share-note';
 import { buildAnnotationDeckShareCard } from '../share/cards';
@@ -117,8 +117,7 @@ function HistoryActions({view,path,anns}:{view:RecordSidebarView;path:string;ann
     <button type="button" class="wb-sidebar-synthesize" data-wb-focus="sidebar-synthesize" {...tip(plugin.t('annSynthesizeTitle'))} onClick={()=>runAction(()=>{
       new NoteAnnotationSynthesisModal(plugin,path,anns,{
         onDistilled:result=>{
-          const msg='已汇总沉淀到 '+result.path.replace(/\.md$/i,'');
-          view.feedback.set(plugin.recordPrivacy?maskPrivacyToast(msg):msg);
+          view.feedback.set(distillMessage(result.path,plugin.recordPrivacy,true));
           void view.paintHistory();
         },
       }).open();

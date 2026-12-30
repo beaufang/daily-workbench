@@ -40,8 +40,14 @@ export function bindRecordPrivacy(
  };
 }
 
+export function distillMessage(path:string,privacy:boolean,synthesis:boolean){
+ const label=synthesis?'已汇总沉淀到':'已沉淀到';
+ return privacy?label+'笔记':label+' '+path.replace(/\.md$/i,'');
+}
+
 export function maskPrivacyToast(text:string):string {
  if(text.startsWith('已沉淀到 '))return '已沉淀到笔记';
+ if(text.startsWith('已汇总沉淀到 '))return '已汇总沉淀到笔记';
  if(text.startsWith('已合成到 '))return '已合成笔记';
  if(text.startsWith('已保存筛选器'))return '已保存筛选器';
  if(text.startsWith('已删除筛选器'))return '已删除筛选器';

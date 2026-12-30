@@ -180,7 +180,7 @@ export class RecordsPane {
  }
  readyToRender(){return Promise.all([this.captureInput?.readyToRender(),this.inlineEditor?.input.readyToRender()]);}
  closeRefCard(){this.refCard.close();this.taskHoverCard.close();}
- previewProgress(el:HTMLElement,row:RecordEntry,text:string){this.refCard.bind(el,row,row.date+' '+row.time,text);}
+ previewProgress(row:RecordEntry,text:string){return this.refCard.events(row,row.date+' '+row.time,text);}
  beforeRender(){
   this.refCard.close();this.taskHoverCard.close();
   this.recordTasksAbort?.abort();this.recordTasksAbort=undefined;
@@ -523,7 +523,6 @@ export class RecordsPane {
   const win=doc.defaultView!;
   for(const row of shown){
    if(!current()||this.recordRender!==component)return nodes;
-   if(this.inlineEditor&&this.isInlineRow(row))continue;
    const id=recordId(row);
    const rKey=recordKey(row);
    const refLink=meta.annotationLinks.get(rKey);

@@ -71,3 +71,14 @@ it('only writes the latest digest, with a matching preview and matching original
  expect(distill.createNote).toHaveBeenCalledExactlyOnceWith([annotations[1].row],expect.objectContaining({folder:'资料',markdown:preview}));
  expect(document.querySelector('pre')).toBeNull();
 });
+
+it('never discloses the output path in a private synthesis notification',async()=>{
+ const {plugin}=setup();
+ Object.assign(plugin,{recordPrivacy:true});
+ const {annotationNotice}=await import('../src/view/annotation-actions');
+ vi.mocked(annotationNotice).mockClear();
+ const modal=new NoteAnnotationSynthesisModal(plugin,'A.md',annotations);
+ modal.open();await tick();
+ button('synthesis-submit').click();await tick();
+ expect(vi.mocked(annotationNotice).mock.calls[0][3]).toBe('已汇总沉淀到笔记');
+});

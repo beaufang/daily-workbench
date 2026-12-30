@@ -87,6 +87,7 @@ describe('记录隐私模式绑定与吐司脱敏',()=>{
 
  it('masks record distillation and filter notice paths without touching task toasts',()=>{
   expect(maskPrivacyToast('已沉淀到 Notes/隐秘想法')).toBe('已沉淀到笔记');
+  expect(maskPrivacyToast('已汇总沉淀到 Notes/周复盘')).toBe('已汇总沉淀到笔记');
   expect(maskPrivacyToast('已合成到 Notes/周复盘')).toBe('已合成笔记');
   expect(maskPrivacyToast('已保存筛选器「重要思考」')).toBe('已保存筛选器');
   expect(maskPrivacyToast('已删除筛选器「重要思考」')).toBe('已删除筛选器');

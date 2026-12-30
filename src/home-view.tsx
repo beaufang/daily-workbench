@@ -102,7 +102,7 @@ export class HomeView extends ItemView {
    logProgress:(row,kind,focusMinutes,extraText)=>{return this.logProgress(row,kind,focusMinutes,extraText);},
    goalRecords:()=>this.records.recordError?undefined:this.records.recordCache,
    focusAfterRender:key=>{this.session.pendingFocus=key;},
-   previewProgress:(el,row,text)=>this.records.previewProgress(el,row,text),
+   previewProgress:(row,text)=>this.records.previewProgress(row,text),
    goalProgress:async goal=>{
     const file=await this.plugin.data.shortestLinkPath(goal.path);
     if(!this.plugin.goals.owns(goal.path)||!file)return;

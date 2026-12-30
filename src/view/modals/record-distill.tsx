@@ -8,7 +8,7 @@ import { annotationNotice } from '../annotation-actions';
 import { annotationKindLabel } from '../annotation-kind';
 import { errorText, runAction } from '../dom';
 import { Icon, WorkbenchModal } from '../modal';
-import { bindRecordPrivacy, maskPrivacyToast } from '../record-privacy';
+import { bindRecordPrivacy, distillMessage } from '../record-privacy';
 import { NotePickerModal } from './pickers';
 
 export interface RecordDistillHost {
@@ -102,8 +102,7 @@ abstract class NoteWriter extends WorkbenchModal {
     if(this.closed)return;
     try{
      this.host.onDistilled?.(result);
-     const raw=(this.synthesis?'已汇总沉淀到 ':'已沉淀到 ')+result.path.replace(/\.md$/i,'');
-     const message=this.plugin.recordPrivacy?maskPrivacyToast(raw):raw;
+     const message=distillMessage(result.path,this.plugin.recordPrivacy,this.synthesis);
      if(this.synthesis)annotationNotice(this.plugin,result.path,this.contentEl.ownerDocument,message,result.undo);
      else new Notice(message);
      this.plugin.refresh();
