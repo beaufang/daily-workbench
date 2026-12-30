@@ -1,4 +1,6 @@
-import type { BoardGroup, Priority, TaskViewState } from '../task-view-settings';
+import { shiftDate } from '../record-calendar';
+import { taskOriginDate } from './triage';
+import type { BoardDays, BoardGroup, Priority, TaskViewState } from '../task-view-settings';
 import type { WorkbenchRecord } from './parse';
 import { focusBoardRows, queryRecords, smartRows, type SmartKind } from './query';
 import { scheduleColumns, taskScheduleBucket } from './scheduling';
@@ -19,9 +21,20 @@ interface BoardRequest {
  searchText:(row:WorkbenchRecord)=>string;
 }
 
+function withinBoardRange(rows:WorkbenchRecord[],today:string,days?:BoardDays){
+ if(!days)return rows;
+ const start=shiftDate(today,1-days),upcoming=shiftDate(today,7);
+ return rows.filter(row=>{
+  if(row.problem||row.state==='doing')return true;
+  if(row.state==='pending'&&(row.pinned||row.focused||row.due&&row.due<=upcoming||row.scheduled&&row.scheduled<=upcoming))return true;
+  const date=(row.state==='done'&&row.completed)||taskOriginDate(row);
+  return !date||date>=start&&date<=today;
+ });
+}
+
 export function boardColumns({group,rows:baseSource,lists,view,today,now,selectedList,scopeTab,goalTitle,searchText}:BoardRequest){
  const flatNodes=scopeTab==='focus'?focusBoardRows(baseSource,today):scopeTab==='due'?smartRows(baseSource,'board',today).filter(row=>!row.goalPath||!!row.due||!!row.scheduled):smartRows(baseSource,'board',today);
- const filtered=queryRecords(flatNodes,view.query,today,searchText);
+ const filtered=queryRecords(withinBoardRange(flatNodes,today,view.query.boardDays),view.query,today,searchText);
  const columns:BoardColumn[]=[];
  const defaultList=selectedList||lists[0]?.name||'工作';
  const open=group==='stage'?[]:filtered.filter(row=>row.problem||row.state==='pending'||row.state==='doing');

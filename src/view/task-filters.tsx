@@ -1,6 +1,6 @@
 import { render, type ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
-import type { TaskFilterState, TaskViewState, WorkbenchQuery } from '../task-view-settings';
+import { BOARD_DAYS, type TaskFilterState, type TaskViewState, type WorkbenchQuery } from '../task-view-settings';
 import type { TaskTagCount } from '../workbench/tags';
 import type { LongTermGoal } from '../workbench/long-term-goals';
 import type { splitStates } from '../workbench/query';
@@ -25,8 +25,8 @@ interface Filters {
  children:ComponentChildren;
 }
 
-function Group({title,children}:{title:string;children:ComponentChildren}){
- return <div class="wb-tfp-sec"><div class="wb-tfp-title">{title}</div><div class="wb-tfp-pills">{children}</div></div>;
+function Group({title,children,hint}:{title:string;children:ComponentChildren;hint?:string}){
+ return <div class="wb-tfp-sec"><div class="wb-tfp-title">{title}</div><div class="wb-tfp-pills">{children}</div>{hint&&<div class="wb-tfp-hint">{hint}</div>}</div>;
 }
 
 export function TaskFilters({view,split,board,activeOnly,tags,goals,setState,apply,children}:Filters){
@@ -38,6 +38,10 @@ export function TaskFilters({view,split,board,activeOnly,tags,goals,setState,app
   <button key={label} type="button" class={'wb-tfp-pill'+(active?' is-active':'')+(tag?' wb-tfp-tag-pill':'')}
    aria-pressed={active} onClick={()=>runAction(select)}>{label}</button>;
  return <>
+  {board&&<Group title="看板时间" hint="按创建日筛选，已完成任务按完成日。保留进行中、置顶、聚焦、逾期及未来 7 天内计划或到期的待办。">
+   {pill('全部',!query.boardDays,()=>apply(q=>{delete q.boardDays;}))}
+   {BOARD_DAYS.map(days=>pill('近'+days+'天',query.boardDays===days,()=>apply(q=>{q.boardDays=days;})))}
+  </Group>}
   {!board&&<Group title="状态">{states.map(value=>activeOnly&&value!=='active'&&value!=='doing'?null:
    pill(STATE_LABELS[value]+' · '+split[value].length,view.state===value,()=>setState(value)))}</Group>}
   <Group title="优先级">{priorities.map(([value,label])=>pill(label,query.priority===value,()=>apply(q=>{q.priority=value;})))}</Group>

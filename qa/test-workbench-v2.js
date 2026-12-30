@@ -239,6 +239,22 @@
   assert(root().querySelectorAll('.wb-kanban-col').length>=3,'按状态看板包含待开始/进行中/已完成三列');
   assert(root().querySelector('.wb-kanban-col[data-wb-col="doing"] .wb-kcard[data-wb-id="qa-doing"]'),'进行中任务落在进行中列');
 
+  const savedRange=()=>p.settings.taskViews['smart:all']?.query.boardDays;
+  const boardRange=days=>[...document.querySelectorAll('.wb-task-filter-popup .wb-tfp-pill')].find(btn=>btn.textContent==='近'+days+'天');
+  const rangeChip=()=>root().querySelector('.wb-col-tasks .wb-filter-chip[aria-label="清除近90天"]');
+  control('filters-toggle').click();
+  await wait(()=>boardRange(90),'打开看板时间筛选');
+  assert(boardRange(30)&&boardRange(180)&&boardRange(90).getAttribute('aria-pressed')==='false','看板提供三个时间范围，初始不限时间');
+  boardRange(90).click();
+  await wait(rangeChip,'看板显示当前时间范围');
+  assert(root().querySelector('.wb-kcard[data-wb-id="qa-doing"]')&&savedRange()===90,'时间筛选保留进行中任务并保存偏好');
+  control('filters-toggle').click();
+  await wait(()=>boardRange(90)?.getAttribute('aria-pressed')==='true','重新打开后标记已选范围');
+  boardRange(90).click();
+  await wait(()=>rangeChip()&&!boardRange(90),'关闭筛选浮层');
+  rangeChip().click();
+  await wait(()=>!rangeChip()&&root().querySelector('.wb-kcard[data-wb-id="qa-work"]'),'清除时间范围恢复全部任务');
+  assert(savedRange()===undefined,'清除时间范围同步更新偏好');
   const workCard=root().querySelector('.wb-kcard[data-wb-id="qa-work"]');
   assert(workCard,'待开始列包含 qa-work 卡片');
   const doingCol=root().querySelector('.wb-kanban-col[data-wb-col="doing"]');

@@ -14,6 +14,7 @@
 :is(.wb-task-filter-popup,.wb-stale-popover,.wb-slot-overflow-popup,.wb-goal-switch-popup)[popover] { position:fixed; inset:auto; margin:0; box-sizing:border-box; width:min(312px,calc(100vw - 16px)); max-height:min(460px,calc(100vh - 20px)); overflow-y:auto; display:flex; flex-direction:column; gap:12px; padding:12px; background:var(--wb-card); color:var(--wb-ink); border:1px solid var(--wb-line); border-radius:var(--wb-r-card); box-shadow:var(--wb-shadow-md); font-family:"Inter","Segoe UI Variable",-apple-system,"PingFang SC","HarmonyOS Sans SC","MiSans","Microsoft YaHei UI",var(--font-interface,system-ui),sans-serif; }
 .wb-tfp-sec { display:flex; flex-direction:column; gap:6px; }
 .wb-tfp-title { font-size:var(--wb-fs-xs); font-weight:600; color:var(--wb-faint); letter-spacing:.03em; }
+.wb-tfp-hint { color:var(--wb-muted); font-size:var(--wb-fs-xs); line-height:1.5; }
 .wb-tfp-pills { display:flex; flex-wrap:wrap; gap:5px; }
 body .wb-task-filter-popup button.wb-tfp-pill { display:inline-flex; align-items:center; gap:4px; height:26px; min-height:26px; padding:0 9px; margin:0; border:1px solid var(--wb-line); border-radius:var(--wb-r-pill); background:var(--wb-paper); color:var(--wb-ink); font:inherit; font-size:var(--wb-fs-sm); box-shadow:none; cursor:pointer; }
 body .wb-task-filter-popup button.wb-tfp-pill:hover { border-color:var(--wb-grip); background:var(--wb-hover); }

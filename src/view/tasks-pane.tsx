@@ -665,7 +665,7 @@ export class TasksPane {
   const searchExpanded=showTools&&(this.searchOpen[key]??!!view.query.text);
   const doneOn=view.state==='done';
   const includeOn=!!this.plugin.settings.layout.includeGoalTasks;
-  const filterAdjusted=(!isBoard&&view.state!=='active')||!!view.query.text.trim()||!!view.query.tag||view.query.priority!=='all'||view.query.date!=='all'||(!isBoard&&view.query.sort!==(doneOn?'completed':'source'));
+  const filterAdjusted=(isBoard?!!view.query.boardDays:view.state!=='active')||!!view.query.text.trim()||!!view.query.tag||view.query.priority!=='all'||view.query.date!=='all'||(!isBoard&&view.query.sort!==(doneOn?'completed':'source'));
   const tools=showTools&&<TaskTools query={view.query.text} expanded={searchExpanded} toggleSearch={open=>{this.searchOpen[key]=open;}}
    search={(text,now)=>{
     view.query.text=text;view.limit=TASK_PAGE;
@@ -1169,6 +1169,7 @@ export class TasksPane {
  }
  private filterChips(key:string,view:TaskViewState,isBoard:boolean){
   const chips:{text:string;clear:()=>void}[]=[];
+  if(isBoard&&view.query.boardDays)chips.push({text:'近'+view.query.boardDays+'天',clear:()=>{delete view.query.boardDays;}});
   if(!isBoard&&view.state!=='active')chips.push({text:'状态：'+STATE_LABELS[view.state],clear:()=>{this.applyTaskState(key,view,'active');}});
   if(view.query.text.trim())chips.push({text:'搜索：'+view.query.text,clear:()=>{view.query.text='';}});
   if(view.query.tag)chips.push({text:'标签 '+view.query.tag,clear:()=>{delete view.query.tag;}});
