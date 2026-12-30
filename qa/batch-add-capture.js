@@ -196,7 +196,7 @@
    const hit=modalControl('batch-add-submit').contains(document.elementFromPoint(reach.left+reach.width/2,reach.top+reach.height/2));
    geometry.states['mobile-'+variant.name+'-ready-scroll']={needed:modal().scrollHeight>modal().clientHeight,scrolled:modal().scrollTop!==before,submitHeight:reach.height};
    assert(hit,'移动壳：滚动到提交按钮后可点');
-   assert(reach.height>=34,'移动壳：记录提交按钮高度 '+reach.height.toFixed(1)+'px'+(reach.height<40?'（低于 40px 触控下限，缺陷清单 DW-008）':''));
+   assert(reach.height>=40,'移动壳：提交按钮高度达到触控下限 '+reach.height.toFixed(1)+'px');
    await capture('mobile-'+variant.name+'-ready');
    [...modal().querySelectorAll('.wb-modal-actions button')].find(button=>button.textContent.trim()==='取消').click();
    await wait(()=>modal().querySelector('.wb-modal-gate'),'移动壳未保存时点取消弹出放弃确认');

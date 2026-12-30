@@ -4507,6 +4507,7 @@ body.is-mobile .wb-ann-popover button.wb-ann-popover-act { height:auto; min-heig
 .is-phone .wb-toast-wrap { bottom:calc(12px + max(var(--keyboard-height,0px),var(--mobile-toolbar-height,0px),var(--safe-area-inset-bottom,0px),env(safe-area-inset-bottom,0px))); }
 .is-phone:is(.is-floating-nav,.auto-full-screen,.has-native-chrome):not(.is-hidden-nav) .wb-toast-wrap { bottom:calc(12px + max(var(--keyboard-height,0px),var(--view-bottom-spacing,0px),var(--mobile-toolbar-height,0px),var(--safe-area-inset-bottom,0px),env(safe-area-inset-bottom,0px))); }
 .is-phone .wb-modal .wb-field-grid { grid-template-columns:1fr; gap:12px; }
+.is-phone .wb-modal :is(.wb-modal-actions,.wb-modal-gate) button { height:auto; min-height:44px; }
 .is-phone .wb-longform-dest { display:none; }
 
 .wb-phone-compose { display:flex; align-items:center; gap:4px; margin-bottom:6px; border-radius:var(--wb-r-card); background:var(--wb-wash); }
