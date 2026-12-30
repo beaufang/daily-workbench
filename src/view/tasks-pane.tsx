@@ -1,9 +1,11 @@
+import { indexTasks, taskListModel } from '../workbench/task-list-model';
 import { createRef, render, type VNode, type ComponentChildren } from 'preact';
 import { ConfirmSpent, FocusBar, FocusCanvas, type FocusControls } from './task-focus';
 import { GoalList, TaskNavigation, TaskTools } from './task-navigation';
 import { TaskFilters, mountGoalSwitcher, DATE_LABELS, STATE_LABELS, SORT_LABELS } from './task-filters';
 import { Icon } from './modal';
-import { bindMobileBack, popoverBottomLimit } from './popover-host';
+import { TaskPopup } from './task-popup';
+import { boardColumns, type BoardColumn, type QuickDefaults } from '../workbench/board-columns';
 import { mountRegion } from './region';
 import { PRIORITY_SHORT, boardSignals, rowSignals, tooltip, type SignalActions } from './task-signals';
 import { statusSlot } from '../workbench/status-slot';
@@ -17,7 +19,7 @@ import { normalizeTag } from '../markdown-tokens';
 import { hardenRendered, inlinePreview, markHits } from '../render-safe';
 import { readLists, visibleLists } from '../workbench/lists';
 import { formatSpentDuration, priorities, shortDate } from '../workbench/metadata';
-import { ancestorTrail, dailyTaskSummary, focusBoardRows, queryRecords, smartRows, splitCompleted, splitStates, taskHasTag, topLevelRows, viewKey, weekStartOf, type SmartKind, type TaskScope } from '../workbench/query';
+import { activeTask, taskCounts, ancestorTrail, dailyTaskSummary, type splitStates, viewKey, type SmartKind, type TaskScope } from '../workbench/query';
 import { BOARD_GROUPS, emptyQuery, emptyTaskView, TASK_PAGE, type BoardGroup, type CompletedRange, type Priority, type TaskFilterState, type TaskViewState } from '../task-view-settings';
 import { BOARD_GROUP_LABELS } from '../workbench/layout';
 import { GOAL_TASK_SECTION, subtreeProgress, subtreeSpentMinutes, unresolvedDescendants, type WorkbenchRecord, type WorkbenchSnapshot } from '../workbench/parse';
@@ -26,11 +28,11 @@ import { activeElapsedMs, clampCountdownMinutes, convertFocusToGoalMetric, DEFAU
 import { currentCheckin, type ProgressKind } from '../workbench/goal-checkins';
 import type { WorkbenchService } from '../workbench/service';
 import { maxRelativeDepth } from '../workbench/structure';
-import { descendants, scopedDescendants, sortSubtasks, walk } from '../workbench/tree';
+import { descendants, sortSubtasks, walk } from '../workbench/tree';
 import { applyTaskBatch } from '../workbench/batch';
 import { formatTaskCopyText, type TaskCopyFormat } from '../workbench/copy';
 import { applyTaskTagEdits, collectScopeTags, taskTags, type TaskTagCount } from '../workbench/tags';
-import { parseQuickTask, scheduleColumns, taskScheduleBucket } from '../workbench/scheduling';
+import { parseQuickTask, taskScheduleBucket } from '../workbench/scheduling';
 import { formatRecurrenceLabel, parseRecurrenceRule } from '../workbench/recurrence';
 import { staleTasks, taskOriginDate } from '../workbench/triage';
 import { mountVaultTasks } from './task-vault';
@@ -69,9 +71,8 @@ interface TasksShell extends Omit<GoalPanelHost,'addGoalTask'|'batchAddGoalTasks
 }
 type BatchState=TaskFilterState;
 interface BatchView{list:HTMLElement;bar:HTMLElement;chosen:WorkbenchRecord[];count:number;all:boolean;state:BatchState}
-interface QuickDefaults {list?:string;priority?:Priority;due?:string;scheduled?:string;focused?:boolean;pinned?:boolean;state?:'pending'|'doing';recurrence?:string}
 interface QuickDraft {title:string;due:string;scheduled?:string;priority:Priority;parentId?:string;goalPath?:string}
-interface BoardColumn{key:string;title:string;tone:string;rows:WorkbenchRecord[];addDefaults:QuickDefaults}
+
 
 interface RowView {smart:boolean;flat:boolean;query:string;inDoingGroup?:boolean}
 type RenderQueue=Array<()=>Promise<void>>;
@@ -146,9 +147,7 @@ export class TasksPane {
   if(value.scope==='smart'&&value.smart==='board'){this.taskScope={scope:'smart',smart:'all'};this.viewDisplay='board';}
   else{this.taskScope=value;this.viewDisplay='list';}
  }
- private filterPopup?:HTMLElement;
- private filterAnchor?:HTMLElement;
- private filterClean?:()=>void;
+ private readonly popup:TaskPopup;
  private readonly hoverCard:TaskHoverCard;
  get addDestination(){return this.quickTarget||this.taskScope.list||visibleLists(readLists(this.plugin.settings))[0]?.name||'工作';}
  get addingFocused(){return !this.goalsOpen&&this.taskScope.scope==='smart'&&this.taskScope.smart==='focus';}
@@ -173,9 +172,10 @@ export class TasksPane {
  private scopeTags:TaskTagCount[]=[];
  private readonly preferences=new DeferredSave(()=>this.plugin.savePrefs());
  constructor(readonly plugin:HomePlugin,readonly session:ViewSession,readonly shell:TasksShell){
+  this.popup=new TaskPopup(plugin.app);
   this.goalPanel=new GoalPanel(plugin,{...shell,addGoalTask:(goal,openModal)=>this.addGoalTask(goal,openModal),batchAddGoalTasks:goal=>this.batchAddGoalTasks(goal)},apply=>{
    if(this.session.batchBusy||this.session.quickAdding||this.session.busy.size)return;
-   const change=()=>{this.closeFilterPopup(false);this.dropSelection();apply();void this.shell.render();};
+   const change=()=>{this.popup.close(false);this.dropSelection();apply();void this.shell.render();};
    if(this.detail)this.detail.requestClose(change);else change();
   });
   this.hoverCard=new TaskHoverCard(this.plugin,this.shell.contentEl);
@@ -366,7 +366,7 @@ export class TasksPane {
  selectGoal(goal?:string,archived=this.archivedGoals,focus=goal?'goal-back':'long-term-goals'){
   if(this.session.batchBusy||this.session.quickAdding||this.session.busy.size)return;
   const apply=()=>{
-   this.closeFilterPopup(false);
+   this.popup.close(false);
    if(this.pendingDetailRow&&this.pendingDetailRow.path!==goal)this.pendingDetailRow=undefined;
    const col=this.shell.contentEl.querySelector<HTMLElement>('.wb-col-tasks');
    if(!this.goalsOpen||this.archivedGoals!==archived)this.overviewScroll=0;
@@ -446,17 +446,17 @@ export class TasksPane {
  private openGoalSwitchPopover(anchor:HTMLElement,current:LongTermGoal,goals:LongTermGoal[]){
   const activeRows=this.peerGoals(goals,false);
   const archivedRows=this.peerGoals(goals,true);
-  this.openTaskPopup(anchor,'wb-goal-switch-popup','切换目标',popup=>{
+  this.popup.open(anchor,'wb-goal-switch-popup','切换目标',popup=>{
    const dispose=mountGoalSwitcher(popup,{
     current,active:activeRows,archived:archivedRows,
     choose:(item,archived)=>{
-     this.closeFilterPopup(false);
+     this.popup.close(false);
      if(item.path!==current.path)this.selectGoal(item.path,archived,'goal-switch');
     },
     children:<>
      <button type="button" class="wb-tfp-act" data-wb-focus="goal-quick-create"
-      onClick={()=>{this.closeFilterPopup(false);this.openNewGoalModal();}}><Icon name="plus"/><span>{this.plugin.t('goalCreate')}</span></button>
-     <button type="button" class="wb-tfp-act" onClick={()=>{this.closeFilterPopup(false);this.selectGoal(undefined,this.archivedGoals,'long-term-goals');}}>
+      onClick={()=>{this.popup.close(false);this.openNewGoalModal();}}><Icon name="plus"/><span>{this.plugin.t('goalCreate')}</span></button>
+     <button type="button" class="wb-tfp-act" onClick={()=>{this.popup.close(false);this.selectGoal(undefined,this.archivedGoals,'long-term-goals');}}>
       <Icon name="layout-list"/><span>全部目标</span>
      </button>
     </>,
@@ -509,7 +509,7 @@ export class TasksPane {
  };
  private clearDetailScope(){if(this.detailScope){this.plugin.app.keymap.popScope(this.detailScope);this.detailScope=undefined;}}
  dispose(){
-  this.closeFilterPopup(false);
+  this.popup.close(false);
   this.boardDragId=undefined;this.taskDragId=undefined;
   this.focusImmersive=false;this.pendingFocusSwitch=undefined;
   this.clearGoalFilterTimer();this.clearFocusTick();
@@ -522,7 +522,7 @@ export class TasksPane {
   return this.preferences.flush();
  }
  unmount(){
-  this.closeFilterPopup(false);
+  this.popup.close(false);
   this.boardDragId=undefined;this.taskDragId=undefined;
   this.clearGoalFilterTimer();this.clearFocusTick();
   this.detailObserver?.disconnect();this.detailObserver=undefined;this.clearDetailScope();this.batch=undefined;
@@ -580,26 +580,18 @@ export class TasksPane {
   const scopeTab:SmartKind=kind==='today'||kind==='overdue'?'due':kind==='board'?'all':kind;
   const activeOnly=kind==='today'||kind==='overdue';
   if(activeOnly&&view.state!=='active'&&view.state!=='doing'){view.state='active';view.limit=TASK_PAGE;if(view.query.sort==='completed')view.query.sort='source';this.dropSelection();this.rememberView(key,view);}
-  const flat=scope.scope==='smart'&&(view.state!=='active'||(kind!=='all'&&kind!=='focus'));
   layout.dataset.wbTaskView=isBoard?'board':kind;
   const all=snapshot?.items||[];
   const dailyAll=daily?.items||[];
   const projectEnabled=this.plugin.settings.projectGoalTasks;
   const includeGoalsInAll=projectEnabled&&!!this.plugin.settings.layout.includeGoalTasks;
-  const projectedGoals=!goalMode&&projectEnabled?projectGoalTasks(dailyAll,goals):[];
-  const projectedForCounts=projectEnabled&&!this.taskScope.list?projectGoalTasks(dailyAll,goals):[];
+  const projected=projectEnabled&&(!goalMode||!this.taskScope.list)?projectGoalTasks(dailyAll,goals):[];
+  const projectedGoals=goalMode?[]:projected;
   const showGoalsInAll=includeGoalsInAll||(!isBoard&&view.state==='done'&&view.range==='today'&&projectEnabled);
   const scoped=goalMode?(selectedList?all.filter(row=>row.list===selectedList):all):selectedList?dailyAll.filter(row=>row.list===selectedList):(kind==='all'&&!showGoalsInAll)?dailyAll:[...dailyAll,...projectedGoals];
-  const isActiveRow=(row:WorkbenchRecord)=>row.problem||(row.state!=='done'&&row.state!=='abandoned'&&row.state!=='paused');
-  const activeByList=new Map<string,number>();
-  this.rowIndex=new Map<string,WorkbenchRecord>();
-  this.rowByKey=new Map<string,WorkbenchRecord>();
-  if(goalMode){
-   for(const item of all)for(const record of walk(item)){this.rowByKey.set(taskKey(record),record);this.rowIndex.set(record.id,record);if(record.depth<=3&&isActiveRow(record))activeByList.set(item.list,(activeByList.get(item.list)??0)+1);}
-  }else{
-   for(const item of dailyAll)for(const record of walk(item)){this.rowByKey.set(taskKey(record),record);this.rowIndex.set(record.id,record);if(record.depth<=3&&isActiveRow(record))activeByList.set(item.list,(activeByList.get(item.list)??0)+1);}
-   for(const item of projectedGoals)for(const record of walk(item)){this.rowByKey.set(taskKey(record),record);if(!this.rowIndex.has(record.id))this.rowIndex.set(record.id,record);}
-  }
+  const {rowIndex,rowByKey,activeByList}=indexTasks(goalMode?all:dailyAll,projectedGoals);
+  this.rowIndex=rowIndex;
+  this.rowByKey=rowByKey;
   const pending=this.pendingDetailRow;
   if(pending&&((goalMode&&this.goalSelection===pending.path&&this.activeGoal)||(!goalMode&&!this.plugin.goals.owns(pending.path)))){
    this.pendingDetailRow=undefined;
@@ -629,48 +621,13 @@ export class TasksPane {
    this.focusImmersive=false;
   }
 
-  const allFlat=smartRows(scoped,'all',today);
-  const allStates=splitStates(allFlat);
-  const focusStates=splitStates(smartRows(scoped,'focus',today));
-  const scopeStates=kind==='focus'?focusStates:splitStates(kind==='all'?scoped:smartRows(scoped,kind,today));
-  let activeTreeRows=scopeStates.active;
-  if(kind==='all'&&scope.scope==='smart'){
-   const included=new Set<string>();
-   for(const root of activeTreeRows)for(const node of walk(root))included.add(node.id);
-   const extras:WorkbenchRecord[]=[];
-   for(const root of scoped){
-    if(isActiveRow(root))continue;
-    for(const node of scopedDescendants(root)){
-     if(!isActiveRow(node)||included.has(node.id))continue;
-     extras.push(node);
-     for(const desc of walk(node))included.add(desc.id);
-    }
-   }
-   if(extras.length)activeTreeRows=[...activeTreeRows,...extras];
-  }
-  const split=kind==='all'&&scope.scope==='smart'?{...allStates,active:activeTreeRows}:scopeStates;
-  const sourceRows=kind==='focus'&&!flat?topLevelRows(split.active):split[view.state];
-  const scopeTags=collectScopeTags(sourceRows,!flat);
+  const {flat,split,sourceRows,scopeTags,visibleRows,done,listed,shown}=taskListModel({
+   scope,scoped,view,today,searchText:row=>this.searchText(row)
+  });
   this.scopeTags=scopeTags;
-  const query=kind==='due'&&view.query.sort==='source'?{...view.query,sort:'due' as const}:view.query;
-  const visibleRows=queryRecords(sourceRows,query,today,row=>this.searchText(row),(row,tag)=>
-   flat?taskHasTag(row,tag):[...walk(row)].some(node=>node.depth<=3&&taskHasTag(node,tag)),!flat);
-  if(kind==='focus'&&view.query.sort==='source'){
-   const bucket=(row:WorkbenchRecord)=>row.pinned?0:row.state==='doing'?1:row.due&&row.due<today?2:row.due===today?3:4;
-   visibleRows.sort((a,b)=>bucket(a)-bucket(b));
-  }
-  const done=view.state==='done'?splitCompleted(visibleRows,view.range,today,weekStartOf(today)):undefined;
-  const listed=done?done.dated:visibleRows;const shown=listed.slice(0,Math.max(TASK_PAGE,view.limit));this.taskOrder=shown.map(row=>'title-'+row.id);
-  const dailyBase=dailyAll.filter(row=>!this.taskScope.list||row.list===this.taskScope.list);
-  const combinedBase=projectedForCounts.length?[...dailyBase,...projectedForCounts]:dailyBase;
-  const smartCounts:Record<SmartKind,number>={
-   focus:splitStates(smartRows(combinedBase,'focus',today)).active.length,
-   all:splitStates(smartRows(includeGoalsInAll?combinedBase:dailyBase,'all',today)).active.length,
-   due:splitStates(smartRows(combinedBase,'due',today)).active.length,
-   today:splitStates(smartRows(combinedBase,'today',today)).active.length,
-   overdue:splitStates(smartRows(combinedBase,'overdue',today)).active.length,
-   board:splitStates(smartRows(includeGoalsInAll?combinedBase:dailyBase,'all',today)).active.length
-  };
+  this.taskOrder=shown.map(row=>'title-'+row.id);
+  const dailyBase=this.taskScope.list?dailyAll.filter(row=>row.list===this.taskScope.list):dailyAll;
+  const smartCounts=taskCounts(dailyBase,this.taskScope.list?[]:projected,includeGoalsInAll,today);
   const choose=(value:SmartKind,list=goalMode?this.taskScope.list||'':selectedList)=>{
    this.navReturn=undefined;
    if(value==='board'){this.viewDisplay='board';if(scopeTab==='due'&&this.shell.getBoardGroup()!=='due')this.shell.setBoardGroup('due');this.changeScope(this.taskScope,'smart-board');return;}
@@ -699,7 +656,7 @@ export class TasksPane {
   const message=stale.length+' 项无日期任务已静置超过 '+this.plugin.settings.staleDays+' 天';
   const showLists=(anchor:HTMLButtonElement)=>{
    const menu=new Menu();
-   menu.addItem(item=>item.setTitle('全部清单 · '+all.reduce((s,r)=>s+[...walk(r)].filter(x=>x.depth<=3&&isActiveRow(x)).length,0)).setChecked(!selectedList).onClick(()=>choose(scopeTab,'')));
+   menu.addItem(item=>item.setTitle('全部清单 · '+all.reduce((s,r)=>s+[...walk(r)].filter(x=>x.depth<=3&&activeTask(x)).length,0)).setChecked(!selectedList).onClick(()=>choose(scopeTab,'')));
    if(lists.length)menu.addSeparator();
    for(const list of lists)menu.addItem(item=>item.setTitle(list.name+' · '+(activeByList.get(list.name)??0)).setChecked(selectedList===list.name).onClick(()=>choose(scopeTab,list.name)));
    showMenuAt(anchor,menu);
@@ -732,11 +689,11 @@ export class TasksPane {
      this.preferences.schedule();this.session.pendingFocus='all-goals-toggle';void this.shell.render();
     }}><Icon name="target"/><span>{this.plugin.t('allIncludeGoalTasks')}</span></button>}
    {showStale&&<button type="button" class="wb-stale-trigger" data-wb-focus="tasks-stale" aria-haspopup="dialog" aria-expanded="false"
-    ref={tooltip(message+'，点击分拣或暂缓')} onClick={event=>this.openTaskPopup(event.currentTarget,'wb-stale-popover','静置任务提醒：'+stale.length+' 项',popup=>{
+    ref={tooltip(message+'，点击分拣或暂缓')} onClick={event=>this.popup.open(event.currentTarget,'wb-stale-popover','静置任务提醒：'+stale.length+' 项',popup=>{
      render(<><div class="wb-stale-text">{message}</div><div class="wb-stale-actions">
-      <button type="button" class="wb-primary" data-wb-focus="tasks-triage" onClick={()=>{this.closeFilterPopup(true);this.shell.openTriage?.();}}>快速分拣</button>
+      <button type="button" class="wb-primary" data-wb-focus="tasks-triage" onClick={()=>{this.popup.close(true);this.shell.openTriage?.();}}>快速分拣</button>
       <button type="button" class="wb-text-button" data-wb-focus="tasks-stale-dismiss" onClick={()=>{
-       this.plugin.settings.staleDismissedDate=today;this.preferences.schedule();this.closeFilterPopup(false);
+       this.plugin.settings.staleDismissedDate=today;this.preferences.schedule();this.popup.close(false);
        this.session.pendingFocus='filters-toggle';this.shell.notify('今日不再提醒静置任务');void this.shell.render();
       }}>今日不再提醒</button>
      </div></>,popup);
@@ -794,7 +751,7 @@ export class TasksPane {
   if(primary){
    const more=overflow.length>0&&<button type="button" class="wb-slot-overflow" data-wb-focus="slot-overflow"
     aria-haspopup="dialog" aria-expanded="false" ref={tooltip('更多任务状态（'+overflow.length+'）')}
-    onClick={event=>this.openTaskPopup(event.currentTarget,'wb-slot-overflow-popup','更多任务状态',popup=>{
+    onClick={event=>this.popup.open(event.currentTarget,'wb-slot-overflow-popup','更多任务状态',popup=>{
      render(overflow.map(key=>strips[key]?.(null)),popup);
      return ()=>render(null,popup);
     })}>{'+'+overflow.length}</button>;
@@ -976,94 +933,29 @@ export class TasksPane {
   }
  }
 
- private closeFilterPopup(restoreFocus=false){
-  const anchor=this.filterAnchor;
-  this.filterClean?.();this.filterClean=undefined;
-  const popup=this.filterPopup;
-  this.filterPopup=undefined;this.filterAnchor=undefined;
-  if(popup){try{popup.hidePopover();}catch{void 0;}popup.remove();}
-  anchor?.setAttribute('aria-expanded','false');
-  if(restoreFocus&&anchor?.isConnected)anchor.focus({preventScroll:true});
- }
-
  private toggleFilterPopover(anchor:HTMLElement,key:string,view:TaskViewState,split:ReturnType<typeof splitStates>,isBoard:boolean,activeOnly:boolean,shown:WorkbenchRecord[],staleCount:number,scopeTags:readonly TaskTagCount[]){
-  this.openTaskPopup(anchor,'wb-task-filter-popup','筛选、状态与排序',popup=>{
+  this.popup.open(anchor,'wb-task-filter-popup','筛选、状态与排序',popup=>{
    render(<TaskFilters view={view} split={split} board={isBoard} activeOnly={activeOnly} tags={scopeTags} goals={this.goalsOpen}
-    setState={value=>{this.closeFilterPopup(false);this.applyTaskState(key,view,value);void this.shell.render();}}
+    setState={value=>{this.popup.close(false);this.applyTaskState(key,view,value);void this.shell.render();}}
     apply={(change,keepSelection)=>{
-     this.closeFilterPopup(false);change(view.query);view.limit=TASK_PAGE;
+     this.popup.close(false);change(view.query);view.limit=TASK_PAGE;
      if(!keepSelection)this.dropSelection();
      this.rememberView(key,view);void this.shell.render();
     }}>
     {!this.goalReadOnly&&!isBoard&&!this.session.selecting&&shown.length>0&&<button type="button" class="wb-tfp-act"
      data-wb-focus="batch-toggle" onClick={()=>{
-      this.closeFilterPopup(false);this.session.selecting=new Set();this.session.selectAnchor=undefined;
+      this.popup.close(false);this.session.selecting=new Set();this.session.selectAnchor=undefined;
       this.session.pendingFocus='select-'+shown[0].id;void this.shell.render();
      }}><Icon name="check-square"/><span>批量选择任务</span></button>}
     {staleCount>0&&this.shell.openTriage&&<button type="button" class="wb-tfp-act" data-wb-focus="filter-triage"
-     onClick={()=>{this.closeFilterPopup(true);this.shell.openTriage?.();}}>{this.plugin.t('triage')+' ('+staleCount+')'}</button>}
-    <button type="button" class="wb-tfp-act" onClick={()=>{this.closeFilterPopup(false);this.retryTasks();}}>
+     onClick={()=>{this.popup.close(true);this.shell.openTriage?.();}}>{this.plugin.t('triage')+' ('+staleCount+')'}</button>}
+    <button type="button" class="wb-tfp-act" onClick={()=>{this.popup.close(false);this.retryTasks();}}>
      <Icon name="refresh-cw"/><span>{this.goalsOpen?'重新读取目标':'重新读取日记'}</span>
     </button>
    </TaskFilters>,popup);
    return ()=>render(null,popup);
   });
  }
- private openTaskPopup(anchor:HTMLElement,className:string,label:string,fill:(popup:HTMLElement)=>void|(()=>void),align:'left'|'right'='right'){
-  if(this.filterPopup){const same=anchor===this.filterAnchor;this.closeFilterPopup(false);if(same)return;}
-  const doc=anchor.ownerDocument;
-  const popup=node('div',doc.body,className);
-  popup.setAttribute('popover','manual');
-  popup.setAttribute('role','dialog');
-  popup.setAttribute('aria-modal','true');
-  popup.setAttribute('aria-label',label);
-  popup.tabIndex=-1;
-  this.filterPopup=popup;this.filterAnchor=anchor;
-  anchor.setAttribute('aria-expanded','true');
-
-  const dispose=fill(popup);
-  popup.showPopover();
-  const win=doc.defaultView??window;
-  const place=()=>{
-   if(!popup.isConnected||!anchor.isConnected)return;
-   const margin=8;const gap=6;
-   const rect=anchor.getBoundingClientRect();
-   const bottomLimit=popoverBottomLimit(doc,win,margin);
-   const w=popup.offsetWidth||312;const h=popup.offsetHeight||280;
-   const preferred=align==='left'?rect.left:rect.right-w;
-   const left=Math.min(Math.max(margin,preferred),Math.max(margin,win.innerWidth-w-margin));
-   let top=rect.bottom+gap;
-   if(top+h>bottomLimit&&rect.top-h-gap>=margin)top=rect.top-h-gap;
-   if(top+h>bottomLimit)top=Math.max(margin,bottomLimit-h);
-   popup.style.left=Math.round(left)+'px';popup.style.top=Math.round(top)+'px';
-  };
-  place();
-  const onPointer=(event:PointerEvent)=>{
-   const target=event.target;
-   if(isNodeTarget(target)&&(popup.contains(target)||anchor.contains(target)))return;
-   this.closeFilterPopup(false);
-  };
-  const onKey=(event:KeyboardEvent)=>{
-   if(event.key==='Escape'&&!event.isComposing){event.preventDefault();event.stopPropagation();this.closeFilterPopup(true);return;}
-   if(event.key==='Tab'){
-    const focusables=Array.from(popup.querySelectorAll<HTMLElement>('input:not(:disabled),button:not(:disabled),[tabindex]:not([tabindex="-1"])')).filter(el=>el.offsetParent!==null);
-    if(!focusables.length)return;
-    const idx=focusables.indexOf(doc.activeElement as HTMLElement);
-    if(idx<0){event.preventDefault();(event.shiftKey?focusables[focusables.length-1]:focusables[0]).focus({preventScroll:true});return;}
-    const first=focusables[0],last=focusables[focusables.length-1];
-    if(event.shiftKey&&doc.activeElement===first){event.preventDefault();last.focus({preventScroll:true});}
-    else if(!event.shiftKey&&doc.activeElement===last){event.preventDefault();first.focus({preventScroll:true});}
-   }
-  };
-  const onResize=()=>this.closeFilterPopup(true);
-  doc.addEventListener('pointerdown',onPointer,true);
-  doc.addEventListener('keydown',onKey,true);
-  win.addEventListener('resize',onResize);
-  const unbindBack=bindMobileBack(this.plugin.app,doc,()=>this.closeFilterPopup(false));
-  this.filterClean=()=>{unbindBack();dispose?.();doc.removeEventListener('pointerdown',onPointer,true);doc.removeEventListener('keydown',onKey,true);win.removeEventListener('resize',onResize);};
-  popup.querySelector<HTMLElement>('input:not(:disabled),button:not(:disabled)')?.focus({preventScroll:true});
- }
-
  private wipWarning(items:WorkbenchRecord[],today:string){
   const limit=this.plugin.settings.wipLimit;
   if(!limit)return '';
@@ -1085,50 +977,10 @@ export class TasksPane {
    </button>
   </>);
 
-  const baseSource=group==='list'?all:scoped;
-  const flatNodes=scopeTab==='focus'?focusBoardRows(baseSource,today):scopeTab==='due'?smartRows(baseSource,'board',today).filter(row=>!row.goalPath||!!row.due||!!row.scheduled):smartRows(baseSource,'board',today);
-  const filtered=queryRecords(flatNodes,view.query,today,row=>this.searchText(row));
-  const columns:BoardColumn[]=[];
-  const defaultList=selectedList||lists[0]?.name||'工作';
-  if(group==='stage'){
-   const pending=filtered.filter(row=>row.state==='pending'||!!row.problem);
-   const doing=filtered.filter(row=>!row.problem&&row.state==='doing');
-   const doneRows=filtered.filter(row=>!row.problem&&row.state==='done').slice(0,24);
-   const paused=filtered.filter(row=>!row.problem&&row.state==='paused');
-   columns.push({key:'pending',title:'待开始',tone:'pending',rows:pending,addDefaults:{list:defaultList,state:'pending',focused:scopeTab==='focus'}});
-   columns.push({key:'doing',title:'进行中',tone:'doing',rows:doing,addDefaults:{list:defaultList,state:'doing',focused:scopeTab==='focus'}});
-   columns.push({key:'done',title:'已完成',tone:'done',rows:doneRows,addDefaults:{list:defaultList,state:'pending'}});
-   if(paused.length)columns.push({key:'paused',title:'已暂停',tone:'paused',rows:paused,addDefaults:{list:defaultList,state:'pending'}});
-  }else if(group==='list'){
-   const open=filtered.filter(row=>row.problem||row.state==='pending'||row.state==='doing');
-   const listNames=lists.map(item=>item.name);
-   for(const row of open)if(!row.goalPath&&!listNames.includes(row.list))listNames.push(row.list);
-   for(const name of listNames){
-    columns.push({key:name,title:name,tone:name===selectedList?'doing':'pending',rows:open.filter(row=>!row.goalPath&&row.list===name),addDefaults:{list:name,state:'pending',focused:scopeTab==='focus'}});
-   }
-   const goalRows=open.filter(row=>!!row.goalPath);
-   if(goalRows.length)columns.push({key:'__goals__',title:this.plugin.t('goalBoardColumn'),tone:'doing',rows:goalRows,addDefaults:{}});
-  }else if(group==='due'){
-   const open=filtered.filter(row=>row.problem||row.state==='pending'||row.state==='doing');
-   const buckets=new Map<string,WorkbenchRecord[]>();
-   for(const row of open){
-    const key=taskScheduleBucket(row,today);
-    const entries=buckets.get(key);
-    if(entries)entries.push(row);else buckets.set(key,[row]);
-   }
-   for(const column of scheduleColumns(now,today)){
-    const rows=buckets.get(column.key)??[];
-    if(column.key==='week'&&column.due===undefined&&!rows.length)continue;
-    columns.push({...column,rows,addDefaults:{list:defaultList,due:column.due,focused:scopeTab==='focus'}});
-   }
-  }else{
-   const open=filtered.filter(row=>row.problem||row.state==='pending'||row.state==='doing');
-   columns.push({key:'high',title:'高优先级',tone:'high',rows:open.filter(row=>row.priority==='highest'||row.priority==='high'),addDefaults:{list:defaultList,priority:'high',focused:scopeTab==='focus'}});
-   columns.push({key:'medium',title:'中优先级',tone:'medium',rows:open.filter(row=>row.priority==='medium'),addDefaults:{list:defaultList,priority:'medium',focused:scopeTab==='focus'}});
-   columns.push({key:'low',title:'低优先级',tone:'low',rows:open.filter(row=>row.priority==='low'||row.priority==='lowest'),addDefaults:{list:defaultList,priority:'low',focused:scopeTab==='focus'}});
-   columns.push({key:'normal',title:'普通',tone:'pending',rows:open.filter(row=>row.priority==='normal'),addDefaults:{list:defaultList,priority:'normal',focused:scopeTab==='focus'}});
-  }
-
+  const columns=boardColumns({
+   group,rows:group==='list'?all:scoped,lists,view,today,now,selectedList,scopeTab,
+   goalTitle:this.plugin.t('goalBoardColumn'),searchText:row=>this.searchText(row)
+  });
   const wrap=node('div',panel,'wb-kanban-wrap');
   wrap.dataset.wbBoardGroup=group;
   mountRegion(wrap,this.renderAbort!.signal,columns.map(col=>{
@@ -2973,14 +2825,14 @@ export class TasksPane {
   await this.shell.render();
  }
  private openFocusTimerPopover(anchor:HTMLElement,active:FocusState){
-  this.openTaskPopup(anchor,'wb-now-timer-popup',this.plugin.t('focusTimerSwitch'),popup=>{
+  this.popup.open(anchor,'wb-now-timer-popup',this.plugin.t('focusTimerSwitch'),popup=>{
    const t=this.plugin.t.bind(this.plugin);
    const countdown=active.mode==='countdown';
    const current=countdown?Math.round(active.durationMs/60_000):0;
-   const start=(minutes:number)=>{this.closeFilterPopup(false);this.plugin.focus.switchMode('countdown',minutes);};
+   const start=(minutes:number)=>{this.popup.close(false);this.plugin.focus.switchMode('countdown',minutes);};
    render(<>
     <button type="button" class={'wb-tfp-pill'+(!countdown?' is-active':'')} data-wb-focus="now-mode-stopwatch"
-     onClick={()=>{this.closeFilterPopup(false);this.plugin.focus.switchMode('stopwatch');}}>{t('focusModeStopwatch')}</button>
+     onClick={()=>{this.popup.close(false);this.plugin.focus.switchMode('stopwatch');}}>{t('focusModeStopwatch')}</button>
     <span class="wb-hint">{t('focusModeCountdown')}</span>
     <div class="wb-now-timer-presets">
      {FOCUS_PRESETS.map(mins=><button type="button" key={mins} class={'wb-tfp-pill'+(countdown&&current===mins?' is-active':'')}
@@ -2992,7 +2844,7 @@ export class TasksPane {
      <button type="submit" class="wb-review-pill is-accent" data-wb-focus="now-custom-start">{t('focusCustomStart')}</button>
     </form>
     {countdown&&<button type="button" class="wb-tfp-pill wb-now-extend-pill" data-wb-focus="now-extend-5"
-     onClick={()=>{this.closeFilterPopup(false);this.plugin.focus.extend(5);}}>{t('focusExtend5')}</button>}
+     onClick={()=>{this.popup.close(false);this.plugin.focus.extend(5);}}>{t('focusExtend5')}</button>}
     <span class="wb-hint">{t('focusHabitMemoryHint')}</span>
    </>,popup);
    return ()=>render(null,popup);

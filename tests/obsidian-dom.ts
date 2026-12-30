@@ -4,6 +4,7 @@ export class FuzzySuggestModal {}
 export const setIcon=vi.fn();
 export const setTooltip=vi.fn();
 export class Modal {
+ hasInitialInputFocus=true;
  modalEl=document.createElement('div');
  titleEl=document.createElement('div');
  contentEl=document.createElement('div');
@@ -13,6 +14,7 @@ export class Modal {
  close(){this.onClose();this.modalEl.remove();}
 }
 export const Platform={isMobile:false,isMacOS:false};
+export class Scope {}
 export const backStack:PopoverSuggest[]=[];
 export class PopoverSuggest {
  scope={keys:[] as unknown[],unregister:vi.fn()};

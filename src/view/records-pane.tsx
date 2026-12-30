@@ -1,22 +1,22 @@
-import { Component, Menu, Notice, setTooltip, TFile } from 'obsidian';
+import { Menu, Notice } from 'obsidian';
 import { render, type ComponentChildren } from 'preact';
 import { openCustomShare, openShare } from './modals/share-note';
 import { buildRecordCollectionShareCard } from '../share/cards';
 import { CaptureDraft, RecordTimeError, calendarDate, calendarShiftParts, composeRecord, localCalendar } from '../capture-service';
 import type HomePlugin from '../main';
-import { extractImageEmbeds, IMAGE_TOKEN_PATTERN } from '../record-render';
-import { renderMarkdown } from '../markdown-render';
+import { RecordMarkdown } from './record-renderer';
+import { recordId, recordKey, recordTimeline } from '../record-timeline';
 import { extractReadingSelectionContext, extractSelectionContext, parseNoteAnnotation, stripHighlightMarks, type NoteAnnotation } from '../note-annotations';
-import { annotationSources, parseAnnotationLink, recordExcerpt, scanRecords, type RecordEntry, type RecordSnapshot } from '../record-service';
+import { annotationSources, recordExcerpt, scanRecords, type RecordEntry, type RecordSnapshot } from '../record-service';
 import type { RecordLinkedTasks, RelatedRecords } from '../related-records';
 import { countRecordDates, recordInRange } from '../record-calendar';
-import { hasTag, markdownTags, matchesRecordLinkFilter, normalizeTag, type RecordLinkFilter } from '../markdown-tokens';
+import { normalizeTag, type RecordLinkFilter } from '../markdown-tokens';
 import { recordMentionPaths } from '../record-topics';
-import { hardenRendered, hitPosition, markHits } from '../render-safe';
+import { hitPosition } from '../render-safe';
 import { MAX_SAVED_RECORD_FILTERS, RECORD_PAGE, normalizeRecordView, type RecordRange, type SavedRecordFilter, type Target } from '../settings';
 import { SourceError } from '../source';
 import type { WorkbenchRecord } from '../workbench/parse';
-import { button, copyText, docId, errorText, isNodeTarget, modKey, node, ringStep, showMenuAt } from './dom';
+import { copyText, errorText, isNodeTarget, modKey, node, ringStep, showMenuAt } from './dom';
 import { bindMobileBack, popoverBottomLimit } from './popover-host';
 import { deleteAnnotation } from './annotation-actions';
 import { DeleteModal } from './modals/confirm';
@@ -38,7 +38,7 @@ import { mountSoloRecordsRail, renderRecordCalendarBody, type SoloRailOptions, t
 import { saveRecordFiles } from './record-files';
 import { FEEDBACK_MS, FlashText, type FlashTone } from './flash';
 import { RecordBatchBar, RecordCaptureInner, RecordErrorBanner, RecordFilterChips, RecordReceipt, RecordThreadBar, RecordToolbar } from './record-controls';
-import { RecordTimeline, TaskRelatedRecords, recordId, recordKey, type AnnotationMeta, type DayGroupModel } from './record-items';
+import { RecordTimeline, TaskRelatedRecords } from './record-items';
 
 interface RecordsShell {
  phone():boolean;
@@ -79,17 +79,9 @@ function shiftedNeighborKeyBeforeDelete(shown:RecordEntry[],row:RecordEntry){
  return recordKey({path:next.path,line:next.line-shift});
 }
 function captureTargetLabel(target:Target|undefined){if(!target)return '';const name=target.path.split('/').pop()!.replace(/\.md$/i,'');return '写入 '+name+' 日记的「'+(target.heading||'记录')+'」章节';}
-function dayParts(date:string,today:string,now:Date){
- const yesterday=calendarDate(calendarShiftParts(now,-1));const [,month,day]=date.split('-');const medium=(+month)+'月'+(+day)+'日';
- const label=date.slice(0,4)===today.slice(0,4)?medium:date.slice(0,4)+'年'+medium;
- const weekday='周'+'日一二三四五六'[new Date(date+'T00:00:00').getDay()];
- const rel=date===today?'今天':date===yesterday?'昨天':'';
- return {rel,sub:label+' '+weekday};
-}
-
 export class RecordsPane {
  captureText='';captureMessage='';captureError='';captureTimer?:number;draft?:CaptureDraft;
- recordText='';recordRange:RecordRange='all';recordDate?:string;recordTags:string[]=[];recordNote?:string;recordStarred=false;recordLink?:RecordLinkFilter;recordSortOrder:'desc'|'asc'='desc';recordLimit=RECORD_PAGE;recordMessage='';recordRender?:Component;recordCache?:RecordSnapshot;recordError?:{text:string;source:boolean};
+ recordText='';recordRange:RecordRange='all';recordDate?:string;recordTags:string[]=[];recordNote?:string;recordStarred=false;recordLink?:RecordLinkFilter;recordSortOrder:'desc'|'asc'='desc';recordLimit=RECORD_PAGE;recordMessage='';recordCache?:RecordSnapshot;recordError?:{text:string;source:boolean};
  private review?:RecordReviewModal;
  private agentDraft?:AgentRecordReviewModal;
  calendarOpen=false;calendarMonth?:string;
@@ -108,7 +100,7 @@ export class RecordsPane {
  readonly expandedRecordTasks=new Set<string>();
  readonly expandedDoneRecordTasks=new Set<string>();
  recordOrder:string[]=[];
- private readonly recordMarkup=new Map<string,{path:string;node:HTMLElement}>();
+ private readonly markdown:RecordMarkdown;
  private readonly preferences=new DeferredSave(()=>this.plugin.savePrefs());
  private captureHost?:HTMLElement;
  private captureInput?:RecordInput;
@@ -132,6 +124,7 @@ export class RecordsPane {
  private navEpoch=0;
 
  constructor(readonly plugin:HomePlugin,readonly session:ViewSession,readonly shell:RecordsShell){
+  this.markdown=new RecordMarkdown(plugin,tag=>this.filterByTag(tag));
   this.refCard=new RecordRefCard(this.plugin,this.shell.contentEl);
   this.taskHoverCard=new TaskHoverCard(this.plugin,this.shell.contentEl);
   this.topicsPopover=new RecordTopicsPopover(this.plugin,this.shell.contentEl);
@@ -168,7 +161,7 @@ export class RecordsPane {
   this.receiptFlash.clear();this.receiptFlash.dispose();
   this.clearCaptureTimer();this.flushSaveLayout();
   this.captureInput?.destroy();this.captureInput=undefined;
-  this.recordMarkup.clear();this.recordRender?.unload();this.recordRender=undefined;
+  this.markdown.clear();this.markdown.detach();
   this.feedbackFlash.dispose();
   return this.preferences.flush();
  }
@@ -176,7 +169,7 @@ export class RecordsPane {
   this.topicsPopover.close(false);this.closeCalendar();this.refCard.close();this.taskHoverCard.close();
   this.recordTasksAbort?.abort();this.recordTasksAbort=undefined;
   this.unmountTree();this.flushSaveLayout();
-  this.recordRender?.unload();this.recordRender=undefined;
+  this.markdown.detach();
  }
  readyToRender(){return Promise.all([this.captureInput?.readyToRender(),this.inlineEditor?.input.readyToRender()]);}
  closeRefCard(){this.refCard.close();this.taskHoverCard.close();}
@@ -185,7 +178,7 @@ export class RecordsPane {
   this.refCard.close();this.taskHoverCard.close();
   this.recordTasksAbort?.abort();this.recordTasksAbort=undefined;
   this.captureInput?.beforeRender();this.inlineEditor?.input.beforeRender();
-  this.unmountTree();
+  this.unmountTree();this.markdown.detach();
  }
  restoreInputFocus(){
   if(this.captureInput){
@@ -517,53 +510,10 @@ export class RecordsPane {
   }
  }
 
- private async buildRecordMarkdown(shown:readonly RecordEntry[],meta:AnnotationMeta,component:Component,doc:Document,current:()=>boolean){
-  const nodes=new Map<string,HTMLElement>();
-  const needle=this.recordText.trim();
-  const win=doc.defaultView!;
-  for(const row of shown){
-   if(!current()||this.recordRender!==component)return nodes;
-   const id=recordId(row);
-   const rKey=recordKey(row);
-   const refLink=meta.annotationLinks.get(rKey);
-   const refSource=refLink?meta.annotationSource.get(rKey):undefined;
-   const noteAnn=meta.noteAnnotations.get(rKey);
-   const cut=row.text.indexOf('\n');
-   const inner=(refSource||noteAnn)?(cut>=0?row.text.slice(cut+1):''):row.text;
-   const cacheKey=needle?'':'r:'+row.path+':'+id+'@'+row.version+(refSource?'|ref':'')+(noteAnn?'|noteref':'')+'#'+this.plugin.data.treeVersion+':'+this.plugin.data.policyVersion+'@'+docId(doc);
-   const cached=cacheKey?this.recordMarkup.get(cacheKey):undefined;
-   if(cached&&cached.path===row.path){nodes.set(id,cached.node);continue;}
-   const content=win.createDiv('wb-record-text');
-   const extracted=extractImageEmbeds(inner);
-   try{
-    await renderMarkdown(this.plugin.app,extracted.text,content,row.path,component);
-    if(!current()||this.recordRender!==component)return nodes;
-    hardenRendered(content,(raw,sourcePath)=>this.plugin.data.resolveInteractiveLink(raw,sourcePath),row.path,{
-     tags:true,
-     openTag:tag=>this.filterByTag(tag),
-     open:target=>{void this.plugin.openTarget(target).catch(error=>new Notice(errorText(error)));},
-     create:target=>{void this.plugin.openOrCreateLink(target,row.path).catch(error=>new Notice(errorText(error)));},
-     decorateUnresolved:(anchor,target)=>{setTooltip(anchor,this.plugin.t('unresolvedLinkCreate').replace('{name}',target.path.replace(/\.md$/i,'')));},
-     tabbableLinks:false
-    });
-    this.insertRecordImages(content,extracted.images,row.path);
-    this.attachCodeCopyButtons(content);
-    markHits(content,this.recordText);
-    if(cacheKey)this.rememberRecordMarkup(cacheKey,row.path,content);
-   }catch{
-    if(!current()||this.recordRender!==component)return nodes;
-    content.textContent=inner;
-    if(cacheKey)this.rememberRecordMarkup(cacheKey,row.path,content);
-   }
-   nodes.set(id,content);
-  }
-  return nodes;
- }
-
  async renderRecords(page:HTMLElement,records:RecordSnapshot|undefined,today:string,now:Date,draft:CaptureDraft,current:()=>boolean){
   if(!current())return;
   this.draft=draft;
-  this.pruneRecordMarkup();
+  this.markdown.prune();
   const allRecords=(records?.items??[]).filter(record=>this.plugin.data.allowed(record.path));
   if(this.recordNote&&!this.plugin.data.allowed(this.recordNote))this.recordNote=undefined;
   const phone=this.shell.phone();
@@ -575,43 +525,12 @@ export class RecordsPane {
    if(!current())return;
   }
 
-  let items:RecordEntry[]=[];
-  let shown:RecordEntry[]=[];
-  let groups:DayGroupModel[]=[];
-  let showReceipt=false;
-  const annotationIndex=new Map<string,RecordEntry[]>();
-  const annotationLinks=new Map<string,{file:string;anchor:string}>();
-  const annotationMissing=new Set<string>();
-  const annotationSource=new Map<string,RecordEntry>();
-  const noteAnnotations=new Map<string,NoteAnnotation>();
-  const meta:AnnotationMeta={today,annotationIndex,annotationLinks,annotationMissing,annotationSource,noteAnnotations};
+  const {items,shown,groups,meta}=recordTimeline(allRecords,this,today,now,this.plugin.data,path=>this.plugin.workbench.isDaily(path));
+  this.recordShown=shown;
+  this.recordOrder=shown.map(recordKey);
   let markdownNodes=new Map<string,HTMLElement>();
-
-  if(!records){
-   this.recordOrder=[];this.recordShown=[];
-  }else{
-   const weekStart=calendarDate(calendarShiftParts(now,-6));
-   const monthStart=calendarDate(calendarShiftParts(now,-29));
-   const query=this.recordText.trim().toLocaleLowerCase();
-   const queryTag=query.startsWith('#')?normalizeTag(query):'';
-   const tags=queryTag?[...this.recordTags,queryTag]:this.recordTags;
-   const noteFilter=this.recordNote;
-   items=allRecords.filter(record=>{
-    if(!recordInRange(record,this.recordRange,this.recordDate,today,weekStart,monthStart))return false;
-    if(this.recordStarred&&!record.starred)return false;
-    if(this.recordLink&&!matchesRecordLinkFilter(record.text,this.recordLink))return false;
-    if(tags.length){
-     const recordTags=markdownTags(record.text);
-     if(!tags.every(tag=>hasTag(recordTags,tag)))return false;
-    }
-    if(noteFilter&&!recordMentionPaths(record,this.plugin.data).includes(noteFilter))return false;
-    if(query&&!queryTag&&!this.plugin.data.sanitize(record.text,record.path).text.toLocaleLowerCase().includes(query))return false;
-    return true;
-   });
-   if(this.recordSortOrder==='asc')items.reverse();
-   shown=items.slice(0,this.recordLimit);
-   this.recordOrder=shown.map(recordKey);
-   this.recordShown=shown;
+  let showReceipt=false;
+  if(records){
 
    const receipt=this.createdRecord;
    if(receipt){
@@ -621,52 +540,11 @@ export class RecordsPane {
     else showReceipt=true;
    }
 
-   const dayCounts=new Map<string,number>();
-   for(const record of items)dayCounts.set(record.date,(dayCounts.get(record.date)||0)+1);
-   const sourcesByFull=new Map<string,RecordEntry[]>();
-   const sourcesByShort=new Map<string,RecordEntry[]>();
-   for(const record of allRecords){
-    const base=record.path.replace(/\.md$/i,'');
-    const slash=base.lastIndexOf('/');
-    const short=slash<0?base:base.slice(slash+1);
-    const fullKey=base+'#'+record.heading;
-    const fullList=sourcesByFull.get(fullKey);if(fullList)fullList.push(record);else sourcesByFull.set(fullKey,[record]);
-    const shortKey=short+'#'+record.heading;
-    const shortList=sourcesByShort.get(shortKey);if(shortList)shortList.push(record);else sourcesByShort.set(shortKey,[record]);
-   }
-   const isDaily=(p:string)=>this.plugin.workbench.isDaily(p);
-   for(const record of allRecords){
-    const noteAnn=parseNoteAnnotation(record,this.plugin.data,isDaily);
-    if(noteAnn){noteAnnotations.set(recordKey(record),noteAnn);continue;}
-    const link=parseAnnotationLink(record.text);if(!link)continue;
-    annotationLinks.set(recordKey(record),link);
-    const target=link.file.replace(/\.md$/i,'');
-    const sources=(target.includes('/')?sourcesByFull:sourcesByShort).get(target+'#'+link.anchor)??[];
-    if(!sources.length){annotationMissing.add(recordKey(record));continue;}
-    annotationSource.set(recordKey(record),sources[0]);
-    for(const source of sources){
-     const key=source.path+'#'+source.heading;
-     const list=annotationIndex.get(key);if(list)list.push(record);else annotationIndex.set(key,[record]);
-    }
-   }
-
-   const grouped=new Map<string,RecordEntry[]>();
-   for(const record of shown){
-    const list=grouped.get(record.date);if(list)list.push(record);else grouped.set(record.date,[record]);
-   }
-   const component=new Component();component.load();this.recordRender=component;
    this.recordTasksAbort?.abort();
    this.recordTasksAbort=new AbortController();
-   markdownNodes=await this.buildRecordMarkdown(shown,meta,component,page.ownerDocument,current);
-   if(!current()||this.recordRender!==component)return;
-
-   const pushGroup=(date:string,rows:RecordEntry[])=>{
-    const parts=dayParts(date,today,now);
-    groups.push({date,rel:parts.rel,sub:parts.sub,count:dayCounts.get(date)||0,rows});
-   };
-   const leadDate=this.recordRange==='day'&&this.recordDate?this.recordDate:today;
-   if(grouped.has(leadDate)||this.recordRange==='day')pushGroup(leadDate,grouped.get(leadDate)||[]);
-   if(items.length)for(const [date,rows] of grouped)if(date!==leadDate)pushGroup(date,rows);
+   const nodes=await this.markdown.build(shown,meta,this.recordText,page.ownerDocument,current);
+   if(!nodes||!current())return;
+   markdownNodes=nodes;
   }
 
   const captureHost=this.ensureCaptureHost(page.ownerDocument);
@@ -988,14 +866,7 @@ export class RecordsPane {
   if(target){target.classList.add('wb-record-highlight');window.setTimeout(()=>target.classList.remove('wb-record-highlight'),RECORD_HIGHLIGHT_MS);}
   this.session.announce(changed?'已调整筛选条件，定位到目标记录。':'已定位到目标记录。');
  }
- retryRecords(){this.plugin.data.invalidate();this.plugin.records.resetIndex();this.recordMarkup.clear();this.session.announce('正在重新读取记录');void this.shell.render();}
- private pruneRecordMarkup(){
-  for(const [key,entry] of this.recordMarkup)if(!this.plugin.data.allowed(entry.path))this.recordMarkup.delete(key);
- }
- private rememberRecordMarkup(key:string,path:string,el:HTMLElement){
-  this.recordMarkup.set(key,{path,node:el});
-  if(this.recordMarkup.size>400){const oldest=this.recordMarkup.keys().next();if(!oldest.done)this.recordMarkup.delete(oldest.value);}
- }
+ retryRecords(){this.plugin.data.invalidate();this.plugin.records.resetIndex();this.markdown.clear();this.session.announce('正在重新读取记录');void this.shell.render();}
  private isInlineRow(row:RecordEntry){const source=this.inlineSource;return !!source&&source.path===row.path&&source.version===row.version&&source.line===row.line;}
  private editInline(article:HTMLElement,row:RecordEntry){
   if(this.inlineEditor&&this.isInlineRow(row)){this.inlineEditor.focus();return;}
@@ -1035,34 +906,6 @@ export class RecordsPane {
  }
  private savePastedFiles(files:File[]){
   return saveRecordFiles(this.plugin,files).then(text=>{if(text){this.clearCaptureTimer();this.captureMessage='';this.captureError='';this.paintCapture();}return text;});
- }
- private insertRecordImages(content:HTMLElement,images:string[],sourcePath:string){
-  const walker=content.ownerDocument.createTreeWalker(content,NodeFilter.SHOW_TEXT);const hits:Text[]=[];
-  for(let current=walker.nextNode() as Text|null;current;current=walker.nextNode() as Text|null)if(/\uE000\d+\uE001/.test(current.data))hits.push(current);
-  for(const current of hits)this.replaceImageTokens(current,images,sourcePath);
- }
- private replaceImageTokens(textNode:Text,images:string[],sourcePath:string){
-  const data=textNode.data;IMAGE_TOKEN_PATTERN.lastIndex=0;if(!IMAGE_TOKEN_PATTERN.test(data))return;
-  const fragment=textNode.ownerDocument.defaultView!.createFragment();let cursor=0;let match:RegExpExecArray|null;
-  IMAGE_TOKEN_PATTERN.lastIndex=0;
-  while((match=IMAGE_TOKEN_PATTERN.exec(data))){
-   if(match.index>cursor)fragment.append(data.slice(cursor,match.index));
-   const raw=images[+match[1]];
-   if(raw!==undefined)this.recordImage(raw,sourcePath,fragment);
-   cursor=IMAGE_TOKEN_PATTERN.lastIndex;
-  }
-  if(cursor<data.length)fragment.append(data.slice(cursor));
-  textNode.replaceWith(fragment);
- }
- private recordImage(raw:string,sourcePath:string,fragment:DocumentFragment){
-  const link=raw.split('#')[0].trim();if(!link)return;
-  const file=this.plugin.app.metadataCache.getFirstLinkpathDest(link,sourcePath);
-  if(!(file instanceof TFile)||!this.plugin.data.allowed(file.path))return;
-  const image=fragment.createEl('img');
-  image.className='wb-record-image';image.src=this.plugin.app.vault.getResourcePath(file);image.alt=file.name;image.setAttribute('role','button');image.setAttribute('aria-label','打开图片：'+file.name);image.tabIndex=0;image.draggable=false;image.loading='lazy';
-  const openImg=(event:Event)=>{event.preventDefault();event.stopPropagation();void this.plugin.openTarget({kind:'note',path:file.path}).catch(error=>new Notice(errorText(error)));};
-  image.addEventListener('click',openImg);
-  image.addEventListener('keydown',event=>{if((event.key==='Enter'||event.key===' ')&&!event.isComposing)openImg(event);});
  }
  private recordRowKey(event:KeyboardEvent,article:HTMLElement,row:RecordEntry){
   const key=event.key;if(event.isComposing||event.altKey||event.ctrlKey||event.metaKey)return;
@@ -1123,21 +966,6 @@ export class RecordsPane {
  openTagSearch(tag:string){
   const host=this.plugin.app as unknown as {internalPlugins?:{plugins?:Record<string,{instance?:{openGlobalSearch?:(query:string)=>void}}>}};
   host.internalPlugins?.plugins?.['global-search']?.instance?.openGlobalSearch?.('tag:'+tag);
- }
- private attachCodeCopyButtons(content:HTMLElement){
-  for(const pre of Array.from(content.querySelectorAll<HTMLElement>('pre'))){
-   if(pre.querySelector('.wb-code-copy'))continue;
-   pre.classList.add('wb-code-block');
-   const btn=button(pre,this.plugin.t('copyCode'),async()=>{
-    const code=pre.querySelector('code')?.textContent??pre.textContent??'';
-    if(await copyText(code)){
-     btn.textContent=this.plugin.t('copied');
-     window.setTimeout(()=>{if(btn.isConnected)btn.textContent=this.plugin.t('copyCode');},1400);
-    }
-   },'wb-code-copy');
-   btn.tabIndex=-1;
-   btn.setAttribute('aria-label','复制代码块');
-  }
  }
  private recordMenu(anchor:HTMLElement,row:RecordEntry,article:HTMLElement,link?:{file:string;anchor:string},noteAnn?:NoteAnnotation){
   const menu=new Menu();

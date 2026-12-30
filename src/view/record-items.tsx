@@ -1,4 +1,5 @@
 import { MarkdownHost } from './markdown-host';
+import { recordId, recordKey, recordPartKey, type AnnotationMeta, type DayGroupModel } from '../record-timeline';
 import { Platform, setTooltip } from 'obsidian';
 import type { TargetedDragEvent, TargetedKeyboardEvent, TargetedMouseEvent } from 'preact';
 import { useCallback } from 'preact/hooks';
@@ -17,27 +18,6 @@ import type { RecordEditor } from './record-editor';
 
 const LINKED_PRIORITY_SHORT:Record<Priority,string>={highest:'最高',high:'高',medium:'中',normal:'',low:'低',lowest:'最低'};
 const tip=(label:string)=>(el:HTMLElement|null)=>{if(el)setTooltip(el,label);};
-
-export const recordId=(row:Pick<RecordEntry,'path'|'line'>)=>row.path+'#'+row.line;
-export const recordKey=(row:Pick<RecordEntry,'path'|'line'>)=>'record-menu-'+recordId(row);
-export const recordPartKey=(row:Pick<RecordEntry,'path'|'line'>,part:string)=>recordKey(row)+':'+part;
-
-export interface AnnotationMeta {
- today:string;
- annotationIndex:Map<string,RecordEntry[]>;
- annotationLinks:Map<string,{file:string;anchor:string}>;
- annotationMissing:Set<string>;
- annotationSource:Map<string,RecordEntry>;
- noteAnnotations:Map<string,NoteAnnotation>;
-}
-
-export interface DayGroupModel {
- date:string;
- rel:string;
- sub:string;
- count:number;
- rows:RecordEntry[];
-}
 
 interface LinkedTasksProps {
  plugin:HomePlugin;

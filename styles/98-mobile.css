@@ -145,4 +145,3 @@ body.is-mobile .wb-ann-popover button.wb-ann-popover-act { height:auto; min-heig
 .is-phone .wb-topics-search-wrap { height:44px; flex:none; }
 body.is-phone .wb-topics-popup .wb-topics-search-wrap input.wb-topics-search { font-size:16px; }
 body.is-phone .wb-topics-popup button:is(.wb-topic-chip,.wb-topic-filter-apply,.wb-topics-more,.wb-topics-save,.wb-topics-save-ok) { min-height:44px; font-size:14px; }
-.wb-back-guard { display:none; pointer-events:none; }

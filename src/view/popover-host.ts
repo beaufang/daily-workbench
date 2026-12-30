@@ -1,4 +1,4 @@
-import { Platform, PopoverSuggest, type App, type KeymapEventHandler } from 'obsidian';
+import { Platform, PopoverSuggest, Scope, type App } from 'obsidian';
 
 export function popoverBottomLimit(doc:Document,viewport:Window,gap:number):number {
  let limit=viewport.innerHeight-gap;
@@ -35,10 +35,7 @@ function getBackGuardCtor(){
   private active=false;
   constructor(app:App,private readonly onBack:()=>void){
    super(app);
-   const scope=this.scope as unknown as {keys?:KeymapEventHandler[]};
-   for(const handler of [...(scope.keys??[])])this.scope.unregister(handler);
-   const el=(this as unknown as {suggestEl?:HTMLElement}).suggestEl;
-   if(el){el.hidden=true;el.setAttribute('aria-hidden','true');el.classList.add('wb-back-guard');}
+   this.scope=new Scope(app.scope);
   }
   attachDom(){}
   detachDom(){}

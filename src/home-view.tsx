@@ -622,7 +622,7 @@ export class HomeView extends ItemView {
    this.lastSoloRail=soloRail;
    this.lastSearch={...this.lastSearch,records:this.searchQueryKey('records')};
    this.unmountPhoneDate();
-   this.records.beforeRender();this.records.recordRender?.unload();this.records.recordRender=undefined;
+   this.records.beforeRender();
    this.shellRecCol!.replaceChildren();jobs.push(this.records.renderRecords(this.shellRecCol!,records,today,now,draft,current));
   }
   if(renderTasksNow){

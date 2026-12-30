@@ -23,6 +23,26 @@ const matchesFocus=(row:WorkbenchRecord,today:string)=>{
  if(row.scheduled)return row.scheduled<=today;
  return !!row.due&&row.due<=today;
 };
+export function activeTask(row:WorkbenchRecord){
+ return !!row.problem||(row.state!=='done'&&row.state!=='abandoned'&&row.state!=='paused');
+}
+
+export function taskCounts(daily:WorkbenchRecord[],projected:WorkbenchRecord[],includeGoals:boolean,today:string):Record<SmartKind,number>{
+ const counts={focus:0,all:0,due:0,today:0,overdue:0,board:0};
+ const add=(row:WorkbenchRecord,include:boolean)=>{
+  if(!activeTask(row))return;
+  if(include)counts.all++;
+  if(matchesFocus(row,today))counts.focus++;
+  if(row.due||row.scheduled)counts.due++;
+  if(dueNode(row,'today',today))counts.today++;
+  if(dueNode(row,'overdue',today))counts.overdue++;
+ };
+ for(const root of daily){add(root,true);for(const child of scopedDescendants(root))add(child,true);}
+ for(const root of projected){add(root,includeGoals);for(const child of scopedDescendants(root))add(child,includeGoals);}
+ counts.board=counts.all;
+ return counts;
+}
+
 export function focusBoardRows(items:WorkbenchRecord[],today:string){
  const visible:WorkbenchRecord[]=[];
  const visit=(row:WorkbenchRecord,fromParent:boolean)=>{

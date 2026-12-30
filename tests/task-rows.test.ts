@@ -170,7 +170,7 @@ it('expands tags and only drops the current selection for filters that change me
   document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
   expect(document.activeElement).toBe(anchor);
   expect(document.querySelector('.wb-task-filter-popup')).toBeNull();
- }finally{pane['closeFilterPopup']();Reflect.deleteProperty(document.body,'createEl');}
+ }finally{pane['popup'].close();Reflect.deleteProperty(document.body,'createEl');}
 });
 
 it('wraps from the current goal to archived goals and ignores Enter during IME composition',async()=>{
@@ -192,7 +192,7 @@ it('wraps from the current goal to archived goals and ignores Enter during IME c
   expect(select).toHaveBeenCalledExactlyOnceWith('B',true,'goal-switch');
   expect(input.isConnected).toBe(false);
  }finally{
-  pane['closeFilterPopup']();Reflect.deleteProperty(HTMLElement.prototype,'scrollIntoView');
+  pane['popup'].close();Reflect.deleteProperty(HTMLElement.prototype,'scrollIntoView');
   Reflect.deleteProperty(document.body,'createEl');
  }
 });

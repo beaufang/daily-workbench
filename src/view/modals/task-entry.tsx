@@ -1,6 +1,7 @@
 import { Modal } from 'obsidian';
 import { render, type ComponentChildren } from 'preact';
 import type HomePlugin from '../../main';
+import { DiscardGate } from '../discard-gate';
 import { isNodeTarget } from '../dom';
 
 export interface TaskEntryHandle {
@@ -19,7 +20,7 @@ export abstract class TaskEntryModal extends Modal {
 
  constructor(readonly plugin:HomePlugin,private readonly discard:string){
   super(plugin.app);
-  (this as unknown as {hasInitialInputFocus?:boolean}).hasInitialInputFocus=false;
+  if('hasInitialInputFocus' in this&&typeof this.hasInitialInputFocus==='boolean')this.hasInitialInputFocus=false;
  }
 
  protected mount(title:string,form:ComponentChildren){
@@ -52,15 +53,10 @@ export abstract class TaskEntryModal extends Modal {
   if(!this.handle.current?.isDirty()){this.finish();return;}
   this.gate=true;
   this.draw();
-  this.contentEl.querySelector<HTMLButtonElement>('.wb-modal-gate button:last-child')?.focus();
  }
 
  private draw(){
-  render(<>{this.form}{this.gate&&<div class="wb-gate wb-modal-gate" role="group" aria-label={this.discard}>
-   <span class="wb-gate-text">{this.discard}</span>
-   <button type="button" class="wb-text-button wb-gate-confirm" onClick={()=>this.finish()}>放弃修改</button>
-   <button type="button" class="wb-text-button" onClick={()=>this.keep()}>继续编辑</button>
-  </div>}</>,this.contentEl);
+  render(<>{this.form}{this.gate&&<DiscardGate text={this.discard} discard={()=>this.finish()} keep={()=>this.keep()}/>}</>,this.contentEl);
  }
 
  private keep(){
