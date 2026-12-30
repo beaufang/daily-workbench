@@ -81,18 +81,22 @@ export function BoardWindow({count,initial,card}:Props){
   };
   refresh.current=sync;
   layout.setGap(parseFloat(win.getComputedStyle(el).rowGap));
+  let frame=0;
+  const schedule=()=>{
+   if(!frame)frame=win.requestAnimationFrame(()=>{frame=0;sync();});
+  };
   const resize=new win.ResizeObserver(entries=>{
    for(const entry of entries){
     const i=index(entry.target);
     if(i>=0)layout.measure(i,entry.borderBoxSize?.[0]?.blockSize??entry.target.getBoundingClientRect().height);
    }
-   sync();
+   schedule();
   });
   observer.current=resize;
   resize.observe(pane);
   resize.observe(el);
   pane.addEventListener('scroll',sync,{passive:true});
-  const frame=win.requestAnimationFrame(sync);
+  schedule();
   return ()=>{
    win.cancelAnimationFrame(frame);
    pane.removeEventListener('scroll',sync);
@@ -107,7 +111,7 @@ export function BoardWindow({count,initial,card}:Props){
  const content:VNode[]=[];
  let end=0;
  const skip=(to:number)=>{
-  if(to>end)content.push(<div key={'gap-'+end} aria-hidden="true" style={{height:layout.spacer(end,to)}}/>);
+  if(to>end)content.push(<div key={'gap-'+end} aria-hidden="true" style={{height:layout.spacer(end,to)+'px'}}/>);
  };
  for(const range of ranges){
   skip(range.start);

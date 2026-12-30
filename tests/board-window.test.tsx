@@ -37,6 +37,8 @@ it('renders a bounded window, preserves focus and drag across scroll and release
   body.getBoundingClientRect=()=>new DOMRect(0,-i*96,300,10950*96);
   pane.dispatchEvent(new Event('scroll'));await Promise.resolve();
  };
+ const totalHeight=()=>[...Array.from(body.children)].reduce((sum,el)=>sum+(el.matches('button')?88:parseFloat((el as HTMLElement).style.height))+8,-8);
+ expect(totalHeight()).toBe(10950*96-8);
  const button=get(3000)!;
  button.focus();
  await scroll(5000);
@@ -49,6 +51,7 @@ it('renders a bounded window, preserves focus and drag across scroll and release
  await scroll(10949);
  expect(get(5000)).toBe(dragged);
  expect(get(10949)).not.toBeNull();
+ expect(totalHeight()).toBe(10950*96-8);
  expect(body.querySelectorAll('button').length).toBeLessThan(35);
  dragged.dispatchEvent(new Event('dragend',{bubbles:true}));
  button.blur();await scroll(0);
