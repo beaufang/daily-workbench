@@ -51,8 +51,6 @@
 .wb-review-head { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; }
 .wb-review-tabs { display:inline-flex; flex-wrap:wrap; align-items:center; min-width:0; gap:2px; padding:3px; border-radius:var(--wb-r-track); background:var(--wb-soft); border:1px solid var(--wb-line-subtle); }
 .wb-modal button.wb-review-tab { height:28px; min-height:28px; padding:0 12px; border:0; border-radius:var(--wb-radius); background:transparent; color:var(--wb-muted); font-size:var(--wb-fs-sm); font-weight:500; white-space:nowrap; }
-.wb-modal button.wb-review-tab:hover:not(:disabled) { background:transparent; color:var(--wb-ink); }
-.wb-modal button.wb-review-tab.is-active,.wb-modal button.wb-review-tab[aria-pressed=true] { background:var(--wb-card); color:var(--wb-ink); font-weight:600; box-shadow:var(--wb-shadow-sm); }
 .wb-review-controls { display:inline-flex; align-items:center; flex-wrap:wrap; gap:6px; }
 .wb-modal select.wb-review-select { width:auto; min-width:96px; max-width:170px; height:var(--wb-h-tool); margin-top:0; padding:0 28px 0 10px; border:1px solid var(--wb-line); border-radius:var(--wb-r-segment); background-color:var(--wb-card); color:var(--wb-ink); font-size:var(--wb-fs-sm); }
 .wb-review-note { margin:0; padding:6px 10px; border-radius:var(--wb-r-segment); background:var(--wb-soft); color:var(--wb-muted); font-size:var(--wb-fs-sm); }
@@ -338,8 +336,6 @@ body .wb-topics-popup button.wb-topics-save:disabled { opacity:.5; cursor:defaul
 .home-workbench .wb-rail-calendar .wb-calendar-month { height:32px; font-size:var(--wb-fs-sm); }
 .wb-rail-range-pills { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:3px; padding:2px; border-radius:var(--wb-r-segment); background:var(--wb-soft); border:1px solid var(--wb-line-subtle); }
 .home-workbench button.wb-rail-range-btn { height:var(--wb-h-compact); padding:0 4px; border-radius:var(--wb-radius); font-size:var(--wb-fs-xs); font-weight:500; color:var(--wb-muted); white-space:nowrap; }
-.home-workbench button.wb-rail-range-btn:hover:not(:disabled) { background:transparent; color:var(--wb-ink); }
-.home-workbench button.wb-rail-range-btn.is-active { background:var(--wb-card); color:var(--wb-ink); font-weight:600; box-shadow:var(--wb-shadow-sm); }
 .wb-rail-chips { display:flex; flex-wrap:wrap; gap:5px; }
 .home-workbench button.wb-rail-chip { display:inline-flex; align-items:center; gap:4px; max-width:100%; height:var(--wb-h-compact); padding:0 8px; border:1px solid var(--wb-line); border-radius:var(--wb-r-pill); background:var(--wb-paper); color:var(--wb-ink); font-size:var(--wb-fs-sm); transition:background .12s ease,border-color .12s ease,color .12s ease; }
 .home-workbench button.wb-rail-chip:hover:not(:disabled) { border-color:var(--wb-grip); background:var(--wb-hover); }

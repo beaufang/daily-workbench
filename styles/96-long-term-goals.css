@@ -149,16 +149,6 @@
  color:var(--wb-muted);
  white-space:nowrap;
 }
-.home-workbench .wb-goal-seg-btn:hover:not(:disabled) {
- color:var(--wb-ink);
- background:transparent;
-}
-.home-workbench .wb-goal-seg-btn.is-active,.home-workbench .wb-goal-seg-btn.is-active:hover:not(:disabled) {
- background:var(--wb-card);
- color:var(--wb-ink);
- font-weight:600;
- box-shadow:var(--wb-shadow-sm);
-}
 
 .wb-goal-progress {
  display:inline-flex;
@@ -1161,13 +1151,7 @@ body .wb-goal-switch-popup button.wb-tfp-act .wb-icon svg {
  white-space:normal;
  overflow-wrap:anywhere;
 }
-.wb-goal-wizard button.wb-goal-review-segment:hover:not(:disabled) { background:var(--wb-hover);color:var(--wb-ink); }
-.wb-goal-wizard .wb-goal-review-segment[aria-pressed=true] {
- font-weight:600;
- color:var(--wb-ink);
- background:var(--wb-card);
- box-shadow:var(--wb-shadow-sm);
-}
+.wb-goal-wizard :is(.wb-goal-review-filters,.wb-goal-review-status) button.wb-goal-review-segment[aria-pressed=false]:hover:not(:disabled) { background:var(--wb-hover);color:var(--wb-ink); }
 .wb-goal-review-stamp,.wb-goal-review-meta,.wb-goal-review-tools,.wb-goal-review-path,.wb-goal-review-status > span {
  color:var(--wb-muted);
  font-size:var(--wb-fs-sm);
@@ -1251,6 +1235,7 @@ body .wb-goal-switch-popup button.wb-tfp-act .wb-icon svg {
  background:var(--wb-wash);
  color:var(--wb-ink);
  border-color:var(--wb-accent);
+ font-weight:600;
 }
 .wb-goal-review-tools { padding:13px 0 6px; }
 .wb-goal-review-tools > span { margin-inline-end:auto; }
@@ -1439,7 +1424,6 @@ body .wb-goal-switch-popup button.wb-tfp-act .wb-icon svg {
 .wb-checkin-dates { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
 .wb-checkin-shortcuts { display:flex; flex:1 1 162px; padding:3px; background:var(--wb-soft); border-radius:var(--wb-r-track); }
 .wb-checkin-shortcuts button { flex:1; height:var(--wb-h-tool); min-height:30px; border:0; padding:0 6px; white-space:nowrap; color:var(--wb-muted); border-radius:var(--wb-radius); }
-.wb-checkin-shortcuts button[aria-pressed=true] { background:var(--wb-card); color:var(--wb-accent); font-weight:600; box-shadow:var(--wb-shadow-sm); }
 .wb-checkin-manual { display:flex; align-items:center; position:relative; flex:1 1 144px; }
 .wb-checkin-modal .wb-checkin-manual input.wb-checkin-date { margin:0; padding:0 36px 0 12px; font-variant-numeric:tabular-nums; min-width:0; }
 .wb-checkin-modal .wb-checkin-manual input[aria-invalid=true]:not(:focus) { border-color:var(--wb-alert); }

@@ -133,8 +133,6 @@
  height:24px; padding:0 9px; border-radius:6px; font-size:11px; font-weight:500;
  color:var(--wb-muted); white-space:nowrap;
 }
-.home-workbench button.wb-studio-mode-btn:hover:not(:disabled) { color:var(--wb-ink); background:transparent; }
-.home-workbench button.wb-studio-mode-btn.is-active { background:var(--wb-card); color:var(--wb-ink); font-weight:600; box-shadow:var(--wb-shadow-sm); }
 
 .wb-studio-metrics { font-size:11px; color:var(--wb-faint); white-space:nowrap; font-variant-numeric:tabular-nums; }
 .wb-studio-feedback { display:inline-flex; align-items:center; gap:6px; font-size:12px; }

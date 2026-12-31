@@ -1,0 +1,18 @@
+.home-workbench button:is(.wb-mode-btn,.wb-narrow-tab,.wb-task-tab,.wb-display-btn,.wb-board-group-btn,.wb-rail-range-btn,.wb-studio-mode-btn,.wb-goal-seg-btn),
+.wb-modal button.wb-review-tab,
+.wb-goal-wizard :is(.wb-goal-review-segments,.wb-goal-review-tabs) button.wb-goal-review-segment,
+.wb-checkin-shortcuts button {
+ background:transparent;
+ color:var(--wb-muted);
+ box-shadow:none;
+ &:hover:not(:disabled) { background:var(--wb-hover); color:var(--wb-ink); }
+ &:is(.is-active,[aria-selected=true],[aria-pressed=true]),
+ &:is(.is-active,[aria-selected=true],[aria-pressed=true]):hover:not(:disabled) {
+  background:var(--wb-wash);
+  color:var(--wb-segment-ink,var(--wb-accent));
+  font-weight:600;
+  box-shadow:inset 0 calc(-1 * var(--wb-indicator-height,2px)) currentColor;
+ }
+}
+.home-workbench button.wb-narrow-tab { --wb-indicator-height:3px; }
+.wb-task-tab.is-active .wb-tab-count { color:inherit; font-weight:600; }

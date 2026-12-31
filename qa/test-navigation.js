@@ -61,6 +61,31 @@
   assert(plugin.settings.navigation.pins.length===2,'取消编辑不改变结果');
   theme(false);await shot('navigation-desktop');
   await press('.wb-nav-close');
+  root.style.maxWidth='790px';
+  const selected=tab=>control('narrow-'+tab)?.getAttribute('aria-pressed')==='true'&&q('.wb-studio')?.dataset.wbMode===tab&&q('.wb-col-'+tab);
+  await act('narrow-tasks');await wait(()=>selected('tasks'),'窄屏任务与选中项一致');
+  for(const isDark of [true,false]){
+   theme(isDark);
+   const on=getComputedStyle(control('narrow-tasks')),off=getComputedStyle(control('narrow-records'));
+   assert(on.boxShadow.includes('inset')&&!off.boxShadow.includes('inset')&&on.backgroundColor!==off.backgroundColor,(isDark?'深色':'浅色')+'窄屏只有当前页签显示指示线');
+  }
+  const snapshot=plugin.records.snapshot;
+  let release,reading=false,mismatch=false;
+  const held=new Promise(resolve=>{release=resolve;});
+  const observer=new MutationObserver(()=>{
+   if(!selected('tasks')&&!selected('records'))mismatch=true;
+  });
+  observer.observe(root,{subtree:true,childList:true,attributes:true,attributeFilter:['aria-pressed','data-wb-mode']});
+  try{
+   plugin.records.snapshot=async function(...args){reading=true;await held;return snapshot.apply(this,args);};
+   await act('narrow-records');await wait(()=>reading,'记录读取中');
+   await act('narrow-tasks');
+   release();await view.render();
+   assert(!mismatch&&selected('tasks'),'读取记录期间切回任务，页签和内容始终同步');
+  }finally{
+   observer.disconnect();release();plugin.records.snapshot=snapshot;
+  }
+  await act('narrow-records');await wait(()=>selected('records'),'窄屏返回记录');
   holder.classList.add('is-phone','is-mobile');
   root.style.width='380px';root.style.height='670px';root.style.maxHeight='85%';root.style.maxWidth='100%';root.style.flex='none';
   await wait(()=>control('narrow-records')&&q('.wb-narrow-switch .wb-nav-trigger'),'手机顶栏');

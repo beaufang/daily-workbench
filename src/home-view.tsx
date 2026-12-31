@@ -488,6 +488,11 @@ export class HomeView extends ItemView {
   await this.render(['shell','top','records','tasks']);
  }
  renameGoal(from:string,to:string){this.tasks.renameGoal(from,to);}
+ private get visibleMode():WorkspaceMode{return this.narrow?this.narrowTab:this.ensureLayout().mode;}
+ private selectNarrowTab=(id:'records'|'tasks')=>{
+  if(this.narrowTab===id)return;
+  this.narrowTab=id;void this.render(['shell','top']);
+ };
  private async renderOnce(current:()=>boolean){
   if(!current())return;
   const dirty=this.dirtyTargets;this.dirtyTargets=new Set();
@@ -495,7 +500,7 @@ export class HomeView extends ItemView {
   if(!root.childElementCount)this.loading();
   const mount=!this.shellPage?.isConnected;
   const layout=this.ensureLayout();
-  const effectiveMode:WorkspaceMode=this.narrow?this.narrowTab:layout.mode;
+  const narrow=this.narrow,phone=this.featureMenu.phone,effectiveMode=this.visibleMode;
   const showRecords=effectiveMode!=='tasks',showTasks=effectiveMode!=='records';
   const soloRail=showRecords&&!this.narrow&&!this.featureMenu.phone&&effectiveMode==='records';
   if(mount||this.shellStudio?.dataset.wbMode!==effectiveMode)dirty.add('shell');
@@ -555,6 +560,9 @@ export class HomeView extends ItemView {
     }
    }
   }else{this.relatedItems=undefined;this.relatedTasksSnap=undefined;this.relatedToday=undefined;this.relatedGoalsSig=undefined;this.relatedRecords=undefined;}
+  if(narrow!==this.narrow||phone!==this.featureMenu.phone||effectiveMode!==this.visibleMode){
+   void this.render();return;
+  }
   if(snapshot&&snapshot!==this.tasks.snapshotCache){this.plugin.syncDiscoveredLists(snapshot.lists);this.tasks.snapshotCache=snapshot;}
   this.records.recordCache=records;this.records.recordError=recordError;
   const incomplete=!!snapshot?.failures;
@@ -592,9 +600,7 @@ export class HomeView extends ItemView {
    this.paintOnboarding(records,snapshot,error);
   }
   if(dirty.has('shell')){
-   render(this.narrow&&!this.featureMenu.phone?<NarrowSwitch plugin={this.plugin} narrowTab={this.narrowTab} onSelectTab={id=>{
-    if(this.narrowTab===id)return;this.narrowTab=id;void this.render(['shell','top']);
-   }}/>:null,this.shellNarrow!);
+   render(this.narrow&&!this.featureMenu.phone?<NarrowSwitch plugin={this.plugin} narrowTab={this.narrowTab} onSelectTab={this.selectNarrowTab}/>:null,this.shellNarrow!);
   }
   if(showRecords){
    this.shellRecCol??=node('div',studio,'wb-col wb-col-records');
@@ -785,7 +791,7 @@ export class HomeView extends ItemView {
    showRecallCapture:!!captureAction&&(layout.mode==='tasks'||(this.narrow&&this.narrowTab==='tasks')),
    navPins:this.featureMenu.pins(),
    navTrigger:this.featureMenu.triggerButton(),
-   onSelectNarrowTab:id=>{if(this.narrowTab===id)return;this.narrowTab=id;void this.render(['shell','top']);},
+   onSelectNarrowTab:this.selectNarrowTab,
    onPhoneAction:()=>{
     if(this.narrowTab==='records')this.records.focusSearch();
     else this.plugin.actions.get('capture')?.action();
