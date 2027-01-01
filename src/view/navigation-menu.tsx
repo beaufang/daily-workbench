@@ -30,15 +30,18 @@ export class NavigationMenu {
   private text(zh:string,en:string){return this.locale==='zh'?zh:en;}
   private get prefs(){return navigationPrefs(this.plugin.settings.navigation);}
   get phone(){return Platform.isPhone||!!this.root.closest('.is-phone');}
+  get pinnedId():NavId|undefined{return this.phone?this.prefs.pins[0]:undefined;}
   get isOpen(){return !!this.panel;}
 
-  pins():ComponentChildren{
+  pins(activeId?:NavId|null):ComponentChildren{
     const pins=this.phone?this.prefs.pins:this.prefs.pins.filter(id=>id!=='daily');
     return (this.phone?pins.slice(0,1):pins).map(id=>{
       const item=navItem(id);
       const label=item[this.locale];
-      return <button type="button" key={id} class="wb-nav-pin" data-wb-focus={'nav-'+id} aria-label={label}
-        ref={this.phone?undefined:el=>{if(el)setTooltip(el,label);}} onClick={()=>runAction(()=>this.launch(item))}>
+      const active=this.phone&&activeId===id;
+      const pressed=this.phone&&activeId!==undefined?active:undefined;
+      return <button type="button" key={id} class={'wb-nav-pin'+(active?' is-active':'')} data-wb-focus={'nav-'+id} aria-label={label}
+        aria-pressed={pressed} ref={this.phone?undefined:el=>{if(el)setTooltip(el,label);}} onClick={()=>runAction(()=>this.launch(item))}>
         {this.phone?<span>{id==='goals'?this.text('目标','Goals'):label}</span>:<Icon name={item.icon}/>}
       </button>;
     });

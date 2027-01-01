@@ -97,6 +97,10 @@ describe('home shell components',()=>{
 
   render(h(NarrowSwitch,{plugin,narrowTab:'tasks',onSelectTab}),host);
   expect(q('[data-wb-focus="narrow-tasks"]',host).getAttribute('aria-pressed')).toBe('true');
+  render(h(NarrowSwitch,{plugin,narrowTab:'tasks',pinActive:true,onSelectTab}),host);
+  expect(q('[data-wb-focus="narrow-tasks"]',host).getAttribute('aria-pressed')).toBe('false');
+  expect(q('[data-wb-focus="narrow-tasks"]',host).classList.contains('is-active')).toBe(false);
+  expect(q('[data-wb-focus="narrow-records"]',host).getAttribute('aria-pressed')).toBe('false');
   render(null,host);
  });
 

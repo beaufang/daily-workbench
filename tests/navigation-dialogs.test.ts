@@ -381,6 +381,12 @@ describe('NavigationMenu',()=>{
     render(h(Fragment,null,menu.pins(),menu.triggerButton()),top);
     expect(qa('.wb-nav-pin',top).map(pin=>pin.innerHTML)).toEqual(['<span>Goals</span>']);
     expect(qa('.wb-nav-pin',top).map(pin=>pin.getAttribute('aria-label'))).toEqual(['Goals']);
+    render(h(Fragment,null,menu.pins('goals'),menu.triggerButton()),top);
+    expect(q('.wb-nav-pin',top).classList.contains('is-active')).toBe(true);
+    expect(q('.wb-nav-pin',top).getAttribute('aria-pressed')).toBe('true');
+    render(h(Fragment,null,menu.pins(null),menu.triggerButton()),top);
+    expect(q('.wb-nav-pin',top).classList.contains('is-active')).toBe(false);
+    expect(q('.wb-nav-pin',top).getAttribute('aria-pressed')).toBe('false');
     expect(trigger.getAttribute('aria-label')).toBe('All features');
     expect(trigger.innerHTML).toBe('<span class="wb-icon" aria-hidden="true"></span><span>Tools</span>');
     expect(vi.mocked(setTooltip)).not.toHaveBeenCalled();

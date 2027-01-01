@@ -13,6 +13,7 @@
 .is-mobile .home-workbench .wb-sidebar-history-actions { opacity:1; }
 
 .is-mobile .home-workbench .wb-icon-button { width:36px; height:36px; }
+.is-mobile .home-workbench .wb-goal-row button.wb-goal-dot { width:36px; height:36px; }
 .is-mobile .home-workbench .wb-check-hit { min-width:40px; min-height:40px; margin:-9px -6px -9px -10px; }
 .is-mobile .home-workbench .wb-checkbox-btn::before { content:""; position:absolute; inset:50% auto auto 50%; transform:translate(-50%,-50%); width:40px; height:40px; }
 .is-mobile .home-workbench .wb-checkbox-btn { width:20px; height:20px; min-width:20px; min-height:20px; }

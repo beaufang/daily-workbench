@@ -142,8 +142,13 @@
   await shot('navigation-phone-bar');
   assert(q('.wb-narrow-switch').getBoundingClientRect().bottom<=q('.wb-studio').getBoundingClientRect().top+1,'手机顶栏位于窗口内');
   await act('nav-goals');await wait(()=>q('.wb-nav-back')&&control('long-term-goals')?.getAttribute('aria-selected')==='true','顶栏打开目标');
+  assert(control('nav-goals')?.getAttribute('aria-pressed')==='true'&&control('narrow-tasks')?.getAttribute('aria-pressed')==='false','手机顶栏目标高亮且任务取消高亮');
+  await act('narrow-tasks');
+  await wait(()=>control('narrow-tasks')?.getAttribute('aria-pressed')==='true'&&control('nav-goals')?.getAttribute('aria-pressed')==='false'&&control('long-term-goals')?.getAttribute('aria-selected')!=='true'&&!q('.wb-nav-back'),'手机顶栏从目标切回任务');
+  await act('nav-goals');await wait(()=>control('nav-goals')?.getAttribute('aria-pressed')==='true'&&control('long-term-goals')?.getAttribute('aria-selected')==='true'&&q('.wb-nav-back'),'手机顶栏从任务切到目标');
   await press('.wb-nav-back');
-  await wait(()=>q('.wb-capture .wb-record-input')?.textContent.includes('保留这段文字'),'返回手机记录并保留草稿');
+  await wait(()=>control('narrow-tasks')?.getAttribute('aria-pressed')==='true'&&control('nav-goals')?.getAttribute('aria-pressed')==='false'&&control('long-term-goals')?.getAttribute('aria-selected')!=='true','顶栏返回任务');
+  await act('narrow-records');await wait(()=>q('.wb-capture .wb-record-input')?.textContent.includes('保留这段文字'),'返回手机记录并保留草稿');
   assert(!q('.wb-page').inert,'顶栏返回恢复操作');
   await act('navigation');
   type(search(),'打卡');

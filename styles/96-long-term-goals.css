@@ -267,7 +267,8 @@
 .wb-goal-pick-main {
  display:flex;
  align-items:center;
- gap:8px;
+ flex-wrap:wrap;
+ gap:4px 8px;
  min-width:0;
 }
 .wb-goal-pick-meta {
@@ -289,7 +290,7 @@
 }
 .wb-goal-mini .is-checked { background:var(--wb-accent); }
 .wb-goal-title {
- flex:1;
+ flex:1 1 8em;
  min-width:0;
  font-size:var(--wb-fs-base);
  font-weight:500;
@@ -943,7 +944,28 @@ body .wb-goal-switch-popup button.wb-tfp-act .wb-icon svg {
  color:var(--wb-accent);
 }
 .wb-goal-weekly-write { margin-inline-start:auto; }
+@container pane (max-width:560px) {
+ .wb-goal-row {
+  flex-wrap:wrap;
+  justify-content:flex-end;
+  padding:4px 6px 6px;
+  gap:2px 4px;
+ }
+ .home-workbench .wb-goal-pick {
+  flex:1 1 100%;
+  padding:8px 6px;
+  border-bottom:1px solid var(--wb-line-subtle);
+  border-radius:var(--wb-r-tool) var(--wb-r-tool) 0 0;
+ }
+ .wb-goal-title {
+  flex:1 1 9em;
+ }
+ .wb-goal-count {
+  margin-left:auto;
+ }
+}
 @container pane (max-width:520px) {
+ .wb-goal-actions { margin-left:auto; }
  .wb-goal-summary,.wb-goal-actions,.wb-goal-feedback { gap:4px; }
  .wb-goal-stats,.wb-goal-editor { flex-basis:100%; }
  .wb-goal-event .wb-goal-excerpt { order:1;flex-basis:100%; }

@@ -491,6 +491,12 @@ export class HomeView extends ItemView {
  renameGoal(from:string,to:string){this.tasks.renameGoal(from,to);}
  private get visibleMode():WorkspaceMode{return this.narrow?this.narrowTab:this.ensureLayout().mode;}
  private selectNarrowTab=(id:'records'|'tasks')=>{
+  if(id==='tasks'&&this.tasks.goalsOpen&&this.featureMenu.phone&&this.featureMenu.pinnedId==='goals'){
+   this.tasks.closeGoalsForTasks();
+   this.narrowTab='tasks';
+   void this.render(['shell','top','tasks']);
+   return;
+  }
   if(this.narrowTab===id)return;
   this.narrowTab=id;void this.render(['shell','top']);
  };
@@ -784,15 +790,18 @@ export class HomeView extends ItemView {
  }
  private paintTopBar(now:Date,today:string,records:RecordSnapshot|undefined,pulseItems:readonly WorkbenchRecord[],layout:WorkbenchLayout){
   const captureAction=this.plugin.actions.get('capture');
+  const phoneGoalsPinned=this.featureMenu.phone&&this.featureMenu.pinnedId==='goals';
+  const phoneGoalsActive=phoneGoalsPinned&&this.narrowTab==='tasks'&&this.tasks.goalsOpen;
   const props:HomeTopBarProps={
    plugin:this.plugin,now,today,records,pulseItems,layout,
    narrow:this.narrow,phone:this.featureMenu.phone,narrowTab:this.narrowTab,
+   phoneGoalsActive,
    recordPrivacy:this.plugin.recordPrivacy,
    todayRecordsActive:this.records.recordRange==='today',
    doingActive:this.tasks.pulseActive('doing'),
    completedActive:this.tasks.pulseActive('completed'),
    showRecallCapture:!!captureAction&&(layout.mode==='tasks'||(this.narrow&&this.narrowTab==='tasks')),
-   navPins:this.featureMenu.pins(),
+   navPins:this.featureMenu.pins(phoneGoalsPinned?(phoneGoalsActive?'goals':null):undefined),
    navTrigger:this.featureMenu.triggerButton(),
    onSelectNarrowTab:this.selectNarrowTab,
    onPhoneAction:()=>{

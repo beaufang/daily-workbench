@@ -79,15 +79,19 @@ export function DateGroup(props:DateGroupProps){
 export interface NarrowSwitchProps {
  plugin:HomePlugin;
  narrowTab:'records'|'tasks';
+ pinActive?:boolean;
  onSelectTab:(tab:'records'|'tasks')=>void;
  children?:ComponentChildren;
 }
 
-export function NarrowSwitch({plugin,narrowTab,onSelectTab,children}:NarrowSwitchProps){
+export function NarrowSwitch({plugin,narrowTab,pinActive=false,onSelectTab,children}:NarrowSwitchProps){
  const tabs:[('records'|'tasks'),string][]=[['records',plugin.t('modeRecords')],['tasks',plugin.t('modeTasks')]];
  return <nav class="wb-narrow-switch" aria-label={plugin.t('narrowSwitchAria')}>
-  {tabs.map(([id,label])=><button type="button" key={id} class={'wb-narrow-tab'+(narrowTab===id?' is-active':'')}
-   aria-pressed={narrowTab===id} data-wb-focus={'narrow-'+id} onClick={()=>runAction(()=>onSelectTab(id))}>{label}</button>)}
+  {tabs.map(([id,label])=>{
+   const active=!pinActive&&narrowTab===id;
+   return <button type="button" key={id} class={'wb-narrow-tab'+(active?' is-active':'')}
+    aria-pressed={active} data-wb-focus={'narrow-'+id} onClick={()=>runAction(()=>onSelectTab(id))}>{label}</button>;
+  })}
   {children}
  </nav>;
 }
@@ -111,6 +115,7 @@ export interface HomeTopBarProps {
  narrow:boolean;
  phone:boolean;
  narrowTab:'records'|'tasks';
+ phoneGoalsActive?:boolean;
  recordPrivacy:boolean;
  todayRecordsActive:boolean;
  doingActive:boolean;
@@ -138,7 +143,7 @@ export function HomeTopBar(props:HomeTopBarProps){
 
  if(narrow&&phone){
   const recordsActive=narrowTab==='records';
-  return <NarrowSwitch plugin={plugin} narrowTab={narrowTab} onSelectTab={props.onSelectNarrowTab}>
+  return <NarrowSwitch plugin={plugin} narrowTab={narrowTab} pinActive={!!props.phoneGoalsActive} onSelectTab={props.onSelectNarrowTab}>
    {props.navPins}
    <button type="button" class="wb-icon-button wb-phone-action" data-wb-focus={recordsActive?'records-search-toggle':'capture'}
     aria-label={recordsActive?(locale==='zh'?'搜索记录':'Search records'):t('quickCapture')} onClick={()=>runAction(props.onPhoneAction)}>

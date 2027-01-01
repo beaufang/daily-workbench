@@ -228,5 +228,10 @@ describe('关键控件与文本对比度', () => {
     for (const file of readdirSync(stylesDir).filter((name) => name.endsWith('.css'))) {
       expect(readFileSync(join(stylesDir, file), 'utf8'), file).not.toContain('--wb-soon');
     }
+    const segments = readFileSync(join(stylesDir, '99-segments.css'), 'utf8');
+    expect(segments).toContain('box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--wb-accent) 28%,transparent);');
+    expect(segments).not.toContain('--wb-indicator-height,2px');
+    expect(segments).toContain('.is-phone .daily-workbench .wb-narrow-switch button.wb-nav-pin');
+    expect(goals).toMatch(/@container pane \(max-width:560px\)\s*\{[\s\S]*\.wb-goal-row\s*\{[^}]*flex-wrap:wrap;/);
   });
 });

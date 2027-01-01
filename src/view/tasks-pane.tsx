@@ -287,6 +287,11 @@ export class TasksPane {
   if(prev)void prev.flushBeforeDispose();
   this.clearSourceSession();
  }
+ closeGoalsForTasks(){
+  if(!this.goalsOpen)return;
+  this.navReturn=undefined;
+  this.leaveGoals();
+ }
  private rememberGoal(path?:string){
   if(this.plugin.settings.lastGoalPath===path)return;
   this.plugin.settings.lastGoalPath=path;
@@ -321,6 +326,8 @@ export class TasksPane {
      if(goals)this.leaveGoals();
      this.dropSelection();this.dailyDisplay='board';
     }
+   }else if(destination==='goals'&&goals&&goal){
+    this.openGoals(true);
    }
    show();
   };
