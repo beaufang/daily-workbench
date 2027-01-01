@@ -1,4 +1,4 @@
-import { Modal } from 'obsidian';
+import { Menu, Modal, setTooltip } from 'obsidian';
 import { render } from 'preact';
 import { PeriodView } from '../review/period';
 import { Icon } from '../modal';
@@ -18,18 +18,19 @@ import { walk } from '../../workbench/tree';
 import { dailyTaskSummary } from '../../workbench/query';
 import { buildPeriodSummary, formatPeriodMarkdown, type PeriodGoalItem, type PeriodSummary, type ReviewModalMode, type ReviewPeriod } from '../../workbench/period-review';
 import { scopedDescendants } from '../../workbench/tree';
-import { copyText, errorText, runAction } from '../dom';
+import { copyText, errorText, runAction, showMenuAt } from '../dom';
 import { ProposalModal } from './confirm';
 import { PeriodNoteWriteModal } from './period-note-write';
 import { RecordDistillModal } from './record-distill';
 
 type ReviewAction='complete'|'tomorrow'|'tomorrow-due'|'stop'|'unfocus'|'pause';
 const bulkActions:readonly {key:Exclude<ReviewAction,'complete'|'tomorrow-due'>; label:string; icon:string}[]=[
- {key:'tomorrow',label:'顺延到明天',icon:'calendar-arrow-up'},
+ {key:'tomorrow',label:'计划改明天',icon:'calendar-arrow-up'},
  {key:'stop',label:'退出进行中',icon:'pause-circle'},
  {key:'unfocus',label:'移出聚焦',icon:'star-off'},
  {key:'pause',label:'暂停',icon:'pause'},
 ];
+const secondaryActions=bulkActions.slice(1);
 const PRIORITY_SHORT:Record<Priority,string>={highest:'最高',high:'高',medium:'中',normal:'无',low:'低',lowest:'最低'};
 
 interface ReviewHost {
@@ -52,6 +53,7 @@ function modeToPeriod(mode:ReviewModalMode):ReviewPeriod|null {
 export class DailyReviewModal extends Modal {
  private closed=false;
  private paint?:()=>void;
+ private redrawCurrent?:()=>void;
  private locked:HTMLButtonElement[]=[];
  private busy=false;
  private generation=0;
@@ -105,13 +107,14 @@ export class DailyReviewModal extends Modal {
  private syncPrivacy(enabled:boolean){
   this.modalEl.classList.toggle('is-record-privacy',enabled);
   this.contentEl.classList.toggle('is-record-privacy',enabled);
+  this.redrawCurrent?.();
  }
  close(){if(!this.busy)super.close();}
  onClose(){
   this.closed=true;
   this.unbindPrivacy?.();this.unbindPrivacy=undefined;
   this.modalEl.removeEventListener('keydown',this.keys,true);
-  this.paint=undefined;this.locked=[];
+  this.paint=undefined;this.redrawCurrent=undefined;this.locked=[];
   render(null,this.contentEl);
   this.host.closed();
  }
@@ -206,6 +209,7 @@ export class DailyReviewModal extends Modal {
   this.modalEl.classList.toggle('is-wide-period',this.mode==='yearly');
   this.titleEl.textContent=this.headingText();
   const redraw=()=>this.draw(records,summary,getPeriod,today,tomorrow,incomplete);
+  this.redrawCurrent=redraw;
   const tabs:[ReviewModalMode,string][]=[
    ['daily',this.plugin.t('dailyReview')],['weekly',this.plugin.t('weeklyReview')],
    ['monthly',this.plugin.t('monthlyReview')],['yearly',this.plugin.t('yearlyReview')]
@@ -213,7 +217,9 @@ export class DailyReviewModal extends Modal {
   const period=modeToPeriod(this.mode);
   const report=period?getPeriod(period):undefined;
   const body=report?<PeriodView key={report.period+report.from} plugin={this.plugin} summary={report} today={today}
-   navigate={anchor=>{this.anchors[report.period]=anchor;redraw();}} display={row=>this.taskTitle(row)}
+   navigate={anchor=>{this.anchors[report.period]=anchor;redraw();}}
+   openMonth={anchor=>{this.anchors.month=anchor;this.mode='monthly';redraw();}}
+   display={row=>this.taskTitle(row)}
    goalLine={item=>this.formatGoalLine(item)} write={()=>this.openWritePeriodNote(report)}
    copied={(message,ok)=>this.setStatus(ok?message:'复制失败',ok?'ok':'error')}
    openGoal={goal=>this.openGoal(goal)} close={()=>this.close()} review={goal=>{
@@ -274,9 +280,13 @@ export class DailyReviewModal extends Modal {
    if(this.todaySpentTasks.length)lines.push('','### 今日专注',...this.todaySpentTasks.map(item=>'- '+this.taskTitle(item.row)+' · '+formatSpentDuration(item.minutes,locale,true)+(item.row.goalTitle?'（'+item.row.goalTitle+'）':'')));
    if(summary.completed.length)lines.push('','### 已完成',...summary.completed.map(row=>'- '+this.taskTitle(row)+(row.goalTitle?'（'+row.goalTitle+'）':'')));
    if(records.length){
-    const shown=records.slice(0,10);
-    lines.push('','### 记录摘要',...shown.map(row=>'- '+row.time.slice(0,5)+' '+this.recordText(row)));
-    if(records.length>shown.length)lines.push('- ……另有 '+(records.length-shown.length)+' 条记录');
+    if(this.plugin.recordPrivacy){
+     lines.push('','### 记录摘要','- 已记 '+records.length+' 条（隐私模式已隐藏记录摘要）');
+    }else{
+     const shown=records.slice(0,10);
+     lines.push('','### 记录摘要',...shown.map(row=>'- '+row.time.slice(0,5)+' '+this.recordText(row)));
+     if(records.length>shown.length)lines.push('- ……另有 '+(records.length-shown.length)+' 条记录');
+    }
    }
    const ok=await copyText(lines.join('\n'));
    this.setStatus(ok?'已复制今日小结':'复制失败',ok?'ok':'error');
@@ -336,6 +346,14 @@ export class DailyReviewModal extends Modal {
   const progress=subtreeProgress(row);
   const sched=row.scheduled?scheduledDisplay(row.scheduled,today,false):undefined;
   const due=row.due?dueDisplay(row.due,today,false):undefined;
+  const extras=secondaryActions.filter(action=>this.applicable(row,action.key,tomorrow));
+  const openMore=(anchor:HTMLElement)=>{
+   const menu=new Menu();
+   for(const action of extras){
+    menu.addItem(item=>item.setTitle(action.label).setIcon(action.icon).onClick(()=>void this.apply([row],action.key,tomorrow)));
+   }
+   showMenuAt(anchor,menu);
+  };
   return <div key={taskKey(row)} class="wb-review-item">
    <div class="wb-review-task-main">
     <button type="button" class={'wb-checkbox-btn is-sm'+(row.state==='doing'?' is-doing':'')} data-wb-focus={'review-complete-'+row.id}
@@ -343,8 +361,9 @@ export class DailyReviewModal extends Modal {
     <div class="wb-review-task-info">
      {hasDetail?<button type="button" class="wb-review-name wb-review-name-btn" aria-expanded={open}
       data-wb-focus={'review-name-'+row.id} aria-description="展开备注与子任务"
-      onClick={()=>{if(open)this.expandedTasks.delete(row.id);else this.expandedTasks.add(row.id);redraw();}}>{title}</button>:
-      <span class="wb-review-name">{title}</span>}
+      onClick={()=>{if(open)this.expandedTasks.delete(row.id);else this.expandedTasks.add(row.id);redraw();}}>
+      <Icon name="chevron-right"/><span>{title}</span>
+     </button>:<span class="wb-review-name">{title}</span>}
      <div class="wb-review-meta">
       {this.origin(row)}
       {row.state==='doing'&&<span class="wb-badge wb-badge-doing">进行中</span>}
@@ -357,15 +376,29 @@ export class DailyReviewModal extends Modal {
      {hasDetail&&open&&<div class="wb-review-task-detail">
       {row.note.trim()&&<p class="wb-review-task-note">{row.note.trim()}</p>}
       {subs.length>0&&<ul class="wb-review-task-subs">{subs.map(sub=>{
-       const tag=sub.state==='done'?'[已完成] ':sub.state==='abandoned'?'[已取消] ':sub.state==='paused'?'[已暂停] ':sub.state==='doing'?'[进行中] ':'[未完成] ';
-       return <li key={taskKey(sub)} class={sub.state==='done'?'is-done':sub.state==='abandoned'?'is-abandoned':''}>{tag+this.taskTitle(sub)}</li>;
+       const subTitle=this.taskTitle(sub);
+       const done=sub.state==='done',abandoned=sub.state==='abandoned';
+       return <li key={taskKey(sub)} class={'wb-review-sub-row'+(done?' is-done':abandoned?' is-abandoned':'')}>
+        <button type="button" class={'wb-checkbox-btn is-sm'+(done?' is-done':sub.state==='doing'?' is-doing':sub.state==='paused'?' is-paused':abandoned?' is-abandoned':'')}
+         data-wb-focus={'review-sub-'+sub.id} role="checkbox" aria-checked={done} disabled={abandoned}
+         aria-label={(done?'取消完成 ':'完成 ')+subTitle} onClick={()=>runAction(()=>this.toggleSubtask(sub))}>
+         {done&&<Icon name="check"/>}{sub.state==='paused'&&<Icon name="pause"/>}{abandoned&&<Icon name="x"/>}
+        </button>
+        <span class="wb-review-sub-title">{subTitle}</span>
+        {sub.state==='doing'&&<span class="wb-badge wb-badge-doing">进行中</span>}
+        {sub.state==='paused'&&<span class="wb-badge wb-badge-due">已暂停</span>}
+        {abandoned&&<span class="wb-badge wb-badge-due">已取消</span>}
+       </li>;
       })}</ul>}
      </div>}
     </div>
    </div>
    <div class="wb-review-actions">
-    {bulkActions.map(action=>this.applicable(row,action.key,tomorrow)?this.actionButton(action.label,[row],action.key,tomorrow,'review-'+action.key+'-'+row.id,false):null)}
+    {this.applicable(row,'tomorrow',tomorrow)&&this.actionButton('计划改明天',[row],'tomorrow',tomorrow,'review-tomorrow-'+row.id,false)}
     {this.applicable(row,'tomorrow-due',tomorrow)&&this.actionButton('改截止至明天',[row],'tomorrow-due',tomorrow,'review-tomorrow-due-'+row.id,false)}
+    {extras.length>0&&<button type="button" class="wb-review-pill is-quiet wb-review-more" data-wb-focus={'review-more-'+row.id}
+     aria-haspopup="menu" aria-label={'更多处理 '+title} ref={el=>{if(el)setTooltip(el,'更多处理 '+title);}}
+     onClick={event=>runAction(()=>openMore(event.currentTarget))}><Icon name="more-horizontal"/></button>}
    </div>
   </div>;
  }
@@ -484,9 +517,29 @@ export class DailyReviewModal extends Modal {
    }
    void this.apply(rows,action,tomorrow);
   };
+  const tip=action==='tomorrow'?'将计划日期顺延至明天（保留原截止日期），同时移出今日聚焦并退出进行中':action==='tomorrow-due'?'仅将截止日期延至明天':'';
   return <button type="button" key={key} class={cls} data-wb-focus={key} onClick={()=>runAction(apply)}
+   ref={el=>{if(el&&tip)setTooltip(el,tip);}}
    aria-label={rows.length===1?label+' '+this.taskTitle(rows[0]):undefined}
-   aria-description={action==='tomorrow'?'将计划日期顺延至明天（保留原截止日期），同时移出今日聚焦并退出进行中':undefined}>{label}</button>;
+   aria-description={tip||undefined}>{label}</button>;
+ }
+ private async toggleSubtask(sub:WorkbenchRecord){
+  if(this.busy||sub.state==='abandoned')return;
+  const next=sub.state==='done'?'pending':'done';
+  this.setBusy(true);
+  try{
+   const change=await this.sourceFor(sub).setStage(sub,next);
+   this.undoKinds.push({});
+   this.host.rememberUndo(change.undo);
+   this.hasUndo=true;
+   this.message=(next==='done'?'已完成子任务：':'已恢复子任务：')+this.taskTitle(sub);
+   this.messageTone='ok';
+   await this.load();
+  }catch(error){
+   this.message=errorText(error);
+   this.messageTone='error';
+   await this.load();
+  }finally{this.setBusy(false);}
  }
  private completeWithGate(row:WorkbenchRecord,tomorrow:string){
   const openSubs=unresolvedDescendants(row);

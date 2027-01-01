@@ -2,6 +2,7 @@ import type HomePlugin from './main';
 
 export class SettingsEditor {
  readonly drafts=new Map<string,string>();
+ readonly openFolds=new Set<string>();
  busy=false;
  redrawing=false;
  message:string;

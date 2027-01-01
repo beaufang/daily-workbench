@@ -82,13 +82,13 @@ export function quickAtOptions(now:Date,today:string):QuickAtOption[] {
  const nextMon=nextWeekDate(1,now,today);
  const endMonth=monthEndDate(today);
  return [
-  {token:'@今天',label:'今天',detail:fmt(today),kind:'date',keywords:['今天','today','jt','jintian']},
-  {token:'@明天',label:'明天',detail:fmt(shift(now,1)),kind:'date',keywords:['明天','tomorrow','mt','mingtian']},
-  {token:'@后天',label:'后天',detail:fmt(shift(now,2)),kind:'date',keywords:['后天','ht','houtian']},
-  {token:'@本周五',label:'本周五',detail:fmt(friday),kind:'date',keywords:['本周五','周五','fri','zhouwu']},
-  {token:'@下周一',label:'下周一',detail:fmt(nextMon),kind:'date',keywords:['下周一','周一','mon','xiazhouyi']},
-  {token:'@下周',label:'一周后',detail:fmt(shift(now,7)),kind:'date',keywords:['下周','一周后','nextweek','xz','+7d']},
-  {token:'@月底',label:'月底',detail:fmt(endMonth),kind:'date',keywords:['月底','yd','yuedi']},
+  {token:'@今天',label:'截止今天',detail:fmt(today),kind:'date',keywords:['今天','截止今天','截止','due','today','jt','jintian']},
+  {token:'@明天',label:'截止明天',detail:fmt(shift(now,1)),kind:'date',keywords:['明天','截止明天','截止','due','tomorrow','mt','mingtian']},
+  {token:'@后天',label:'截止后天',detail:fmt(shift(now,2)),kind:'date',keywords:['后天','截止后天','截止','ht','houtian']},
+  {token:'@本周五',label:'截止本周五',detail:fmt(friday),kind:'date',keywords:['本周五','周五','截止本周五','fri','zhouwu']},
+  {token:'@下周一',label:'截止下周一',detail:fmt(nextMon),kind:'date',keywords:['下周一','周一','截止下周一','mon','xiazhouyi']},
+  {token:'@下周',label:'截止一周后',detail:fmt(shift(now,7)),kind:'date',keywords:['下周','一周后','截止一周后','nextweek','xz','+7d']},
+  {token:'@月底',label:'截止月底',detail:fmt(endMonth),kind:'date',keywords:['月底','截止月底','yd','yuedi']},
   {token:'@计划今天',label:'计划今天',detail:fmt(today),kind:'scheduled',keywords:['计划今天','计划','jh','jihua','scheduled','plan','today']},
   {token:'@计划明天',label:'计划明天',detail:fmt(shift(now,1)),kind:'scheduled',keywords:['计划明天','计划','jhmt','jihuamingtian','scheduled','plan','tomorrow']},
   {token:'@计划下周一',label:'计划下周一',detail:fmt(nextMon),kind:'scheduled',keywords:['计划下周一','计划','jhxzy','scheduled','plan','mon']},

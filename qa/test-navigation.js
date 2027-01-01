@@ -36,7 +36,7 @@
   type(input,'切换功能时保留这段文字');
   await act('navigation');
   assert(search()&&document.activeElement===search(),'桌面导航可直接输入');
-  assert(root.querySelectorAll('.wb-nav-grid button').length===12,'分组入口完整');
+  assert(root.querySelectorAll('.wb-nav-grid button').length===16,'分组入口完整');
   type(search(),'周报');
   assert(q('.wb-nav-hits [data-nav="weekly"]'),'按同义词搜索周报');
   key(search(),'Enter',{isComposing:true});
@@ -50,7 +50,9 @@
   await press('.wb-nav-back');
   await wait(()=>!q('.wb-kanban-wrap')&&control('smart-due')?.getAttribute('aria-selected')==='true','看板返回排期');
   assert(q('.wb-capture .wb-record-input').textContent.includes('保留这段文字'),'跨功能返回后保留记录草稿');
-  await act('navigation');await press('.wb-nav-edit');await pin('weekly');await pin('studio');
+  await act('navigation');await press('.wb-nav-edit');
+  assert(q('.wb-nav-grid [data-nav="daily"]')?.disabled&&q('.wb-nav-grid [data-nav="daily"] .wb-nav-locked'),'桌面端今日收口已常驻顶栏不可重复固定');
+  await pin('weekly');await pin('studio');
   assert(root.querySelectorAll('.wb-nav-grid [aria-pressed="true"]').length===2,'最多固定两项');
   await press('.wb-nav-done');
   await wait(()=>control('nav-weekly'),'周复盘已固定');

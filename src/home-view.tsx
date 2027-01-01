@@ -76,6 +76,7 @@ export class HomeView extends ItemView {
  private agentTasks?:AgentTaskReviewModal;
  private onboardingActive=false;
  private onboardingExpanded=false;
+ private onboardingToggled=false;
  private sandboxBusy=false;
  private narrow=false;private narrowTab:'records'|'tasks'='records';private resizeObserver?:ResizeObserver;
  constructor(leaf:WorkspaceLeaf,readonly plugin:HomePlugin){
@@ -323,7 +324,7 @@ export class HomeView extends ItemView {
   if(this.shellTop)render(null,this.shellTop);
   if(this.shellOnboarding)render(null,this.shellOnboarding);
   if(this.shellNarrow)render(null,this.shellNarrow);
-  this.lastTopProps=undefined;this.lastOnboardingProps=undefined;this.onboardingExpanded=false;
+  this.lastTopProps=undefined;this.lastOnboardingProps=undefined;this.onboardingExpanded=false;this.onboardingToggled=false;
   this.renders.close();this.dirtyTargets.clear();this.searchTargets.clear();
   this.shellPage?.remove();this.shellPage=this.shellTop=this.shellOnboarding=this.shellNarrow=this.shellStudio=undefined;
   this.shellRecCol=this.shellHandle=this.shellTaskCol=undefined;this.lastSoloRail=false;this.relatedItems=undefined;this.relatedTasksSnap=undefined;this.relatedToday=undefined;this.goalsCache=undefined;this.relatedGoalsSig=undefined;this.relatedRecords=undefined;
@@ -744,11 +745,13 @@ export class HomeView extends ItemView {
  openNavigation(){if(!this.featureMenu.isOpen)this.featureMenu.toggle();}
  private navigate(id:NavId){
   switch(id){
-   case 'daily':case 'weekly':return this.openDailyReview(id);
+   case 'daily':case 'weekly':case 'monthly':case 'yearly':return this.openDailyReview(id);
    case 'checkin':return quickCheckin(this.plugin);
    case 'triage':return this.openTaskTriage();
    case 'settings':return this.plugin.openSettings();
    case 'studio':return this.plugin.openRecordStudio();
+   case 'sidebar':return void this.plugin.openRecordSidebar();
+   case 'shortcuts':return this.openShortcuts();
    case 'vault':case 'history':case 'random':case 'highlights':
     return this.records.openReview(id,()=>this.ensureRecordsVisible());
    case 'goals':case 'board':{
@@ -832,28 +835,32 @@ export class HomeView extends ItemView {
  }
  private paintOnboarding(records:RecordSnapshot|undefined,snapshot:WorkbenchSnapshot|undefined,error:string){
   const slot=this.shellOnboarding!;
-  if(this.plugin.settings.onboardingDismissed){this.lastOnboardingProps=undefined;this.onboardingExpanded=false;render(null,slot);return;}
+  if(this.plugin.settings.onboardingDismissed){this.lastOnboardingProps=undefined;this.onboardingExpanded=false;this.onboardingToggled=false;render(null,slot);return;}
   const daily=coreDailyConfig(this.plugin.app,this.plugin.settings.dailySource);
   const dailyUsable=!!daily&&(!daily.folder.path||this.plugin.data.allowed(daily.folder.path))&&(!daily.template||this.plugin.data.allowed(daily.template.path));
   const emptyVault=(records?.items.length??0)===0&&(snapshot?.items.length??0)===0;
   const sandbox=this.plugin.settings.onboardingSandbox;
-  if(dailyUsable&&!error&&!emptyVault&&!sandbox&&!this.onboardingActive){this.lastOnboardingProps=undefined;this.onboardingExpanded=false;render(null,slot);return;}
+  if(dailyUsable&&!error&&!emptyVault&&!sandbox&&!this.onboardingActive){this.lastOnboardingProps=undefined;this.onboardingExpanded=false;this.onboardingToggled=false;render(null,slot);return;}
   if(emptyVault||sandbox)this.onboardingActive=true;
-  const compact=this.featureMenu.phone&&dailyUsable&&!error&&!sandbox;
-  if(!compact)this.onboardingExpanded=false;
+  const compact=dailyUsable&&!error;
+  if(!compact)this.onboardingExpanded=true;
+  else if(!this.onboardingToggled)this.onboardingExpanded=!(this.featureMenu.phone&&!sandbox);
   const props:HomeOnboardingProps={
    plugin:this.plugin,records,snapshot,error,
    hasDaily:!!daily,
    dailyFolderLabel:daily?daily.folder.path||this.plugin.t('vaultRoot'):'',
    dailyUsable,compact,compactExpanded:this.onboardingExpanded,sandbox,sandboxBusy:this.sandboxBusy,
    hasGoal:(this.goalsCache?.length??0)>0,
-   onToggleCompact:()=>{this.onboardingExpanded=!this.onboardingExpanded;this.syncOnboardingState();},
-   onDismiss:()=>{this.plugin.settings.onboardingDismissed=true;this.onboardingActive=false;this.onboardingExpanded=false;void this.plugin.save();},
+   onToggleCompact:()=>{this.onboardingToggled=true;this.onboardingExpanded=!this.onboardingExpanded;this.syncOnboardingState();},
+   onDismiss:()=>{this.plugin.settings.onboardingDismissed=true;this.onboardingActive=false;this.onboardingExpanded=false;this.onboardingToggled=false;void this.plugin.save();},
    onOpenDailySettings:()=>openObsidianSettings(this.plugin.app,'daily-notes'),
    onOpenSettings:()=>this.plugin.openSettings(),
    onGoCapture:()=>{
     this.ensureRecordsVisible();
-    this.contentEl.querySelector<HTMLElement>('[data-wb-focus="capture-input"]')?.focus();
+    this.session.pendingFocus='capture-input';
+    const input=this.contentEl.querySelector<HTMLElement>('[data-wb-focus="capture-input"]');
+    if(input&&input.getClientRects().length){input.focus();this.session.pendingFocus=undefined;}
+    else void this.render(['shell','top','records']);
    },
    onGoSidebar:()=>void this.plugin.openRecordSidebar(),
    onGoShare:()=>{
@@ -903,7 +910,7 @@ export class HomeView extends ItemView {
       const names=res.preserved.map(item=>item.path.split('/').pop()||item.path).join('、');
       parts.push(this.plugin.t('onboardingSandboxPreserved').replace('{n}',String(res.preserved.length)).replace('{names}',names));
      }
-     this.notify(parts.join('；')||this.plugin.t('onboardingSandboxCleaned').replace('{n}','0'),res.preserved.length?'error':'ok');
+     this.notify(parts.join('；')||this.plugin.t('onboardingSandboxCleaned').replace('{n}','0'),'ok');
     }catch(caught){
      this.notify(errorText(caught),'error');
     }finally{

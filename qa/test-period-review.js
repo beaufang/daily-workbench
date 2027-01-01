@@ -7,7 +7,7 @@
  const year=today.slice(0,4);
  const thisMonday=moment(today,'YYYY-MM-DD',true).isoWeekday(1).format('YYYY-MM-DD');
  const lastWeekDay=moment(thisMonday,'YYYY-MM-DD',true).subtract(4,'days').format('YYYY-MM-DD');
- const prevMonthDay=moment(today,'YYYY-MM-DD',true).startOf('month').subtract(5,'days').format('YYYY-MM-DD');
+ const prevMonthDay=moment(today,'YYYY-MM-DD',true).startOf('month').subtract(15,'days').format('YYYY-MM-DD');
  const earlyYearDay=year+'-01-12';
  const dailyPath=d=>'Daily/Workbench/'+d+'.md';
  const goalActivePath='Notes/QA-周期活跃目标.md';
@@ -124,10 +124,10 @@
   await click(()=>control('navigation'),'打开功能菜单搜索月度与年度回望');
   const navSearch=await wait(()=>document.querySelector('.wb-nav-search'),'导航搜索框就绪');
   type(navSearch,'月度回望');
-  await wait(()=>document.querySelector('.wb-nav-hits [data-nav="weekly"]'),'搜月度回望命中复盘入口');
+  await wait(()=>document.querySelector('.wb-nav-hits [data-nav="monthly"]'),'搜月度回望直达月度回望入口');
   type(navSearch,'年度回望');
-  await wait(()=>document.querySelector('.wb-nav-hits [data-nav="weekly"]'),'搜年度回望命中复盘入口');
-  assert(!!document.querySelector('.wb-nav-hits [data-nav="weekly"]'),'功能菜单支持搜索月度回望与年度回望');
+  await wait(()=>document.querySelector('.wb-nav-hits [data-nav="yearly"]'),'搜年度回望直达年度回望入口');
+  assert(!!document.querySelector('.wb-nav-hits [data-nav="yearly"]'),'功能菜单支持直达月度回望与年度回望');
   document.querySelector('.wb-nav-close')?.click();
   await wait(()=>!document.querySelector('.wb-nav-search'),'关闭功能菜单');
 
@@ -164,10 +164,16 @@
   assert(modal.querySelectorAll('.wb-period-kpi-grid > div').length===4,'年度回望展示 4 个核心数字卡');
   assert(!!modal.querySelector('[data-wb-focus="review-period-spent"]')&&!!modal.querySelector('[data-wb-focus="review-spent-breakdown"]'),'年度回望独立展示全年专注与去向且不破坏 4 卡结构');
   assert(modal.querySelectorAll('.wb-period-heat-cell[data-date]').length>=365,'年度热力图覆盖全年 365+ 天');
-  assert(modal.querySelectorAll('.wb-period-heat-cell.is-heat-1,.wb-period-heat-cell.is-heat-2,.wb-period-heat-cell.is-heat-3,.wb-period-heat-cell.is-heat-4').length>=2,'年度热力图标记活跃日期');
-  assert(modal.querySelectorAll('.wb-period-month-bars .wb-period-bar-col').length===12,'年度节奏柱状图包含 12 个月');
+  assert(modal.querySelectorAll('.wb-period-heat-months .wb-period-heat-month').length===12,'年度热力图展示 12 个月份坐标');
+  assert(modal.querySelectorAll('.wb-period-heat-cell.is-heat-1,.wb-period-heat-cell.is-heat-2,.wb-period-heat-cell.is-heat-3,.wb-period-heat-cell.is-heat-4').length>=(today.endsWith('-01-01')?1:2),'年度热力图标记活跃日期');
+  const monthCols=modal.querySelectorAll('.wb-period-month-bars button.wb-period-bar-col');
+  assert(monthCols.length===12,'年度节奏柱状图包含 12 个可下钻月份按钮');
   assert(!!modal.querySelector('.wb-period-quarters'),'年度回望展示季度高频主题演变');
   assert(modal.querySelector('.wb-period-milestones')?.textContent?.includes('QA-周期完成里程碑'),'年度回望保留归档里程碑');
+  await click(()=>monthCols[0],'点击一月柱条下钻月度回望');
+  await wait(()=>modal.querySelector('.wb-period-month-cal')&&modal.querySelector('[data-wb-focus="review-period-monthly"]')?.getAttribute('aria-pressed')==='true','点击年度柱条直达对应月度回望');
+  await click(()=>modal.querySelector('[data-wb-focus="review-period-yearly"]'),'切回年度回望验证隐私保护');
+  await wait(()=>modal.querySelector('.wb-period-year-heat'),'恢复年度回望');
 
   p.setRecordPrivacy(true);
   await wait(()=>modal.classList.contains('is-record-privacy'),'隐私模式同步到年度回望');
@@ -179,6 +185,7 @@
   assert(!quarterChip||getComputedStyle(quarterChip).filter.includes('blur'),'隐私模式下季度主题演变模糊');
   assert(!getComputedStyle(modal.querySelector('.wb-goal-weekly')).filter.includes('blur'),'隐私模式下长期目标统计保持可见');
   assert(!getComputedStyle(modal.querySelector('.wb-period-milestones')).filter.includes('blur'),'隐私模式下归档里程碑保持可见');
+  assert(modal.querySelector('[data-wb-focus="period-share-card"]')?.disabled,'隐私模式下禁用周期战报分享按钮');
   p.setRecordPrivacy(false);
 
   await click(()=>modal.querySelector('[data-wb-focus="review-period-monthly"]'),'切回月度回望准备写入周期笔记');

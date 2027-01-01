@@ -1,3 +1,4 @@
+import { setTooltip } from 'obsidian';
 import type { ComponentChildren } from 'preact';
 import type HomePlugin from '../../main';
 import { buildPeriodShareCard } from '../../share/cards';
@@ -15,6 +16,7 @@ interface Props {
  summary:PeriodSummary;
  today:string;
  navigate:(anchor:string)=>void;
+ openMonth?:(anchor:string)=>void;
  display:(row:WorkbenchRecord)=>string;
  goalLine:(item:PeriodGoalItem)=>string;
  write:()=>Promise<void>;
@@ -34,7 +36,7 @@ const copyLabels={
 } as const;
 
 export function PeriodView(props:Props){
- const {plugin,summary:s,today,navigate,display,goalLine,write,copied,openGoal,close,review,triage,highlights,pending}=props;
+ const {plugin,summary:s,today,navigate,openMonth,display,goalLine,write,copied,openGoal,close,review,triage,highlights,pending}=props;
  const t=plugin.t.bind(plugin);
  const {period,bounds,isCurrent}=s;
  const week=period==='week',month=period==='month';
@@ -50,7 +52,7 @@ export function PeriodView(props:Props){
    path:path&&!path.endsWith('.md')?path:'',locale:plugin.resolvedLocale(),goalLines:goalLines(),display
   }));
  };
- const copy=async()=>copied(message,await copyText(formatPeriodMarkdown(s,display,{locale:plugin.resolvedLocale(),goalLines:goalLines()})));
+ const copy=async()=>copied(message,await copyText(formatPeriodMarkdown(s,display,{locale:plugin.resolvedLocale(),goalLines:goalLines(),includeHighlights:!plugin.recordPrivacy})));
  return <>
   <div class="wb-period-nav">
    <button type="button" class="wb-review-pill wb-period-step" data-wb-focus="period-prev" aria-label={prev} onClick={()=>navigate(bounds.prevAnchor)}>
@@ -67,7 +69,9 @@ export function PeriodView(props:Props){
    <div class="wb-review-sec-head">
     <div class="wb-review-sec-title"><h3>{title+'（'+s.from+' ~ '+s.to+'）'}</h3></div>
     <div class="wb-review-actions">
-     <button type="button" class="wb-review-pill is-quiet" data-wb-focus="period-share-card" onClick={()=>runAction(share)}>
+     <button type="button" class="wb-review-pill is-quiet" data-wb-focus="period-share-card"
+      disabled={plugin.recordPrivacy} ref={el=>{if(el)setTooltip(el,plugin.recordPrivacy?'请先关闭记录隐私模式':'');}}
+      onClick={()=>runAction(share)}>
       <Icon name="image"/><span>{t('shareBattleCard')}</span>
      </button>
      <button type="button" class="wb-review-pill is-quiet" data-wb-focus="period-write-note" onClick={()=>runAction(write)}>
@@ -78,7 +82,7 @@ export function PeriodView(props:Props){
    </div>
    <PeriodStats plugin={plugin} summary={s}/>
   </section>
-  {!week&&<PeriodCharts plugin={plugin} summary={s}/>}
+  {!week&&<PeriodCharts plugin={plugin} summary={s} openMonth={openMonth}/>}
   {s.achievedMilestones.length>0&&<section class="wb-review-section wb-review-panel wb-period-milestones">
    <h3>{t('periodMilestonesTitle')}</h3>
    <div class="wb-weekly-chips">{s.achievedMilestones.map(goal=>

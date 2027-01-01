@@ -31,6 +31,7 @@ export function obsidianStore(app:App):SafeStore {
   async create(path,text){await app.vault.create(path,text);},
   async createBinary(path,data){await app.vault.createBinary(path,data);},
   async trash(path){await app.fileManager.trashFile(file(path));},
+  async rmdir(path){const value=app.vault.getAbstractFileByPath(path);if(value instanceof TFolder&&value.children.length===0)await app.fileManager.trashFile(value);},
   async mkdir(path){if(!app.vault.getAbstractFileByPath(path))await app.vault.createFolder(path);}
  };
 }

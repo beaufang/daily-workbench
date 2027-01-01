@@ -69,7 +69,7 @@ it('renders single-select styles with stable thumbnails, a persisted preference 
   expect(q('.wb-share-status').textContent).toBe('PNG · 1600 × 2000');
   expect(q('.wb-share-pager').hidden).toBe(true);
   expect(button('.wb-share-actions .mod-cta').disabled).toBe(false);
-  expect(Array.from(q('.wb-share-actions').querySelectorAll('button')).filter(b=>!b.hidden).map(b=>b.textContent)).toEqual(['保存全部到附件','下载此张']);
+  expect(Array.from(q('.wb-share-actions').querySelectorAll('button')).filter(b=>!b.hidden).map(b=>b.textContent)).toEqual(['保存到附件','下载图片']);
   for(const listener of privacy)listener(true);
   expect(document.querySelector('.wb-share')).toBeNull();
   expect(privacy.size).toBe(0);
@@ -153,4 +153,53 @@ it('pages a long note, saves every page once and releases resources on privacy c
   expect(document.querySelector('.wb-share')).toBeNull();
   expect(privacy.size).toBe(0);
   expect(URL.revokeObjectURL).toHaveBeenCalledWith(last);
+});
+
+it('promotes copy on desktop single-page, preserves page index on theme change, supports arrow keys and friendly download names',async()=>{
+  const prevClipboardItem=globalThis.ClipboardItem;
+  const prevClipboard=navigator.clipboard;
+  const write=vi.fn(async()=>{});
+  Object.defineProperty(globalThis,'ClipboardItem',{configurable:true,writable:true,value:class{constructor(readonly items:Record<string,Blob>){}}});
+  Object.defineProperty(navigator,'clipboard',{configurable:true,value:{write}});
+  try{
+    const {plugin}=setup();
+    openShare(plugin,'Note.md','# 思考：==减法==\n\n单页内容',{title:'思考：==减法=='});
+    expect(button('.wb-share-actions .mod-cta').textContent).toBe('复制图片');
+    expect(Array.from(q('.wb-share-actions').querySelectorAll('button')).filter(b=>!b.hidden).map(b=>b.textContent)).toEqual(['复制图片','保存到附件','下载图片']);
+    button('.wb-share-actions .mod-cta').click();
+    await vi.waitFor(()=>expect(write).toHaveBeenCalledOnce());
+    expect(q('.wb-share-status').textContent).toBe('已复制图片');
+    const downloads:string[]=[];
+    const origCreateEl=window.createEl;
+    Object.defineProperty(window,'createEl',{configurable:true,value:(tag:string)=>{
+      const el=document.createElement(tag);
+      if(tag==='a')el.click=()=>{downloads.push((el as HTMLAnchorElement).download);};
+      return el;
+    }});
+    try{
+      Array.from(q('.wb-share-actions').querySelectorAll('button')).find(b=>b.textContent==='下载图片')!.click();
+      expect(downloads[0]).toMatch(/^思考：减法-\d{8}-01\.png$/);
+    }finally{
+      Object.defineProperty(window,'createEl',{configurable:true,value:origCreateEl});
+    }
+    document.body.replaceChildren();
+    openShare(plugin,'Long.md','# 长文\n\n'+Array(40).fill('这是一段足够长的正文，用来把分享图撑到多页。'.repeat(3)).join('\n\n'));
+    const pager=q('.wb-share-pager');
+    await vi.waitFor(()=>expect(pager.hidden).toBe(false));
+    expect(button('.wb-share-actions .mod-cta').textContent).toBe('保存全部到附件');
+    const modalEl=q('.wb-share-modal');
+    modalEl.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));
+    expect(pager.textContent?.startsWith('2 /')).toBe(true);
+    all('.wb-share-theme')[2].click();
+    expect(pager.textContent?.startsWith('2 /')).toBe(true);
+    const titleField=q<HTMLTextAreaElement>('.wb-share-field textarea');
+    titleField.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowLeft',bubbles:true}));
+    expect(pager.textContent?.startsWith('2 /')).toBe(true);
+    modalEl.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowLeft',bubbles:true}));
+    expect(pager.textContent?.startsWith('1 /')).toBe(true);
+  }finally{
+    if(prevClipboardItem===undefined)delete (globalThis as Record<string,unknown>).ClipboardItem;
+    else Object.defineProperty(globalThis,'ClipboardItem',{configurable:true,writable:true,value:prevClipboardItem});
+    Object.defineProperty(navigator,'clipboard',{configurable:true,value:prevClipboard});
+  }
 });

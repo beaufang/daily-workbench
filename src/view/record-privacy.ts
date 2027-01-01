@@ -9,12 +9,14 @@ export interface BindPrivacyOptions {
  blurSelector?:string;
 }
 
+export const PRIVACY_BLUR_SELECTOR='.wb-record-input,.wb-capture-input,.wb-studio-input,.wb-agent-preview,.wb-topics-search,.wb-topics-save-input,.wb-record-search,.wb-rail-save-input,.wb-distill-modal .wb-field input';
+
 export function bindRecordPrivacy(
  plugin:Partial<RecordPrivacyHost>,
  targets:readonly HTMLElement[],
  options:BindPrivacyOptions={}
 ):()=>void {
- const blurSelector=options.blurSelector??'.wb-record-input,.wb-capture-input,.wb-studio-input,.wb-agent-preview,.wb-topics-search,.wb-topics-save-input';
+ const blurSelector=options.blurSelector??PRIVACY_BLUR_SELECTOR;
  const sync=(enabled:boolean)=>{
   for(const target of targets)target.classList.toggle('is-record-privacy',enabled);
   if(enabled){

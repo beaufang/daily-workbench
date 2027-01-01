@@ -104,8 +104,9 @@
   },'顺延写入计划日期并保留原截止日期');
   await click(()=>review.querySelector('[data-wb-focus="review-undo"]'),'撤销顺延');
   await wait(async()=>await read(target.path)===beforeReview,'收口撤销恢复精确正文');
-  assert(!!await wait(()=>review.getAttribute('aria-busy')!=='true'&&review.querySelector('[data-wb-focus="review-stop-qa-evolve-doing"]'),'撤销后收口界面就绪'),'收口提供退出进行中');
-  await click(()=>review.querySelector('[data-wb-focus="review-stop-qa-evolve-doing"]'),'退出进行中写回');
+  assert(!!await wait(()=>review.getAttribute('aria-busy')!=='true'&&review.querySelector('[data-wb-focus="review-more-qa-evolve-doing"]'),'撤销后收口界面就绪'),'收口提供更多处理菜单');
+  await click(()=>review.querySelector('[data-wb-focus="review-more-qa-evolve-doing"]'),'打开更多处理菜单');
+  await menu('退出进行中');
   await wait(async()=> (await read(target.path)).includes('- [ ] QA 支持进展'),'进行中状态写回');
   const copy=await wait(()=>{
    const button=review.querySelector('[data-wb-focus="review-copy"]');

@@ -8,12 +8,14 @@ import { RecordEditModal } from '../src/view/modals/record-edit';
 import { RecordEditor } from '../src/view/record-editor';
 
 vi.mock('../src/view/record-files',()=>({saveRecordFiles:vi.fn()}));
+let lastUndoWrite:(()=>void)|undefined;
 vi.mock('../src/view/record-input',()=>({
  RecordInput:class {
   inputEl=document.createElement('textarea');
   attachmentPaths:string[]=[];
   isComposing=false;
-  constructor(_app:unknown,_data:unknown,field:HTMLElement,options:{value:string;onChange:(value:string)=>void}){
+  constructor(_app:unknown,_data:unknown,field:HTMLElement,options:{value:string;onChange:(value:string)=>void;onUndoWrite?:()=>void}){
+   lastUndoWrite=options.onUndoWrite;
    this.inputEl.className='wb-record-input';field.append(this.inputEl);this.inputEl.value=options.value;
    this.inputEl.oninput=()=>options.onChange(this.value);
   }
@@ -139,4 +141,43 @@ it('mounts format tools in the host header, retains selection and removes them o
  expect(input.isConnected).toBe(true);
  modal.close();
  expect(modal.modalEl.querySelector('.wb-record-expand')).toBeNull();
+});
+
+it('restores comment-only text and kind when undoing a saved note annotation edit',async()=>{
+ const {root,plugin,records}=setup();
+ const annRow={
+  ...row,
+  text:'[[Notes/Demo#节]]\n> 原文引句\n\n初始批注',
+  quoteMeta:{kind:'quote' as const},
+ } as RecordEntry;
+ const annotation={
+  row:annRow,
+  notePath:'Notes/Demo.md',
+  heading:'节',
+  rawLink:'Notes/Demo#节',
+  quote:'原文引句',
+  comment:'初始批注',
+  kind:'quote' as const,
+ };
+ const undoWrite=vi.fn(async()=>{});
+ records.edit.mockImplementation(async(_prev:RecordEntry,patch:{text:string;quoteMeta?:{kind?:string}},registerUndo:(fn:()=>Promise<void>)=>void)=>{
+  registerUndo(undoWrite);
+  return {...annRow,text:patch.text,quoteMeta:patch.quoteMeta};
+ });
+ records.reload.mockResolvedValue({row:annRow,count:1});
+ const editor=new RecordEditor(plugin,annRow,root,{annotation,saved:vi.fn(),close:vi.fn(),continuous:true});
+ const input=document.querySelector('textarea')!;
+ expect(input.value).toBe('初始批注');
+ q('[data-wb-kind="question"]').click();
+ enter('修改后的批注');
+ q('.wb-primary').click();
+ await vi.waitFor(()=>expect(editor.dirty).toBe(false));
+ expect(input.value).toBe('修改后的批注');
+ lastUndoWrite?.();
+ await vi.waitFor(()=>expect(undoWrite).toHaveBeenCalledOnce());
+ await vi.waitFor(()=>expect(input.value).toBe('初始批注'));
+ expect(input.value).not.toContain('[[Notes/Demo');
+ expect(input.value).not.toContain('> 原文引句');
+ expect(q('[data-wb-kind="quote"]').classList.contains('is-active')).toBe(true);
+ editor.destroy();
 });

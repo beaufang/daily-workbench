@@ -140,7 +140,10 @@ describe('home shell components',()=>{
   expect(q('.wb-onboarding',host).classList.contains('is-compact')).toBe(false);
   expect(toggle.getAttribute('aria-expanded')).toBe('true');
   expect(qa('.wb-onboarding-checklist .wb-onboarding-step',host)).toHaveLength(3);
-  expect(q<HTMLButtonElement>('[data-wb-focus="onboarding-sandbox-create"]',host).disabled).toBe(false);
+  expect(q('.wb-onboarding-title-wrap .wb-review-stat',host).textContent).toBe('0/3');
+  const createBtn=q<HTMLButtonElement>('[data-wb-focus="onboarding-sandbox-create"]',host);
+  expect(createBtn.disabled).toBe(false);
+  expect(createBtn.className).toBe('wb-review-pill');
 
   render(h(HomeOnboarding,{...baseProps,compactExpanded:expanded,sandboxBusy:true}),host);
   expect(q<HTMLButtonElement>('[data-wb-focus="onboarding-sandbox-create"]',host).disabled).toBe(true);

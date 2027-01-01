@@ -129,19 +129,15 @@
 }
 
 .wb-goal-seg {
- display:inline-flex;
- align-items:center;
- gap:2px;
  padding:2px;
  border-radius:var(--wb-r-segment);
- background:var(--wb-soft);
  border:1px solid var(--wb-line-subtle);
 }
 .home-workbench .wb-goal-seg-btn {
  display:inline-flex;
  align-items:center;
  gap:5px;
- height:26px;
+ height:var(--wb-h-pill);
  padding:0 10px;
  border-radius:var(--wb-radius);
  font-size:var(--wb-fs-sm);
@@ -204,7 +200,7 @@
 .home-workbench input.wb-goal-filter-input {
  flex:1;
  min-width:0;
- height:26px;
+ height:var(--wb-h-pill);
  padding:0;
  border:0;
  background:transparent;
@@ -303,11 +299,12 @@
 .wb-goal-count {
  color:var(--wb-muted);
  font-size:var(--wb-fs-sm);
+ font-variant-numeric:tabular-nums;
  flex:none;
  white-space:nowrap;
 }
 .home-workbench .wb-goal-reopen {
- height:26px;
+ height:var(--wb-h-pill);
  padding:0 8px;
  font-size:var(--wb-fs-sm);
 }
@@ -448,8 +445,8 @@ body .wb-goal-switch-popup button.wb-tfp-act {
  display:inline-flex;
  align-items:center;
  gap:5px;
- height:26px;
- min-height:26px;
+ height:var(--wb-h-pill);
+ min-height:var(--wb-h-pill);
  padding:0 6px;
  margin:0;
  border:0;
@@ -708,7 +705,7 @@ body .wb-goal-switch-popup button.wb-tfp-act .wb-icon svg {
  text-decoration:underline;
 }
 .home-workbench button.wb-goal-excerpt { justify-content:flex-start; }
-.wb-goal-review .wb-review-pill {
+.home-workbench .wb-goal-review button.wb-review-pill {
  height:auto;
  white-space:normal;
  overflow-wrap:anywhere;
@@ -744,11 +741,11 @@ body .wb-goal-switch-popup button.wb-tfp-act .wb-icon svg {
  gap:0;
 }
 .wb-goal-quick:hover { border-color:var(--wb-grip); }
-.home-workbench .wb-goal-quick button.wb-goal-dot { width:25px;height:26px; }
+.home-workbench .wb-goal-quick button.wb-goal-dot { width:25px;height:var(--wb-h-pill); }
 .wb-goal-quick .wb-goal-dot::before { width:12px;height:12px; }
 .wb-goal-quick .wb-goal-dot.is-checked::after { width:3px;height:5.5px;margin-top:-1px; }
 .home-workbench button.wb-goal-direct {
- height:26px;
+ height:var(--wb-h-pill);
  border-radius:var(--wb-r-pill);
  padding:0 4px 0 10px;
  background:transparent;
@@ -760,7 +757,7 @@ body .wb-goal-switch-popup button.wb-tfp-act .wb-icon svg {
  align-items:center;
  justify-content:center;
  width:22px;
- height:26px;
+ height:var(--wb-h-pill);
  padding:0;
  margin-inline-end:2px;
  border-radius:var(--wb-r-pill);
@@ -952,10 +949,6 @@ body .wb-goal-switch-popup button.wb-tfp-act .wb-icon svg {
  .wb-goal-event .wb-goal-excerpt { order:1;flex-basis:100%; }
  .wb-goal-event .wb-goal-kind { margin-inline-end:auto; }
  .wb-goal-heading .wb-goal-bar { display:none; }
-}
-@media (prefers-reduced-motion:reduce) {
- .home-workbench :is(.wb-goal-day,.wb-goal-dot,.wb-goal-excerpt,.wb-goal-check-actions button) { transition:none; }
- .wb-goal-bar-fill,.home-workbench .wb-goal-switch,.wb-goal-row { transition:none; }
 }
 
 :is(.home-workbench,.wb-modal) .wb-goal-plan-state {
@@ -1194,7 +1187,7 @@ body .wb-goal-switch-popup button.wb-tfp-act .wb-icon svg {
  font-size:var(--wb-fs-md);
  line-height:1.5;
  color:var(--wb-ink);
- font-weight:650;
+ font-weight:600;
 }
 .wb-goal-decision {
  margin-bottom:14px;
@@ -1239,6 +1232,7 @@ body .wb-goal-switch-popup button.wb-tfp-act .wb-icon svg {
 }
 .wb-goal-review-tools { padding:13px 0 6px; }
 .wb-goal-review-tools > span { margin-inline-end:auto; }
+.wb-goal-evidence-hint { margin:0 0 8px; font-size:var(--wb-fs-xs); color:var(--wb-faint); }
 .wb-goal-wizard .wb-text-button { color:var(--wb-muted);line-height:1.5; }
 .wb-goal-wizard .wb-text-button:hover:not(:disabled) { color:var(--wb-ink);text-decoration:underline; }
 .wb-goal-choice {
@@ -1254,10 +1248,10 @@ body .wb-goal-switch-popup button.wb-tfp-act .wb-icon svg {
 .wb-goal-choice input[type=checkbox] { flex:none;margin:2px 0 0; }
 .wb-goal-review-meta { display:block;font-size:var(--wb-fs-xs);margin-bottom:2px; }
 .wb-goal-review-title { display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden; }
-.wb-goal-wizard .wb-goal-review-expand { width:24px;height:26px; }
+.wb-goal-wizard .wb-goal-review-expand { width:24px;height:var(--wb-h-pill); }
 .wb-goal-review-expand svg { width:15px;height:15px; }
 .wb-goal-review-expand[aria-expanded=true] svg { transform:rotate(180deg); }
-.wb-goal-wizard .wb-goal-review-cite { color:var(--wb-accent);min-height:26px; }
+.wb-goal-wizard .wb-goal-review-cite { color:var(--wb-accent);min-height:var(--wb-h-pill); }
 .wb-goal-review-detail {
  white-space:pre-wrap;
  overflow-wrap:anywhere;
@@ -1284,7 +1278,7 @@ body .wb-goal-switch-popup button.wb-tfp-act .wb-icon svg {
 .wb-goal-wizard .wb-goal-preview h3 {
  margin:0 0 10px;
  font-size:var(--wb-fs-lg);
- font-weight:650;
+ font-weight:600;
  line-height:1.4;
  color:var(--wb-ink);
 }
@@ -1310,18 +1304,23 @@ body .wb-goal-switch-popup button.wb-tfp-act .wb-icon svg {
 .wb-goal-wizard .wb-goal-review-field textarea {
  width:100%;
  box-sizing:border-box;
- field-sizing:content;
  min-height:92px;
  min-width:0;
  max-width:100%;
  height:auto;
- resize:none;
+ resize:vertical;
  font-weight:400;
  font-size:var(--wb-fs-base);
  line-height:1.7;
  color:var(--wb-ink);
  background:var(--wb-card);
  border-color:var(--wb-control-line);
+}
+@supports (field-sizing:content) {
+ .wb-goal-wizard .wb-goal-review-field textarea {
+  field-sizing:content;
+  resize:none;
+ }
 }
 .wb-goal-wizard .wb-goal-review-field textarea::placeholder { color:var(--wb-faint);opacity:1; }
 .wb-goal-wizard .wb-goal-review-field textarea:focus { border-color:var(--wb-accent); }
@@ -1396,6 +1395,7 @@ body .wb-goal-switch-popup button.wb-tfp-act .wb-icon svg {
 .wb-goal-add .wb-review-tabs { display:grid; grid-template-columns:1fr 1fr; }
 .wb-goal-add .wb-review-tab { min-width:0; }
 .wb-goal-destination,.wb-goal-find,.wb-goal-file { display:flex; align-items:center; gap:8px; }
+.wb-goal-checkin-opt { display:flex; align-items:center; gap:8px; margin:10px 0 8px; font-size:var(--wb-fs-sm); color:var(--wb-ink); cursor:pointer; }
 .wb-goal-destination,.wb-goal-add .wb-hint { color:var(--wb-muted); font-size:var(--wb-fs-sm); line-height:1.6; overflow-wrap:anywhere; }
 .wb-goal-find { margin:16px 0 8px; }
 .wb-goal-add .wb-modal .wb-goal-find input[type=search] { min-width:0; margin:0; }
@@ -1418,7 +1418,7 @@ body .wb-goal-switch-popup button.wb-tfp-act .wb-icon svg {
 .wb-checkin-modal .modal-title { display:flex; gap:8px; align-items:center; padding-right:24px; white-space:nowrap; }
 .wb-checkin-modal .modal-title .wb-icon { color:var(--wb-accent); }
 .wb-checkin-modal .modal-title svg { width:19px; height:19px; }
-.wb-checkin-goal { overflow:hidden; text-overflow:ellipsis; font-size:var(--wb-fs-base); color:var(--wb-muted); font-weight:450; border-left:1px solid var(--wb-grip); padding-left:10px; margin-left:2px; }
+.wb-checkin-goal { overflow:hidden; text-overflow:ellipsis; font-size:var(--wb-fs-base); color:var(--wb-muted); font-weight:500; border-left:1px solid var(--wb-grip); padding-left:10px; margin-left:2px; }
 .wb-checkin-modal .wb-modal { padding:0; background:transparent; }
 .wb-checkin-modal form { padding:3px; }
 .wb-checkin-dates { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
@@ -1440,7 +1440,7 @@ body .wb-goal-switch-popup button.wb-tfp-act .wb-icon svg {
 .wb-checkin-day.has-checkin::after { position:absolute; bottom:3px; }
 .wb-checkin-modal button.wb-checkin-day.is-outside { color:var(--wb-faint); }
 .wb-checkin-modal button.wb-checkin-day[aria-current=date] { border-color:var(--wb-accent); color:var(--wb-accent); font-weight:600; }
-.wb-checkin-modal button.wb-checkin-day[aria-pressed=true] { color:var(--wb-accent-ink); background:var(--wb-accent); font-weight:650; }
+.wb-checkin-modal button.wb-checkin-day[aria-pressed=true] { color:var(--wb-accent-ink); background:var(--wb-accent); font-weight:600; }
 .wb-checkin-modal button.wb-checkin-day[aria-pressed=true]:hover:not(:disabled) { background:var(--wb-accent-hover); }
 .wb-checkin-day[aria-pressed=true]::after { background:currentColor; }
 .wb-checkin-modal button:focus-visible { outline:2px solid var(--wb-accent); outline-offset:1px; }

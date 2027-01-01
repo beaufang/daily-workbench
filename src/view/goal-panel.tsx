@@ -202,7 +202,8 @@ export class GoalPanel {
  shortcuts(parent:HTMLElement,goals:LongTermGoal[],today:string,signal:AbortSignal,select:(path?:string)=>void){
   const pinned=goals.filter(goal=>goal.status==='active'&&goal.pinned).slice(0,PIN_LIMIT);
   if(!pinned.length)return;
-  const collapsed=this.collapsed??(Platform.isPhone||!!parent.closest('.is-phone'));
+  const saved=this.plugin.settings?.layout?.goalShortcutsCollapsed;
+  const collapsed=this.collapsed??saved??(Platform.isPhone||!!parent.closest('.is-phone'));
   const bar=node('nav',parent,'wb-goal-shortcuts');
   bar.setAttribute('aria-label',this.t('goalShortcuts'));
   const rail=createRef<HTMLDivElement>();
@@ -215,7 +216,16 @@ export class GoalPanel {
   };
   mountRegion(bar,signal,<>
    <button type="button" class="wb-icon-button" data-wb-focus="goal-collapse" aria-expanded={!collapsed}
-    {...tip(this.t('goalShortcuts'))} onClick={()=>runAction(()=>{this.collapsed=!collapsed;return this.host.render();})}>
+    {...tip(this.t('goalShortcuts'))} onClick={()=>runAction(()=>{
+     const next=!collapsed;
+     this.collapsed=next;
+     if(this.plugin.settings?.layout){
+      if(next)this.plugin.settings.layout.goalShortcutsCollapsed=true;
+      else delete this.plugin.settings.layout.goalShortcutsCollapsed;
+      void this.plugin.savePrefs?.();
+     }
+     return this.host.render();
+    })}>
     <Icon name={collapsed?'chevron-right':'chevron-down'}/>
    </button>
    {step(true)}
@@ -307,7 +317,7 @@ export class GoalPanel {
   const show=(el:HTMLButtonElement)=>this.openCheckinMenu(el,goal,today,el.parentElement!,true);
   return <button type="button" class={'wb-goal-dot'+(checked?' is-checked':'')} disabled={this.busy.has(goal.path)}
    data-wb-focus={'goal-dot-'+encodeURIComponent(goal.path)} {...tip(goal.title+' · '+this.t(checked?'goalCheckedHint':'goalCheck'))}
-   onClick={e=>{const el=e.currentTarget;if(checked)show(el);else runAction(()=>this.add(goal,el.parentElement!,undefined,true));}}
+   onClick={e=>{const el=e.currentTarget;if(checked)show(el);else if(goal.metric)this.openBackdate(goal,today,el.parentElement!,{initialDate:today,quick:true});else runAction(()=>this.add(goal,el.parentElement!,undefined,true));}}
    onContextMenu={e=>{e.preventDefault();if(!this.busy.has(goal.path))show(e.currentTarget);}}/>;
  }
  actions(goal:LongTermGoal,today:string,readOnly:boolean,reopen:()=>void,menu:GoalMenu){
@@ -320,7 +330,7 @@ export class GoalPanel {
    {canCheckin(goal)&&<div class="wb-goal-check-actions">
     <button type="button" class={checked?'wb-review-pill is-accent':'wb-primary'} data-wb-focus="goal-checkin" disabled={busy}
      {...(checked?tip(this.t('goalCheckedHint')):{})}
-     onClick={e=>{const el=e.currentTarget;if(checked)show(el);else runAction(()=>this.add(goal,el.parentElement!));}}>
+     onClick={e=>{const el=e.currentTarget;if(checked)show(el);else if(goal.metric)this.openBackdate(goal,today,el.parentElement!,{initialDate:today});else runAction(()=>this.add(goal,el.parentElement!));}}>
      {this.t(checked?'goalChecked':'goalCheck')}
     </button>
     <button type="button" class="wb-icon-button" data-wb-focus="goal-checkin-more" aria-haspopup="menu"
@@ -348,12 +358,13 @@ export class GoalPanel {
   const metric=entry.metric??goal.metric;
   const edit=this.edit;
   if(!edit||edit.inline!==inline||edit.entry.path!==goal.path||edit.entry.line!==entry.line){
+   const inlineLabel=metric?(entry.metric?'改数值 / 短注':'补数值 / 短注'):this.t('goalNote');
    return <button type="button" class={inline?'wb-text-button':'wb-icon-button'} data-wb-focus={inline?'goal-add-note':'goal-edit-'+entry.line}
     {...(!inline?tip(this.t(metric?'goalEditValue':'goalEdit')):{})} onClick={()=>runAction(()=>{
      this.edit={entry,text:entry.note,inline,amount:entry.metric?String(entry.metric.value):'',changed:false};
      this.host.focusAfterRender('goal-note-'+entry.line);
      return this.host.render();
-    })}>{inline?this.t('goalNote'):<Icon name="pencil"/>}</button>;
+    })}>{inline?inlineLabel:<Icon name="pencil"/>}</button>;
   }
   const form=createRef<HTMLDivElement>();
   const amount=createRef<HTMLInputElement>();

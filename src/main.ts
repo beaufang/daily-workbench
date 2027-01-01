@@ -1,10 +1,11 @@
 import { registerShare } from './view/modals/share-note';
-import { MarkdownView, Platform, Plugin, PluginSettingTab, Notice, TFile, TFolder, getLanguage, moment, parseYaml, stringifyYaml, type App, type Editor, type ObsidianProtocolData, type SettingDefinitionItem } from 'obsidian';
+import { MarkdownView, Platform, Plugin, PluginSettingTab, Notice, TFile, TFolder, getLanguage, moment, parseYaml, stringifyYaml, type App, type Editor, type ObsidianProtocolData } from 'obsidian';
 import { HomeDataService } from './data-service';
 import { normalizePath } from './source';
 import { applyViewState, defaultSettings, legacyViewSnapshot, normalizeHistory, restoreSettings, sharedSettingsSnapshot, viewStateSnapshot, type HomeSettings, type LegacyViewSnapshot, type OpenHistory, type Target, type WorkbenchTheme } from './settings';
 import { obsidianStore } from './obsidian-store';
 import { HomeView, HOME_VIEW } from './home-view';
+import { PRIVACY_BLUR_SELECTOR } from './view/record-privacy';
 import { AddModal } from './view/modals/task-add';
 import { BatchAddModal } from './view/modals/task-batch-add';
 import { AnnotationRangeModal, offerAnnotationUpdate } from './view/modals/annotation-range';
@@ -78,7 +79,7 @@ export default class HomePlugin extends Plugin implements FeatureHost {
  setRecordPrivacy(next:boolean){
   const enabled=!!next;
   if(enabled){
-   const selector='.wb-record-input,.wb-capture-input,.wb-studio-input,.wb-agent-preview';
+   const selector=PRIVACY_BLUR_SELECTOR;
    for(const body of this.themeBodies){
     const active=body.ownerDocument.activeElement as HTMLElement|null;
     if(active?.closest(selector))active.blur();
@@ -806,7 +807,6 @@ export default class HomePlugin extends Plugin implements FeatureHost {
 class HomeSettingsTab extends PluginSettingTab {
  constructor(app:App,readonly plugin:HomePlugin){super(app,plugin);}
  private paint(){renderHomeSettings(this.containerEl,this.plugin,()=>this.paint());}
- getSettingDefinitions():SettingDefinitionItem[]{return [];}
  display(){this.paint();}
  hide(){disposeHomeSettings(this.containerEl);}
 }

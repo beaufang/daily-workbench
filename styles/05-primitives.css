@@ -1,0 +1,94 @@
+body {
+ --wb-font-sans:"Inter","Segoe UI Variable",-apple-system,"PingFang SC","HarmonyOS Sans SC","MiSans","Microsoft YaHei UI",var(--font-interface,system-ui),sans-serif;
+ --wb-fs-xs:11px; --wb-fs-sm:12px; --wb-fs-md-sm:13px; --wb-fs-base:13.5px; --wb-fs-md:14px; --wb-fs-reading:15px; --wb-fs-lg:16px; --wb-fs-xl:17px;
+ --wb-h-compact:24px; --wb-h-pill:26px; --wb-h-tool:30px; --wb-h-control:34px;
+ --wb-z-sticky:4; --wb-z-batch:7; --wb-z-detail:8; --wb-z-popover:var(--layer-popover,30); --wb-z-nav:var(--layer-modal,50); --wb-z-toast:calc(var(--layer-modal,50) + 5);
+ --wb-dur-fast:.12s; --wb-dur-base:.16s; --wb-dur-calm:.24s;
+}
+body.wb-follow-obsidian {
+ --wb-font-sans:var(--font-interface,system-ui);
+}
+
+:is(.modal.wb-shell-modal,.modal.wb-longform-modal,.modal.wb-record-modal,.modal.wb-prompt-modal,.modal.wb-share-modal,.modal.wb-goal-review-host,.modal.wb-checkin-modal,.modal.wb-goal-add,.modal.wb-batch-add-modal,.modal.wb-task-tags-modal,.modal.wb-range-host,.modal.wb-synthesis-modal) {
+ color:var(--wb-ink);
+ font-family:var(--wb-font-sans);
+}
+
+:is(.wb-calendar-popup,.wb-topics-popup,.wb-task-filter-popup,.wb-stale-popover,.wb-slot-overflow-popup,.wb-goal-switch-popup,.wb-now-timer-popup)[popover] {
+ position:fixed;
+ inset:auto;
+ margin:0;
+ box-sizing:border-box;
+ background:var(--wb-card);
+ color:var(--wb-ink);
+ border:1px solid var(--wb-line);
+ border-radius:var(--wb-r-card);
+ box-shadow:var(--wb-shadow-md);
+ font-family:var(--wb-font-sans);
+}
+
+:is(.home-workbench input.wb-checkbox,.wb-modal.wb-batch-add input.wb-batch-check) {
+ appearance:none;
+ -webkit-appearance:none;
+ box-sizing:border-box;
+ flex:none;
+ padding:0;
+ border:1.5px solid var(--wb-control-line);
+ border-radius:var(--wb-r-compact);
+ position:relative;
+ cursor:pointer;
+}
+:is(.home-workbench input.wb-checkbox,.wb-modal.wb-batch-add input.wb-batch-check):hover:not(:disabled) {
+ border-color:var(--wb-accent);
+}
+:is(.home-workbench input.wb-checkbox,.wb-modal.wb-batch-add input.wb-batch-check):checked {
+ background:var(--wb-accent);
+ border-color:var(--wb-accent);
+}
+:is(.home-workbench input.wb-checkbox,.wb-modal.wb-batch-add input.wb-batch-check):checked::after {
+ display:block;
+ content:"";
+ position:absolute;
+ border:solid var(--wb-accent-ink);
+ border-width:0 1.8px 1.8px 0;
+ transform:rotate(42deg);
+}
+
+:is(.wb-mode-switch,.wb-task-tabs,.wb-review-tabs,.wb-goal-seg,.wb-studio-mode-switch,.wb-board-group-seg) {
+ display:inline-flex;
+ align-items:center;
+ gap:2px;
+ background:var(--wb-soft);
+}
+
+:is(.wb-recovery,.wb-note-quote-preview,.wb-sidebar-quote,.home-workbench button.wb-sidebar-quote-ref) {
+ position:relative;
+}
+:is(.wb-recovery,.wb-note-quote-preview,.wb-sidebar-quote,.home-workbench button.wb-sidebar-quote-ref)::before {
+ content:"";
+ position:absolute;
+ left:5px;
+ top:7px;
+ bottom:7px;
+ width:3px;
+ border-radius:var(--wb-r-pill);
+ background:var(--wb-bar-color,var(--wb-accent));
+ pointer-events:none;
+}
+.home-workbench button.wb-sidebar-quote-ref::before {
+ left:4px;
+ top:6px;
+ bottom:6px;
+ width:2.5px;
+}
+
+@media (prefers-reduced-motion:reduce) {
+ body { --wb-dur-fast:0s; --wb-dur-base:0s; --wb-dur-calm:0s; }
+ body .wb-toast,body :is(.wb-item,.wb-subtask,.wb-kcard).is-just-added,body .wb-loading .wb-icon,body .wb-note-ann-pulse { animation:none; }
+ body .wb-record-highlight { animation:none; background:var(--wb-wash); }
+ body .home-workbench .wb-kcard:hover,body .home-workbench .wb-kcard.is-dragging,body .wb-share-options button.wb-share-theme:hover:not(:disabled) { transform:none; }
+ body .home-workbench :is(.wb-kcard,.wb-task-search-box,.wb-review-preview-head .wb-icon,.wb-insp-sub-acts,.wb-date-group,.wb-pulse-item,.wb-mode-btn,.wb-pill-trigger,.wb-primary,.wb-search-box,.wb-capture-body,.wb-item,.wb-checkbox-btn,.wb-record,.wb-topic-chip,.wb-task-tab,.wb-display-btn,.wb-quick-add,.wb-kanban-col,.wb-related-record,.wb-daily-chip,.wb-row-hover-actions,.wb-rec-actions,.wb-goal-day,.wb-goal-dot,.wb-goal-excerpt,.wb-goal-check-actions button,.wb-goal-bar-fill,.wb-goal-switch,.wb-goal-row,.wb-now-progress-fill,.wb-focus-canvas-fill,.wb-studio-top,.wb-studio-dock),
+ body :is(.wb-hover-card,.wb-share-options button,.wb-note-ann-mark,.wb-note-ann-pulse,.wb-ann-popover,.wb-note-ann-badge,.wb-ann-popover-act,.wb-sidebar-quote-ref),
+ body .wb-handle::before,
+ body .wb-sidebar-resizer::after { transition:none; }
+}

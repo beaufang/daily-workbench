@@ -582,7 +582,7 @@ export class RecordSidebarView extends ItemView {
               onClick={()=>{plugin.settings.sidebarLinkActive=!plugin.settings.sidebarLinkActive;void plugin.save();this.draw();}}>
               <Icon name={linked?'link-2':'link-2-off'}/><span>{linked?'关联 [['+name+']]':'未关联 '+name}</span>
             </button>
-            <button type="button" class="wb-sidebar-quote-pick" aria-label="引用当前选中的文章片段" {...tip('将当前文章选中文本放入批注框')} onClick={()=>runAction(()=>plugin.pickActiveNoteSelection())}>
+            <button type="button" class="wb-sidebar-quote-pick" aria-label="引用当前选中的文章片段" {...tip('将当前文章选中文本放入批注框')} onMouseDown={event=>event.preventDefault()} onClick={()=>runAction(()=>plugin.pickActiveNoteSelection())}>
               <Icon name="quote"/><span>引用选区</span>
             </button>
           </>}

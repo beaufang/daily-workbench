@@ -105,7 +105,8 @@
   assert(modal().textContent.includes('准备发布说明')&&!modal().querySelector('.wb-goal-facts').textContent.includes('打卡'),'无打卡项目按任务复盘');
   const visibleEvidence=()=>modal().querySelector('.wb-goal-evidence > div:not([hidden])');
   assert(!visibleEvidence().querySelector('input:checked')&&modal().querySelectorAll('.wb-goal-evidence input:checked').length===2,'默认勾选经验和问题，完成任务不默认选入');
-  await pick('清空');await pick('全选本组');
+  assert(modal().querySelector('.wb-goal-evidence-hint')?.textContent.includes('引用'),'证据栏说明勾选与引用的分工');
+  await pick('清空全部');await pick('全选本组');
   assert(modal().querySelectorAll('.wb-goal-evidence input:checked').length===1&&visibleEvidence().querySelector('input:checked'),'全选本组不包含隐藏卡点');
   await pick('做到了');await pick('没做到');await pick('没做到');
   assert(!modal().querySelector('.wb-goal-review-check [aria-pressed="true"]'),'三态互斥且可取消');

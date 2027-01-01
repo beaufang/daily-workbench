@@ -191,12 +191,30 @@ describe('record review modal',()=>{
   expect(promote).toHaveBeenCalledTimes(1);
   q('[data-wb-focus="review-undo"]').click();
   await vi.waitFor(()=>expect(undo).toHaveBeenCalledTimes(1));
+  await vi.waitFor(()=>expect(qa<HTMLButtonElement>('.wb-review-card-foot button')[1].disabled).toBe(false));
   q('[data-wb-focus="review-mode-highlights"]').click();
   q('[data-wb-focus="review-mode-history"]').click();
   expect(q('[data-wb-focus="review-mode-history"]').getAttribute('aria-pressed')).toBe('true');
   modal.close();
   expect(closed).toHaveBeenCalledOnce();
   expect(listeners.size).toBe(0);
+ });
+
+ it('falls back to all history when no logs are older than 30 days',async()=>{
+  const rows=[entry('D/2026-12-10.md','2026-12-10','近一周的记录 #新用户')];
+  const plugin={
+   app:{},t:(key:MessageKey)=>msg('zh',key),resolvedLocale:()=>'zh',recordPrivacy:false,
+   onRecordPrivacy:()=>()=>{},setRecordPrivacy:vi.fn(),openTarget:vi.fn(),openSettings:vi.fn(),
+   settings:{reviewVaultFolders:[],reviewFrontmatter:{enabled:false,property:'wb-status',pendingValues:['todo'],doneValue:'done',deferProperty:''}},
+   capture:{environment:{now:()=>new Date(2026,11,15)}},
+   records:{snapshot:async()=>({items:rows,failures:0})},
+   data:{allowed:()=>true,hasLinkCandidates:()=>true,ensureLinkCandidates:async()=>{},sanitize:(text:string)=>({text}),list:async()=>[],read:async()=>''},
+  } as unknown as HomePlugin;
+  const modal=new RecordReviewModal(plugin,{annotate:vi.fn(),promote:vi.fn(async()=>true),reveal:vi.fn(),closed:vi.fn()},'random');
+  modal.open();
+  await vi.waitFor(()=>expect(qa('.wb-review-card')).toHaveLength(1));
+  expect(q('.wb-review-note').textContent).toBe(msg('zh','reviewRandomFallback'));
+  modal.close();
  });
 });
 

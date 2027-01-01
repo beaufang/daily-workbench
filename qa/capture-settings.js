@@ -40,7 +40,7 @@
   assert(dropdown.height>0&&sameEdges&&(sameRow||(allowStack&&stacked)),'主题标签和下拉框与启动项对齐：'+viewport);
  };
  try{
-  app.setting.close();p.settings.recordLinks=[{name:'项目计划',path:'Notes/Workbench/示例笔记.md'}];await p.save();
+  app.setting.close();await p.setTheme('builtin');p.settings.recordLinks=[{name:'项目计划',path:'Notes/Workbench/示例笔记.md'}];await p.save();
   p.openSettings();await wait(()=>!!app.setting.popout?.win?.document?.querySelector('.wb-settings'),'settings popout');
   doc=app.setting.popout.win.document;win=app.setting.popout.win.electronWindow;
   await wait(()=>doc.querySelector('.wb-settings')?.getBoundingClientRect().width>200,'settings width');root=doc.querySelector('.wb-settings');
@@ -51,21 +51,21 @@
   assert(settingsStyle().getPropertyValue('--checkbox-color').trim()==='#4a653c','浅色设置页复选框同用鼠尾草绿');
   assert(root.scrollWidth<=root.clientWidth+2,'宽设置页无横向溢出');assert(overflow().length===0,'宽设置页控件无横向溢出：'+overflow().join(','));
   await tabTo('general');await shot('01-overview-light');assertThemeLayout('宽窗口');
-  await tabTo('entries');await shot('02-entries-light',root.querySelector('.wb-shortcut-form'));
-  await tabTo('access');await shot('03-access-light',root.querySelector('[data-wb-setting="excludePaths"]'));
-  await tabTo('help');await shot('04-help-light');
+  await tabTo('records');await shot('02-records-light',root.querySelector('.wb-shortcut-form'));
+  await tabTo('daily');await shot('03-daily-light',root.querySelector('[data-wb-setting="excludePaths"]'));
+  await tabTo('tasks');await shot('04-tasks-light');
   setPanelWidth(664);await pause(350);
   await tabTo('general');
   await shot('11-overview-compact-light');assertThemeLayout('664px 浅色');
   setPanelWidth(384);await pause(350);
   const narrow={width:root.clientWidth,scrollWidth:root.scrollWidth,overflow:overflow(),padding:doc.defaultView.getComputedStyle(root).padding,children:[...root.children].filter(el=>el.getBoundingClientRect().width).map(el=>({tag:el.tagName,cls:el.className,width:el.clientWidth,scrollWidth:el.scrollWidth,left:el.getBoundingClientRect().x-root.getBoundingClientRect().x}))};fs.writeFileSync(path.join(output,'layout.json'),JSON.stringify(narrow,null,2));
   await shot('09-overview-narrow-light');assertThemeLayout('384px 浅色',true);
-  await tabTo('entries');
-  await shot('05-entries-narrow-light',root.querySelector('.wb-shortcut-form'));
+  await tabTo('records');
+  await shot('05-records-narrow-light',root.querySelector('.wb-shortcut-form'));
   doc.body.classList.remove('theme-light');doc.body.classList.add('theme-dark');await pause(250);
   assert(settingsStyle().getPropertyValue('--interactive-accent').trim()==='#a2c08d','深色设置页强调色为夜鼠尾草');
   assert(settingsStyle().getPropertyValue('--checkbox-color').trim()==='#a2c08d','深色设置页复选框随主题切换');
-  await tabTo('access');await shot('07-access-narrow-dark',control('excludePaths'));
+  await tabTo('daily');await shot('07-daily-narrow-dark',control('excludePaths'));
   await tabTo('general');await shot('10-overview-narrow-dark');assertThemeLayout('384px 深色',true);
   if(style===null)root.removeAttribute('style');else root.setAttribute('style',style);await pause(250);await shot('08-overview-dark');
   assert(narrow.scrollWidth<=narrow.width+2,'384px 设置页无横向溢出');assert(narrow.overflow.length===0,'384px 控件无横向溢出：'+narrow.overflow.join(','));return {passed:results.length,results,shots,alignments,theme:app.customCss?.theme||''};
@@ -75,6 +75,6 @@
   if(win&&size&&!win.isDestroyed()){
    win.setSize(...size);let previous='',stable=0;await wait(()=>{const next=win.getSize().join(':')+':'+doc.documentElement.clientWidth;stable=next===previous?stable+1:0;previous=next;return stable>=4;},'settings window restored');
   }
-  app.setting.close();p.settings=original;await p.save();
+  app.setting.close();p.settings=original;await p.setTheme(original.theme);await p.save();
  }
 })().catch(error=>({error:error.message,stack:error.stack}));

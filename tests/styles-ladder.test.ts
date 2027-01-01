@@ -13,11 +13,12 @@ const FONT_EXCEPTIONS: Array<{ selector: string; value: string }> = [
 describe('样式阶梯', () => {
   const files = readdirSync(STYLES_DIR).filter((item: string) => item.endsWith('.css'));
 
-  it('工作台主界面复用字号、圆角和主题色，保留长文与高亮色板', () => {
-    for (const name of files.filter((file: string) => /^(10|20|30|40|80|90|96|99)-/.test(file))) {
+  it('全部样式模块复用字号、圆角、标准字重与主题色，不留裸像素值或硬编码色', () => {
+    for (const name of files) {
       const css = readFileSync(join(STYLES_DIR, name), 'utf8');
-      expect(css, name).not.toMatch(/border-radius:\s*[1-9]\d*px/);
-      expect(css, name).not.toMatch(/font-size:\s*(?!15px)\d+(?:\.\d+)?px/);
+      expect(css, name).not.toMatch(/border(?:-(?:top|bottom)-(?:left|right))?-radius:\s*[1-9]\d*px/);
+      expect(css, name).not.toMatch(/font-size:\s*(?!0px\b)\d+(?:\.\d+)?px/);
+      expect(css, name).not.toMatch(/font-weight:\s*(?:450|550|650)\b/);
       if (!name.startsWith('10-')) {
         expect(css, name).not.toMatch(/(?:^|[;{\s])(?:color|background(?:-color)?|border-color):[^;}]*#[\da-f]{3,8}\b/im);
       }

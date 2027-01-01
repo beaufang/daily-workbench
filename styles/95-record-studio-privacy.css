@@ -3,9 +3,9 @@
 
 .wb-longform-head-actions { display:inline-flex; align-items:center; gap:4px; flex:none; }
 .wb-longform-head button.wb-icon-button.is-active { background:var(--wb-wash); color:var(--wb-accent); }
-.wb-longform-preview { flex:1 1 auto; min-height:0; overflow:auto; padding:22px 24px; border:1px solid var(--wb-line); border-radius:10px; background:var(--wb-card); }
+.wb-longform-preview { flex:1 1 auto; min-height:0; overflow:auto; padding:22px 24px; border:1px solid var(--wb-line); border-radius:var(--wb-r-popup); background:var(--wb-card); }
 .wb-longform-preview[hidden] { display:none; }
-.wb-longform-metrics { font-size:11px; color:var(--wb-faint); white-space:nowrap; font-variant-numeric:tabular-nums; margin-right:6px; }
+.wb-longform-metrics { font-size:var(--wb-fs-xs); color:var(--wb-faint); white-space:nowrap; font-variant-numeric:tabular-nums; margin-right:6px; }
 .wb-longform .wb-capture-studio { display:none; }
 .modal.wb-record-modal .modal-header .wb-record-popout { margin-right:2px; }
 
@@ -13,14 +13,14 @@
 .wb-studio-top {
  flex:none; display:flex; align-items:center; justify-content:space-between; gap:12px;
  height:46px; padding:0 20px; border-bottom:1px solid var(--wb-line); background:var(--wb-paper);
- transition:opacity .24s ease;
+ transition:opacity var(--wb-dur-calm) ease;
 }
 .wb-studio-top-left { display:flex; align-items:center; gap:10px; min-width:0; flex:1 1 auto; }
 .wb-studio-top-right { display:flex; align-items:center; gap:6px; flex:none; }
 .wb-studio-badge-wrap { display:inline-flex; align-items:center; min-width:0; flex:none; }
 .home-workbench .wb-studio-badge {
- display:inline-flex; align-items:center; gap:6px; height:26px; padding:0 10px;
- border-radius:var(--wb-r-pill); font-size:12px; font-weight:500; white-space:nowrap;
+ display:inline-flex; align-items:center; gap:6px; height:var(--wb-h-pill); padding:0 10px;
+ border-radius:var(--wb-r-pill); font-size:var(--wb-fs-sm); font-weight:500; white-space:nowrap;
  background:var(--wb-soft); color:var(--wb-muted);
 }
 .home-workbench .wb-studio-badge .wb-icon svg { width:13px; height:13px; }
@@ -30,19 +30,19 @@
 
 .wb-studio-topic-wrap { display:inline-flex; align-items:center; min-width:0; }
 .home-workbench button.wb-studio-topic {
- display:inline-flex; align-items:center; gap:5px; height:26px; padding:0 9px;
- border:1px dashed var(--wb-line); border-radius:var(--wb-r-pill); font-size:12px; color:var(--wb-faint); white-space:nowrap;
+ display:inline-flex; align-items:center; gap:5px; height:var(--wb-h-pill); padding:0 9px;
+ border:1px dashed var(--wb-line); border-radius:var(--wb-r-pill); font-size:var(--wb-fs-sm); color:var(--wb-faint); white-space:nowrap;
 }
 .home-workbench button.wb-studio-topic:hover:not(:disabled) { border-color:var(--wb-grip); color:var(--wb-ink); background:var(--wb-hover); }
 .home-workbench button.wb-studio-topic .wb-icon svg,.wb-studio-topic.is-pinned .wb-icon svg { width:12px; height:12px; }
 .wb-studio-topic.is-pinned {
- display:inline-flex; align-items:center; gap:2px; max-width:240px; height:26px; padding:0 4px 0 9px;
+ display:inline-flex; align-items:center; gap:2px; max-width:240px; height:var(--wb-h-pill); padding:0 4px 0 9px;
  border:1px solid color-mix(in srgb,var(--wb-accent) 36%,var(--wb-line)); border-radius:var(--wb-r-pill);
- background:var(--wb-wash); color:var(--wb-accent); font-size:12px;
+ background:var(--wb-wash); color:var(--wb-accent); font-size:var(--wb-fs-sm);
 }
 .home-workbench button.wb-studio-topic-main {
- display:inline-flex; align-items:center; gap:5px; min-width:0; height:24px; padding:0 2px;
- border-radius:6px; font-size:12px; font-weight:500; color:inherit;
+ display:inline-flex; align-items:center; gap:5px; min-width:0; height:var(--wb-h-compact); padding:0 2px;
+ border-radius:var(--wb-radius); font-size:var(--wb-fs-sm); font-weight:500; color:inherit;
 }
 .home-workbench button.wb-studio-topic-main:hover:not(:disabled) { background:transparent; }
 .wb-studio-topic-text { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -53,28 +53,28 @@
 .home-workbench button.wb-studio-topic-clear:hover:not(:disabled) { background:color-mix(in srgb,var(--wb-accent) 18%,transparent); }
 .wb-studio-topic-form { display:inline-flex; align-items:center; gap:6px; }
 .home-workbench input.wb-studio-topic-input {
- width:180px; height:26px; padding:0 9px; border:1px solid var(--wb-accent); border-radius:6px;
- background:var(--wb-card); color:var(--wb-ink); font-size:12px; box-shadow:none;
+ width:180px; height:var(--wb-h-pill); padding:0 9px; border:1px solid var(--wb-accent); border-radius:var(--wb-radius);
+ background:var(--wb-card); color:var(--wb-ink); font-size:var(--wb-fs-sm); box-shadow:none;
 }
 .home-workbench input.wb-studio-topic-input:focus { outline:none; box-shadow:0 0 0 2px color-mix(in srgb,var(--wb-accent) 16%,transparent); }
-.home-workbench button.wb-studio-topic-ok { font-size:12px; color:var(--wb-accent); font-weight:600; padding:0 6px; height:24px; }
+.home-workbench button.wb-studio-topic-ok { font-size:var(--wb-fs-sm); color:var(--wb-accent); font-weight:600; padding:0 6px; height:var(--wb-h-compact); }
 
 .home-workbench button.wb-studio-preview-toggle.is-active,.home-workbench button.wb-studio-log-toggle.is-active { background:var(--wb-wash); color:var(--wb-accent); }
 
 .wb-studio-drawer { flex:none; border-bottom:1px solid var(--wb-line); background:color-mix(in srgb,var(--wb-soft) 55%,var(--wb-paper)); }
 .wb-studio-drawer[hidden] { display:none; }
 .wb-studio-drawer-inner { max-width:760px; margin:0 auto; padding:10px 20px 12px; }
-.wb-studio-drawer-head { display:flex; align-items:center; justify-content:space-between; margin-bottom:6px; font-size:12px; color:var(--wb-muted); }
+.wb-studio-drawer-head { display:flex; align-items:center; justify-content:space-between; margin-bottom:6px; font-size:var(--wb-fs-sm); color:var(--wb-muted); }
 .wb-studio-drawer-title { font-weight:600; color:var(--wb-ink); }
 .wb-studio-drawer-list { display:flex; flex-direction:column; gap:4px; max-height:180px; overflow:auto; }
 .wb-studio-log-row { display:flex; align-items:center; gap:6px; }
 .home-workbench button.wb-studio-log-main {
  flex:1 1 auto; min-width:0; display:flex; align-items:center; gap:10px;
- height:30px; padding:0 10px; border-radius:8px; background:var(--wb-card); border:1px solid var(--wb-line);
- text-align:left; font-size:12px; color:var(--wb-ink);
+ height:var(--wb-h-tool); padding:0 10px; border-radius:var(--wb-r-segment); background:var(--wb-card); border:1px solid var(--wb-line);
+ text-align:left; font-size:var(--wb-fs-sm); color:var(--wb-ink);
 }
 .home-workbench button.wb-studio-log-main:hover:not(:disabled) { border-color:var(--wb-grip); background:var(--wb-card); }
-.wb-studio-log-time { flex:none; font-size:11px; color:var(--wb-faint); font-variant-numeric:tabular-nums; }
+.wb-studio-log-time { flex:none; font-size:var(--wb-fs-xs); color:var(--wb-faint); font-variant-numeric:tabular-nums; }
 .wb-studio-log-excerpt { flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .home-workbench button.wb-studio-log-open { width:28px; height:28px; }
 .home-workbench button.wb-studio-log-open .wb-icon svg { width:14px; height:14px; }
@@ -82,13 +82,13 @@
 .wb-studio-stage { flex:1 1 auto; min-height:0; overflow:hidden; display:flex; justify-content:center; padding:18px 20px 20px; }
 .wb-studio-paper {
  flex:1 1 auto; min-width:0; min-height:0; max-width:760px; width:100%;
- display:flex; flex-direction:column; border:1px solid var(--wb-line); border-radius:10px;
- background:var(--wb-card); box-shadow:var(--wb-shadow-sm); overflow:hidden; transition:border-color .12s ease,box-shadow .12s ease;
+ display:flex; flex-direction:column; border:1px solid var(--wb-line); border-radius:var(--wb-r-popup);
+ background:var(--wb-card); box-shadow:var(--wb-shadow-sm); overflow:hidden; transition:border-color var(--wb-dur-fast) ease,box-shadow var(--wb-dur-fast) ease;
 }
 .wb-studio-paper:focus-within { border-color:var(--wb-accent); box-shadow:0 0 0 2px color-mix(in srgb,var(--wb-accent) 16%,transparent); }
 .wb-studio-banner {
  flex:none; display:flex; align-items:center; flex-wrap:wrap; gap:8px 12px;
- padding:10px 18px; border-bottom:1px solid var(--wb-line); background:var(--wb-warn-bg); color:var(--wb-warn); font-size:12px;
+ padding:10px 18px; border-bottom:1px solid var(--wb-line); background:var(--wb-warn-bg); color:var(--wb-warn); font-size:var(--wb-fs-sm);
 }
 .wb-studio-banner[hidden] { display:none; }
 .wb-studio-banner-text { flex:1 1 auto; min-width:0; }
@@ -100,7 +100,7 @@
 .home-workbench div.wb-studio-input {
  flex:1 1 auto; min-height:0; overflow:auto; padding:26px 30px; margin:0;
  border:0; border-radius:0; background:transparent; box-shadow:none;
- font-family:inherit; font-size:15px; line-height:1.9; color:var(--wb-ink); caret-color:var(--wb-accent);
+ font-family:inherit; font-size:var(--wb-fs-reading); line-height:1.9; color:var(--wb-ink); caret-color:var(--wb-accent);
  white-space:pre-wrap; word-break:break-word;
 }
 .home-workbench div.wb-studio-input:focus { outline:none; }
@@ -109,38 +109,38 @@
 
 .wb-studio-preview { flex:1 1 auto; min-height:0; overflow:auto; padding:26px 30px; }
 .wb-studio-preview[hidden] { display:none; }
-.wb-studio-preview-body { font-size:15px; line-height:1.9; color:var(--wb-ink); }
-.wb-studio-preview-empty { margin:0; font-size:13px; color:var(--wb-faint); }
+.wb-studio-preview-body { font-size:var(--wb-fs-reading); line-height:1.9; color:var(--wb-ink); }
+.wb-studio-preview-empty { margin:0; font-size:var(--wb-fs-md-sm); color:var(--wb-faint); }
 
 .wb-studio-dock {
  flex:none; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px 12px;
  padding:10px 16px; border-top:1px solid var(--wb-line); background:color-mix(in srgb,var(--wb-soft) 45%,var(--wb-card));
- transition:opacity .24s ease;
+ transition:opacity var(--wb-dur-calm) ease;
 }
 .wb-studio-dock-left { display:flex; align-items:center; min-width:0; overflow-x:auto; scrollbar-width:none; }
 .wb-studio-dock-left::-webkit-scrollbar { display:none; }
 .wb-studio-dock-right { display:flex; align-items:center; gap:8px; margin-left:auto; flex-wrap:wrap; }
 .wb-studio-toolbar.is-disabled { opacity:.4; pointer-events:none; }
-.wb-studio-toolbar button.wb-icon-button { width:28px; height:28px; border-radius:6px; color:var(--wb-muted); }
+.wb-studio-toolbar button.wb-icon-button { width:28px; height:28px; border-radius:var(--wb-radius); color:var(--wb-muted); }
 .wb-studio-toolbar button.wb-icon-button:hover:not(:disabled) { background:var(--wb-hover); color:var(--wb-accent); }
 .wb-studio-toolbar .wb-icon svg { width:15px; height:15px; stroke-width:1.7; }
 
 .wb-studio-mode-switch {
- display:inline-flex; align-items:center; gap:2px; padding:2px;
- border-radius:8px; background:var(--wb-soft); border:1px solid var(--wb-line-subtle);
+ padding:2px;
+ border-radius:var(--wb-r-segment); border:1px solid var(--wb-line-subtle);
 }
 .home-workbench button.wb-studio-mode-btn {
- height:24px; padding:0 9px; border-radius:6px; font-size:11px; font-weight:500;
+ height:var(--wb-h-compact); padding:0 9px; border-radius:var(--wb-radius); font-size:var(--wb-fs-xs); font-weight:500;
  color:var(--wb-muted); white-space:nowrap;
 }
 
-.wb-studio-metrics { font-size:11px; color:var(--wb-faint); white-space:nowrap; font-variant-numeric:tabular-nums; }
-.wb-studio-feedback { display:inline-flex; align-items:center; gap:6px; font-size:12px; }
+.wb-studio-metrics { font-size:var(--wb-fs-xs); color:var(--wb-faint); white-space:nowrap; font-variant-numeric:tabular-nums; }
+.wb-studio-feedback { display:inline-flex; align-items:center; gap:6px; font-size:var(--wb-fs-sm); }
 .wb-studio-feedback[hidden] { display:none; }
 .wb-studio-feedback-text.is-ok { color:var(--wb-accent); }
 .wb-studio-feedback-text.is-error { color:var(--wb-alert); }
-.home-workbench button.wb-studio-undo { font-size:12px; font-weight:600; color:var(--wb-accent); padding:0 4px; }
-.home-workbench button.wb-studio-submit { height:32px; padding:0 16px; border-radius:8px; font-size:12px; }
+.home-workbench button.wb-studio-undo { font-size:var(--wb-fs-sm); font-weight:600; color:var(--wb-accent); padding:0 4px; }
+.home-workbench button.wb-studio-submit { height:32px; padding:0 16px; border-radius:var(--wb-r-segment); font-size:var(--wb-fs-sm); }
 
 .wb-record-studio.is-typing-calm .wb-studio-top,.wb-record-studio.is-typing-calm .wb-studio-dock { opacity:.38; }
 .wb-record-studio.is-typing-calm .wb-studio-top:hover,.wb-record-studio.is-typing-calm .wb-studio-dock:hover,.wb-record-studio.is-typing-calm .wb-studio-top:focus-within,.wb-record-studio.is-typing-calm .wb-studio-dock:focus-within { opacity:1; }
@@ -156,6 +156,8 @@
 .wb-page.is-record-privacy .wb-col-records .wb-rail-chip-name,
 .wb-page.is-record-privacy .wb-col-records .wb-rail-filter-name,
 .wb-page.is-record-privacy .wb-col-records .wb-rail-save-input:not(:focus),
+.wb-page.is-record-privacy .wb-col-records .wb-record-search:not(:placeholder-shown):not(:focus),
+.wb-page.is-record-privacy .wb-col-records .wb-filter-chip,
 .wb-page.is-record-privacy .wb-col-records .wb-record-editor .wb-record-input:not(:focus),
 .wb-record-studio.is-record-privacy .wb-studio-input:not(:focus),
 .wb-record-studio.is-record-privacy .wb-studio-preview-body,
@@ -193,6 +195,7 @@
 .wb-record-review.is-record-privacy .wb-review-vault-title,
 .wb-record-review.is-record-privacy .wb-review-highlight-open,
 .wb-record-review.is-record-privacy .wb-review-vault-tags,
+.wb-record-review.is-record-privacy select.wb-review-select:not(:focus),
 .wb-daily-review.is-record-privacy .wb-review-rec-item .wb-review-rec-excerpt,
 .wb-daily-review.is-record-privacy .wb-weekly-topics .wb-chip,
 .wb-daily-review.is-record-privacy .wb-period-quarters .wb-chip,
@@ -202,50 +205,53 @@
  filter:blur(6px); opacity:.68; user-select:none;
 }
 
-.wb-page.is-record-privacy .wb-col-records .wb-record:is(:hover,:focus-within) .wb-record-text,
-.wb-page.is-record-privacy .wb-col-records .wb-record:is(:hover,:focus-within) .wb-record-annref-src,
-.wb-page.is-record-privacy .wb-col-records .wb-record:is(:hover,:focus-within) .wb-record-noteref-title,
-.wb-page.is-record-privacy .wb-col-records .wb-record:is(:hover,:focus-within) .wb-ann-item-text,
-.wb-page.is-record-privacy .wb-col-records .wb-record:is(:hover,:focus-within) .wb-record-distilled,
+.wb-page.is-record-privacy .wb-col-records .wb-record:is(:hover,.is-editing) .wb-record-text,
+.wb-page.is-record-privacy .wb-col-records .wb-record:is(:hover,.is-editing) .wb-record-annref-src,
+.wb-page.is-record-privacy .wb-col-records .wb-record:is(:hover,.is-editing) .wb-record-noteref-title,
+.wb-page.is-record-privacy .wb-col-records .wb-record:is(:hover,.is-editing) .wb-ann-item-text,
+.wb-page.is-record-privacy .wb-col-records .wb-record:is(:hover,.is-editing) .wb-record-distilled,
+.wb-page.is-record-privacy .wb-col-records .wb-record-search:hover,
+.wb-page.is-record-privacy .wb-col-records .wb-filter-chip:is(:hover,:focus-visible),
 .wb-page.is-record-privacy .wb-col-records .wb-capture:hover .wb-attachment-bar,
 .wb-page.is-record-privacy .wb-col-records .wb-thread-bar:hover .wb-thread-title,
 .wb-page.is-record-privacy .wb-col-records .wb-rail-chip:is(:hover,:focus-visible) .wb-rail-chip-name,
-.wb-page.is-record-privacy .wb-col-records .wb-rail-filter-row:is(:hover,:focus-within) .wb-rail-filter-name,
+.wb-page.is-record-privacy .wb-col-records .wb-rail-filter-row:hover .wb-rail-filter-name,
 .wb-record-studio.is-record-privacy .wb-studio-preview:hover .wb-studio-preview-body,
 .wb-record-studio.is-record-privacy .wb-studio-topic:hover .wb-studio-topic-text,
-.wb-record-studio.is-record-privacy .wb-studio-log-row:is(:hover,:focus-within) .wb-studio-log-excerpt,
+.wb-record-studio.is-record-privacy .wb-studio-log-row:hover .wb-studio-log-excerpt,
 .wb-record-studio.is-record-privacy .wb-studio-canvas:hover .wb-attachment-bar,
-.wb-record-sidebar.is-record-privacy .wb-sidebar-history-item:is(:hover,:focus-within) .wb-sidebar-history-text,
-.wb-record-sidebar.is-record-privacy .wb-sidebar-history-item:is(:hover,:focus-within) .wb-sidebar-quote-ref-text,
-.wb-record-sidebar.is-record-privacy .wb-sidebar-history-item:is(:hover,:focus-within) .wb-sidebar-quote-ref-sec,
+.wb-record-sidebar.is-record-privacy .wb-sidebar-history-item:is(:hover,.is-editing) .wb-sidebar-history-text,
+.wb-record-sidebar.is-record-privacy .wb-sidebar-history-item:is(:hover,.is-editing) .wb-sidebar-quote-ref-text,
+.wb-record-sidebar.is-record-privacy .wb-sidebar-history-item:is(:hover,.is-editing) .wb-sidebar-quote-ref-sec,
 .wb-record-sidebar.is-record-privacy .wb-sidebar-quote:hover .wb-sidebar-quote-source,
 .wb-record-sidebar.is-record-privacy .wb-sidebar-quote:hover .wb-sidebar-quote-body,
 .wb-record-sidebar.is-record-privacy .wb-sidebar-field:hover .wb-attachment-bar,
 .wb-longform.is-record-privacy .wb-longform-preview:hover .wb-studio-preview-body,
 .wb-longform.is-record-privacy .wb-capture:hover .wb-attachment-bar,
 .wb-capture-modal.is-record-privacy .wb-capture:hover .wb-attachment-bar,
-.wb-distill-modal.is-record-privacy .wb-distill-preview:is(:hover,:focus-within) .wb-distill-excerpt,
+.wb-distill-modal.is-record-privacy .wb-distill-preview:hover .wb-distill-excerpt,
 .wb-distill-modal.is-record-privacy .wb-topic-chip:is(:hover,:focus-visible) .wb-topic-chip-name,
 .wb-distill-modal.is-record-privacy .wb-field input:hover,
 .wb-agent-record.is-record-privacy .wb-agent-preview:hover,
 .wb-topics-popup.is-record-privacy .wb-topic-chip:is(:hover,:focus-visible) .wb-topic-chip-name,
-.wb-topics-popup.is-record-privacy .wb-topic-filter-row:is(:hover,:focus-within) .wb-topic-filter-name,
+.wb-topics-popup.is-record-privacy .wb-topic-filter-row:hover .wb-topic-filter-name,
 .wb-annotate-modal.is-record-privacy .wb-annotate-source:hover,
 .wb-annotate-modal.is-record-privacy .wb-note-quote-preview:hover,
-.wb-record-review.is-record-privacy .wb-review-card:is(:hover,:focus-within) .wb-review-text,
-.wb-record-review.is-record-privacy .wb-review-card:is(:hover,:focus-within) .wb-review-vault-excerpt,
-.wb-record-review.is-record-privacy .wb-review-card:is(:hover,:focus-within) .wb-review-vault-title,
-.wb-record-review.is-record-privacy .wb-review-card:is(:hover,:focus-within) .wb-review-highlight-open,
-.wb-record-review.is-record-privacy .wb-review-card:is(:hover,:focus-within) .wb-review-vault-tags,
+.wb-record-review.is-record-privacy .wb-review-card:hover .wb-review-text,
+.wb-record-review.is-record-privacy .wb-review-card:hover .wb-review-vault-excerpt,
+.wb-record-review.is-record-privacy .wb-review-card:hover .wb-review-vault-title,
+.wb-record-review.is-record-privacy .wb-review-card:hover .wb-review-highlight-open,
+.wb-record-review.is-record-privacy .wb-review-card:hover .wb-review-vault-tags,
+.wb-record-review.is-record-privacy select.wb-review-select:hover,
 .wb-record-modal.is-record-privacy:hover .wb-attachment-bar,
-.wb-daily-review.is-record-privacy .wb-review-rec-item:is(:hover,:focus-within) .wb-review-rec-excerpt,
+.wb-daily-review.is-record-privacy .wb-review-rec-item:hover .wb-review-rec-excerpt,
 .wb-daily-review.is-record-privacy .wb-weekly-topics:hover .wb-chip,
 .wb-daily-review.is-record-privacy .wb-period-quarters:hover .wb-chip,
 .wb-period-write-modal.is-record-privacy .wb-period-write-preview:hover,
 .wb-hover-card.is-record-privacy:hover .wb-hover-card-name,
 .wb-hover-card.is-record-privacy:hover .wb-hover-card-note {
  filter:none; opacity:1; user-select:text;
- transition:filter .16s ease .12s,opacity .16s ease .12s;
+ transition:filter var(--wb-dur-base) ease var(--wb-dur-fast),opacity var(--wb-dur-base) ease var(--wb-dur-fast);
 }
 
 @media (max-width:640px) {
@@ -253,20 +259,4 @@
  .wb-studio-stage { padding:10px 10px 12px; }
  .home-workbench div.wb-studio-input,.wb-studio-preview { padding:18px 16px; }
  .wb-studio-dock { padding:8px 12px; }
-}
-
-@media (prefers-reduced-motion:reduce) {
- .wb-studio-top,.wb-studio-dock,
- .wb-page.is-record-privacy .wb-col-records .wb-record-text,
- .wb-record-studio.is-record-privacy .wb-studio-input,
- .wb-record-studio.is-record-privacy .wb-studio-preview-body,
- .wb-record-sidebar.is-record-privacy .wb-sidebar-history-text,
- .wb-distill-modal.is-record-privacy .wb-distill-excerpt,
- .wb-topics-popup.is-record-privacy .wb-topic-chip-name,
- .wb-topics-popup.is-record-privacy .wb-topic-filter-name,
- .wb-record-review.is-record-privacy .wb-review-text,
- .wb-record-review.is-record-privacy .wb-review-vault-title,
- .wb-daily-review.is-record-privacy .wb-review-rec-item .wb-review-rec-excerpt,
- .wb-daily-review.is-record-privacy .wb-period-quarters .wb-chip,
- .wb-period-write-modal.is-record-privacy .wb-period-write-preview { transition:none; }
 }

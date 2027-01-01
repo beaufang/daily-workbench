@@ -18,6 +18,11 @@ const styleKey='daily-workbench:share-style';
 const sizes=[{label:'紧凑',scale:.88},{label:'标准',scale:1},{label:'大字',scale:1.16}];
 const previewAlt='分享图片预览';
 const pageName=(index:number)=>'Note-'+String(index+1).padStart(3,'0')+'.png';
+const localStamp=(now:Date)=>now.getFullYear()+String(now.getMonth()+1).padStart(2,'0')+String(now.getDate()).padStart(2,'0');
+const downloadName=(title:string,now:Date,index:number)=>{
+  const clean=title.replace(/==/g,'').replace(/[\\/:*?"<>|\r\n]+/g,' ').trim().slice(0,32).trim();
+  return (clean||'Note')+'-'+localStamp(now)+'-'+String(index+1).padStart(2,'0')+'.png';
+};
 const act=(action:()=>unknown)=>()=>runAction(action);
 
 export function registerShare(plugin:HomePlugin){
@@ -125,6 +130,12 @@ function ShareDialog({host}:{host:ShareHost}){
    :current&&current!==saved?{hint:saved?t('shareAuthorDefaultCurrent').replace('{name}',saved):'',action:t('shareAuthorSetDefault')}
    :{hint:current?t('shareAuthorDefaultActive'):t('shareAuthorDefaultCurrent').replace('{name}',saved),action:t('shareAuthorClearDefault')};
   const locked=v.busy||!v.file;
+  const single=v.pages.length<=1;
+  const copyPrimary=single&&!host.mobile&&host.copyable;
+  const saveLabel=single?'保存到附件':'保存全部到附件';
+  const copyLabel=single?'复制图片':'复制此张';
+  const downloadLabel=single?'下载图片':'下载此张';
+  const shareLabel=single?'分享图片':'分享此张';
   return <>
    <div class="wb-share-stage">
     <img class="wb-share-preview" alt={previewAlt} src={v.url||undefined} ref={host.bindPreview} hidden={v.stale||v.failed||!v.pages.length}
@@ -180,11 +191,20 @@ function ShareDialog({host}:{host:ShareHost}){
     <div class="wb-share-status" role="status">{v.status}</div>
    </div>
    <div class="wb-share-actions">
-    <button type="button" class="mod-cta" disabled={locked} onClick={act(host.saveAll)}>保存全部到附件</button>
-    <button type="button" hidden={!v.shareable} disabled={locked} onClick={act(host.share)}>分享此张</button>
-    <button type="button" hidden={!v.shareable||v.sharePages<2} disabled={locked} onClick={act(host.shareAll)}>分享全部</button>
-    <button type="button" hidden={!host.copyable} disabled={locked} onClick={act(host.copy)}>复制此张</button>
-    <button type="button" hidden={host.mobile} disabled={locked} onClick={act(host.download)}>下载此张</button>
+    {copyPrimary
+     ?<>
+      <button type="button" class="mod-cta" disabled={locked} onClick={act(host.copy)}>{copyLabel}</button>
+      <button type="button" disabled={locked} onClick={act(host.saveAll)}>{saveLabel}</button>
+      <button type="button" hidden={!v.shareable} disabled={locked} onClick={act(host.share)}>{shareLabel}</button>
+      <button type="button" hidden={host.mobile} disabled={locked} onClick={act(host.download)}>{downloadLabel}</button>
+     </>
+     :<>
+      <button type="button" class="mod-cta" disabled={locked} onClick={act(host.saveAll)}>{saveLabel}</button>
+      <button type="button" hidden={!v.shareable} disabled={locked} onClick={act(host.share)}>{shareLabel}</button>
+      <button type="button" hidden={!v.shareable||v.sharePages<2} disabled={locked} onClick={act(host.shareAll)}>分享全部</button>
+      <button type="button" hidden={!host.copyable} disabled={locked} onClick={act(host.copy)}>{copyLabel}</button>
+      <button type="button" hidden={host.mobile} disabled={locked} onClick={act(host.download)}>{downloadLabel}</button>
+     </>}
    </div>
   </>;
 }
@@ -229,15 +249,26 @@ class ShareModal extends Modal implements ShareHost {
     this.titleEl.textContent=this.plugin.t('shareImage');
     this.titleEl.classList.add('wb-modal-title');
     this.contentEl.classList.add('wb-share');
+    this.modalEl.addEventListener('keydown',this.onKey);
     this.unsubscribe=this.plugin.onRecordPrivacy(enabled=>{if(enabled&&(this.recordSensitive||this.plugin.workbench.isDaily(this.path)))this.close();});
     render('正在排版…',this.contentEl);
     void this.load().catch(()=>{if(!this.closed)render('图片生成失败，请尝试分享较短的选区。',this.contentEl);});
   }
   onClose(){
     this.closed=true;this.detail?.close();window.clearTimeout(this.refreshTimer);this.unsubscribe?.();
+    this.modalEl.removeEventListener('keydown',this.onKey);
     if(this.url)URL.revokeObjectURL(this.url);
     this.images.clear();render(null,this.contentEl);
   }
+  private readonly onKey=(event:KeyboardEvent)=>{
+    if(event.isComposing||event.altKey||event.ctrlKey||event.metaKey||event.shiftKey)return;
+    if(event.key!=='ArrowLeft'&&event.key!=='ArrowRight')return;
+    const target=event.target as HTMLElement|null;
+    if(target?.matches('input,textarea,select,[contenteditable="true"]'))return;
+    if(this.view.pages.length<2)return;
+    event.preventDefault();
+    this.turn(event.key==='ArrowLeft'?-1:1);
+  };
 
   get savedAuthor(){return this.plugin.settings.shareAuthor;}
   get sourceTitle(){return this.source.title;}
@@ -329,7 +360,17 @@ class ShareModal extends Modal implements ShareHost {
     this.paint();
     this.refreshTimer=window.setTimeout(()=>{void this.layout();},180);
   };
-  readonly authorInput=(value:string)=>{this.view.author=value;this.edited();};
+  readonly authorInput=(value:string)=>{
+    this.view.author=value;
+    window.clearTimeout(this.refreshTimer);
+    this.revision++;this.view.file=undefined;this.batch=[];
+    this.paint();
+    if(this.view.pages.length){
+      this.refreshTimer=window.setTimeout(()=>{this.refresh();},120);
+    }else{
+      this.refreshTimer=window.setTimeout(()=>{void this.layout();},180);
+    }
+  };
   readonly pick=({theme,height,typeScale}:{theme?:Theme;height?:number;typeScale?:number})=>{
     const v=this.view;
     if(theme)v.theme=theme;
@@ -438,13 +479,16 @@ class ShareModal extends Modal implements ShareHost {
   readonly copy=async()=>{
     const file=this.view.file;
     if(!file)return;
-    try{await this.nav.clipboard.write([new ClipboardItem({'image/png':file})]);this.set({status:'已复制此张图片'});}
+    try{await this.nav.clipboard.write([new ClipboardItem({'image/png':file})]);this.set({status:this.view.pages.length<=1?'已复制图片':'已复制此张图片'});}
     catch{this.set({status:'复制失败，请保存到附件。'});}
   };
   readonly download=()=>{
     const file=this.view.file;
     if(!file)return;
-    const a=this.contentEl.ownerDocument.defaultView!.createEl('a');a.href=this.url;a.download=file.name;a.click();
+    const now=this.plugin.capture?.environment?.now?.()??new Date();
+    const title=this.titleField.current?.value??this.source.title;
+    const a=this.contentEl.ownerDocument.defaultView!.createEl('a');
+    a.href=this.url;a.download=downloadName(title,now,this.view.index);a.click();
   };
 
   private refresh(){
@@ -482,6 +526,6 @@ class ShareModal extends Modal implements ShareHost {
     v.diagramFailed=this.sources.filter(source=>!this.diagrams.has(source)).length;v.stale=false;
     v.pages=paginate(this.titleField.current!.value,blocks,v.theme,v.height,(font,text)=>{this.brush.font=font;return this.brush.measureText(text).width;},this.images,
      {typeScale:v.typeScale,diagrams:this.diagrams,annotation:this.source.annotation,headerLabel:this.source.headerLabel});
-    v.index=0;this.refresh();
+    v.index=Math.min(v.index,Math.max(0,v.pages.length-1));this.refresh();
   }
 }

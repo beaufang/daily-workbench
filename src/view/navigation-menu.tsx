@@ -106,25 +106,38 @@ export class NavigationMenu {
     this.draw(panel,true);
   }
   private edit(draft:NavId[]|undefined,panel:HTMLElement){
-    this.draft=draft;this.query='';this.selected=-1;this.limit=false;this.searching=false;
+    this.draft=draft?(this.phone?[...draft]:draft.filter(id=>id!=='daily')):undefined;
+    this.query='';this.selected=-1;this.limit=false;this.searching=false;
     this.draw(panel,true);
   }
   private done(draft:NavId[]){
-    this.plugin.settings.navigation={...this.prefs,pins:draft};
+    const next=this.phone?draft:draft.filter(id=>id!=='daily');
+    this.plugin.settings.navigation={...this.prefs,pins:next};
     this.close(false);
     void this.plugin.savePrefs().catch(()=>this.warn());
     return this.update();
   }
   private selection(){return this.query.trim()&&findNavigation(this.query.trim()).length?0:-1;}
-  private itemAt(index:number){return this.panel?.querySelectorAll<HTMLElement>('[data-nav]')[index];}
+  private itemAt(index:number){
+    const target=this.choices[index];
+    if(!target||!this.panel)return undefined;
+    const scope=this.query.trim()?'.wb-nav-hits':'.wb-nav-grid';
+    return this.panel.querySelector<HTMLElement>(scope+' [data-nav="'+target.id+'"]')??undefined;
+  }
   private searchInput(value:string,panel:HTMLElement){
     this.query=value;this.selected=this.selection();
     this.draw(panel);
     if(this.query.trim()&&this.body.current)this.body.current.scrollTop=0;
   }
-  private searchKey(event:TargetedKeyboardEvent<HTMLInputElement>,panel:HTMLElement){
-    if(event.isComposing||!this.choices.length)return;
-    if(event.key==='Enter'&&this.selected>=0){event.preventDefault();event.stopPropagation();this.itemAt(this.selected)?.click();}
+  private menuKey(event:TargetedKeyboardEvent<HTMLElement>,panel:HTMLElement){
+    if(event.isComposing||this.draft||!this.choices.length)return;
+    if(event.key==='Enter'&&this.selected>=0){
+      const el=event.target as HTMLElement|null;
+      if(el?.tagName==='BUTTON'&&el!==this.itemAt(this.selected))return;
+      event.preventDefault();event.stopPropagation();
+      this.itemAt(this.selected)?.click();
+      return;
+    }
     if(event.key==='ArrowDown'||event.key==='ArrowUp'){
       event.preventDefault();
       const count=this.choices.length;
@@ -153,12 +166,14 @@ export class NavigationMenu {
     const rows=query?findNavigation(query):[];
     const title=draft?this.text('编辑常用','Edit favorites'):this.text('全部功能','All features');
     const add=(item:NavItem,recent=false)=>{
-      const chosen=(draft??prefs.pins).includes(item.id);
-      const index=choices.length;
-      choices.push(item);
-      return <button type="button" key={item.id} class={'wb-nav-item'+(index===this.selected?' is-selected':'')} data-nav={item.id} data-group={String(item.group)}
-        aria-pressed={draft?chosen:undefined}
+      const locked=!!draft&&!phone&&item.id==='daily';
+      const chosen=(draft??prefs.pins).includes(item.id)&&!locked;
+      const index=recent?-1:choices.length;
+      if(!recent)choices.push(item);
+      return <button type="button" key={item.id} class={'wb-nav-item'+(!recent&&index===this.selected?' is-selected':'')} data-nav={item.id} data-group={String(item.group)}
+        aria-pressed={draft&&!locked?chosen:undefined} disabled={locked}
         onClick={()=>runAction(()=>{
+          if(locked)return;
           if(!draft)return this.launch(item);
           if(chosen)this.draft=draft.filter(id=>id!==item.id);
           else if(draft.length<PIN_LIMIT)this.draft=[...draft,item.id];
@@ -167,10 +182,11 @@ export class NavigationMenu {
           this.draw(panel);
         })}>
         <Icon name={item.icon}/><span class="wb-nav-name">{item[this.locale]}</span>
-        {draft?<Mark name={chosen?'check':'plus'}/>:chosen&&!recent&&<Mark name="pin"/>}
+        {locked?<span class="wb-nav-locked">{this.text('已常驻','On bar')}</span>:draft?<Mark name={chosen?'check':'plus'}/>:chosen&&!recent&&<Mark name="pin"/>}
       </button>;
     };
-    return <section key={draft?'edit':'main'} class={'wb-nav-menu'+(this.searching?' is-searching':'')} role="dialog" aria-label={title} aria-modal={phone} tabIndex={-1} ref={this.box}>
+    return <section key={draft?'edit':'main'} class={'wb-nav-menu'+(this.searching?' is-searching':'')} role="dialog" aria-label={title} aria-modal={phone} tabIndex={-1} ref={this.box}
+      onKeyDown={event=>this.menuKey(event,panel)}>
       {phone&&<div class="wb-nav-grip" ref={this.grip}/>}
       <div class="wb-nav-head">
         <span class="wb-nav-title">{title}</span>
@@ -186,7 +202,7 @@ export class NavigationMenu {
       {!draft&&<div class="wb-nav-field">
         <Icon name="search"/>
         <input class="wb-nav-search" ref={this.search} placeholder={this.text('搜索功能，试试「打卡」','Search features…')} aria-label={this.text('搜索功能','Search features')}
-          autocomplete="off" enterKeyHint="search" value={this.query} onInput={event=>this.searchInput(event.currentTarget.value,panel)} onKeyDown={event=>this.searchKey(event,panel)}
+          autocomplete="off" enterKeyHint="search" value={this.query} onInput={event=>this.searchInput(event.currentTarget.value,panel)}
           onFocus={phone?()=>{if(!this.searching){this.searching=true;this.draw(panel);}}:undefined}/>
         <button type="button" class="wb-nav-clear" aria-label={this.text('清空搜索','Clear search')} hidden={!this.query}
           onClick={()=>runAction(()=>{this.query='';this.selected=-1;this.draw(panel);this.search.current?.focus();})}><Icon name="x"/></button>

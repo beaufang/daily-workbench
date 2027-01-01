@@ -1,6 +1,6 @@
 import { createRef, render } from 'preact';
 import type HomePlugin from '../main';
-import { normalizeQueryText, replaceAnnotationComment, withQuoteKind, type AnnotationKind, type NoteAnnotation } from '../note-annotations';
+import { normalizeQueryText, parseNoteAnnotation, replaceAnnotationComment, withQuoteKind, type AnnotationKind, type NoteAnnotation } from '../note-annotations';
 import type { RecordEntry } from '../record-service';
 import { SourceError } from '../source';
 import type { RecordEditState } from '../record-edit-state';
@@ -33,11 +33,13 @@ export class RecordEditor {
  private busy=false;
  private receiving=0;
  private destroyed=false;
+ private annotation?:NoteAnnotation;
  private kind?:AnnotationKind;
- private lastWrite?:{row:RecordEntry;undo:()=>Promise<void>};
+ private lastWrite?:{row:RecordEntry;annotation?:NoteAnnotation;undo:()=>Promise<void>};
 
  constructor(readonly plugin:HomePlugin,public row:RecordEntry,parent:HTMLElement,readonly options:RecordEditorOptions){
   const {annotation}=options;
+  this.annotation=annotation;
   this.kind=annotation?.kind;
   this.el=node('section',parent,'wb-record-editor'+(options.seamless?' is-seamless':''));
   this.el.setAttribute('aria-label',annotation?'编辑批注':'编辑记录');
@@ -60,7 +62,7 @@ export class RecordEditor {
   });
   this.sync();
  }
- get dirty(){return this.input.value!==(this.options.annotation?.comment??this.row.text)||(!!this.options.annotation&&this.kind!==this.options.annotation.kind);}
+ get dirty(){return this.input.value!==(this.annotation?.comment??this.row.text)||(!!this.annotation&&this.kind!==this.annotation.kind);}
  get state():RecordEditState{return {row:{...this.row},text:this.input.value,attachments:this.input.attachmentPaths};}
  mount(parent:HTMLElement){parent.append(this.el);}
  focus(){if(!this.destroyed&&this.el.isConnected&&!this.plugin.recordPrivacy)this.input.inputEl.focus({preventScroll:true});}
@@ -75,7 +77,8 @@ export class RecordEditor {
   this.input.setDisabled(this.busy);
  }
  private draw(dirty:boolean,empty:boolean){
-  const {annotation,seamless,continuous}=this.options;
+  const {seamless,continuous}=this.options;
+  const annotation=this.annotation;
   const locked=this.busy||this.receiving>0;
   const kindChanged=!!annotation&&this.kind!==annotation.kind;
   const disabled=locked||!dirty||(!annotation?.comment&&!kindChanged&&empty);
@@ -125,14 +128,18 @@ export class RecordEditor {
   try{
    let undo:(()=>Promise<void>)|undefined;
    const previous=this.row;
-   const {annotation}=this.options;
-   const text=annotation?replaceAnnotationComment(annotation,this.input.value):this.input.value;
-   const quoteMeta=annotation?(withQuoteKind(previous.quoteMeta,this.kind)??null):undefined;
-   const row=await this.plugin.records.edit(previous,{text,...(annotation?{quoteMeta}:{})},action=>{undo=action;});
-   this.row=row;this.lastWrite=undo?{row:previous,undo}:undefined;
+   const prevAnnotation=this.annotation;
+   const text=prevAnnotation?replaceAnnotationComment(prevAnnotation,this.input.value):this.input.value;
+   const quoteMeta=prevAnnotation?(withQuoteKind(previous.quoteMeta,this.kind)??null):undefined;
+   const row=await this.plugin.records.edit(previous,{text,...(prevAnnotation?{quoteMeta}:{})},action=>{undo=action;});
+   this.row=row;this.lastWrite=undo?{row:previous,annotation:prevAnnotation,undo}:undefined;
    if(this.destroyed)return;
-   if(annotation)this.kind=row.quoteMeta?.kind;
-   else this.input.commitValue(row.text);
+   if(prevAnnotation){
+    const reparsed=this.plugin.data&&this.plugin.workbench?parseNoteAnnotation(row,this.plugin.data,path=>this.plugin.workbench.isDaily(path)):null;
+    this.annotation=reparsed??{...prevAnnotation,comment:this.input.value.trim(),kind:row.quoteMeta?.kind};
+    this.kind=this.annotation.kind;
+    this.input.commitValue(this.annotation.comment);
+   }else this.input.commitValue(row.text);
    this.stale=false;this.status='已保存';this.ok=true;this.options.changed?.();this.options.saved(row,undo);this.plugin.refresh();
   }catch(error){
    if(this.destroyed)return;
@@ -149,8 +156,12 @@ export class RecordEditor {
    if(this.destroyed)return;
    this.row=(await this.plugin.records.reload(last.row)).row??last.row;
    if(this.destroyed)return;
-   if(this.options.annotation)this.kind=this.row.quoteMeta?.kind;
-   this.input.commitValue(this.row.text);
+   if(this.annotation){
+    const reparsed=this.plugin.data&&this.plugin.workbench?parseNoteAnnotation(this.row,this.plugin.data,path=>this.plugin.workbench.isDaily(path)):null;
+    this.annotation=reparsed??last.annotation??this.annotation;
+    this.kind=this.annotation.kind;
+    this.input.commitValue(this.annotation.comment);
+   }else this.input.commitValue(this.row.text);
    this.status='已撤销记录修改';
    this.options.changed?.();this.options.saved(this.row);
    this.plugin.refresh();

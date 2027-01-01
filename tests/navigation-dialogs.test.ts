@@ -430,12 +430,12 @@ describe('NavigationMenu',()=>{
     expect(Array.from(body.children,child=>child.className)).toEqual(['wb-nav-recent','wb-nav-group','wb-nav-grid','wb-nav-group','wb-nav-grid','wb-nav-group','wb-nav-grid']);
     expect(q('.wb-nav-recent > span',body).textContent).toBe('最近');
     expect(qa('.wb-nav-recent [data-nav]',body).map(node=>node.dataset.nav)).toEqual(['weekly','daily']);
-    expect(qa('.wb-nav-group',body).map(group=>group.textContent)).toEqual(['工作与计划','阅读与整理','回顾与工具']);
+    expect(qa('.wb-nav-group',body).map(group=>group.textContent)).toEqual(['任务与目标','写作与阅读','回顾与工具']);
     expect(items().map(node=>[node.dataset.nav,node.dataset.group,node.className,node.getAttribute('aria-pressed')]))
-      .toEqual([...['weekly','daily'].map(id=>[id,'2','wb-nav-item',null]),...[['goals','0'],['checkin','0'],['board','0'],['triage','0'],['studio','1'],['vault','1'],['highlights','1'],['random','1'],['daily','2'],['weekly','2'],['history','2'],['settings','2']].map(([id,group])=>[id,group,'wb-nav-item',null])]);
+      .toEqual([...['weekly','daily'].map(id=>[id,'2','wb-nav-item',null]),...[['goals','0'],['checkin','0'],['board','0'],['triage','0'],['studio','1'],['sidebar','1'],['vault','1'],['highlights','1'],['daily','2'],['weekly','2'],['monthly','2'],['yearly','2'],['random','2'],['history','2'],['shortcuts','2'],['settings','2']].map(([id,group])=>[id,group,'wb-nav-item',null])]);
     expect(qa('.wb-nav-hits, .wb-nav-hint, .wb-nav-grip',box)).toHaveLength(0);
     expect(items().every(node=>node.tagName==='BUTTON'&&node.innerHTML.startsWith('<span class="wb-icon" aria-hidden="true"></span><span class="wb-nav-name">'))).toBe(true);
-    expect(qa('.wb-nav-name',body).map(name=>name.textContent)).toEqual(['本周复盘','今日收口','长期目标','快速打卡','任务看板','整理任务','独立写作','待消化笔记','高亮摘录','随机漫步','今日收口','本周复盘','历史上的今天','工作台设置']);
+    expect(qa('.wb-nav-name',body).map(name=>name.textContent)).toEqual(['本周复盘','今日收口','长期目标','快速打卡','任务看板','整理任务','独立写作','跟读侧栏','待消化笔记','高亮摘录','今日收口','本周复盘','月度回望','年度回望','随机漫步','历史上的今天','快捷键总览','工作台设置']);
     expect(qa('.wb-nav-mark',body).map(mark=>mark.className+'@'+mark.parentElement!.dataset.nav)).toEqual(['wb-icon wb-nav-mark@goals']);
     expect(vi.mocked(setIcon).mock.calls.some(([node,name])=>name==='pin'&&node.classList.contains('wb-nav-mark'))).toBe(true);
     expect(q('.wb-nav-recent [data-nav="weekly"] .wb-nav-mark',body)).toBeNull();
@@ -481,13 +481,12 @@ describe('NavigationMenu',()=>{
     expect(q('.wb-nav-hits')).toBeNull();
     expect(q('.wb-nav-clear').hidden).toBe(true);
     key(q('.wb-nav-search'),'ArrowDown');
-    expect(items()[0].dataset.nav).toBe('checkin');
-    expect(qa('.is-selected').map(node=>node.dataset.nav)).toEqual(['checkin']);
+    expect(qa('.is-selected').map(node=>node.dataset.nav)).toEqual(['goals']);
     key(q('.wb-nav-search'),'ArrowUp');
     expect(qa('.is-selected').map(node=>node.dataset.nav)).toEqual(['settings']);
     expect(items().at(-1)!.scrollIntoView).toHaveBeenCalledWith({block:'nearest'});
     key(q('.wb-nav-search'),'ArrowUp');
-    expect(qa('.is-selected').map(node=>node.dataset.nav)).toEqual(['history']);
+    expect(qa('.is-selected').map(node=>node.dataset.nav)).toEqual(['shortcuts']);
     key(q('.wb-nav-search'),'ArrowDown');
     key(q('.wb-nav-search'),'Enter');
     expect(run).toHaveBeenLastCalledWith('settings');
@@ -506,8 +505,9 @@ describe('NavigationMenu',()=>{
     expect(q('.wb-nav-search, .wb-nav-field, .wb-nav-foot, .wb-nav-recent')).toBeNull();
     expect(active()).toBe(q('section.wb-nav-menu'));
     expect(q('.wb-nav-hint[role="status"]').textContent).toBe('固定到顶栏 1/2　长期目标');
-    expect(qa('.wb-nav-body [data-nav]').map(node=>[node.dataset.nav,node.getAttribute('aria-pressed'),q('.wb-nav-mark',node)?q('.wb-nav-mark',node).className:null]))
-      .toEqual([['goals','true','wb-icon wb-nav-mark'],['checkin','false','wb-icon wb-nav-mark'],['board','false','wb-icon wb-nav-mark'],['triage','false','wb-icon wb-nav-mark'],['studio','false','wb-icon wb-nav-mark'],['vault','false','wb-icon wb-nav-mark'],['highlights','false','wb-icon wb-nav-mark'],['random','false','wb-icon wb-nav-mark'],['daily','false','wb-icon wb-nav-mark'],['weekly','false','wb-icon wb-nav-mark'],['history','false','wb-icon wb-nav-mark'],['settings','false','wb-icon wb-nav-mark']]);
+    expect(qa('.wb-nav-body [data-nav]').map(node=>[node.dataset.nav,node.getAttribute('aria-pressed'),(node as HTMLButtonElement).disabled,q('.wb-nav-mark',node)?q('.wb-nav-mark',node).className:null]))
+      .toEqual([['goals','true',false,'wb-icon wb-nav-mark'],['checkin','false',false,'wb-icon wb-nav-mark'],['board','false',false,'wb-icon wb-nav-mark'],['triage','false',false,'wb-icon wb-nav-mark'],['studio','false',false,'wb-icon wb-nav-mark'],['sidebar','false',false,'wb-icon wb-nav-mark'],['vault','false',false,'wb-icon wb-nav-mark'],['highlights','false',false,'wb-icon wb-nav-mark'],['daily',null,true,null],['weekly','false',false,'wb-icon wb-nav-mark'],['monthly','false',false,'wb-icon wb-nav-mark'],['yearly','false',false,'wb-icon wb-nav-mark'],['random','false',false,'wb-icon wb-nav-mark'],['history','false',false,'wb-icon wb-nav-mark'],['shortcuts','false',false,'wb-icon wb-nav-mark'],['settings','false',false,'wb-icon wb-nav-mark']]);
+    expect(q('.wb-nav-locked',item('daily')).textContent).toBe('已常驻');
     expect(vi.mocked(setIcon).mock.calls.some(([node,name])=>name==='check'&&node===q('.wb-nav-mark',item('goals')))).toBe(true);
     expect(vi.mocked(setIcon).mock.calls.some(([node,name])=>name==='plus'&&node===q('.wb-nav-mark',item('weekly')))).toBe(true);
     const weekly=item('weekly');
@@ -517,11 +517,11 @@ describe('NavigationMenu',()=>{
     expect(active()).toBe(weekly);
     expect(item('weekly').getAttribute('aria-pressed')).toBe('true');
     expect(q('.wb-nav-hint').textContent).toBe('固定到顶栏 2/2　长期目标 · 本周复盘');
-    item('daily').focus();
-    item('daily').click();
+    item('monthly').focus();
+    item('monthly').click();
     expect(q('.wb-nav-hint').textContent).toBe('最多固定两项，请先取消一项。');
-    expect(item('daily').getAttribute('aria-pressed')).toBe('false');
-    expect(active()).toBe(item('daily'));
+    expect(item('monthly').getAttribute('aria-pressed')).toBe('false');
+    expect(active()).toBe(item('monthly'));
     item('goals').focus();
     item('goals').click();
     expect(q('.wb-nav-hint').textContent).toBe('固定到顶栏 1/2　本周复盘');

@@ -92,9 +92,10 @@ function ReviewMarkdown({plugin,markdown,sourcePath,className,highlight}:{
 export class RecordReviewModal extends Modal {
  private closed=false;
  private busy=false;
- private canUndo=false;
+ private readonly undoStack:{promoteKey?:string;annotateKey?:string;highlightKey?:string;vault?:boolean}[]=[];
  private mode:RecordReviewMode='random';
  private range:'older'|'all'|'tag'|'note'|'starred'='older';
+ private randomFallback=false;
  private tag='';
  private note='';
  private history?:RecordEntry[];
@@ -164,20 +165,25 @@ export class RecordReviewModal extends Modal {
   render(null,this.contentEl);
   this.host.closed();
  }
+ private get canUndo(){return this.undoStack.length>0;}
  private async runUndo(){
-  if(this.busy||!this.host.undo)return;
+  if(this.busy||!this.canUndo||!this.host.undo)return;
   this.busy=true;this.paint();
+  const entry=this.undoStack.pop();
   try{
    await this.host.undo();
    if(this.closed)return;
-   this.canUndo=false;
+   if(entry?.promoteKey)this.promoted.delete(entry.promoteKey);
+   if(entry?.annotateKey)this.annotated.delete(entry.annotateKey);
+   if(entry?.highlightKey)this.annotatedHighlights.delete(entry.highlightKey);
    this.statusText='已撤销上次操作';
    this.statusTone='ok';
-   if(this.mode==='vault'){
+   if(this.mode==='vault'||entry?.vault){
     this.vaultUpdated.clear();
     await this.pickVault(true);
    }
   }catch(error){
+   if(entry)this.undoStack.push(entry);
    if(this.closed)return;
    this.statusText=errorText(error);
    this.statusTone='error';
@@ -229,6 +235,7 @@ export class RecordReviewModal extends Modal {
  }
  private pick(){
   const rows=(this.history??[]).filter(row=>this.plugin.data.allowed(row.path));
+  this.randomFallback=false;
   this.batch=reviewSample(
    rows,
    this.range==='older'?this.before:'',
@@ -237,6 +244,10 @@ export class RecordReviewModal extends Modal {
    Math.random,
    {note:this.range==='note'?this.note:undefined,starredOnly:this.range==='starred',data:this.plugin.data}
   );
+  if(this.range==='older'&&!this.batch.length&&rows.length){
+   this.batch=reviewSample(rows,'','',this.batch,Math.random,{data:this.plugin.data});
+   this.randomFallback=this.batch.length>0;
+  }
  }
  private async pickVault(reset=false){
   if(reset)this.vaultPage=0;
@@ -288,12 +299,12 @@ export class RecordReviewModal extends Modal {
    if(this.closed)return;
    const t=(key:Parameters<HomePlugin['t']>[0])=>this.plugin.t(key);
    const msg=action.kind==='digest'
-    ?t('vaultReviewMarkedDone').replace('{prop}',rule.property).replace('{val}',String(res.writtenValue??'done'))
+    ?t('vaultReviewMarkedDone')
     :action.kind==='defer'
      ?t('vaultReviewDeferredMsg').replace('{d}',until)
      :t('vaultReviewRestored');
    this.host.rememberUndo?.(res.undo,msg);
-   this.canUndo=!!this.host.undo;
+   if(this.host.undo)this.undoStack.push({vault:true});
    this.statusText=msg;
    this.statusTone='ok';
    if(action.kind==='digest'){
@@ -361,7 +372,7 @@ export class RecordReviewModal extends Modal {
   if(this.busy||!this.highlightAllowed(item.path))return;
   const finish=()=>{
    this.annotatedHighlights.add(hlKey);
-   this.canUndo=true;
+   if(this.host.undo)this.undoStack.push({highlightKey:hlKey});
    this.statusText=this.plugin.t('noteAnnotateSaved');
    this.statusTone='ok';
    if(!this.closed)this.paint();
@@ -395,7 +406,7 @@ export class RecordReviewModal extends Modal {
    if(this.closed)return;
    if(ok){
     this.promoted.add(key);
-    this.canUndo=true;
+    if(this.host.undo)this.undoStack.push({promoteKey:key});
     this.statusText='已转为任务';
     this.statusTone='ok';
    }else{
@@ -416,7 +427,11 @@ export class RecordReviewModal extends Modal {
   this.busy=true;this.paint();
   try{
    const ok=await this.host.promoteVaultNote(note);
-   if(!this.closed){this.statusText=ok?'已创建阅读/整理任务':'创建任务失败';this.statusTone=ok?'ok':'error';}
+   if(!this.closed){
+    if(ok&&this.host.undo)this.undoStack.push({});
+    this.statusText=ok?'已创建阅读/整理任务':'创建任务失败';
+    this.statusTone=ok?'ok':'error';
+   }
   }finally{
    this.busy=false;
    if(!this.closed)this.paint();
@@ -486,7 +501,7 @@ export class RecordReviewModal extends Modal {
   const emptyMsg=this.vaultFilter==='undigested'&&this.vaultCounts.digested>0
    ?'当前待消化笔记已全部处理完毕。'
    :rule.enabled&&this.vaultFilter==='undigested'&&this.vaultCounts.total===0
-    ?'暂无待消化笔记。给笔记 Frontmatter 添加 '+rule.property+': '+(rule.pendingValues[0]||'todo')+' 即可纳入管理，或在设置中关闭属性管理改为按目录抽样。'
+    ?'还没有标为待消化的笔记。给笔记加上「'+rule.property+'」属性即可加入列表，或在设置中改用目录抽样。'
     :this.vaultFilter==='digested'
      ?'暂时没有已消化的笔记。'
      :this.vaultFilter==='deferred'
@@ -675,6 +690,7 @@ export class RecordReviewModal extends Modal {
     </div>
    ):<>
     {historyFallback&&<p class="wb-review-note">这一天没有往年记录，先看看往年同月。</p>}
+    {this.mode==='random'&&this.randomFallback&&<p class="wb-review-note">{t('reviewRandomFallback')}</p>}
     <div class={'wb-form-status wb-review-status'+(this.statusText?(this.statusTone==='error'?' is-error':' is-ok'):'')} role="status" hidden={!this.statusText}>
      <span class="wb-review-status-text">{this.statusText}</span>
      {this.canUndo&&this.host.undo&&<button type="button" class="wb-review-pill" data-wb-focus="review-undo" disabled={this.busy} onClick={()=>void this.runUndo()}>撤销上次操作</button>}
@@ -705,7 +721,7 @@ export class RecordReviewModal extends Modal {
          if(this.busy)return;
          this.host.annotate(row,()=>{
           this.annotated.add(key);
-          this.canUndo=true;
+          if(this.host.undo)this.undoStack.push({annotateKey:key});
           this.statusText='已添加批注到今日日记';
           this.statusTone='ok';
           if(!this.closed)this.paint();

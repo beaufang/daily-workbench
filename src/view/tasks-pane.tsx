@@ -617,6 +617,7 @@ export class TasksPane {
    const focusValid=!!activeFocus&&activeFocus.phase!=='settling'&&!!focusRow&&!focusRow.problem&&(focusRow.state==='pending'||focusRow.state==='doing')&&(!this.plugin.goals.owns(focusRow.path)||this.goalsCache.some(item=>item.path===focusRow.path&&item.status==='active'));
    if(focusValid&&focusRow){
     this.renderImmersiveFocus(panel,activeFocus,focusRow,today);
+    this.mountDetailDrawer(layout,panel,page,current);
     return;
    }
    this.focusImmersive=false;
@@ -750,12 +751,17 @@ export class TasksPane {
   const strips={now:this.nowBar(),clipboard:clip,daySlice:recordDate?this.dayBand(all,recordDate):undefined,filters:this.filterChips(key,view,isBoard)};
   const {primary,overflow}=statusSlot({now:!!strips.now,clipboard:!!strips.clipboard,daySlice:!!strips.daySlice,filters:!!strips.filters});
   if(primary){
-   const more=overflow.length>0&&<button type="button" class="wb-slot-overflow" data-wb-focus="slot-overflow"
-    aria-haspopup="dialog" aria-expanded="false" ref={tooltip('更多任务状态（'+overflow.length+'）')}
+   const hasFilters=overflow.includes('filters');
+   const overflowLabel=overflow.length===1&&hasFilters?'已筛选'
+    :overflow.length===1&&overflow[0]==='clipboard'?'已剪切'
+    :overflow.length===1&&overflow[0]==='daySlice'?'按日筛选'
+    :(hasFilters?'已筛选 +':'+')+overflow.length;
+   const more=overflow.length>0&&<button type="button" class={'wb-slot-overflow'+(hasFilters?' is-filtered':'')} data-wb-focus="slot-overflow"
+    aria-haspopup="dialog" aria-expanded="false" ref={tooltip('查看被折叠的任务状态（'+overflow.length+'）')}
     onClick={event=>this.popup.open(event.currentTarget,'wb-slot-overflow-popup','更多任务状态',popup=>{
      render(overflow.map(key=>strips[key]?.(null)),popup);
      return ()=>render(null,popup);
-    })}>{'+'+overflow.length}</button>;
+    })}>{hasFilters&&<Icon name="filter"/>}<span>{overflowLabel}</span></button>;
    mountRegion(node('div',panel,'wb-task-status-slot'),this.renderAbort.signal,strips[primary]?.(more));
   }
   if(kind==='due'||kind==='today'||kind==='overdue'){
@@ -901,6 +907,10 @@ export class TasksPane {
   }
 
   if(goal)this.goalPanel.history(panel,goal,this.renderAbort.signal);
+  this.mountDetailDrawer(layout,panel,page,current);
+ }
+
+ private mountDetailDrawer(layout:HTMLElement,panel:HTMLElement,page:HTMLElement,current:()=>boolean){
   if(this.detail&&current()){
    const detail=node('aside',layout,'wb-task-detail');detail.setAttribute('aria-label','任务详情');this.detail.mount(detail);
    const moveTab=(event:KeyboardEvent)=>{
@@ -2869,8 +2879,11 @@ export class TasksPane {
  private renderImmersiveFocus(panel:HTMLElement,active:FocusState,row:WorkbenchRecord,today:string){
   this.clearFocusTick();
   const component=new Component();component.load();this.taskRender=component;
+  const rowGate=this.session.gate?.id===row.id?this.gateConfig(row):undefined;
   mountRegion(panel,this.renderAbort!.signal,<FocusCanvas controls={this.focusControls(active,row)} today={today}
    busy={this.session.busy.has(row.id)} stage={()=>this.mutateStage(row,row.state==='doing'?'pending':'doing')} check={child=>this.check(child)}
+   gate={rowGate?this.gate(row,rowGate):undefined}
+   childGate={child=>{const config=this.session.gate?.id===child.id?this.gateConfig(child):undefined;return config?this.gate(child,config):undefined;}}
    log={async text=>{
     const ok=await this.shell.logProgress(row,'progress',this.capturedMinutes(active),text||undefined);
     if(ok)this.shell.notify(this.plugin.t('focusCanvasLogged'));

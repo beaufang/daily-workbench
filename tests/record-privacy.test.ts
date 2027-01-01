@@ -116,5 +116,26 @@ describe('记录隐私模式绑定与吐司脱敏',()=>{
   expect(css).toContain('.wb-distill-modal.is-record-privacy');
   expect(css).toContain('.wb-agent-record.is-record-privacy');
   expect(css).toContain('.wb-topics-popup.is-record-privacy');
+  expect(css).toContain('.wb-record-search:not(:placeholder-shown):not(:focus)');
+  expect(css).toContain('.wb-col-records .wb-filter-chip');
+  expect(css).toContain('select.wb-review-select:not(:focus)');
+  expect(css).not.toContain('.wb-record:is(:hover,:focus-within)');
+  expect(css).not.toContain('.wb-review-card:is(:hover,:focus-within)');
+ });
+
+ it('blurs focused record search and distill inputs when privacy activates',()=>{
+  const listeners=new Set<(enabled:boolean)=>void>();
+  const host={
+   recordPrivacy:true,
+   onRecordPrivacy(fn:(enabled:boolean)=>void){listeners.add(fn);return ()=>listeners.delete(fn);},
+   setRecordPrivacy:vi.fn(),
+  };
+  for(const matchesSelector of ['.wb-record-search','.wb-distill-modal .wb-field input']){
+   const focusState={blurred:false,matchesSelector};
+   const pane=mockHostElement(focusState);
+   const unbind=bindRecordPrivacy(host,[pane.el]);
+   expect(focusState.blurred).toBe(true);
+   unbind();
+  }
  });
 });

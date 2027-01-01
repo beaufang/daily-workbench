@@ -76,7 +76,8 @@
   };
   const checkPalette=label=>{
    const el=root();
-   assert(token(el,'--wb-paper')===token(el,'--background-secondary')&&token(el,'--wb-ink')===token(el,'--text-normal'),'工作台继承背景与正文颜色：'+label);
+   const expectedPaper=token(el,document.body.classList.contains('theme-dark')?'--background-primary':'--background-secondary');
+   assert(token(el,'--wb-paper')===expectedPaper&&token(el,'--wb-ink')===token(el,'--text-normal'),'工作台继承背景与正文颜色：'+label);
    assert(token(el,'--wb-accent')===token(el,'--interactive-accent'),'工作台继承强调色：'+label);
    const fontProbe=document.createElement('span');
    fontProbe.style.fontFamily='var(--font-interface)';el.append(fontProbe);

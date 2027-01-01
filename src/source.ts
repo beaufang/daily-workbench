@@ -10,6 +10,7 @@ export interface SafeStore {
  create(path:string,text:string):Promise<void>;
  createBinary?(path:string,data:ArrayBuffer):Promise<void>;
  trash?(path:string):Promise<void>;
+ rmdir?(path:string):Promise<void>;
  mkdir(path:string):Promise<void>;
 }
 export function hasControlChars(text:string,allowTabAndNewline=false):boolean {

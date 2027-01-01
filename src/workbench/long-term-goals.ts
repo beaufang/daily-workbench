@@ -258,7 +258,7 @@ export class LongTermGoals {
   }
   return pinnedOnly?allGoals.filter(goal=>goal.pinned):allGoals;
  }
- async create(input:string){
+ async create(input:string,options?:{checkin?:boolean}){
   const title=goalTitle(input);
   const folder=this.folder;
   const path=folder+'/'+title+'.md';
@@ -274,7 +274,10 @@ export class LongTermGoals {
   if(!this.owns(path))throw new SourceError('forbidden');
   if(await this.data.stat(path))throw Error('该目录已有同名笔记，请换一个目标名称');
   if(!this.owns(path))throw new SourceError('forbidden');
-  await this.data.create(path,this.serialize({type:GOAL_TYPE,status:'active',created:calendarDate(localCalendar(new Date()))})+'\n## '+GOAL_TASK_SECTION.heading+'\n');
+  const props:Record<string,unknown>={type:GOAL_TYPE,status:'active',created:calendarDate(localCalendar(new Date()))};
+  if(options?.checkin)props.checkin=true;
+  const body=options?.checkin?'\n## '+this.checkinHeading()+'\n\n## '+GOAL_TASK_SECTION.heading+'\n':'\n## '+GOAL_TASK_SECTION.heading+'\n';
+  await this.data.create(path,this.serialize(props)+body);
   return path;
  }
  private async change(path:string,apply:(text:string,header:GoalHeader)=>string){

@@ -300,7 +300,6 @@ class QuickTaskSuggest extends AbstractInputSuggest<QuickTaskSuggestion> {
   if(token.kind==='at'){
    const items:QuickTaskSuggestion[]=quickAtOptions(this.options.now(),this.options.today())
     .filter(item=>match([item.label,item.token,item.detail,...item.keywords]))
-    .slice(0,12)
     .map(item=>({
      kind:'at',label:item.label,value:item.token,detail:item.detail,
      icon:item.kind==='date'?'calendar':item.kind==='scheduled'?'calendar-clock':item.kind==='recurrence'?'repeat':item.token==='@聚焦'?'star':item.token==='@置顶'?'pin':'play',

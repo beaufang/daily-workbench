@@ -61,7 +61,7 @@ beforeAll(()=>{
 afterEach(()=>{document.body.replaceChildren();vi.clearAllMocks();});
 
 describe('records pane',()=>{
- async function setup(){
+ async function setup(opts?:{solo?:boolean;railCollapsed?:boolean}){
   const root=document.body.appendChild(document.createElement('div'));
   const col=root.appendChild(document.createElement('div'));
   const today='2026-12-15';
@@ -83,6 +83,8 @@ describe('records pane',()=>{
    recordDrag:{start:vi.fn()},
   } as unknown as HomePlugin;
   const session=new ViewSession();
+  let solo=!!opts?.solo;
+  let railCollapsed=!!opts?.railCollapsed;
   let pane!:RecordsPane;
   const repaint=async()=>{
    pane.beforeRender();
@@ -90,13 +92,13 @@ describe('records pane',()=>{
    await pane.renderRecords(col,snapshot,today,now,draft,()=>true);
   };
   pane=new RecordsPane(plugin,session,{
-   contentEl:root,phone:()=>false,isSoloRecords:()=>false,recordsRailCollapsed:()=>false,toggleRecordsRail:vi.fn(),
+   contentEl:root,phone:()=>false,isSoloRecords:()=>solo,recordsRailCollapsed:()=>railCollapsed,toggleRecordsRail:()=>{railCollapsed=!railCollapsed;void repaint();},
    renderDaily:vi.fn(),render:repaint,scheduleSearchRender:()=>void repaint(),rowArrow:vi.fn(),
    openTagSearch:vi.fn(),addTask:vi.fn(),promoteToTask:vi.fn(async()=>true),notify:vi.fn(),
   });
 
   await repaint();
-  return {root,col,rows,pane,repaint};
+  return {root,col,rows,pane,session,repaint,setRailCollapsed:(v:boolean)=>{railCollapsed=v;},setSolo:(v:boolean)=>{solo=v;}};
  }
  it('renders capture, filters, cached markdown records, inline editing and detached edit on filter',async()=>{
   const {root,col,rows,pane,repaint}=await setup();
@@ -183,6 +185,28 @@ describe('records pane',()=>{
   for(let i=0;i<5;i++)paint();
   expect(q('.wb-related-record',host)).toBe(link);
   expectOneHover(link);
+  await pane.dispose();
+ });
+
+ it('deduplicates solo rail toolbar controls and anchors the record batch bar after the timeline',async()=>{
+  const {col,pane,session,repaint,setRailCollapsed}=await setup({solo:true,railCollapsed:false});
+  expect(col.querySelector('[data-wb-focus="records-range"]')).toBeNull();
+  expect(col.querySelector('[data-wb-focus="records-calendar"]')).toBeNull();
+  expect(col.querySelector('[data-wb-focus="records-topics"]')).toBeNull();
+  expect(col.querySelector('[data-wb-focus="records-select"]')).not.toBeNull();
+  setRailCollapsed(true);
+  await repaint();
+  expect(col.querySelector('[data-wb-focus="records-range"]')).not.toBeNull();
+  expect(col.querySelector('[data-wb-focus="records-topics"]')).not.toBeNull();
+
+  session.recordSelecting=new Set();
+  await repaint();
+  const section=q('.wb-records-col',col);
+  const children=Array.from(section.children);
+  const timelineIdx=children.findIndex(el=>el.classList.contains('wb-records'));
+  const batchIdx=children.findIndex(el=>el.classList.contains('wb-record-batch-bar'));
+  expect(timelineIdx).toBeGreaterThan(-1);
+  expect(batchIdx).toBeGreaterThan(timelineIdx);
   await pane.dispose();
  });
 });

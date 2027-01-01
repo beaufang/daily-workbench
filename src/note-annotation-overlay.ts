@@ -3,6 +3,7 @@ import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, typ
 import { Menu, MarkdownView, Notice, Platform, TFile, editorInfoField, setIcon, type MarkdownPostProcessorContext } from 'obsidian';
 import type HomePlugin from './main';
 import {
+ extractReadingSelectionContext,
  locateAnnotationInNote,
  locateAnnotationInPrepared,
  normalizeQueryText,
@@ -147,6 +148,16 @@ export class NoteAnnotationManager {
 
  constructor(readonly plugin:HomePlugin){
   this.popover=new NoteAnnotationPopover(plugin,path=>this.forNote(path));
+  const headingBefore=(container:HTMLElement,anchor:Node):string|undefined=>{
+   let last:string|undefined;
+   for(const el of Array.from(container.querySelectorAll<HTMLElement>('h1,h2,h3,h4,h5,h6'))){
+    if(el.compareDocumentPosition(anchor)&Node.DOCUMENT_POSITION_FOLLOWING){
+     const text=el.textContent?.replace(/^#+\s*/,'').trim();
+     if(text)last=text;
+    }
+   }
+   return last;
+  };
   const wire=(doc:Document)=>plugin.registerDomEvent(doc,'contextmenu',event=>{
    if(!isNodeTarget(event.target)||!event.target.instanceOf(HTMLElement))return;
    const preview=event.target.closest<HTMLElement>('.markdown-preview-view');
@@ -156,14 +167,33 @@ export class NoteAnnotationManager {
    const range=selected.getRangeAt(0);
    if(!preview.contains(range.commonAncestorContainer))return;
    const view=plugin.app.workspace.getActiveViewOfType(MarkdownView);
-   if(!view?.file||view.getMode()!=='preview'||!view.contentEl.contains(preview)||!this.hasForNote(view.file.path))return;
-   const path=view.file.path,source=view.getViewData(),snapshot=range.cloneRange();
+   if(!view?.file||view.getMode()!=='preview'||!view.contentEl.contains(preview))return;
+   const file=view.file,path=file.path;
+   if(!plugin.data.allowed(path)||plugin.workbench.isDaily(path))return;
+   const source=view.getViewData(),snapshot=range.cloneRange();
+   const selectedText=selected.toString().trim();
+   const headingHint=headingBefore(preview,range.startContainer);
    const menu=Menu.forEvent(event);
-   menu.addItem(item=>item.setTitle(plugin.t('menuUpdateAnnotation')).setIcon('text-select').onClick(()=>{
-    const selection=this.readingSelection(path,source,preview,snapshot);
-    if(!selection){new Notice('无法定位所选文字，请重新选择或在编辑模式下调整。');return;}
-    void offerAnnotationUpdate(plugin,path,source,selection,doc,{x:event.clientX,y:event.clientY});
+   menu.addItem(item=>item.setTitle(plugin.t('menuAnnotateToWorkbench')).setIcon('message-square').onClick(()=>{
+    const extracted=extractReadingSelectionContext(source,selectedText,headingHint);
+    if(!extracted){new Notice(plugin.t('noteAnnotateNoSelection'));return;}
+    void plugin.annotateNoteSelection({
+     notePath:path,
+     noteName:file.basename,
+     ...(extracted.heading?{heading:extracted.heading}:{}),
+     quote:extracted.quote,
+     ...(extracted.quoteMeta?{quoteMeta:extracted.quoteMeta}:{}),
+     ...(extracted.from!==undefined?{from:extracted.from}:{}),
+     ...(extracted.to!==undefined?{to:extracted.to}:{}),
+    });
    }));
+   if(this.hasForNote(path)){
+    menu.addItem(item=>item.setTitle(plugin.t('menuUpdateAnnotation')).setIcon('text-select').onClick(()=>{
+     const selection=this.readingSelection(path,source,preview,snapshot);
+     if(!selection){new Notice('无法定位所选文字，请重新选择或在编辑模式下调整。');return;}
+     void offerAnnotationUpdate(plugin,path,source,selection,doc,{x:event.clientX,y:event.clientY});
+    }));
+   }
   },true);
   wire(window.document);
   plugin.registerEvent(plugin.app.workspace.on('window-open',(_host,win)=>wire(win.document)));

@@ -1,4 +1,4 @@
-import { ExtraButtonComponent, Setting, type ButtonComponent } from 'obsidian';
+import { ExtraButtonComponent, moment, Setting, type ButtonComponent } from 'obsidian';
 import type HomePlugin from './main';
 import { openSettings } from './feature-api';
 import { coreDailyConfig } from './features/capture';
@@ -29,17 +29,64 @@ function dailyDescription(p:HomePlugin,editor:SettingsEditor){
  return fragment;
 }
 
-type SettingsTabId='general'|'lists'|'entries'|'access'|'help';
-const SETTINGS_TABS:readonly [SettingsTabId,MessageKey][]=[['general','settingsTabGeneral'],['lists','settingsTabLists'],['entries','settingsTabEntries'],['access','settingsTabAccess'],['help','settingsTabHelp']];
+type SettingsTabId='general'|'daily'|'records'|'tasks';
+const SETTINGS_TABS:readonly [SettingsTabId,MessageKey][]=[
+ ['general','settingsTabGeneral'],
+ ['daily','settingsTabDaily'],
+ ['records','settingsTabRecords'],
+ ['tasks','settingsTabTasks'],
+];
 let activeTab:SettingsTabId='general';
+
+interface SettingSearchEntry {
+ tab:SettingsTabId;
+ key:string;
+ fold?:string;
+ name:string;
+ desc:string;
+ aliases:string[];
+}
+
+export function homeSettingDefinitions(p:HomePlugin):SettingSearchEntry[]{
+ const t=(key:MessageKey)=>p.t(key);
+ const item=(tab:SettingsTabId,key:string,nameKey:MessageKey,descKey?:MessageKey,aliases:string[]=[],fold?:string):SettingSearchEntry=>({
+  tab,key,fold,name:t(nameKey),desc:descKey?t(descKey):'',aliases,
+ });
+ return [
+  item('general','workbench-theme','settingsTheme',undefined,['theme','外观','配色']),
+  item('general','startup','settingsOpenOnStartup',undefined,['startup','启动']),
+  item('general','share-author','settingsShareAuthor','settingsShareAuthorDesc',['share','署名','分享']),
+  item('general','focus-chime','settingsFocusChime','settingsFocusChimeDesc',['focus','chime','番茄','计时']),
+  item('general','protocol-enabled','settingsProtocolEnabled','settingsProtocolEnabledDesc',['uri','protocol','shortcut','快捷指令']),
+  item('general','settings-help','settingsHelpHeading','settingsHelpSyntaxDesc',['help','shortcuts','快捷键','语法'],'settings-help'),
+  item('daily','daily-settings','settingsDailySource',undefined,['daily','日记','模板']),
+  item('daily','section-records','settingsRecordSection','settingsRecordSectionDesc',['records','记录章节']),
+  item('daily','section-workbench','settingsTaskSection','settingsTaskSectionDesc',['tasks','任务章节']),
+  item('daily','daily-folder','settingsManualDaily','settingsManualDailyDesc',['folder','format','日记目录']),
+  item('daily','period-notes-heading','settingsPeriodNotesFold','settingsPeriodHeadingDesc',['weekly','monthly','yearly','周记','月记','年记'],'period-notes'),
+  item('daily','excludePaths','settingsExcludeName','settingsExcludeDesc',['exclude','privacy','排除目录','访问范围']),
+  item('records','note-annotation-decorations','settingsNoteAnnotations','settingsNoteAnnotationsDesc',['annotation','批注','下划线']),
+  item('records','auto-fetch-link-title','settingsAutoFetchTitle','settingsAutoFetchTitleDesc',['url','link','链接标题']),
+  item('records','record-link-new-name','settingsTabEntries','settingsLinksHint',['@','双链','快捷链接']),
+  item('records','distill-folder','settingsDistillFolder','settingsDistillFolderDesc',['distill','沉淀']),
+  item('records','review-vault-folders','settingsReviewFolders','settingsReviewFoldersDesc',['highlights','高亮','回顾']),
+  item('records','review-fm-enabled','settingsReviewFm','settingsReviewFmDesc',['digest','reading','待消化','属性']),
+  item('tasks','list-name','settingsSecLists','settingsListsHint',['list','清单']),
+  item('tasks','wip-limit','settingsWipLimit','settingsWipLimitDesc',['wip','进行中']),
+  item('tasks','stale-days','settingsStaleDays','settingsStaleDaysDesc',['stale','triage','静置']),
+  item('tasks','long-term-goals-folder','settingsGoalFolder',undefined,['goal','长期目标']),
+  item('tasks','project-goal-tasks','settingsProjectGoalTasks','settingsProjectGoalTasksDesc',['goal','sync','目标同步']),
+  item('tasks','vault-tasks-enabled','settingsVaultTasks','settingsVaultTasksDesc',['vault','跨库任务']),
+ ];
+}
 
 function pendingDrafts(id:SettingsTabId,editor:SettingsEditor,p:HomePlugin):boolean{
  const filled=(key:string)=>!!editor.drafts.get(key)?.trim();
  const changed=(key:string,current:string)=>{const value=editor.drafts.get(key);return value!==undefined&&value!==current;};
  if(id==='general'){
-  if(changed('wip-limit',String(p.settings.wipLimit)))return true;
-  if(changed('share-author',p.settings.shareAuthor))return true;
-  if(changed('stale-days',String(p.settings.staleDays)))return true;
+  return changed('share-author',p.settings.shareAuthor);
+ }
+ if(id==='daily'){
   if(changed('section-records',p.settings.sections.records))return true;
   if(changed('section-workbench',p.settings.sections.workbench))return true;
   if(changed('daily-folder',p.settings.dailySource.folder))return true;
@@ -51,28 +98,58 @@ function pendingDrafts(id:SettingsTabId,editor:SettingsEditor,p:HomePlugin):bool
   if(changed('period-monthly-format',p.settings.periodNotes.monthly.format))return true;
   if(changed('period-yearly-folder',p.settings.periodNotes.yearly.folder))return true;
   if(changed('period-yearly-format',p.settings.periodNotes.yearly.format))return true;
-  if(changed('distill-folder',p.settings.distill.defaultFolder))return true;
-  if(changed('review-vault-folders',p.settings.reviewVaultFolders.join('\n')))return true;
-  if(changed('review-fm-property',p.settings.reviewFrontmatter.property))return true;
-  if(changed('review-fm-pending-values',p.settings.reviewFrontmatter.pendingValues.join(', ')))return true;
-  if(changed('review-fm-defer-property',p.settings.reviewFrontmatter.deferProperty))return true;
-  if(changed('vault-tasks-folders',p.settings.vaultTasks.folders.join('\n')))return true;
-  return false;
+  return (['excludePaths'] as const).some(key=>{const value=editor.drafts.get(key);return value!==undefined&&value!==p.settings.policy[key].join('\n');});
  }
- if(id==='lists')return filled('list-name');
- if(id==='entries'){
+ if(id==='records'){
   if(filled('record-link-new-name')||filled('record-link-new-path'))return true;
   for(const link of p.settings.recordLinks){
    const key='record-link-'+encodeURIComponent(link.name);
    if(changed(key+'-name',link.name)||changed(key+'-path',link.path))return true;
   }
+  if(changed('distill-folder',p.settings.distill.defaultFolder))return true;
+  if(changed('review-vault-folders',p.settings.reviewVaultFolders.join('\n')))return true;
+  if(changed('review-fm-property',p.settings.reviewFrontmatter.property))return true;
+  if(changed('review-fm-pending-values',p.settings.reviewFrontmatter.pendingValues.join(', ')))return true;
+  if(changed('review-fm-defer-property',p.settings.reviewFrontmatter.deferProperty))return true;
   return false;
  }
- if(id==='access')return (['excludePaths'] as const).some(key=>{const value=editor.drafts.get(key);return value!==undefined&&value!==p.settings.policy[key].join('\n');});
+ if(id==='tasks'){
+  if(filled('list-name'))return true;
+  if(changed('wip-limit',String(p.settings.wipLimit)))return true;
+  if(changed('stale-days',String(p.settings.staleDays)))return true;
+  if(changed('vault-tasks-folders',p.settings.vaultTasks.folders.join('\n')))return true;
+  return false;
+ }
  return false;
 }
 
 function rows(parent:HTMLElement){const el=parent.createDiv();el.className='wb-settings-rows';return el;}
+
+function createFold(parent:HTMLElement,editor:SettingsEditor,foldKey:string,title:string,meta?:string){
+ const fold=parent.createEl('details',{cls:'wb-fold wb-settings-subfold'});
+ fold.dataset.wbFold=foldKey;
+ fold.dataset.section=foldKey;
+ fold.open=editor.openFolds.has(foldKey);
+ fold.addEventListener('toggle',()=>{
+  if(fold.open)editor.openFolds.add(foldKey);
+  else editor.openFolds.delete(foldKey);
+ });
+ const summary=fold.createEl('summary');
+ settingsKey(summary,foldKey,title);
+ icon(summary.createSpan({cls:'wb-fold-chevron'}),'chevron-right');
+ summary.createSpan({text:title});
+ if(meta)summary.createSpan({cls:'wb-fold-meta',text:meta});
+ const body=fold.createDiv({cls:'wb-fold-body wb-settings-rows'});
+ return {fold,body};
+}
+
+function manualDailyPreview(p:HomePlugin,folderRaw:string,formatRaw:string):string{
+ const folder=folderRaw.trim().replace(/^\/+|\/+$/g,'');
+ const fmt=formatRaw.trim()||'YYYY-MM-DD';
+ const dateStr=moment(p.capture.environment.now()).format(fmt);
+ const file=dateStr.endsWith('.md')?dateStr:dateStr+'.md';
+ return folder?folder+'/'+file:file;
+}
 
 function listSettings(parent:HTMLElement,p:HomePlugin,editor:SettingsEditor){
  const persist=(mutate:(current:ListSetting[])=>ListSetting[]|null,focus?:string,done?:()=>void)=>{
@@ -138,6 +215,17 @@ export function renderHomeSettings(el:HTMLElement,p:HomePlugin,redisplay:()=>voi
   area!.setAttribute('aria-describedby',error.id);
  };
 
+ const searchDefs=homeSettingDefinitions(p);
+ const tabLabelMap=new Map<SettingsTabId,string>(SETTINGS_TABS.map(([id,k])=>[id,p.t(k)]));
+ const searchWrap=el.createDiv({cls:'wb-settings-search-wrap'});
+ searchWrap.dataset.wbSettingCount=String(searchDefs.length);
+ const searchBox=searchWrap.createDiv({cls:'wb-settings-search-box'});
+ icon(searchBox.createSpan({cls:'wb-settings-search-icon'}),'search');
+ const searchInput=searchBox.createEl('input',{cls:'wb-settings-search',attr:{type:'search',placeholder:p.t('settingsSearchPlaceholder'),autocomplete:'off'}});
+ settingsKey(searchInput,'settings-search',p.t('settingsSearchPlaceholder'));
+ const searchHits=searchWrap.createDiv({cls:'wb-settings-search-hits'});
+ searchHits.hidden=true;
+
  const bar=el.createDiv({cls:'wb-settings-tabs'});
  bar.setAttribute('role','tablist');bar.setAttribute('aria-label',p.t('settingsTabsAria'));
  const panel=el.createDiv({cls:'wb-settings-panel'});
@@ -156,8 +244,6 @@ export function renderHomeSettings(el:HTMLElement,p:HomePlugin,redisplay:()=>voi
     });
    });
    new Setting(common).setName(p.t('settingsOpenOnStartup')).addToggle(x=>{settingsKey(x.toggleEl,'startup',p.t('settingsOpenOnStartup'));x.setValue(p.settings.openOnStartup).onChange(value=>{void editor.commit(()=>{const before=p.settings.openOnStartup;p.settings.openOnStartup=value;return()=>{p.settings.openOnStartup=before;};},undefined,'startup');});});
-   new Setting(common).setName(p.t('settingsNoteAnnotations')).setDesc(p.t('settingsNoteAnnotationsDesc')).addToggle(x=>{settingsKey(x.toggleEl,'note-annotation-decorations',p.t('settingsNoteAnnotations'));x.setValue(p.settings.noteAnnotationDecorations).onChange(value=>{void editor.commit(()=>{const before=p.settings.noteAnnotationDecorations;p.settings.noteAnnotationDecorations=value;return()=>{p.settings.noteAnnotationDecorations=before;};},()=>p.refreshNoteAnnotations(),'note-annotation-decorations');});});
-   new Setting(common).setName(p.t('settingsAutoFetchTitle')).setDesc(p.t('settingsAutoFetchTitleDesc')).addToggle(x=>{settingsKey(x.toggleEl,'auto-fetch-link-title',p.t('settingsAutoFetchTitle'));x.setValue(p.settings.autoFetchLinkTitle).onChange(value=>{void editor.commit(()=>{const before=p.settings.autoFetchLinkTitle;p.settings.autoFetchLinkTitle=value;return()=>{p.settings.autoFetchLinkTitle=before;};},undefined,'auto-fetch-link-title');});});
    new Setting(common).setName(p.t('settingsShareAuthor')).setDesc(p.t('settingsShareAuthorDesc')).addText(field=>{
     const input=field.inputEl;
     input.maxLength=MAX_SHARE_AUTHOR;
@@ -172,77 +258,31 @@ export function renderHomeSettings(el:HTMLElement,p:HomePlugin,redisplay:()=>voi
     input.addEventListener('change',saveAuthor);
     input.addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.isComposing){event.preventDefault();saveAuthor();}});
    });
-   const wip=new Setting(common).setName(p.t('settingsWipLimit')).setDesc(p.t('settingsWipLimitDesc'));
-   wip.addText(field=>{
-    const input=field.inputEl;
-    input.type='number';input.min='0';input.max='99';input.step='1';
-    settingsKey(input,'wip-limit',p.t('settingsWipLimit'));
-    field.setValue(editor.draft('wip-limit',String(p.settings.wipLimit)));
-    const error=settingsError(wip.infoEl);
-    error.id='wb-wip-limit-error';
-    input.setAttribute('aria-describedby',error.id);
-    field.onChange(value=>{editor.drafts.set('wip-limit',value);error.textContent='';input.removeAttribute('aria-invalid');});
-    input.addEventListener('change',()=>{
-     const value=input.valueAsNumber;
-     if(!Number.isInteger(value)||value<0||value>99){
-      error.textContent=p.t('settingsWipLimitErr');input.setAttribute('aria-invalid','true');return;
-     }
-     input.removeAttribute('aria-invalid');error.textContent='';
-     if(value===p.settings.wipLimit){editor.drafts.delete('wip-limit');field.setValue(String(p.settings.wipLimit));return;}
-     void editor.commit(()=>{
-      const before=p.settings.wipLimit;
-      p.settings.wipLimit=value;
-      return()=>{p.settings.wipLimit=before;};
-     },()=>editor.drafts.delete('wip-limit'),'wip-limit');
-    });
-   });
-   const stale=new Setting(common).setName(p.t('settingsStaleDays')).setDesc(p.t('settingsStaleDaysDesc'));
-   stale.addText(field=>{
-    const input=field.inputEl;
-    input.type='number';input.min='0';input.max='365';input.step='1';
-    settingsKey(input,'stale-days',p.t('settingsStaleDays'));
-    field.setValue(editor.draft('stale-days',String(p.settings.staleDays)));
-    const error=settingsError(stale.infoEl);
-    error.id='wb-stale-days-error';
-    input.setAttribute('aria-describedby',error.id);
-    field.onChange(value=>{editor.drafts.set('stale-days',value);error.textContent='';input.removeAttribute('aria-invalid');});
-    input.addEventListener('change',()=>{
-     const value=input.valueAsNumber;
-     if(!Number.isInteger(value)||value<0||value>365){error.textContent=p.t('settingsStaleDaysErr');input.setAttribute('aria-invalid','true');return;}
-     input.removeAttribute('aria-invalid');error.textContent='';
-     if(value===p.settings.staleDays){editor.drafts.delete('stale-days');field.setValue(String(p.settings.staleDays));return;}
-     void editor.commit(()=>{const before=p.settings.staleDays;p.settings.staleDays=value;return()=>{p.settings.staleDays=before;};},()=>editor.drafts.delete('stale-days'),'stale-days');
-    });
-   });
-
-   new Setting(common).setName(p.t('settingsGoalFolder'))
-    .setDesc(p.data.allowed(p.goals.folder)?p.goals.folder+(p.goals.localFolder?p.t('settingsGoalFolderLocal'):''):p.t('settingsGoalFolderBlocked'))
-    .addButton(choice=>{
-     settingsKey(choice.buttonEl,'long-term-goals-folder',p.t('settingsGoalFolder'));
-     choice.buttonEl.setAttribute('aria-haspopup','dialog');
-     choice.setButtonText(p.t('settingsChooseFolder')).onClick(()=>void new GoalFolderPickerModal(p,folder=>{
-      void editor.save(()=>p.setGoalFolder(folder),'long-term-goals-folder');
-     }).load());
-    });
-   new Setting(common).setName(p.t('settingsProjectGoalTasks')).setDesc(p.t('settingsProjectGoalTasksDesc')).addToggle(x=>{
-    settingsKey(x.toggleEl,'project-goal-tasks',p.t('settingsProjectGoalTasks'));
-    x.setValue(p.settings.projectGoalTasks).onChange(value=>{
-     void editor.commit(()=>{const before=p.settings.projectGoalTasks;p.settings.projectGoalTasks=value;return()=>{p.settings.projectGoalTasks=before;};},undefined,'project-goal-tasks');
-    });
-   });
    new Setting(common).setName(p.t('settingsFocusChime')).setDesc(p.t('settingsFocusChimeDesc')).addToggle(x=>{
     settingsKey(x.toggleEl,'focus-chime',p.t('settingsFocusChime'));
     x.setValue(p.settings.focusChime).onChange(value=>{
      void editor.commit(()=>{const before=p.settings.focusChime;p.settings.focusChime=value;return()=>{p.settings.focusChime=before;};},undefined,'focus-chime');
     });
    });
-   new Setting(common).setName(p.t('settingsProtocolEnabled')).setDesc(p.t('settingsProtocolEnabledDesc')).addToggle(x=>{
+   section(parent,p.t('settingsSecExternal'));
+   const ext=rows(parent);
+   new Setting(ext).setName(p.t('settingsProtocolEnabled')).setDesc(p.t('settingsProtocolEnabledDesc')).addToggle(x=>{
     settingsKey(x.toggleEl,'protocol-enabled',p.t('settingsProtocolEnabled'));
     x.setValue(p.settings.protocolEnabled).onChange(value=>{
      void editor.commit(()=>{const before=p.settings.protocolEnabled;p.settings.protocolEnabled=value;return()=>{p.settings.protocolEnabled=before;};},undefined,'protocol-enabled');
     });
    });
-
+   const locale=p.resolvedLocale();
+   const {body:helpBody}=createFold(parent,editor,'settings-help',p.t('settingsHelpHeading'),p.t('settingsHelpFold'));
+   line('p',helpBody,'wb-hint',p.t('settingsHelpHierarchy'));
+   new Setting(helpBody).setName(p.t('settingsHelpSyntax')).setDesc(p.t('settingsHelpSyntaxDesc'));
+   for(const item of shortcutGroups(locale)){
+    new Setting(helpBody).setName(item.title).setHeading().settingEl.classList.add('wb-settings-subhead');cleanups.push(renderShortcutList(helpBody,item.rows,'wb-settings-keys',locale));
+   }
+   line('p',helpBody,'wb-hint',p.t('settingsHelpInputNote'));
+   return;
+  }
+  if(id==='daily'){
    section(parent,p.t('settingsSecDaily'));
    const dailyGroup=rows(parent);
    new Setting(dailyGroup).setName(p.t('settingsDailySource')).setDesc(dailyDescription(p,editor)).addButton(x=>{settingsKey(x.buttonEl,'daily-settings');x.setButtonText(p.t('settingsOpenDaily')).onClick(()=>openSettings(p.app,'daily-notes'));});
@@ -267,12 +307,19 @@ export function renderHomeSettings(el:HTMLElement,p:HomePlugin,redisplay:()=>voi
     });
    });
    const dailyDir=new Setting(dailyGroup).setName(p.t('settingsManualDaily')).setDesc(p.t('settingsManualDailyDesc'));
+   const dailyPreview=dailyDir.infoEl.createDiv({cls:'wb-daily-status wb-daily-preview'});
+   const syncDailyPreview=()=>{
+    const f=editor.draft('daily-folder',p.settings.dailySource.folder);
+    const fmt=editor.draft('daily-format',p.settings.dailySource.format);
+    dailyPreview.textContent=f.trim()||fmt.trim()?p.t('settingsDailyPreview').replace('{path}',manualDailyPreview(p,f,fmt)):'';
+   };
+   syncDailyPreview();
    const dailyError=settingsError(dailyDir.infoEl);dailyError.id='wb-daily-folder-error';
    dailyDir.addText(field=>{
     settingsKey(field.inputEl,'daily-folder',p.t('settingsManualDaily'));
     field.inputEl.setAttribute('aria-describedby',dailyError.id);
     field.setPlaceholder('Daily').setValue(editor.draft('daily-folder',p.settings.dailySource.folder));
-    field.onChange(value=>{editor.drafts.set('daily-folder',value);dailyError.textContent='';field.inputEl.removeAttribute('aria-invalid');});
+    field.onChange(value=>{editor.drafts.set('daily-folder',value);dailyError.textContent='';field.inputEl.removeAttribute('aria-invalid');syncDailyPreview();});
     field.inputEl.addEventListener('change',()=>{
      const raw=field.getValue().trim();
      const next=raw?normalizePath(raw):'';
@@ -283,20 +330,15 @@ export function renderHomeSettings(el:HTMLElement,p:HomePlugin,redisplay:()=>voi
    }).addText(field=>{
     settingsKey(field.inputEl,'daily-format','YYYY-MM-DD');
     field.setPlaceholder('YYYY-MM-DD').setValue(editor.draft('daily-format',p.settings.dailySource.format));
-    field.onChange(value=>editor.drafts.set('daily-format',value));
+    field.onChange(value=>{editor.drafts.set('daily-format',value);syncDailyPreview();});
     field.inputEl.addEventListener('change',()=>{
      const next=field.getValue().trim();
      if(next===p.settings.dailySource.format){editor.drafts.delete('daily-format');field.setValue(p.settings.dailySource.format);return;}
      void editor.commit(()=>{const before=p.settings.dailySource.format;p.settings.dailySource.format=next;return()=>{p.settings.dailySource.format=before;};},()=>editor.drafts.delete('daily-format'),'daily-format');
     });
    });
-   const periodFold=dailyGroup.createEl('details',{cls:'wb-fold wb-settings-subfold'});
-   const periodSummary=periodFold.createEl('summary');
-   icon(periodSummary.createSpan({cls:'wb-fold-chevron'}),'chevron-right');
-   periodSummary.createSpan({text:p.t('settingsPeriodNotesFold')});
    const configuredCount=['weekly','monthly','yearly'].filter(k=>p.settings.periodNotes[k as 'weekly'|'monthly'|'yearly'].folder).length;
-   periodSummary.createSpan({cls:'wb-fold-meta',text:configuredCount?p.settings.periodNotes.heading+' · '+configuredCount+'/3':p.t('settingsPeriodNotesAuto')});
-   const periodBody=periodFold.createDiv({cls:'wb-fold-body wb-settings-rows'});
+   const {body:periodBody}=createFold(dailyGroup,editor,'period-notes',p.t('settingsPeriodNotesFold'),configuredCount?p.settings.periodNotes.heading+' · '+configuredCount+'/3':p.t('settingsPeriodNotesAuto'));
    new Setting(periodBody).setName(p.t('settingsPeriodHeading')).setDesc(p.t('settingsPeriodHeadingDesc')).addText(field=>{
     settingsKey(field.inputEl,'period-notes-heading',p.t('settingsPeriodHeading'));
     field.setPlaceholder('周期复盘').setValue(editor.draft('period-notes-heading',p.settings.periodNotes.heading));
@@ -341,7 +383,18 @@ export function renderHomeSettings(el:HTMLElement,p:HomePlugin,redisplay:()=>voi
      });
     });
    }
-
+   section(parent,p.t('settingsSecScope'));
+   line('p',parent,'wb-hint',p.t('settingsExcludeHint'));
+   paths(rows(parent),'excludePaths',p.t('settingsExcludeName'),p.t('settingsExcludeDesc'));
+   return;
+  }
+  if(id==='records'){
+   section(parent,p.t('settingsSecReading'));
+   const readGroup=rows(parent);
+   new Setting(readGroup).setName(p.t('settingsNoteAnnotations')).setDesc(p.t('settingsNoteAnnotationsDesc')).addToggle(x=>{settingsKey(x.toggleEl,'note-annotation-decorations',p.t('settingsNoteAnnotations'));x.setValue(p.settings.noteAnnotationDecorations).onChange(value=>{void editor.commit(()=>{const before=p.settings.noteAnnotationDecorations;p.settings.noteAnnotationDecorations=value;return()=>{p.settings.noteAnnotationDecorations=before;};},()=>p.refreshNoteAnnotations(),'note-annotation-decorations');});});
+   new Setting(readGroup).setName(p.t('settingsAutoFetchTitle')).setDesc(p.t('settingsAutoFetchTitleDesc')).addToggle(x=>{settingsKey(x.toggleEl,'auto-fetch-link-title',p.t('settingsAutoFetchTitle'));x.setValue(p.settings.autoFetchLinkTitle).onChange(value=>{void editor.commit(()=>{const before=p.settings.autoFetchLinkTitle;p.settings.autoFetchLinkTitle=value;return()=>{p.settings.autoFetchLinkTitle=before;};},undefined,'auto-fetch-link-title');});});
+   section(parent,p.t('settingsTabEntries'));
+   cleanups.push(renderRecordLinkSettings(parent,p,editor));
    section(parent,p.t('settingsSecKnowledge'));
    const kmGroup=rows(parent);
    const distillDir=new Setting(kmGroup).setName(p.t('settingsDistillFolder')).setDesc(p.t('settingsDistillFolderDesc'));
@@ -402,13 +455,7 @@ export function renderHomeSettings(el:HTMLElement,p:HomePlugin,redisplay:()=>voi
       },()=>editor.drafts.delete('review-fm-property'),'review-fm-property');
      });
     });
-    const fold=kmGroup.createEl('details',{cls:'wb-fold wb-settings-subfold'});
-    const summary=fold.createEl('summary');
-    const chevron=summary.createSpan({cls:'wb-fold-chevron'});
-    icon(chevron,'chevron-right');
-    summary.createSpan({text:p.t('settingsReviewMoreRules')});
-    summary.createSpan({cls:'wb-fold-meta',text:fmRule.pendingValues.join(', ')});
-    const foldBody=fold.createDiv({cls:'wb-fold-body wb-settings-rows'});
+    const {body:foldBody}=createFold(kmGroup,editor,'review-fm-more',p.t('settingsReviewMoreRules'),fmRule.pendingValues.join(', '));
     new Setting(foldBody).setName(p.t('settingsReviewPendingVals')).setDesc(p.t('settingsReviewPendingValsDesc')).addText(field=>{
      settingsKey(field.inputEl,'review-fm-pending-values',p.t('settingsReviewPendingVals'));
      field.inputEl.classList.add('wb-wide-input');
@@ -440,50 +487,89 @@ export function renderHomeSettings(el:HTMLElement,p:HomePlugin,redisplay:()=>voi
      });
     });
    }
-   new Setting(kmGroup).setName(p.t('settingsVaultTasks')).setDesc(p.t('settingsVaultTasksDesc')).addToggle(toggle=>{
-    settingsKey(toggle.toggleEl,'vault-tasks-enabled',p.t('settingsVaultTasks'));
-    toggle.setValue(p.settings.vaultTasks.enabled).onChange(value=>{
-     void editor.commit(()=>{const before=p.settings.vaultTasks.enabled;p.settings.vaultTasks.enabled=value;return()=>{p.settings.vaultTasks.enabled=before;};},undefined,'vault-tasks-enabled');
+   return;
+  }
+  section(parent,p.t('settingsSecLists'));
+  line('p',parent,'wb-hint',p.t('settingsListsHint'));
+  listSettings(rows(parent),p,editor);
+  section(parent,p.t('settingsSecGoals'));
+  const taskGroup=rows(parent);
+  const wip=new Setting(taskGroup).setName(p.t('settingsWipLimit')).setDesc(p.t('settingsWipLimitDesc'));
+  wip.addText(field=>{
+   const input=field.inputEl;
+   input.type='number';input.min='0';input.max='99';input.step='1';
+   settingsKey(input,'wip-limit',p.t('settingsWipLimit'));
+   field.setValue(editor.draft('wip-limit',String(p.settings.wipLimit)));
+   const error=settingsError(wip.infoEl);
+   error.id='wb-wip-limit-error';
+   input.setAttribute('aria-describedby',error.id);
+   field.onChange(value=>{editor.drafts.set('wip-limit',value);error.textContent='';input.removeAttribute('aria-invalid');});
+   input.addEventListener('change',()=>{
+    const value=input.valueAsNumber;
+    if(!Number.isInteger(value)||value<0||value>99){
+     error.textContent=p.t('settingsWipLimitErr');input.setAttribute('aria-invalid','true');return;
+    }
+    input.removeAttribute('aria-invalid');error.textContent='';
+    if(value===p.settings.wipLimit){editor.drafts.delete('wip-limit');field.setValue(String(p.settings.wipLimit));return;}
+    void editor.commit(()=>{
+     const before=p.settings.wipLimit;
+     p.settings.wipLimit=value;
+     return()=>{p.settings.wipLimit=before;};
+    },()=>editor.drafts.delete('wip-limit'),'wip-limit');
+   });
+  });
+  const stale=new Setting(taskGroup).setName(p.t('settingsStaleDays')).setDesc(p.t('settingsStaleDaysDesc'));
+  stale.addText(field=>{
+   const input=field.inputEl;
+   input.type='number';input.min='0';input.max='365';input.step='1';
+   settingsKey(input,'stale-days',p.t('settingsStaleDays'));
+   field.setValue(editor.draft('stale-days',String(p.settings.staleDays)));
+   const error=settingsError(stale.infoEl);
+   error.id='wb-stale-days-error';
+   input.setAttribute('aria-describedby',error.id);
+   field.onChange(value=>{editor.drafts.set('stale-days',value);error.textContent='';input.removeAttribute('aria-invalid');});
+   input.addEventListener('change',()=>{
+    const value=input.valueAsNumber;
+    if(!Number.isInteger(value)||value<0||value>365){error.textContent=p.t('settingsStaleDaysErr');input.setAttribute('aria-invalid','true');return;}
+    input.removeAttribute('aria-invalid');error.textContent='';
+    if(value===p.settings.staleDays){editor.drafts.delete('stale-days');field.setValue(String(p.settings.staleDays));return;}
+    void editor.commit(()=>{const before=p.settings.staleDays;p.settings.staleDays=value;return()=>{p.settings.staleDays=before;};},()=>editor.drafts.delete('stale-days'),'stale-days');
+   });
+  });
+  new Setting(taskGroup).setName(p.t('settingsGoalFolder'))
+   .setDesc(p.data.allowed(p.goals.folder)?p.goals.folder+(p.goals.localFolder?p.t('settingsGoalFolderLocal'):''):p.t('settingsGoalFolderBlocked'))
+   .addButton(choice=>{
+    settingsKey(choice.buttonEl,'long-term-goals-folder',p.t('settingsGoalFolder'));
+    choice.buttonEl.setAttribute('aria-haspopup','dialog');
+    choice.setButtonText(p.t('settingsChooseFolder')).onClick(()=>void new GoalFolderPickerModal(p,folder=>{
+     void editor.save(()=>p.setGoalFolder(folder),'long-term-goals-folder');
+    }).load());
+   });
+  new Setting(taskGroup).setName(p.t('settingsProjectGoalTasks')).setDesc(p.t('settingsProjectGoalTasksDesc')).addToggle(x=>{
+   settingsKey(x.toggleEl,'project-goal-tasks',p.t('settingsProjectGoalTasks'));
+   x.setValue(p.settings.projectGoalTasks).onChange(value=>{
+    void editor.commit(()=>{const before=p.settings.projectGoalTasks;p.settings.projectGoalTasks=value;return()=>{p.settings.projectGoalTasks=before;};},undefined,'project-goal-tasks');
+   });
+  });
+  new Setting(taskGroup).setName(p.t('settingsVaultTasks')).setDesc(p.t('settingsVaultTasksDesc')).addToggle(toggle=>{
+   settingsKey(toggle.toggleEl,'vault-tasks-enabled',p.t('settingsVaultTasks'));
+   toggle.setValue(p.settings.vaultTasks.enabled).onChange(value=>{
+    void editor.commit(()=>{const before=p.settings.vaultTasks.enabled;p.settings.vaultTasks.enabled=value;return()=>{p.settings.vaultTasks.enabled=before;};},undefined,'vault-tasks-enabled');
+   });
+  });
+  if(p.settings.vaultTasks.enabled){
+   new Setting(taskGroup).setName(p.t('settingsVaultTasksFolders')).setDesc(p.t('settingsVaultTasksFoldersDesc')).addTextArea(area=>{
+    settingsKey(area.inputEl,'vault-tasks-folders',p.t('settingsVaultTasksFolders'));
+    area.inputEl.rows=2;
+    area.setPlaceholder('Work\nProjects').setValue(editor.draft('vault-tasks-folders',p.settings.vaultTasks.folders.join('\n')));
+    area.onChange(value=>editor.drafts.set('vault-tasks-folders',value));
+    area.inputEl.addEventListener('change',()=>{
+     const next=normalizeFolderList(area.getValue().split(/\r?\n/));
+     if(JSON.stringify(next)===JSON.stringify(p.settings.vaultTasks.folders)){editor.drafts.delete('vault-tasks-folders');area.setValue(p.settings.vaultTasks.folders.join('\n'));return;}
+     void editor.commit(()=>{const before=[...p.settings.vaultTasks.folders];p.settings.vaultTasks.folders=next;return()=>{p.settings.vaultTasks.folders=before;};},()=>editor.drafts.delete('vault-tasks-folders'),'vault-tasks-folders');
     });
    });
-   if(p.settings.vaultTasks.enabled){
-    new Setting(kmGroup).setName(p.t('settingsVaultTasksFolders')).setDesc(p.t('settingsVaultTasksFoldersDesc')).addTextArea(area=>{
-     settingsKey(area.inputEl,'vault-tasks-folders',p.t('settingsVaultTasksFolders'));
-     area.inputEl.rows=2;
-     area.setPlaceholder('Work\nProjects').setValue(editor.draft('vault-tasks-folders',p.settings.vaultTasks.folders.join('\n')));
-     area.onChange(value=>editor.drafts.set('vault-tasks-folders',value));
-     area.inputEl.addEventListener('change',()=>{
-      const next=normalizeFolderList(area.getValue().split(/\r?\n/));
-      if(JSON.stringify(next)===JSON.stringify(p.settings.vaultTasks.folders)){editor.drafts.delete('vault-tasks-folders');area.setValue(p.settings.vaultTasks.folders.join('\n'));return;}
-      void editor.commit(()=>{const before=[...p.settings.vaultTasks.folders];p.settings.vaultTasks.folders=next;return()=>{p.settings.vaultTasks.folders=before;};},()=>editor.drafts.delete('vault-tasks-folders'),'vault-tasks-folders');
-     });
-    });
-   }
-   return;
   }
-  if(id==='lists'){
-   line('p',parent,'wb-hint',p.t('settingsListsHint'));
-   listSettings(rows(parent),p,editor);
-   return;
-  }
-  if(id==='entries'){
-   section(parent,p.t('settingsTabEntries'));
-   cleanups.push(renderRecordLinkSettings(parent,p,editor));
-   return;
-  }
-  if(id==='access'){
-   line('p',parent,'wb-hint',p.t('settingsExcludeHint'));
-   paths(rows(parent),'excludePaths',p.t('settingsExcludeName'),p.t('settingsExcludeDesc'));
-   return;
-  }
-  const locale=p.resolvedLocale();
-  section(parent,p.t('settingsHelpHeading'));
-  line('p',parent,'wb-hint',p.t('settingsHelpHierarchy'));
-  new Setting(rows(parent)).setName(p.t('settingsHelpSyntax')).setDesc(p.t('settingsHelpSyntaxDesc'));
-  for(const item of shortcutGroups(locale)){
-   new Setting(parent).setName(item.title).setHeading().settingEl.classList.add('wb-settings-subhead');cleanups.push(renderShortcutList(parent,item.rows,'wb-settings-keys',locale));
-  }
-  line('p',parent,'wb-hint',p.t('settingsHelpInputNote'));
  }
 
  let cleanups:(()=>void)[]=[];
@@ -526,6 +612,46 @@ export function renderHomeSettings(el:HTMLElement,p:HomePlugin,redisplay:()=>voi
   });
  }
  repaint(activeTab);
+ const paintSearchHits=()=>{
+  const raw=searchInput.value.trim().toLowerCase();
+  searchHits.replaceChildren();
+  if(!raw){searchHits.hidden=true;return;}
+  const terms=raw.split(/\s+/).filter(Boolean);
+  const matched=searchDefs.filter(entry=>{
+   const hay=[entry.name,entry.desc,tabLabelMap.get(entry.tab)||'',...entry.aliases].join(' ').toLowerCase();
+   return terms.every(term=>hay.includes(term));
+  });
+  searchHits.hidden=false;
+  if(!matched.length){
+   line('p',searchHits,'wb-hint wb-settings-search-empty',p.t('settingsSearchEmpty'));
+   return;
+  }
+  for(const entry of matched.slice(0,8)){
+   const hit=searchHits.createEl('button',{cls:'wb-settings-search-hit',attr:{type:'button'}});
+   const main=hit.createSpan({cls:'wb-settings-search-main'});
+   main.createSpan({cls:'wb-settings-search-name',text:entry.name});
+   if(entry.desc)main.createSpan({cls:'wb-settings-search-desc',text:entry.desc});
+   hit.createSpan({cls:'wb-chip wb-settings-search-tab',text:tabLabelMap.get(entry.tab)||''});
+   hit.addEventListener('click',()=>{
+    searchInput.value='';
+    searchHits.hidden=true;
+    if(entry.fold)editor.openFolds.add(entry.fold);
+    activeTab=entry.tab;
+    repaint(entry.tab);
+    const target=panel.querySelector<HTMLElement>('[data-wb-setting="'+entry.key+'"]');
+    target?.scrollIntoView({block:'center'});
+    target?.focus();
+   });
+  }
+ };
+ searchInput.addEventListener('input',paintSearchHits);
+ searchInput.addEventListener('keydown',event=>{
+  if(event.key==='Escape'&&searchInput.value){event.preventDefault();event.stopPropagation();searchInput.value='';paintSearchHits();}
+  else if(event.key==='Enter'&&!event.isComposing){
+   const first=searchHits.querySelector<HTMLButtonElement>('.wb-settings-search-hit');
+   if(first){event.preventDefault();first.click();}
+  }
+ });
  panel.addEventListener('input',syncDrafts);
  panel.addEventListener('change',syncDrafts);
 

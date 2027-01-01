@@ -66,7 +66,7 @@ export function DateGroupInner({plugin,now,phone,onOpenDaily,onTogglePicker}:Dat
    <span class="wb-today-label">{phone?(locale==='zh'?'今日日记':'Today'):dateText}</span>
   </button>
   <button type="button" class="wb-icon-button wb-daily-more" data-wb-focus="daily-more" aria-haspopup="dialog" aria-expanded={false}
-   aria-label={plugin.t('topDailyPickerLabel')} onClick={event=>onTogglePicker(event.currentTarget)}>
+   aria-label={plugin.t('topDailyPickerLabel')} ref={tip(plugin.t('topDailyPickerLabel'))} onClick={event=>onTogglePicker(event.currentTarget)}>
    <Icon name="chevron-down"/>
   </button>
  </>;
@@ -166,7 +166,7 @@ export function HomeTopBar(props:HomeTopBarProps){
    <div class="wb-pulse" role="group" aria-label={t('topPulseAria')}>
     {pulseItemsList.map(([kind,iconName,prefix,value,label,pressed,emphasis])=><button type="button" key={kind}
      class={'wb-pulse-item'+(emphasis?' is-doing':'')} data-wb-focus={'pulse-'+kind} aria-pressed={pressed} aria-label={label}
-     onClick={()=>runAction(()=>props.onTogglePulse(kind))}>
+     ref={tip(label)} onClick={()=>runAction(()=>props.onTogglePulse(kind))}>
      <Icon name={iconName}/><span class="wb-pulse-label">{prefix}</span><span class="wb-pulse-num">{value}</span>
     </button>)}
    </div>
@@ -180,19 +180,20 @@ export function HomeTopBar(props:HomeTopBarProps){
   </div>
   <div class="wb-top-right">
    {props.navPins}
-   {props.navTrigger}
    <button type="button" class="wb-quiet wb-labeled wb-top-review" aria-label={t('dailyReview')} data-wb-focus="daily-review"
     ref={tip(reviewTip)} onClick={()=>runAction(()=>props.onOpenReview('daily'))}
     onContextMenu={event=>{event.preventDefault();props.onOpenReview('weekly');}}>
     <Icon name="calendar-check-2"/><span class="wb-label-text">{locale==='zh'?'收口':'Wrap up'}</span>
    </button>
    {props.showRecallCapture&&<button type="button" class="wb-quiet wb-labeled" aria-label={t('quickCapture')} data-wb-focus="capture"
-    onClick={()=>runAction(props.onRecallCapture)}>
+    ref={tip(t('quickCapture'))} onClick={()=>runAction(props.onRecallCapture)}>
     <Icon name="pencil"/><span class="wb-label-text">{t('quickCapture')}</span>
    </button>}
+   <span class="wb-top-sep" aria-hidden="true"/>
    <PrivacyToggle plugin={plugin} enabled={recordPrivacy} onToggle={props.onTogglePrivacy}/>
+   {props.navTrigger}
    <button type="button" class="wb-icon-button wb-top-shortcuts" aria-label={t('topShortcutsLabel')} data-wb-focus="shortcuts"
-    onClick={()=>runAction(props.onOpenShortcuts)}><Icon name="keyboard"/></button>
+    ref={tip(t('topShortcutsLabel'))} onClick={()=>runAction(props.onOpenShortcuts)}><Icon name="keyboard"/></button>
   </div>
  </>;
 }
@@ -232,6 +233,7 @@ export function HomeOnboarding(props:HomeOnboardingProps){
  const hasAnnotation=!!records?.items.some(row=>row.text.includes('<!-- wb:quote')||(/^>\s+/m.test(row.text)&&/^\[\[[^\]\r\n]+#/.test(row.text.trim())));
  const hasTask=(snapshot?.items.length??0)>0;
  const step3Done=plugin.onboardingSharedPreviewed||hasGoal;
+ const doneCount=Number(hasRecord)+Number(hasTask||hasAnnotation)+Number(step3Done);
  const article=sandbox?.files[0]?.path;
 
  return <section class={'wb-onboarding'+(compact&&!compactExpanded?' is-compact':'')} aria-label={plugin.t('onboardingTitle')}>
@@ -241,6 +243,7 @@ export function HomeOnboarding(props:HomeOnboardingProps){
     {compact?<button type="button" class="wb-text-button" aria-expanded={compactExpanded} onClick={()=>runAction(props.onToggleCompact)}>
      {plugin.t('onboardingTitle')}<Icon name="chevron-down"/>
     </button>:<span class="wb-label">{plugin.t('onboardingTitle')}</span>}
+    <span class="wb-review-stat">{doneCount+'/3'}</span>
     <span class="wb-hint">{plugin.t('onboardingLead')}</span>
    </div>
    <button type="button" class="wb-text-button" data-wb-focus="onboarding-dismiss" onClick={()=>runAction(props.onDismiss)}>
@@ -289,7 +292,7 @@ export function HomeOnboarding(props:HomeOnboardingProps){
   <div class="wb-onboarding-sandbox">
    {!sandbox?<>
     <span class="wb-hint">{plugin.t('onboardingSandboxLabel').replace('{folder}',SANDBOX_DEFAULT_FOLDER)}</span>
-    <button type="button" class="wb-primary" disabled={!dailyUsable||!!error||sandboxBusy} data-wb-focus="onboarding-sandbox-create"
+    <button type="button" class="wb-review-pill" disabled={!dailyUsable||!!error||sandboxBusy} data-wb-focus="onboarding-sandbox-create"
      onClick={()=>runAction(props.onCreateSandbox)}>{plugin.t('onboardingSandboxCreate')}</button>
    </>:<>
     <span class="wb-hint">{plugin.t('onboardingSandboxLabel').replace('{folder}',sandbox.folder)}</span>

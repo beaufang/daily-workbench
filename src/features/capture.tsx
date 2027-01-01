@@ -168,7 +168,7 @@ class CaptureModal extends Modal {
    this.compose=new RecordComposeModal(this.host,capture,input,()=>{this.compose=undefined;this.paint();},selection);
    this.paint();
    this.compose.open();
-   input.restoreFocus();
+   if(!this.privacyHost.recordPrivacy)input.restoreFocus();
   }finally{this.expanding=false;}
  }
  private async refreshTarget(){

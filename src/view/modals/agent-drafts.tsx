@@ -1,4 +1,4 @@
-import { createRef, render } from 'preact';
+import { createRef } from 'preact';
 import { agentSourceCitation, type AgentTaskDraft } from '../../agent-gateway';
 import type HomePlugin from '../../main';
 import type { Target } from '../../settings';
@@ -12,7 +12,7 @@ import { bindRecordPrivacy } from '../record-privacy';
 interface ReviewDraft extends AgentTaskDraft {keep:boolean;expanded:boolean}
 
 function TaskFields({row,index,lists,locked,changed}:{row:ReviewDraft;index:number;lists:string[];locked:boolean;changed:()=>void}){
- return <fieldset class="wb-agent-task">
+ return <fieldset class={'wb-agent-task'+(row.keep?'':' is-excluded')}>
   <legend><label class="wb-agent-keep">
    <input class="wb-checkbox" type="checkbox" checked={row.keep} disabled={locked} aria-label={'保留任务草稿 '+index}
     onChange={e=>{row.keep=e.currentTarget.checked;changed();}}/><span>{'任务 '+index}</span>
@@ -71,7 +71,7 @@ export class AgentTaskReviewModal extends WorkbenchModal {
      <TaskFields key={i} row={row} index={i+1} lists={lists} locked={this.busy} changed={()=>this.update()}/>)}</div>
     <p class="wb-form-status" role="status">{this.busy?'正在写入…':this.error}</p>
     <div class="wb-modal-actions">
-     <button type="button" class="wb-text-button" onClick={()=>void this.readTarget()}>更新写入位置</button>
+     {(!this.baseline||!!this.error)&&<button type="button" class="wb-text-button" onClick={()=>void this.readTarget()}>更新写入位置</button>}
      <button type="button" class="wb-quiet" onClick={()=>this.close()}>取消</button>
      <button type="button" class="wb-primary" data-wb-focus="agent-confirm-tasks" disabled={this.busy||!this.baseline||!selected.some(row=>row.list)}
       onClick={()=>this.confirm(selected)}>确认写入</button>
@@ -117,7 +117,6 @@ export class AgentTaskReviewModal extends WorkbenchModal {
 export class AgentRecordReviewModal extends WorkbenchModal {
  private unbindPrivacy?:()=>void;
  private readonly preview=createRef<HTMLTextAreaElement>();
- private expanded=false;
  constructor(
   readonly plugin:HomePlugin,
   private readonly draft:string,
@@ -135,16 +134,12 @@ export class AgentRecordReviewModal extends WorkbenchModal {
   this.titleEl.classList.add('wb-modal-title');this.contentEl.classList.add('wb-agent-record');
   this.unbindPrivacy=bindRecordPrivacy(this.plugin,[this.modalEl,this.contentEl]);
   const cancel=createRef<HTMLButtonElement>();
-  this.present('已有未提交的记录草稿',()=> <>
-   <p class="wb-hint">选择怎样把 Agent 草稿接到记录框。</p>
-   <textarea ref={this.preview} class="wb-agent-preview" defaultValue={this.draft} rows={14} aria-label="Agent 长文草稿预览" hidden={!this.expanded} disabled={this.busy}/>
+  this.present('审阅 Agent 记录草稿',()=> <>
+   <p class="wb-hint">请先确认或编辑下方草稿，再选择替换或追加到记录框。</p>
+   <textarea ref={this.preview} class="wb-agent-preview" defaultValue={this.draft} rows={10} aria-label="Agent 长文草稿预览" disabled={this.busy}/>
    <p class="wb-form-status" role="status">{this.error}</p>
    <div class="wb-modal-actions">
     <button type="button" class="wb-quiet" ref={cancel} onClick={()=>this.close()}>取消</button>
-    <button type="button" class="wb-text-button" hidden={this.expanded} onClick={()=>{
-     this.expanded=true;render('预览 Agent 记录草稿',this.titleEl);this.update();
-     if(!this.plugin.recordPrivacy)this.preview.current?.focus();
-    }}>另开长文预览</button>
     <button type="button" class="wb-text-button" data-wb-focus="agent-record-replace" onClick={()=>this.put('replace')}>替换</button>
     <button type="button" class="wb-primary" data-wb-focus="agent-record-append" onClick={()=>this.put('append')}>追加</button>
    </div>

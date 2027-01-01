@@ -7,6 +7,7 @@ export class GoalNameModal extends WorkbenchModal {
  private search?:AbortController;
  private files:Awaited<ReturnType<HomePlugin['goals']['discoverFiles']>>=[];
  private linking=false;
+ private enableCheckin=false;
  private selected='';
  private keyword='';
  private loading=false;
@@ -68,13 +69,18 @@ export class GoalNameModal extends WorkbenchModal {
     event.preventDefault();
     if(linking&&!selected)return;
     this.submit(async()=>{
-     const path=linking?selected:await goals.create(this.name.current!.value);
+     const path=linking?selected:await goals.create(this.name.current!.value,{checkin:this.enableCheckin});
      const archived=linking&&await this.plugin.setGoalLink(path,true);
      return {path,archived};
     },({path,archived})=>{this.close();this.select(path,archived,!linking);});
    }}>
     <div hidden={linking}>
      <label class="wb-field">目标名称<input ref={this.name} disabled={linking} required maxLength={120} placeholder="例如，读完十二本书"/></label>
+     <label class="wb-goal-checkin-opt">
+      <input class="wb-checkbox" type="checkbox" checked={this.enableCheckin} disabled={linking||busy}
+       onChange={event=>{this.enableCheckin=event.currentTarget.checked;this.update();}}/>
+      <span>{this.plugin.t('goalCreateCheckin')}</span>
+     </label>
      <div class="wb-goal-destination"><Icon name="folder"/><span>{goals.folder}</span></div>
     </div>
     <div hidden={!linking}>

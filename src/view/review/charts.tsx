@@ -4,7 +4,7 @@ import { formatSpentDuration } from '../../workbench/metadata';
 import type { PeriodSummary } from '../../workbench/period-review';
 import { Icon } from '../modal';
 
-interface Props {plugin:HomePlugin;summary:PeriodSummary}
+interface Props {plugin:HomePlugin;summary:PeriodSummary;openMonth?:(anchor:string)=>void}
 
 function noteName(path:string){return path.replace(/\.md$/i,'').split('/').pop();}
 
@@ -54,7 +54,7 @@ export function PeriodStats({plugin,summary:s}:Props){
  </>;
 }
 
-export function PeriodCharts({plugin,summary:s}:Props){
+export function PeriodCharts({plugin,summary:s,openMonth}:Props){
  const locale=plugin.resolvedLocale();
  const t=plugin.t.bind(plugin);
  const month=s.period==='month';
@@ -79,7 +79,19 @@ export function PeriodCharts({plugin,summary:s}:Props){
    {grid}
   </div>
  </section>;
+ const monthNames=locale==='zh'
+  ?['1月','2月','3月','4月','5月','6月','7月','8月','9月','10月','11月','12月']
+  :['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+ const heatMonths:{month:number;col:number;label:string}[]=[];
+ s.heatmap.forEach((cell,index)=>{
+  if(cell.date.endsWith('-01')){
+   const m=Number(cell.date.slice(5,7));
+   const col=Math.floor((lead+index)/7)+1;
+   heatMonths.push({month:m,col,label:monthNames[m-1]??String(m)});
+  }
+ });
  const max=Math.max(1,...s.monthlyBreakdown.map(m=>m.records+m.completed));
+ const limitMonth=s.to.slice(0,7);
  return <>
   <section class="wb-review-section wb-review-panel">
    <div class="wb-review-sec-head">
@@ -90,17 +102,26 @@ export function PeriodCharts({plugin,summary:s}:Props){
      <span class="wb-hint">{locale==='zh'?'多':'More'}</span>
     </div>
    </div>
-   <div class="wb-period-year-heat"><div class="wb-period-heat-grid">{grid}</div></div>
+   <div class="wb-period-year-heat">
+    {heatMonths.length>0&&<div class="wb-period-heat-months" aria-hidden="true">
+     {heatMonths.map(item=><span key={item.month} class="wb-period-heat-month" style={{gridColumn:`${item.col} / span 4`}}>{item.label}</span>)}
+    </div>}
+    <div class="wb-period-heat-grid">{grid}</div>
+   </div>
   </section>
   <section class="wb-review-section wb-review-panel">
    <h3>{t('periodYearMonthRhythm')}</h3>
    <div class="wb-period-month-bars">{s.monthlyBreakdown.map(bucket=>{
     const total=bucket.records+bucket.completed;
+    const futureMonth=bucket.month>limitMonth;
     const label=bucket.month+' · 记录 '+bucket.records+' 条 · 完成 '+bucket.completed+' 项 · 活跃 '+bucket.activeDays+' 天';
-    return <div key={bucket.month} class="wb-period-bar-col" ref={el=>{if(el)setTooltip(el,label);}}>
+    const tipText=futureMonth?label:label+' · '+t('periodDrillMonth').replace('{month}',bucket.month);
+    return <button type="button" key={bucket.month} class={'wb-period-bar-col'+(futureMonth?' is-future':'')}
+     disabled={futureMonth||!openMonth} aria-label={label} ref={el=>{if(el)setTooltip(el,tipText);}}
+     onClick={()=>{if(!futureMonth)openMonth?.(bucket.month+'-01');}}>
      <div class="wb-period-bar-track"><div class={'wb-period-bar-fill'+(total?' is-active':'')} style={{height:(total?Math.max(6,Math.round(total/max*100)):0)+'%'}}/></div>
      <span class="wb-period-bar-label">{bucket.monthIndex}</span>
-    </div>;
+    </button>;
    })}</div>
   </section>
   {s.topicEvolution.some(q=>q.recordCount>0)&&<section class="wb-review-section wb-review-panel">

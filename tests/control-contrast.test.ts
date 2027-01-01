@@ -22,6 +22,7 @@ const token = (css: string, name: string) => [...css.matchAll(new RegExp(`${name
 const controls = token(shell, '--wb-control-line');
 const papers = token(shell, '--wb-paper');
 const cards = token(shell, '--wb-card');
+const washes = token(shell, '--wb-wash');
 const faints = token(shell, '--wb-faint');
 const heat3 = token(shell, '--wb-heat-3');
 const heat3Ink = token(shell, '--wb-heat-3-ink');
@@ -56,12 +57,14 @@ describe('关键控件与文本对比度', () => {
     expect(ratio(controls[1], cards[1])).toBeGreaterThanOrEqual(3);
   });
 
-  it('辅助文本 --wb-faint 在浅色与深色纸面及卡面达到 WCAG AA 4.5:1', () => {
+  it('辅助文本 --wb-faint 在浅色与深色纸面、卡面及浅底达到 WCAG AA 4.5:1', () => {
     expect(faints).toHaveLength(2);
+    expect(washes).toHaveLength(2);
     expect(ratio(faints[0], papers[0])).toBeGreaterThanOrEqual(4.5);
     expect(ratio(faints[0], cards[0])).toBeGreaterThanOrEqual(4.5);
     expect(ratio(faints[1], papers[1])).toBeGreaterThanOrEqual(4.5);
     expect(ratio(faints[1], cards[1])).toBeGreaterThanOrEqual(4.5);
+    expect(ratio(faints[1], washes[1])).toBeGreaterThanOrEqual(4.5);
   });
 
   it('常规与错误 Toast 在浅色与深色均达到 WCAG AA 4.5:1', () => {
@@ -149,5 +152,81 @@ describe('关键控件与文本对比度', () => {
     expect(records).toMatch(/\.home-workbench button\.wb-rail-reset\s*\{[^}]*height:auto;[^}]*\}/);
     expect(records).toMatch(/\.home-workbench button\.wb-rail-more\s*\{[^}]*height:auto;[^}]*\}/);
     expect(records).toContain('grid-template-columns:minmax(296px,1fr) minmax(0,740px) minmax(0,1fr)');
+  });
+
+  it('阶段一 P0 护栏：意图角标对比度与宿主回退、专注浮层与胶囊作用域、键盘焦点可见性', () => {
+    const notes = readFileSync(join(stylesDir, '97-note-annotations.css'), 'utf8');
+    const workflow = readFileSync(join(stylesDir, '80-task-workflow.css'), 'utf8');
+    const records = readFileSync(join(stylesDir, '30-records.css'), 'utf8');
+    const mixHex = (fg: string, bg: string, weight: number) => {
+      const ch = [1, 3, 5].map((i) => Math.round(parseInt(fg.slice(i, i + 2), 16) * weight + parseInt(bg.slice(i, i + 2), 16) * (1 - weight)));
+      return '#' + ch.map((n) => n.toString(16).padStart(2, '0')).join('');
+    };
+    for (const name of ['quote', 'question', 'disagree', 'action']) {
+      const colors = token(notes, `--wb-ann-kind-${name}`);
+      expect(colors).toHaveLength(2);
+      expect(ratio(colors[0], '#ffffff'), `${name} light on white`).toBeGreaterThanOrEqual(4.5);
+      expect(ratio(colors[0], mixHex(colors[0], '#ffffff', 0.14)), `${name} light on badge bg`).toBeGreaterThanOrEqual(4.5);
+    }
+    expect(notes).toContain('--wb-ann-badge-bg:color-mix(in srgb,var(--wb-ann-kind) 14%,var(--wb-card,var(--background-primary)));');
+    expect(shell).toContain('.wb-now-timer-popup');
+    expect(shell).toContain('--wb-accent-text:');
+    expect(shell).toContain('--wb-alert-text:');
+    expect(shell).toContain('--wb-heat-3-ink:var(--wb-ink);');
+    expect(workflow).toContain('.wb-now-timer-popup)[popover]');
+    expect(workflow).toContain('textarea.wb-insp-title:focus-visible');
+    expect(modals).toContain('input.wb-batch-check:focus-visible');
+    expect(records).toContain('.home-workbench button.wb-review-pill');
+    expect(records).toContain('body .wb-now-timer-popup button.wb-review-pill.is-accent');
+  });
+
+  it('阶段二护栏：悬浮操作零死区、星标时间轴实心金点、底栏吸底批量条、导航弱化与分享弹窗设计系统对齐', () => {
+    const tasks = readFileSync(join(stylesDir, '20-tasks.css'), 'utf8');
+    const records = readFileSync(join(stylesDir, '30-records.css'), 'utf8');
+    const share = readFileSync(join(stylesDir, '89-share.css'), 'utf8');
+    const knowledge = readFileSync(join(stylesDir, '90-knowledge-flow.css'), 'utf8');
+    const nav = readFileSync(join(stylesDir, '99-navigation.css'), 'utf8');
+    expect(shell).toContain('.modal.wb-share-modal');
+    expect(shell).toContain('.wb-top-sep');
+    expect(tasks).toMatch(/\.wb-row-hover-actions\s*\{[^}]*position:absolute;/);
+    expect(tasks).toMatch(/\.wb-item-title\s*\{[^}]*width:fit-content;/);
+    expect(records).toMatch(/\.wb-rec-actions\s*\{[^}]*position:absolute;/);
+    expect(knowledge).toContain('.wb-record.is-starred .wb-record-mark::after');
+    expect(knowledge).toMatch(/\.wb-record-batch-bar\s*\{[^}]*position:sticky;[^}]*bottom:0;/);
+    expect(nav).toMatch(/\.home-workbench \.wb-nav-trigger\s*\{[^}]*color:var\(--wb-muted\);/);
+    expect(share).toContain('background:var(--wb-paper)');
+    expect(share).toMatch(/\.wb-share-panel\s*\{[^}]*overflow-y:auto;/);
+  });
+
+  it('阶段四护栏：基础原语收敛、跟随 Obsidian 暗色表面层与中性箭头、全局 Toast 层级、同心圆角、内嵌圆角提示条与渐进增强', () => {
+    const primitives = readFileSync(join(stylesDir, '05-primitives.css'), 'utf8');
+    const tasks = readFileSync(join(stylesDir, '20-tasks.css'), 'utf8');
+    const records = readFileSync(join(stylesDir, '30-records.css'), 'utf8');
+    const polish = readFileSync(join(stylesDir, '70-polish.css'), 'utf8');
+    const workflow = readFileSync(join(stylesDir, '80-task-workflow.css'), 'utf8');
+    const goals = readFileSync(join(stylesDir, '96-long-term-goals.css'), 'utf8');
+    const notes = readFileSync(join(stylesDir, '97-note-annotations.css'), 'utf8');
+    const nav = readFileSync(join(stylesDir, '99-navigation.css'), 'utf8');
+    expect(primitives).toContain('--wb-font-sans:');
+    expect(primitives).toContain('--wb-z-toast:calc(var(--layer-modal,50) + 5);');
+    expect(primitives).toContain('--wb-h-pill:26px;');
+    expect(primitives).toContain('--wb-dur-fast:.12s;');
+    expect(shell).toMatch(/\.theme-dark\.wb-follow-obsidian\s+:is\([^)]+\)\s*\{[^}]*--wb-paper:var\(--background-primary\);[^}]*--wb-card:color-mix\(in srgb,var\(--background-primary\) 92%,var\(--text-normal\)\);[^}]*--wb-chevron:/);
+    expect(shell).toMatch(/\.wb-toast-wrap\s*\{[^}]*z-index:var\(--wb-z-toast\);/);
+    expect(nav).toMatch(/\.wb-nav-layer\s*\{[^}]*z-index:var\(--wb-z-nav\);/);
+    expect(workflow).toMatch(/\.wb-kcard\s*\{[^}]*border-radius:var\(--wb-r-segment\);/);
+    expect(workflow).toMatch(/\.home-workbench \.wb-kcard-title\s*\{[^}]*height:auto;/);
+    expect(workflow).not.toMatch(/\.wb-review-focus-tag\s*\{[^}]*background:var\(--wb-warn-bg\)/);
+    expect(workflow).not.toMatch(/\.wb-insp-chip\.is-starred\s*\{[^}]*background:var\(--wb-warn-bg\)/);
+    expect(records).toMatch(/\.wb-record-mark::after\s*\{[^}]*border:2px solid var\(--wb-control-line\);/);
+    expect(tasks).toMatch(/\.wb-badge-sched\s*\{[^}]*background:var\(--wb-soft\);/);
+    expect(polish).not.toMatch(/\.wb-recovery\s*\{[^}]*border-left:/);
+    expect(notes).not.toMatch(/\.wb-note-quote-preview\s*\{[^}]*border-left:/);
+    expect(notes).not.toMatch(/\.wb-sidebar-quote\s*\{[^}]*border-left:/);
+    expect(notes).not.toMatch(/button\.wb-sidebar-quote-ref\s*\{[^}]*border-left:/);
+    expect(goals).toMatch(/@supports \(field-sizing:content\)\s*\{[\s\S]*field-sizing:content;/);
+    for (const file of readdirSync(stylesDir).filter((name) => name.endsWith('.css'))) {
+      expect(readFileSync(join(stylesDir, file), 'utf8'), file).not.toContain('--wb-soon');
+    }
   });
 });

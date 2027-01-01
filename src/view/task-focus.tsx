@@ -55,10 +55,12 @@ interface CanvasProps {
  busy:boolean;
  stage:()=>unknown;
  check:(row:WorkbenchRecord)=>ComponentChildren;
+ gate?:ComponentChildren;
+ childGate?:(row:WorkbenchRecord)=>ComponentChildren;
  log:(text:string)=>Promise<boolean|void>;
 }
 
-export function FocusCanvas({controls,today,busy,stage,check,log}:CanvasProps){
+export function FocusCanvas({controls,today,busy,stage,check,gate,childGate,log}:CanvasProps){
  const {active,plugin,row,details,immersive,done,stop}=controls;
  const t=plugin.t.bind(plugin);
  const now=Date.now(),paused=active.phase==='paused',countdown=active.mode==='countdown',doing=row.state==='doing';
@@ -108,11 +110,13 @@ export function FocusCanvas({controls,today,busy,stage,check,log}:CanvasProps){
      <button type="button" class="wb-text-button" data-wb-focus="now-stop" onClick={()=>runAction(stop)}>{t('nowStop')}</button>
     </div>
    </div>
+   {gate}
    {steps&&<div class="wb-focus-canvas-section">
     <div class="wb-focus-canvas-sec-head"><span>子任务</span><span class="wb-hint">{steps.done+'/'+steps.total}</span></div>
     <div class="wb-focus-canvas-subs">{sortSubtasks(row.children).map(child=>
-     <div key={taskKey(child)} class={'wb-focus-canvas-sub'+(child.state==='done'?' is-done':'')}>
-      {check(child)}<span class="wb-focus-canvas-sub-title">{plugin.workbench.display(child)||'未命名子任务'}</span>
+     <div key={taskKey(child)} class={'wb-focus-canvas-subrow'+(child.state==='done'?' is-done':'')}>
+      <div class="wb-focus-canvas-subrow-main">{check(child)}<span class="wb-focus-canvas-sub-title">{plugin.workbench.display(child)||'未命名子任务'}</span></div>
+      {childGate?.(child)}
      </div>)}</div>
    </div>}
    {!!row.note.trim()&&<div class="wb-focus-canvas-section">

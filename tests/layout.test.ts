@@ -37,3 +37,8 @@ it('全部任务包含目标任务开关仅在为 true 时保留，默认与 fal
  expect(normalizeLayout({mode:'tasks',splitRatio:42,boardGroup:'stage',includeGoalTasks:false})).toEqual({mode:'tasks',splitRatio:42,boardGroup:'stage'});
  expect(normalizeLayout({mode:'tasks',splitRatio:42,boardGroup:'stage',includeGoalTasks:'yes'})).toEqual({mode:'tasks',splitRatio:42,boardGroup:'stage'});
 });
+it('目标快捷栏折叠标记仅在为 true 时保留，默认与 false 均省略',()=>{
+ expect(normalizeLayout({mode:'dual',splitRatio:42,boardGroup:'stage',goalShortcutsCollapsed:true})).toEqual({mode:'dual',splitRatio:42,boardGroup:'stage',goalShortcutsCollapsed:true});
+ expect(normalizeLayout({mode:'dual',splitRatio:42,boardGroup:'stage',goalShortcutsCollapsed:false})).toEqual({mode:'dual',splitRatio:42,boardGroup:'stage'});
+ expect(normalizeLayout({mode:'dual',splitRatio:42,boardGroup:'stage',goalShortcutsCollapsed:'yes'})).toEqual({mode:'dual',splitRatio:42,boardGroup:'stage'});
+});

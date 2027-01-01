@@ -36,9 +36,11 @@
    return confirm&&!confirm.disabled;
   },'写回前已有版本基线');
   assert(await read(target.path)===raw,'打开审阅不改日记');
+  assert(!btn(review,'更新写入位置'),'基线正常时不展示冗余的更新写入位置按钮');
   const groups=review.querySelectorAll('.wb-agent-task');
   type(groups[0].querySelector('input[type="text"]'),'QA Agent 编辑后任务');
   groups[2].querySelector('input[type="checkbox"]').click();
+  assert(groups[2].classList.contains('is-excluded'),'取消勾选草稿项自动弱化显示');
   const concurrent=raw+'\n### 并发外写\n- QA 外部写入保留\n';
   await write(target.path,concurrent);
   await click(()=>review.querySelector('[data-wb-focus="agent-confirm-tasks"]'),'首次确认时遇到正本变化');
@@ -70,9 +72,8 @@
   await api.stageRecord('## QA 会议小结\nQA Agent 内容');
   const choice=await wait(()=>document.querySelector('.wb-agent-record'),'记录草稿冲突选择');
   assert(control('capture-input').textContent==='QA 手写草稿保留'&&await read(target.path)===concurrent,'Agent 草稿提示前不覆盖手写内容也不落盘');
-  await click(()=>btn(choice,'另开长文预览'),'预览 Agent 草稿');
   const preview=choice.querySelector('textarea');
-  assert(!preview.hidden&&preview.value.startsWith('#### QA 会议小结'),'长文可独立预览，简报标题维持记录块边界');
+  assert(!preview.hidden&&preview.value.startsWith('#### QA 会议小结')&&!btn(choice,'另开长文预览'),'打开审阅窗即直接展示可编辑长文预览，简报标题维持记录块边界');
   await click(()=>choice.querySelector('[data-wb-focus="agent-record-append"]'),'追加 Agent 草稿');
   await wait(()=>control('capture-input')?.textContent.includes('QA Agent 内容'),'Agent 草稿进入记录框');
   assert(control('capture-input').textContent.startsWith('QA 手写草稿保留')&&await read(target.path)===concurrent,'追加保留草稿，只进入记录框');

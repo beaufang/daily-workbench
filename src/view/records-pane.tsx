@@ -124,7 +124,7 @@ export class RecordsPane {
  private navEpoch=0;
 
  constructor(readonly plugin:HomePlugin,readonly session:ViewSession,readonly shell:RecordsShell){
-  this.markdown=new RecordMarkdown(plugin,tag=>this.filterByTag(tag));
+  this.markdown=new RecordMarkdown(plugin,(tag,shift)=>{if(shift){this.openTagSearch(tag);return;}this.filterByTag(tag);});
   this.refCard=new RecordRefCard(this.plugin,this.shell.contentEl);
   this.taskHoverCard=new TaskHoverCard(this.plugin,this.shell.contentEl);
   this.topicsPopover=new RecordTopicsPopover(this.plugin,this.shell.contentEl);
@@ -336,8 +336,16 @@ export class RecordsPane {
    if(top)modalUndos.push(top);
   };
   this.review=new RecordReviewModal(this.plugin,{
-   annotate:(row,onSaved)=>this.annotateFrom(row,onSaved),
-   annotateHighlight:(item,onSaved)=>void this.annotateHighlightFrom(item,onSaved),
+   annotate:(row,onSaved)=>this.annotateFrom(row,()=>{
+    const top=this.session.peekUndo();
+    if(top&&modalUndos.at(-1)!==top)modalUndos.push(top);
+    onSaved();
+   }),
+   annotateHighlight:(item,onSaved)=>void this.annotateHighlightFrom(item,()=>{
+    const top=this.session.peekUndo();
+    if(top&&modalUndos.at(-1)!==top)modalUndos.push(top);
+    onSaved();
+   }),
    promote:async row=>{
     const prev=this.session.peekUndo();
     const ok=await this.promote(row);
@@ -361,10 +369,9 @@ export class RecordsPane {
    },
    rememberUndo:(undo,message)=>trackSessionUndo(undo,message),
    undo:async()=>{
-    const entry=modalUndos.pop();
+    const entry=modalUndos.at(-1);
     if(!entry)throw Error('没有可撤销的操作。');
-    this.session.removeUndo(entry);
-    try{await entry.run();this.session.flash('已撤销');this.session.announce('已撤销');}
+    try{await entry.run();modalUndos.pop();this.session.removeUndo(entry);this.session.flash('已撤销');this.session.announce('已撤销');}
     finally{await this.shell.render();}
    },
    reveal:row=>{showRecords?.();void this.revealRecord(row);},
@@ -592,6 +599,7 @@ export class RecordsPane {
    const selectedRows=this.session.recordSelecting?items.filter(row=>this.session.recordSelecting!.has(recordId(row))):[];
    const detachedEditor=!!this.inlineEditor&&(!records||!shown.some(row=>this.isInlineRow(row)));
    const receiptActive=showReceipt&&!!this.createdRecord;
+   const showThread=!!(records&&this.recordNote);
    const column:ComponentChildren=<section class="wb-records-col" ref={mountColumn}>
     {phone&&<div class="wb-phone-compose" ref={mountPhoneCompose}/>}
     <RecordToolbar plugin={this.plugin} phone={phone} solo={solo} railCollapsed={railCollapsed}
@@ -611,7 +619,7 @@ export class RecordsPane {
      onOpenTopics={anchor=>void this.openTopics(anchor,allRecords)}
      onToggleSelect={()=>{this.session.recordSelecting=this.session.recordSelecting?undefined:new Set();void this.shell.render();}}/>
     <RecordFilterChips plugin={this.plugin} recordLink={this.recordLink} linkLabel={this.linkFilterLabel}
-     recordStarred={this.recordStarred} recordTags={this.recordTags} recordNote={this.recordNote}
+     recordStarred={this.recordStarred} recordTags={this.recordTags} recordNote={showThread?undefined:this.recordNote}
      recordRange={this.recordRange} recordDate={this.recordDate}
      onSelectLink={kind=>{this.recordLink=kind;this.session.pendingFocus=kind?'records-link-chip':(phone?'records-topics':'records-link');this.refreshTopics();}}
      onClearStarred={()=>{this.recordStarred=false;this.refreshTopics();}}
@@ -619,7 +627,7 @@ export class RecordsPane {
      onClearNote={()=>{this.recordNote=undefined;this.session.pendingFocus='records-topics';this.refreshTopics();}}
      onClearDate={()=>{this.recordRange='all';this.recordDate=undefined;if(this.session.daySlice)this.session.daySlice=undefined;this.rememberRecordView();void this.shell.render();}}/>
     <RecordErrorBanner recordError={this.recordError} records={records} onRetry={()=>this.retryRecords()} onSettings={()=>this.plugin.openSettings()}/>
-    {records&&this.recordNote&&<RecordThreadBar plugin={this.plugin} notePath={this.recordNote} items={items} sortOrder={this.recordSortOrder}
+    {showThread&&<RecordThreadBar plugin={this.plugin} notePath={this.recordNote!} items={items} sortOrder={this.recordSortOrder}
      onToggleOrder={()=>{this.recordSortOrder=this.recordSortOrder==='asc'?'desc':'asc';this.rememberRecordView();void this.shell.render();}}
      onOpenNote={()=>{void this.plugin.openTarget({kind:'note',path:this.recordNote!});}}
      onShare={()=>{
@@ -628,18 +636,8 @@ export class RecordsPane {
        path:items[0].path,title:noteName,sanitize:row=>this.plugin.data.sanitize(row.text,row.path).text,locale:this.plugin.resolvedLocale(),
       }));
      }}
-     onDistill={()=>this.distillRecords(items)}/>}
-    {records&&this.session.recordSelecting&&<RecordBatchBar plugin={this.plugin} selectedCount={selectedRows.length}
-     onSelectAll={()=>{for(const r of items.slice(0,this.recordLimit))this.session.recordSelecting!.add(recordId(r));void this.shell.render();}}
-     onShare={()=>{
-      if(!selectedRows.length)return;
-      openCustomShare(this.plugin,buildRecordCollectionShareCard(selectedRows,{
-       path:selectedRows[0].path,title:this.plugin.resolvedLocale()==='zh'?'记录合集':'Record collection',
-       sanitize:row=>this.plugin.data.sanitize(row.text,row.path).text,locale:this.plugin.resolvedLocale(),
-      }));
-     }}
-     onDistill={()=>this.distillRecords(selectedRows)}
-     onExit={()=>{this.session.recordSelecting=undefined;void this.shell.render();}}/>}
+     onDistill={()=>this.distillRecords(items)}
+     onClose={()=>{this.recordNote=undefined;this.session.pendingFocus='records-topics';this.refreshTopics();}}/>}
     {receiptActive&&this.createdRecord&&<RecordReceipt onShow={()=>void this.showCreatedRecord(this.createdRecord!)} onClose={()=>this.receiptFlash.clear()}/>}
     <RecordTimeline plugin={this.plugin} phone={phone} hasRecords={!!records} hasAnyItems={!!records?.items.length}
      hasActiveFilters={hasActiveFilters} totalFiltered={items.length} shownCount={shown.length} groups={groups} meta={meta}
@@ -674,6 +672,17 @@ export class RecordsPane {
      onEditInline={(article,row)=>this.editInline(article,row)}
      onClearFilters={()=>{this.clearRecordFilters();void this.shell.render();}}
      onLoadMore={()=>{this.recordLimit+=RECORD_PAGE;this.rememberRecordView();void this.shell.render();}}/>
+    {records&&this.session.recordSelecting&&<RecordBatchBar plugin={this.plugin} selectedCount={selectedRows.length}
+     onSelectAll={()=>{for(const r of items.slice(0,this.recordLimit))this.session.recordSelecting!.add(recordId(r));void this.shell.render();}}
+     onShare={()=>{
+      if(!selectedRows.length)return;
+      openCustomShare(this.plugin,buildRecordCollectionShareCard(selectedRows,{
+       path:selectedRows[0].path,title:this.plugin.resolvedLocale()==='zh'?'记录合集':'Record collection',
+       sanitize:row=>this.plugin.data.sanitize(row.text,row.path).text,locale:this.plugin.resolvedLocale(),
+      }));
+     }}
+     onDistill={()=>this.distillRecords(selectedRows)}
+     onExit={()=>{this.session.recordSelecting=undefined;void this.shell.render();}}/>}
    </section>;
 
    render(solo?(

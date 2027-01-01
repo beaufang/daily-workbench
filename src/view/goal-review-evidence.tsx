@@ -88,8 +88,13 @@ export function Evidence({plugin,goal,evidence:e,rows,draft,failures,change,cite
  const sections=groups[e.shape].map(group=>({group,items:rows.filter(row=>row.group===group)})).filter(s=>s.items.length);
  const [active,setActive]=useState<Choice['group']|undefined>(sections[0]?.group);
  const count=rows.filter(row=>draft.selected.has(row.id)).length;
+ const groupCount=rows.filter(row=>row.group===active&&draft.selected.has(row.id)).length;
  const select=()=>{
   for(const row of rows)if(row.group===active)draft.selected.add(row.id);
+  change();
+ };
+ const clearGroup=()=>{
+  for(const row of rows)if(row.group===active)draft.selected.delete(row.id);
   change();
  };
  return <>
@@ -114,8 +119,10 @@ export function Evidence({plugin,goal,evidence:e,rows,draft,failures,change,cite
   <div class="wb-goal-review-tools" hidden={!sections.length}>
    <span>{t('reviewSelected').replace('{n}',String(count))}</span>
    <button type="button" class="wb-text-button" onClick={select}>{t('reviewSelectAll')}</button>
-   <button type="button" class="wb-text-button" onClick={()=>{draft.selected.clear();change();}}>{t('reviewClear')}</button>
+   <button type="button" class="wb-text-button" disabled={!groupCount} onClick={clearGroup}>{t('reviewClearGroup')}</button>
+   <button type="button" class="wb-text-button" disabled={!count} onClick={()=>{draft.selected.clear();change();}}>{t('reviewClearAll')}</button>
   </div>
+  {sections.length>0&&<p class="wb-hint wb-goal-evidence-hint">{t('reviewEvidenceHint')}</p>}
   <div class="wb-goal-evidence">
    {sections.map(({group,items})=><div key={group} hidden={group!==active}>
     {items.map(row=><EvidenceItem key={row.id} row={row} plugin={plugin} checked={draft.selected.has(row.id)} open={open} cite={cite}

@@ -116,7 +116,7 @@ export class GoalFormModal extends WorkbenchModal {
   const amount=createRef<HTMLInputElement>(),note=createRef<HTMLInputElement>();
   this.modalEl.classList.add('wb-checkin-modal');
   this.titleEl.classList.add('wb-modal-title');
-  const title=<><Icon name="calendar-check"/>{t(required?'goalCheck':'goalBackdateTitle')}<span class="wb-checkin-goal">{goal.title}</span></>;
+  const title=<><Icon name="calendar-check"/>{t(required||initial===today?'goalCheck':'goalBackdateTitle')}<span class="wb-checkin-goal">{goal.title}</span></>;
   this.form(title,()=>{
    const date=selectedDate(selection.value,today);
    const count=counts.get(date);

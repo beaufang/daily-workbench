@@ -39,6 +39,7 @@ function createHarness(initial: Record<string, string> = {}) {
    files.set(path, text);
   },
   async trash(path) { files.delete(path); },
+  async rmdir(path) { folders.delete(path); },
   async mkdir(path) { folders.add(path); },
  };
  const settings = defaultSettings();
@@ -85,6 +86,7 @@ describe('7B 首日体验沙盒与防误删清理', () => {
   expect(cleaned.annotationRemoved).toBe(true);
   expect(h.wasRemoved()).toBe(true);
   expect(h.settings.linkedGoalPaths).not.toContain(created.goalPath);
+  expect(h.folders.has(SANDBOX_DEFAULT_FOLDER)).toBe(false);
  });
 
  it('检测到用户编辑过示例文件时拒绝删除并明确保留', async () => {
@@ -97,6 +99,7 @@ describe('7B 首日体验沙盒与防误删清理', () => {
   expect(cleaned.preserved.map(p => p.path)).toEqual([created.articlePath]);
   expect(h.files.has(created.articlePath)).toBe(true);
   expect(h.files.has(created.goalPath)).toBe(false);
+  expect(h.folders.has(SANDBOX_DEFAULT_FOLDER)).toBe(true);
   expect(h.wasRemoved()).toBe(false);
  });
 

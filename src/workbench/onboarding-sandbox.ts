@@ -190,5 +190,8 @@ export async function cleanupOnboardingSandbox(deps:{
    deps.settings.linkedGoalPaths=deps.settings.linkedGoalPaths.filter(path=>path!==deps.state.goalPath);
   }
  }
+ if(preserved.length===0&&deps.data.allowed(deps.state.folder)){
+  await deps.data.removeEmptyFolder(deps.state.folder).catch(()=>false);
+ }
  return {deleted,preserved,missing,annotationRemoved};
 }

@@ -10,7 +10,7 @@ import { button, copyText, docId, errorText } from './dom';
 export class RecordMarkdown {
  private readonly recordMarkup=new Map<string,{path:string;node:HTMLElement}>();
  private component?:Component;
- constructor(private readonly plugin:HomePlugin,private readonly filterByTag:(tag:string)=>void){}
+ constructor(private readonly plugin:HomePlugin,private readonly filterByTag:(tag:string,shift?:boolean)=>void){}
  clear(){this.recordMarkup.clear();}
  detach(){this.component?.unload();this.component=undefined;}
  async build(shown:readonly RecordEntry[],meta:AnnotationMeta,query:string,doc:Document,current:()=>boolean){
@@ -38,7 +38,7 @@ export class RecordMarkdown {
     if(!current()||this.component!==component)return undefined;
     hardenRendered(content,(raw,sourcePath)=>this.plugin.data.resolveInteractiveLink(raw,sourcePath),row.path,{
      tags:true,
-     openTag:tag=>this.filterByTag(tag),
+     openTag:(tag,shift)=>this.filterByTag(tag,shift),
      open:target=>{void this.plugin.openTarget(target).catch(error=>new Notice(errorText(error)));},
      create:target=>{void this.plugin.openOrCreateLink(target,row.path).catch(error=>new Notice(errorText(error)));},
      decorateUnresolved:(anchor,target)=>{setTooltip(anchor,this.plugin.t('unresolvedLinkCreate').replace('{name}',target.path.replace(/\.md$/i,'')));},
