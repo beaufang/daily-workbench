@@ -62,33 +62,38 @@ it('renders single-select styles with stable thumbnails, a persisted preference 
   expect(q('.wb-share-status').getAttribute('role')).toBe('status');
   expect(q<HTMLTextAreaElement>('.wb-share-field textarea').value).toBe('标题');
   const choices=all('.wb-share-theme');
-  expect(choices.map(b=>b.getAttribute('aria-label'))).toEqual(['跟随主题',...themes.map(theme=>theme.name)]);
-  expect(choices.map(b=>b.getAttribute('aria-pressed'))).toEqual(['false','true','false','false','false','false','false']);
+  expect(choices.map(b=>b.getAttribute('aria-label'))).toEqual(['Obsidian 主题','工作台主题',...themes.map(theme=>theme.name)]);
+  expect(choices.map(b=>b.getAttribute('aria-pressed'))).toEqual(['false','false','true','false','false','false','false','false']);
   const canvases=choices.map(b=>b.querySelector('canvas'));
-  expect(canvases[0]?.width===600&&canvases[0].height===158).toBe(true);
-  expect(canvases.slice(1).every(canvas=>canvas?.width===400&&canvas.height===200)).toBe(true);
+  expect(canvases.slice(0,2).every(canvas=>canvas?.width===480&&canvas.height===180)).toBe(true);
+  expect(canvases.slice(2).every(canvas=>canvas?.width===400&&canvas.height===200)).toBe(true);
   const first=preview().src;
   expect(first).toMatch(/^blob:page-/);
   choices[0].click();
-  expect(choices.map(b=>b.getAttribute('aria-pressed'))).toEqual(['true','false','false','false','false','false','false']);
+  expect(choices.map(b=>b.getAttribute('aria-pressed'))).toEqual(['true','false','false','false','false','false','false','false']);
   expect(saveLocalStorage).toHaveBeenCalledWith('daily-workbench:share-style','obsidian');
   const obsidianLight=preview().src;
   expect(obsidianLight).not.toBe(first);
+  choices[1].click();
+  expect(choices.map(b=>b.getAttribute('aria-pressed'))).toEqual(['false','true','false','false','false','false','false','false']);
+  expect(saveLocalStorage).toHaveBeenCalledWith('daily-workbench:share-style','workbench');
+  const workbenchLight=preview().src;
+  expect(workbenchLight).not.toBe(obsidianLight);
   document.body.classList.add('theme-dark');
   document.body.style.setProperty('--background-primary','#1b1f27');
   document.body.style.setProperty('--text-normal','#e6edf3');
   document.body.style.setProperty('--interactive-accent','#58a6ff');
   try{
     for(const listener of cssListeners)listener();
-    expect(preview().src).not.toBe(obsidianLight);
+    expect(preview().src).not.toBe(workbenchLight);
   }finally{
     document.body.classList.remove('theme-dark');
     document.body.style.removeProperty('--background-primary');
     document.body.style.removeProperty('--text-normal');
     document.body.style.removeProperty('--interactive-accent');
   }
-  choices[4].click();
-  expect(choices.map(b=>b.getAttribute('aria-pressed'))).toEqual(['false','false','false','false','true','false','false']);
+  choices[5].click();
+  expect(choices.map(b=>b.getAttribute('aria-pressed'))).toEqual(['false','false','false','false','false','true','false','false']);
   expect(saveLocalStorage).toHaveBeenCalledWith('daily-workbench:share-style',themes[3].id);
   expect(URL.revokeObjectURL).toHaveBeenCalledWith(first);
   expect(choices.map(b=>b.querySelector('canvas'))).toEqual(canvases);

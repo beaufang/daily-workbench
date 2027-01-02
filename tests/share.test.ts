@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { shareContent } from '../src/share/content';
 import { paginate, formats } from '../src/share/layout';
 import { preferredTheme, themes, type Theme } from '../src/share/art';
-import { obsidianFallbackTheme, parseCssColor, resolveObsidianShareTheme, sanitizeFontStack, themeRenderKey } from '../src/share/obsidian-theme';
+import { obsidianFallbackTheme, parseCssColor, resolveObsidianShareTheme, resolveWorkbenchShareTheme, sanitizeFontStack, themeRenderKey, workbenchShareTheme } from '../src/share/obsidian-theme';
 import { drawPage, specimen, WATERMARK_TEXT } from '../src/share/render';
 
 const fontMeasure=(font:string)=>Number(font.match(/(\d+)px/)![1]);
@@ -272,7 +272,7 @@ describe('分享图片',()=>{
    expect(paginate('题记',blocks,theme,2000,fontMeasure,new Map())[0].vertical).toBe(false);
   }
  });
- it('支持解析 Obsidian 主题配色与字体并生成深浅双色分享样式',()=>{
+ it('支持解析 Obsidian 主题与工作台主题并生成深浅双色分享样式',()=>{
   expect(parseCssColor('#2b7de9')).toEqual([43,125,233,1]);
   expect(parseCssColor('#abc')).toEqual([170,187,204,1]);
   expect(parseCssColor('rgba(16, 32, 48, 0.5)')).toEqual([16,32,48,0.5]);
@@ -282,35 +282,45 @@ describe('分享图片',()=>{
   expect(sanitizeFontStack('"LXGW WenKai", var(--font-text), Inter')).toContain('"LXGW WenKai", Inter');
   const light=obsidianFallbackTheme(false);
   const dark=obsidianFallbackTheme(true);
+  const wbLight=workbenchShareTheme(false);
+  const wbDark=workbenchShareTheme(true);
   expect(light.id).toBe('obsidian');
-  expect(light.name).toBe('跟随主题');
-  expect(light.dark).toBe(false);
-  expect(dark.dark).toBe(true);
+  expect(light.name).toBe('Obsidian 主题');
+  expect(wbLight.id).toBe('workbench');
+  expect(wbLight.name).toBe('工作台主题');
+  expect(wbLight.paper).toBe('#f6f5f0');
+  expect(wbLight.accent).toBe('#4a653c');
+  expect(wbDark.paper).toBe('#191c18');
+  expect(wbDark.accent).toBe('#a2c08d');
   expect(themeRenderKey(light)).not.toBe(themeRenderKey(dark));
+  expect(themeRenderKey(wbLight)).not.toBe(themeRenderKey(wbDark));
   expect(resolveObsidianShareTheme(null)).toEqual(light);
+  expect(resolveWorkbenchShareTheme(null)).toEqual(wbLight);
   const {blocks}=shareContent('# 主题同步\n\n> 引文内容\n\n正文包含 ==重点== 与 `code`。');
   const noop=()=>{};
   const grad=()=>({addColorStop:noop});
-  for(const theme of [light,dark]){
+  for(const theme of [light,dark,wbLight,wbDark]){
    const texts:string[]=[];
    const ctx={
     fillStyle:'',strokeStyle:'',lineWidth:1,lineCap:'butt',lineJoin:'miter',globalAlpha:1,
     shadowColor:'',shadowBlur:0,shadowOffsetY:0,font:'',textAlign:'left',textBaseline:'middle',
-    canvas:{width:600,height:158,ownerDocument:{defaultView:{createEl:()=>({width:0,height:0,getContext:()=>({createImageData:()=>({data:[]}),putImageData:noop})})}}},
+    canvas:{width:480,height:180,ownerDocument:{defaultView:{createEl:()=>({width:0,height:0,getContext:()=>({createImageData:()=>({data:[]}),putImageData:noop})})}}},
     createPattern:noop,quadraticCurveTo:noop,bezierCurveTo:noop,createLinearGradient:grad,createRadialGradient:grad,
     fillRect:noop,strokeRect:noop,beginPath:noop,closePath:noop,moveTo:noop,lineTo:noop,arc:noop,roundRect:noop,
     fill:noop,stroke:noop,save:noop,restore:noop,translate:noop,rotate:noop,scale:noop,clip:noop,drawImage:noop,
     fillText:(value:string)=>{texts.push(value);},
    };
    specimen(ctx as unknown as CanvasRenderingContext2D,theme);
-   expect(texts).toContain('跟随主题');
-   expect(texts).toContain(theme.dark?'当前 Obsidian 深色主题':'当前 Obsidian 浅色主题');
+   expect(texts).toContain(theme.name);
    const pages=paginate('主题同步',blocks,theme,2000,fontMeasure,new Map());
    expect(pages.length).toBeGreaterThanOrEqual(1);
    texts.length=0;
    drawPage({width:0,height:0,getContext:()=>ctx} as unknown as HTMLCanvasElement,theme,2000,pages,0,'林深');
    expect(texts).toContain(WATERMARK_TEXT);
-   expect(texts).toContain(theme.dark?'OBSIDIAN · DARK':'OBSIDIAN');
+   const expectedHeader=theme.id==='obsidian'
+    ?(theme.dark?'OBSIDIAN · DARK':'OBSIDIAN')
+    :(theme.dark?'WORKBENCH · DARK':'WORKBENCH');
+   expect(texts).toContain(expectedHeader);
   }
  });
 });

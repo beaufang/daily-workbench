@@ -135,7 +135,7 @@ export function obsidianFallbackTheme(dark = false): Theme {
  const accent = rgbToHex(accentRgb);
  return {
   id: 'obsidian',
-  name: '跟随主题',
+  name: 'Obsidian 主题',
   paper,
   ink,
   muted,
@@ -344,7 +344,77 @@ export function resolveObsidianShareTheme(doc?: Document | null): Theme {
  };
 }
 
+export function workbenchShareTheme(dark = false): Theme {
+ const paper = dark ? '#191c18' : '#f6f5f0';
+ const paperAlt = dark ? '#222620' : '#eceee6';
+ const ink = dark ? '#e6e8e1' : '#242a22';
+ const muted = dark ? '#a4ad9f' : '#576253';
+ const accent = dark ? '#a2c08d' : '#4a653c';
+ const quoteInk = dark ? '#d2d8cc' : '#394635';
+ const codeBg = dark ? '#292f27' : '#eceee6';
+ const wash = dark ? '#283324' : '#eaf0e4';
+ const rule = dark ? '#2e342c' : '#e6e7df';
+ return {
+  id: 'workbench',
+  name: '工作台主题',
+  paper,
+  ink,
+  muted,
+  accent,
+  quoteInk,
+  codeInk: ink,
+  wash,
+  markBg: alphaColor(accent, dark ? 0.24 : 0.16),
+  codeBg,
+  rule,
+  surfaceBorder: dark ? '#3e473b' : '#dfe2d6',
+  watermark: alphaColor(muted, dark ? 0.56 : 0.5),
+  dark,
+  texture: 'paper',
+  backdrop: { kind: 'linear', angle: 'vertical', stops: [[0, paper], [1, paperAlt]] },
+  chrome: 'workbench',
+  markStyle: 'block',
+  quoteStyle: 'bar',
+  face: sans,
+  display: sans,
+  emphasis: sans,
+  titleWeight: '700',
+  aphorismWeight: '500',
+  columns: 1,
+  margin: 152,
+  right: 152,
+  top: 184,
+  bottomPad: 184,
+  baseTitleSize: 94,
+  quoteInsetScale: 0.76,
+  quoteLeadScale: 0,
+  codeRadius: 14,
+  imageRadius: 14,
+  watermarkOffset: 34,
+  dropCap: false,
+  verticalAphorism: false,
+  numberedHeadings: false,
+  titleMarkLight: false,
+  boldMark: false,
+  centerAphorism: false,
+  titleMarkAccent: true,
+  bodyMarkAccent: false,
+  metaSerif: false,
+  aphorismFont: 'display',
+ };
+}
+
+export function resolveWorkbenchShareTheme(doc?: Document | null): Theme {
+ const dark = !!doc?.body?.classList.contains('theme-dark');
+ return workbenchShareTheme(dark);
+}
+
+export function resolveDynamicShareThemes(doc?: Document | null): readonly [Theme, Theme] {
+ return [resolveObsidianShareTheme(doc), resolveWorkbenchShareTheme(doc)];
+}
+
 export function themeRenderKey(theme: Theme): string {
- if (theme.id !== 'obsidian') return theme.id;
- return [theme.id, theme.dark ? '1' : '0', theme.paper, theme.ink, theme.accent, theme.codeBg, theme.wash].join('|');
+ if (theme.id === 'obsidian') return [theme.id, theme.dark ? '1' : '0', theme.paper, theme.ink, theme.accent, theme.codeBg, theme.wash].join('|');
+ if (theme.id === 'workbench') return theme.id + ':' + (theme.dark ? 'dark' : 'light');
+ return theme.id;
 }

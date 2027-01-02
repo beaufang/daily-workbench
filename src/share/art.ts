@@ -6,7 +6,7 @@ export const kai='"Kaiti SC","LXGW WenKai","KaiTi","STKaiti",'+serif;
 export const mono='"Cascadia Code","JetBrains Mono","SF Mono","Menlo","Consolas",monospace';
 
 export type ThemeId=ChromeStyle;
-export type ChromeStyle='obsidian'|'journal'|'atelier'|'nocturne'|'stationery'|'softlight'|'twilight';
+export type ChromeStyle='obsidian'|'workbench'|'journal'|'atelier'|'nocturne'|'stationery'|'softlight'|'twilight';
 export type MarkStyle='underline'|'bar'|'block';
 export type QuoteStyle='bar'|'inset-bar'|'rules';
 

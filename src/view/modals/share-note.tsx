@@ -3,7 +3,7 @@ import { createRef, render, type RefCallback, type RefObject } from 'preact';
 import { useCallback } from 'preact/hooks';
 import type HomePlugin from '../../main';
 import { preferredTheme, themes, type Theme } from '../../share/art';
-import { resolveObsidianShareTheme, themeRenderKey } from '../../share/obsidian-theme';
+import { resolveDynamicShareThemes, themeRenderKey } from '../../share/obsidian-theme';
 import type { CustomShareSpec } from '../../share/cards';
 import { shareContent, type ShareOptions } from '../../share/content';
 import { externalImages, imageByteLimit, loadExternalImages } from '../../share/images';
@@ -114,10 +114,10 @@ interface ShareHost {
   readonly download:()=>void;
 }
 
-function ThemeThumb({theme,wide}:{theme:Theme;wide?:boolean}){
+function ThemeThumb({theme,half}:{theme:Theme;half?:boolean}){
   const renderKey=themeRenderKey(theme);
   const ref=useCallback((el:HTMLCanvasElement|null)=>{if(el)specimen(el.getContext('2d')!,theme);},[theme,renderKey]);
-  return <canvas width={wide?600:400} height={wide?158:200} ref={ref}>{theme.name}</canvas>;
+  return <canvas width={half?480:400} height={half?180:200} ref={ref}>{theme.name}</canvas>;
 }
 
 const remoteHint=(remote:Remote)=>remote.hidden?''
@@ -157,9 +157,9 @@ function ShareDialog({host}:{host:ShareHost}){
     <div class="wb-share-label">图片样式</div>
     <div class="wb-share-options wb-share-themes">
      {v.themeOptions.map(option=>{
-      const wide=option.id==='obsidian';
-      return <button type="button" key={option.id} class={'wb-share-theme'+(wide?' is-wide':'')} aria-label={option.name} aria-pressed={option.id===v.theme.id}
-       disabled={v.busy} onClick={act(()=>host.pick({theme:option}))}><ThemeThumb theme={option} wide={wide}/></button>;
+      const half=option.id==='obsidian'||option.id==='workbench';
+      return <button type="button" key={option.id} class={'wb-share-theme'+(half?' is-half':'')} aria-label={option.name} aria-pressed={option.id===v.theme.id}
+       disabled={v.busy} onClick={act(()=>host.pick({theme:option}))}><ThemeThumb theme={option} half={half}/></button>;
      })}
     </div>
     <div class="wb-share-label">图片比例</div>
@@ -247,9 +247,9 @@ class ShareModal extends Modal implements ShareHost {
     super(plugin.app);
     this.sources=source.blocks.flatMap(block=>block.kind==='mermaid'?[block.source]:[]);
     const savedStyle:unknown=plugin.app.loadLocalStorage(styleKey);
-    const initialObsidian=resolveObsidianShareTheme(this.contentEl.ownerDocument);
-    const initialOptions:readonly Theme[]=[initialObsidian,...themes];
-    const initialTheme=savedStyle==='obsidian'?initialObsidian:preferredTheme(savedStyle);
+    const [initialObsidian,initialWorkbench]=resolveDynamicShareThemes(this.contentEl.ownerDocument);
+    const initialOptions:readonly Theme[]=[initialObsidian,initialWorkbench,...themes];
+    const initialTheme=savedStyle==='obsidian'?initialObsidian:savedStyle==='workbench'?initialWorkbench:preferredTheme(savedStyle);
     this.view={theme:initialTheme,themeOptions:initialOptions,height:formats[0].height,typeScale:1,pages:[],index:0,
      url:'',shareable:false,sharePages:0,stale:false,failed:false,diagramFailed:0,status:'',busy:false,savingAuthor:false,remote:{hidden:true},author:plugin.settings.shareAuthor};
   }
@@ -528,13 +528,13 @@ class ShareModal extends Modal implements ShareHost {
   };
   private syncHostTheme(relayout:boolean){
     if(this.closed)return;
-    const prevKey=themeRenderKey(this.view.themeOptions[0]);
-    const nextObsidian=resolveObsidianShareTheme(this.contentEl.ownerDocument);
-    const nextKey=themeRenderKey(nextObsidian);
+    const prevKey=themeRenderKey(this.view.themeOptions[0])+'#'+themeRenderKey(this.view.themeOptions[1]);
+    const [nextObsidian,nextWorkbench]=resolveDynamicShareThemes(this.contentEl.ownerDocument);
+    const nextKey=themeRenderKey(nextObsidian)+'#'+themeRenderKey(nextWorkbench);
     if(prevKey===nextKey)return;
-    this.view.themeOptions=[nextObsidian,...themes];
-    if(this.view.theme.id==='obsidian'){
-      this.view.theme=nextObsidian;
+    this.view.themeOptions=[nextObsidian,nextWorkbench,...themes];
+    if(this.view.theme.id==='obsidian'||this.view.theme.id==='workbench'){
+      this.view.theme=this.view.theme.id==='obsidian'?nextObsidian:nextWorkbench;
       if(relayout&&this.brush){
         void this.layout();
         return;
