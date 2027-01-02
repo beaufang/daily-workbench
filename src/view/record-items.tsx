@@ -15,6 +15,7 @@ import { runAction } from './dom';
 import type { RecordRefCard, TaskHoverCard } from './hover-card';
 import { Icon } from './modal';
 import type { RecordEditor } from './record-editor';
+import { flattenTimelineGroups, RECORD_VIRTUAL_THRESHOLD, RecordVirtualList, TimelineMonthJump, type MonthBucket } from './record-window';
 
 const LINKED_PRIORITY_SHORT:Record<Priority,string>={highest:'最高',high:'高',medium:'中',normal:'',low:'低',lowest:'最低'};
 const tip=(label:string)=>(el:HTMLElement|null)=>{if(el)setTooltip(el,label);};
@@ -143,6 +144,12 @@ export interface TimelineProps {
  totalFiltered:number;
  shownCount:number;
  groups:readonly DayGroupModel[];
+ monthBuckets:readonly MonthBucket[];
+ activeJumpMonth?:string;
+ virtualized:boolean;
+ pinnedVirtualIndices:readonly number[];
+ scrollToVirtualIndex?:number;
+ scrollToken:number;
  meta:AnnotationMeta;
  markdownNodes:ReadonlyMap<string,HTMLElement>;
  selecting?:Set<string>;
@@ -167,11 +174,15 @@ export interface TimelineProps {
  onToggleStar:(row:RecordEntry)=>void;
  onPromote:(row:RecordEntry)=>void;
  onMenu:(anchor:HTMLElement,row:RecordEntry,article:HTMLElement,link?:{file:string;anchor:string},noteAnn?:NoteAnnotation)=>void;
+ onOpenAnnKindMenu:(anchor:HTMLElement,row:RecordEntry,noteAnn:NoteAnnotation)=>void;
  onOpenRefSource:(link:{file:string;anchor:string})=>void;
  onOpenDistilled:(target:string,sourcePath:string)=>void;
  onOpenAmbiguous:(row:RecordEntry)=>void;
  onToggleAnnotations:(foldKey:string)=>void;
  onJumpAnnotation:(entry:RecordEntry)=>void;
+ onOpenThread:(root:RecordEntry)=>void;
+ onDistillThread:(root:RecordEntry)=>void;
+ onShareThread:(root:RecordEntry)=>void;
  onToggleTasksFold:(foldKey:string)=>void;
  onToggleDoneTasksFold:(foldKey:string,open:boolean)=>void;
  onToggleClamp:(article:HTMLElement,row:RecordEntry)=>void;
@@ -179,6 +190,9 @@ export interface TimelineProps {
  onEditInline:(article:HTMLElement,row:RecordEntry)=>void;
  onClearFilters:()=>void;
  onLoadMore:()=>void;
+ onShowAll:()=>void;
+ onJumpMonth:(bucket:MonthBucket)=>void;
+ onVisibleRows:(rows:RecordEntry[])=>void;
 }
 
 function RecordCard({row,props}:{row:RecordEntry;props:TimelineProps}){
@@ -252,14 +266,21 @@ function RecordCard({row,props}:{row:RecordEntry;props:TimelineProps}){
       <span class="wb-record-annref-src">{recordExcerpt(refSource.text)}</span>
      </button>
     ):noteAnn?(
-     <button type="button" class="wb-record-annref wb-record-noteref" tabIndex={-1} aria-description="跳转到原文章片段"
-      ref={tip(noteTip)} onClick={()=>runAction(()=>plugin.jumpToNoteAnnotation(noteAnn))}>
-      <Icon name="quote"/>
-      <span class="wb-record-noteref-title">{noteName}</span>
-      {noteAnn.heading&&<span class="wb-record-annref-src">{noteAnn.heading}</span>}
-      {noteAnn.kind&&<AnnotationKindBadge plugin={plugin} kind={noteAnn.kind}/>}
-      <Icon name="arrow-up-right"/>
-     </button>
+     <div class="wb-record-noteref-bar">
+      <button type="button" class="wb-record-annref wb-record-noteref" tabIndex={-1} aria-description="跳转到原文章片段"
+       ref={tip(noteTip)} onClick={()=>runAction(()=>plugin.jumpToNoteAnnotation(noteAnn))}>
+       <Icon name="quote"/>
+       {noteAnn.kind&&<AnnotationKindBadge plugin={plugin} kind={noteAnn.kind}/>}
+       <span class="wb-record-noteref-title">{noteName}</span>
+       {noteAnn.heading&&<span class="wb-record-annref-src">{noteAnn.heading}</span>}
+       <Icon name="arrow-up-right"/>
+      </button>
+      <button type="button" class={'wb-ann-kind-trigger'+(noteAnn.kind?' has-kind':'')} tabIndex={-1} aria-haspopup="menu"
+       data-wb-focus={recordPartKey(row,'kind')} aria-label={plugin.t('recordAnnKindSet')} ref={tip(plugin.t('recordAnnKindSet'))}
+       onClick={event=>runAction(()=>props.onOpenAnnKindMenu(event.currentTarget,row,noteAnn))}>
+       {noteAnn.kind?<Icon name="tag"/>:<span>+ 意图</span>}
+      </button>
+     </div>
     ):null}
     {mdNode&&<MarkdownHost source={mdNode} className="wb-record-text"/>}
     {row.distilled&&row.distilled.length>0&&<div class="wb-record-distilled">
@@ -296,6 +317,20 @@ function RecordCard({row,props}:{row:RecordEntry;props:TimelineProps}){
       })}
      </div>}
     </div>}
+    {annotations&&annotations.length>0&&annOpen&&<div class="wb-ann-thread-actions">
+     <button type="button" class="wb-text-button wb-ann-thread-act" data-wb-focus={recordPartKey(row,'thread-view')}
+      onClick={()=>runAction(()=>props.onOpenThread(row))}>
+      <Icon name="git-branch"/><span>{plugin.t('recordThreadView')}</span>
+     </button>
+     <button type="button" class="wb-text-button wb-ann-thread-act" data-wb-focus={recordPartKey(row,'thread-distill')}
+      onClick={()=>runAction(()=>props.onDistillThread(row))}>
+      <Icon name="sparkles"/><span>{plugin.t('recordThreadDistill')}</span>
+     </button>
+     <button type="button" class="wb-text-button wb-ann-thread-act" data-wb-focus={recordPartKey(row,'thread-share')}
+      onClick={()=>runAction(()=>props.onShareThread(row))}>
+      <Icon name="image"/><span>{plugin.t('recordThreadShare')}</span>
+     </button>
+    </div>}
     <button type="button" class="wb-text-button wb-record-more" hidden tabIndex={-1} data-wb-focus={recordPartKey(row,'more')}
      onClick={event=>{
       const article=event.currentTarget.closest<HTMLElement>('.wb-record');
@@ -310,8 +345,21 @@ export function RecordTimeline(props:TimelineProps){
  const mountBox=useCallback((box:HTMLElement|null)=>{
   if(box&&props.detachedEditor&&props.inlineEditor)props.inlineEditor.mount(box);
  },[props.detachedEditor,props.inlineEditor]);
+ const flatItems=props.virtualized?flattenTimelineGroups(props.groups,recordId):[];
  return <section class="wb-records" ref={mountBox}>
-  {props.groups.map(group=><section class="wb-day" key={group.date}>
+  <TimelineMonthJump buckets={props.monthBuckets} activeMonth={props.activeJumpMonth}
+   label={props.plugin.t('timelineJumpLabel')} onJump={props.onJumpMonth}/>
+  {props.virtualized?(
+   <RecordVirtualList items={flatItems} pinnedIndices={props.pinnedVirtualIndices}
+    scrollToIndex={props.scrollToVirtualIndex} scrollToken={props.scrollToken}
+    onVisibleRows={props.onVisibleRows}
+    renderItem={item=>item.kind==='day'?(
+     <header class="wb-day-head">
+      <h3>{item.group.rel?<>{item.group.rel}<span class="wb-day-sub">{item.group.sub}</span></>:item.group.sub}</h3>
+      <span class="wb-day-count">{`${item.group.count} 条`}</span>
+     </header>
+    ):<RecordCard row={item.row} props={props}/>}/>
+  ):props.groups.map(group=><section class="wb-day" key={group.date}>
    <header class="wb-day-head">
     <h3>{group.rel?<>{group.rel}<span class="wb-day-sub">{group.sub}</span></>:group.sub}</h3>
     <span class="wb-day-count">{`${group.count} 条`}</span>
@@ -327,10 +375,15 @@ export function RecordTimeline(props:TimelineProps){
     {props.hasActiveFilters&&<button type="button" class="wb-text-button" onClick={()=>runAction(props.onClearFilters)}>清除全部条件</button>}
    </div>
   </div>}
-  {props.totalFiltered>props.shownCount&&<button type="button" class="wb-load-more" data-wb-focus="records-more" onClick={()=>runAction(props.onLoadMore)}>
-   <span>{`继续加载 · 已显示 ${props.shownCount} / ${props.totalFiltered}`}</span>
-   <Icon name="chevron-down"/>
-  </button>}
+  {props.totalFiltered>props.shownCount&&<div class="wb-load-more-row">
+   <button type="button" class="wb-load-more" data-wb-focus="records-more" onClick={()=>runAction(props.onLoadMore)}>
+    <span>{`继续加载 · 已显示 ${props.shownCount} / ${props.totalFiltered}`}</span>
+    <Icon name="chevron-down"/>
+   </button>
+   {props.totalFiltered>=RECORD_VIRTUAL_THRESHOLD&&<button type="button" class="wb-load-more wb-load-all" data-wb-focus="records-show-all" onClick={()=>runAction(props.onShowAll)}>
+    <span>{props.plugin.t('timelineShowAll').replace('{n}',String(props.totalFiltered))}</span>
+   </button>}
+  </div>}
  </section>;
 }
 

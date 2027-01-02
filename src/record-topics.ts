@@ -1,9 +1,10 @@
 import { localCalendarDate } from './calendar';
 import type { HomeDataService } from './data-service';
 import { hasTag, markdownTags, recordProseTokens, type WikiLink } from './markdown-tokens';
+import { parseNoteAnnotation } from './note-annotations';
 import type { RecordEntry } from './record-service';
 import { evaluateNoteFrontmatter, type VaultDigestState, type VaultReviewSort, type VaultReviewStatusFilter } from './review-frontmatter';
-import { defaultReviewFrontmatter, type ReviewFrontmatterSettings } from './settings';
+import { defaultReviewFrontmatter, type RecordAnnotationKindFilter, type ReviewFrontmatterSettings } from './settings';
 
 const NON_ASCII=/[^\x20-\x7e]/;
 const ZH_COLLATOR=new Intl.Collator('zh-CN');
@@ -88,18 +89,83 @@ export function recordTopics(records:readonly RecordEntry[],data:HomeDataService
  return result;
 }
 
-export function historicalRecords(records:readonly RecordEntry[],today:string){
+export interface HistoricalRecordsResult {
+ records:RecordEntry[];
+ fallback:boolean;
+ mode:'exact'|'month'|'slices'|'empty';
+ sliceLabels?:Map<string,string>;
+}
+
+const TIME_SLICE_MILESTONES:[number,string][]=[[7,'7 天前'],[30,'30 天前'],[90,'90 天前'],[180,'半年前']];
+
+function shiftIsoDate(date:string,days:number):string {
+ const [y,m,d]=date.split('-').map(Number);
+ return new Date(Date.UTC(y,m-1,d+days,12)).toISOString().slice(0,10);
+}
+
+export function historicalRecords(records:readonly RecordEntry[],today:string):HistoricalRecordsResult {
  const year=today.slice(0,4);
  const older=records.filter(record=>record.date.slice(0,4)<year);
  const exact=older.filter(record=>record.date.slice(5)===today.slice(5));
- return exact.length?{records:exact,fallback:false}:{records:older.filter(record=>record.date.slice(5,7)===today.slice(5,7)),fallback:true};
+ if(exact.length)return {records:exact,fallback:false,mode:'exact'};
+ const sameMonth=older.filter(record=>record.date.slice(5,7)===today.slice(5,7));
+ if(sameMonth.length)return {records:sameMonth,fallback:true,mode:'month'};
+ const past=records.filter(record=>record.date<today);
+ if(!past.length)return {records:[],fallback:true,mode:'empty'};
+ const picked:RecordEntry[]=[];
+ const seen=new Set<string>();
+ const sliceLabels=new Map<string,string>();
+ for(const [days,label] of TIME_SLICE_MILESTONES){
+  if(picked.length>=6)break;
+  const center=shiftIsoDate(today,-days);
+  const windowDates=[center,shiftIsoDate(center,-1),shiftIsoDate(center,1),shiftIsoDate(center,-2),shiftIsoDate(center,2)];
+  let addedForSlice=0;
+  for(const targetDate of windowDates){
+   const hits=past.filter(row=>row.date===targetDate);
+   for(const row of hits){
+    const key=row.path+'#'+row.line;
+    if(seen.has(key))continue;
+    seen.add(key);
+    picked.push(row);
+    sliceLabels.set(key,label);
+    addedForSlice++;
+    if(addedForSlice>=2||picked.length>=6)break;
+   }
+   if(addedForSlice>0)break;
+  }
+ }
+ if(picked.length)return {records:picked,fallback:true,mode:'slices',sliceLabels};
+ return {records:[],fallback:true,mode:'empty'};
 }
 
-export function reviewSample(records:readonly RecordEntry[],before:string,tag:string,previous:readonly RecordEntry[],random=Math.random,extra?:{note?:string;starredOnly?:boolean;data?:HomeDataService}):RecordEntry[]{
+export function reviewSample(
+ records:readonly RecordEntry[],
+ before:string,
+ tag:string,
+ previous:readonly RecordEntry[],
+ random=Math.random,
+ extra?:{
+  note?:string;
+  starredOnly?:boolean;
+  annotationsOnly?:boolean;
+  annotationKind?:RecordAnnotationKindFilter;
+  undistilledOnly?:boolean;
+  data?:HomeDataService;
+  isDaily?:(path:string)=>boolean;
+ }
+):RecordEntry[]{
  const pool=records.filter(record=>{
   if(before&&record.date>before)return false;
   if(tag&&!hasTag(markdownTags(record.text),tag))return false;
   if(extra?.starredOnly&&!record.starred)return false;
+  if(extra?.undistilledOnly&&record.distilled?.length)return false;
+  if(extra?.annotationsOnly&&extra.data&&extra.isDaily){
+   const ann=parseNoteAnnotation(record,extra.data,extra.isDaily);
+   if(!ann)return false;
+   if(extra.annotationKind){
+    if(extra.annotationKind==='none'?!!ann.kind:ann.kind!==extra.annotationKind)return false;
+   }
+  }
   if(extra?.note&&extra.data&&!recordMentionPaths(record,extra.data).includes(extra.note))return false;
   return true;
  });
@@ -113,6 +179,60 @@ export function reviewSample(records:readonly RecordEntry[],before:string,tag:st
   }
  }
  return result;
+}
+
+export interface LocalEchoItem {
+ record:RecordEntry;
+ matchedNotes:string[];
+ matchedTags:string[];
+ score:number;
+}
+
+export function findLocalEchoes(
+ text:string,
+ allRecords:readonly RecordEntry[],
+ data:HomeDataService,
+ options?:{sourcePath?:string;excludePath?:string;excludeHeading?:string;limit?:number}
+):LocalEchoItem[] {
+ const trimmed=text.trim();
+ if(!trimmed)return [];
+ const tokens=recordProseTokens(trimmed);
+ const queryTags=new Set(tokens.tags);
+ const queryNotes=new Set<string>();
+ const sourcePath=options?.sourcePath??'';
+ for(const link of tokens.links){
+  const resolved=data.resolveLink(link.target,sourcePath);
+  if(resolved&&/\.md$/i.test(resolved.path)&&data.allowed(resolved.path))queryNotes.add(resolved.path);
+ }
+ if(!queryTags.size&&!queryNotes.size)return [];
+ const limit=options?.limit??8;
+ const hits:LocalEchoItem[]=[];
+ for(const record of allRecords){
+  if(!data.allowed(record.path))continue;
+  if(options?.excludePath&&options.excludeHeading&&record.path===options.excludePath&&record.heading===options.excludeHeading)continue;
+  const matchedNotes:string[]=[];
+  if(queryNotes.size){
+   for(const note of recordMentionPathsCached(record,data)){
+    if(queryNotes.has(note))matchedNotes.push(note);
+   }
+  }
+  const matchedTags:string[]=[];
+  if(queryTags.size){
+   const recTags=cachedRecordTokens(record).tags;
+   for(const tag of queryTags){
+    if(hasTag(recTags,tag))matchedTags.push(tag);
+   }
+  }
+  if(!matchedNotes.length&&!matchedTags.length)continue;
+  hits.push({record,matchedNotes,matchedTags,score:matchedNotes.length*3+matchedTags.length*2});
+ }
+ hits.sort((a,b)=>{
+  if(b.score!==a.score)return b.score-a.score;
+  if(a.record.date!==b.record.date)return a.record.date<b.record.date?1:-1;
+  if(a.record.time!==b.record.time)return a.record.time<b.record.time?1:-1;
+  return b.record.line-a.record.line;
+ });
+ return hits.slice(0,limit);
 }
 
 export interface VaultReviewNote {

@@ -15,6 +15,7 @@ import {
 } from '../note-annotations';
 import { RECORD_INPUT_HEIGHT_MAX, RECORD_INPUT_HEIGHT_MIN, recordDraftState, type RecordDraftState } from '../record-draft';
 import { recordExcerpt, type RecordEntry } from '../record-service';
+import { demoteRecordBlockHeadings } from '../record-search';
 import { recordMentionPaths } from '../record-topics';
 import { evaluateNoteFrontmatter, updateVaultNoteDigest } from '../review-frontmatter';
 import { deleteAnnotation, annotationNotice } from './annotation-actions';
@@ -688,11 +689,13 @@ export class RecordSidebarView extends ItemView {
       this.annotationBusy=true;
       this.sync();
       try{
+        const normalizedComment=demoteRecordBlockHeadings(input.value);
+        if(normalizedComment.demoted>0)this.feedback.set(this.plugin.t('recordHeadingDemoted'));
         const written=await this.plugin.records.annotateNote({
           notePath:quote.notePath,
           heading:quote.heading,
           quote:quote.quote,
-          comment:input.value,
+          comment:normalizedComment.text,
           ...(quote.kind?{kind:quote.kind}:{}),
           quoteMeta:quote.quoteMeta,
         });
@@ -713,7 +716,8 @@ export class RecordSidebarView extends ItemView {
     try{
       await this.draft.select('daily');
       if(this.closed)return;
-      let body=input.value;
+      let body=demoteRecordBlockHeadings(input.value).text;
+      const headingsDemoted=body!==input.value.replace(/\r\n|\r/g,'\n');
       if(this.activeNotePath&&this.plugin.settings.sidebarLinkActive){
         const link=await this.plugin.data.shortestLinkPath(this.activeNotePath).catch(()=>'');
         const shortName=this.activeNotePath.replace(/\.md$/i,'').split('/').pop()||'';
@@ -729,7 +733,7 @@ export class RecordSidebarView extends ItemView {
         this.lastWrittenPath=this.draft.target?.path;
         if(this.lastWrittenPath)this.plugin.records.markDirty(this.lastWrittenPath);
         input.value='';input.restoreAttachments([]);this.state={text:'',attachments:[],...keepHeight};this.clearSaveLayout();this.app.workspace.requestSaveLayout();this.plugin.refresh();void this.paintHistory();
-        this.feedback.set('已记录');
+        this.feedback.set(headingsDemoted?'已记录（标题已自动降级）':'已记录');
       }else{
         const errMsg=this.draft.error instanceof RecordTimeError?this.draft.error.message+'，草稿已保留。':'写入不可用，草稿已保留。';
         this.sync(errMsg);

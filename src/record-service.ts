@@ -2,6 +2,7 @@ import { CaptureService, RecordTimeError, calendarDate, calendarPartsFor, compos
 import type { HomeDataService } from './data-service';
 import { IndexedSource } from './indexed-source';
 import { fenceClose, fenceOpen, markdownLines, appendSection, splitRawLines } from './markdown';
+import { hasTag, markdownTags, normalizeTag } from './markdown-tokens';
 import { SourceError } from './source';
 import { adjustedQuote, prepareNoteSource, withQuoteKind, type AnnotationKind, type NoteAnnotation, QUOTE_META_COMMENT_PATTERN, formatNoteAnnotationBody, formatQuoteMetaComment, parseQuoteMetaComment, sanitizeQuoteForRecord, type QuoteAnchorMeta } from './note-annotations';
 import type { Target } from './settings';
@@ -393,6 +394,210 @@ export class RecordService {
   });
   this.index.invalidate(original.path);
   return {row:saved!,undo:this.undoWrite(original.path,before,after)};
+ });}
+ async setAnnotationKind(original:RecordEntry,kind:AnnotationKind|undefined):Promise<{row:RecordEntry;undo:()=>Promise<void>}>{return this.run(async()=>{
+  if(!this.inDaily(original.path))throw new SourceError('forbidden');
+  const heading=this.sectionHeading();
+  let saved:RecordEntry|undefined;let before='',after='';
+  await this.data.process(original.path,text=>{
+   const current=locateRecord(text,original,heading);
+   const lines=markdownLines(text);const first=lines[current.line];const last=lines[current.lastLine];
+   if(!first||!last)throw new SourceError('conflict');
+   const nl=text.includes('\r\n')?'\r\n':'\n';
+   const nextMeta=withQuoteKind(current.quoteMeta,kind);
+   const updatedBody=composeRecordMeta(current.text,!!current.starred,current.distilled??[],nextMeta);
+   const updated=text.slice(0,first.start+first.text.length)+nl+updatedBody.replace(/\n/g,nl)+nl+text.slice(last.end);
+   saved=scanRecords(updated,original.path,original.date,heading).find(row=>row.line===current.line);
+   if(!saved)throw new SourceError('conflict');
+   before=text;after=updated;
+   return updated;
+  });
+  this.index.invalidate(original.path);
+  return {row:saved!,undo:this.undoWrite(original.path,before,after)};
+ });}
+ private undoFiles(entries:readonly {path:string;before:string;after:string}[]):()=>Promise<void>{
+  let restored=false;
+  return ()=>this.run(async()=>{
+   if(restored)throw new RecordError('该操作已撤销');
+   for(const entry of [...entries].reverse()){
+    if(!this.inDaily(entry.path))throw new SourceError('conflict');
+    await this.data.process(entry.path,text=>{
+     if(text!==entry.after)throw new RecordError('原日记已继续编辑，无法自动撤销，请从日记历史恢复');
+     return entry.before;
+    });
+    this.index.invalidate(entry.path);
+   }
+   restored=true;
+  });
+ }
+ async batchSetStarred(rows:readonly RecordEntry[],starred:boolean):Promise<{count:number;undo:()=>Promise<void>}>{return this.run(async()=>{
+  if(!rows.length)return {count:0,undo:async()=>undefined};
+  const heading=this.sectionHeading();
+  const byPath=new Map<string,RecordEntry[]>();
+  for(const row of rows){
+   if(!this.inDaily(row.path))throw new SourceError('forbidden');
+   const bucket=byPath.get(row.path);if(bucket)bucket.push(row);else byPath.set(row.path,[row]);
+  }
+  const touched:{path:string;before:string;after:string}[]=[];
+  let count=0;
+  for(const [path,group] of byPath){
+   let before='',after='';let changed=0;
+   await this.data.process(path,text=>{
+    const nl=text.includes('\r\n')?'\r\n':'\n';
+    const located=group.map(item=>locateRecord(text,item,heading)).sort((a,b)=>b.line-a.line);
+    const seen=new Set<number>();
+    let next=text;
+    for(const current of located){
+     if(seen.has(current.line))continue;
+     seen.add(current.line);
+     if(!!current.starred===starred)continue;
+     const lines=markdownLines(next);
+     const first=lines[current.line];const last=lines[current.lastLine];
+     if(!first||!last)throw new SourceError('conflict');
+     const updatedBody=composeRecordMeta(current.text,starred,current.distilled??[],current.quoteMeta);
+     next=next.slice(0,first.start+first.text.length)+nl+updatedBody.replace(/\n/g,nl)+nl+next.slice(last.end);
+     changed++;
+    }
+    if(changed>0){before=text;after=next;}
+    return changed>0?next:text;
+   });
+   if(changed>0){
+    this.index.invalidate(path);
+    touched.push({path,before,after});
+    count+=changed;
+   }
+  }
+  return {count,undo:this.undoFiles(touched)};
+ });}
+ async batchAddTag(rows:readonly RecordEntry[],rawTag:string):Promise<{count:number;tag:string;undo:()=>Promise<void>}>{return this.run(async()=>{
+  const tag=normalizeTag(rawTag);
+  if(!tag)throw new RecordError('请输入有效的标签名称（如 #灵感 或 灵感）');
+  if(!rows.length)return {count:0,tag,undo:async()=>undefined};
+  const heading=this.sectionHeading();
+  const byPath=new Map<string,RecordEntry[]>();
+  for(const row of rows){
+   if(!this.inDaily(row.path))throw new SourceError('forbidden');
+   const bucket=byPath.get(row.path);if(bucket)bucket.push(row);else byPath.set(row.path,[row]);
+  }
+  const touched:{path:string;before:string;after:string}[]=[];
+  let count=0;
+  for(const [path,group] of byPath){
+   let before='',after='';let changed=0;
+   await this.data.process(path,text=>{
+    const nl=text.includes('\r\n')?'\r\n':'\n';
+    const located=group.map(item=>locateRecord(text,item,heading)).sort((a,b)=>b.line-a.line);
+    const seen=new Set<number>();
+    let next=text;
+    for(const current of located){
+     if(seen.has(current.line))continue;
+     seen.add(current.line);
+     if(hasTag(markdownTags(current.text),tag))continue;
+     const lines=markdownLines(next);
+     const first=lines[current.line];const last=lines[current.lastLine];
+     if(!first||!last)throw new SourceError('conflict');
+     const lastBodyLine=current.text.split('\n').at(-1)?.trim()??'';
+     const sep=/^(?:```|~~~|>)/.test(lastBodyLine)?'\n':' ';
+     const appended=this.validate(current.text+sep+tag);
+     const updatedBody=composeRecordMeta(appended,!!current.starred,current.distilled??[],current.quoteMeta);
+     const composed=composeRecord(updatedBody,current.heading);
+     assertRoundTrip(composed,{time:current.time,heading:current.heading,text:updatedBody},current,'添加标签后无法解析为完整记录，请检查原记录格式',heading);
+     next=next.slice(0,first.start+first.text.length)+nl+updatedBody.replace(/\n/g,nl)+nl+next.slice(last.end);
+     changed++;
+    }
+    if(changed>0){before=text;after=next;}
+    return changed>0?next:text;
+   });
+   if(changed>0){
+    this.index.invalidate(path);
+    touched.push({path,before,after});
+    count+=changed;
+   }
+  }
+  return {count,tag,undo:this.undoFiles(touched)};
+ });}
+ async mergeRecords(rows:readonly RecordEntry[]):Promise<{row:RecordEntry;undo:()=>Promise<void>}>{return this.run(async()=>{
+  if(rows.length<2)throw new RecordError('请至少选择两条记录进行合并');
+  if(rows.length>20)throw new RecordError('单次最多合并 20 条记录');
+  const heading=this.sectionHeading();
+  const unique:RecordEntry[]=[];
+  const seenKeys=new Set<string>();
+  for(const row of rows){
+   if(!this.inDaily(row.path))throw new SourceError('forbidden');
+   const key=row.path+'#'+row.line;
+   if(seenKeys.has(key))continue;
+   seenKeys.add(key);
+   if(row.ambiguous)throw new RecordError('所选记录包含重复时间标题，请先修复后再合并');
+   if(row.quoteMeta)throw new RecordError('文章批注包含原文定位锚点，不能直接合并');
+   unique.push(row);
+  }
+  if(unique.length<2)throw new RecordError('请至少选择两条不同的记录');
+  unique.sort((a,b)=>{
+   if(a.date!==b.date)return a.date<b.date?-1:1;
+   if(a.time!==b.time)return a.time<b.time?-1:1;
+   return a.line-b.line;
+  });
+  const byPath=new Map<string,RecordEntry[]>();
+  for(const row of unique){
+   const bucket=byPath.get(row.path);if(bucket)bucket.push(row);else byPath.set(row.path,[row]);
+  }
+  const freshByKey=new Map<string,RecordEntry>();
+  for(const [path,group] of byPath){
+   const text=await this.data.read(path);
+   for(const item of group){
+    const current=locateRecord(text,item,heading);
+    if(current.quoteMeta)throw new RecordError('文章批注包含原文定位锚点，不能直接合并');
+    freshByKey.set(item.path+'#'+item.line,current);
+   }
+  }
+  const freshList=unique.map(item=>freshByKey.get(item.path+'#'+item.line)!);
+  const host=freshList[0];
+  const absorbed=freshList.slice(1);
+  const mergedBody=this.validate(freshList.map(item=>item.text.trim()).filter(Boolean).join('\n\n'));
+  const mergedStarred=freshList.some(item=>!!item.starred);
+  const mergedDistilled=[...new Set(freshList.flatMap(item=>item.distilled??[]))];
+  const hostFull=composeRecordMeta(mergedBody,mergedStarred,mergedDistilled,undefined);
+  const hostComposed=composeRecord(hostFull,host.heading);
+  assertRoundTrip(hostComposed,{time:host.time,heading:host.heading,text:hostFull},host,'合并后的记录无法解析为完整记录块，请检查原记录格式',heading);
+  const touched:{path:string;before:string;after:string}[]=[];
+  let mergedRow:RecordEntry|undefined;
+  const hostPath=host.path;
+  const otherPaths=[...byPath.keys()].filter(path=>path!==hostPath);
+  for(const path of [hostPath,...otherPaths]){
+   let before='',after='';
+   await this.data.process(path,text=>{
+    const nl=text.includes('\r\n')?'\r\n':'\n';
+    const currentHost=path===hostPath?locateRecord(text,host,heading):undefined;
+    const currentRemovals=absorbed.filter(item=>item.path===path).map(item=>locateRecord(text,item,heading));
+    const ops:{line:number;kind:'replace'|'remove';entry:RecordEntry}[]=[
+     ...(currentHost?[{line:currentHost.line,kind:'replace' as const,entry:currentHost}]:[]),
+     ...currentRemovals.map(entry=>({line:entry.line,kind:'remove' as const,entry})),
+    ].sort((a,b)=>b.line-a.line);
+    let next=text;
+    for(const op of ops){
+     if(op.kind==='remove'){
+      const range=blockRange(next,op.entry);
+      let end=range.end;
+      const blank=next.slice(end).match(/^(?:\r?\n)/);
+      if(blank)end+=blank[0].length;
+      next=next.slice(0,range.start)+next.slice(end);
+     }else{
+      const lines=markdownLines(next);
+      const first=lines[op.entry.line];const last=lines[op.entry.lastLine];
+      if(!first||!last)throw new SourceError('conflict');
+      next=next.slice(0,first.start+first.text.length)+nl+hostFull.replace(/\n/g,nl)+nl+next.slice(last.end);
+     }
+    }
+    if(path===hostPath){
+     mergedRow=scanRecords(next,host.path,host.date,heading).find(item=>item.heading===host.heading&&item.text===mergedBody);
+     if(!mergedRow)throw new SourceError('conflict');
+    }
+    before=text;after=next;
+    return next;
+   });
+   this.index.invalidate(path);
+   touched.push({path,before,after});
+  }
+  return {row:mergedRow!,undo:this.undoFiles(touched)};
  });}
  async remove(original:RecordEntry):Promise<{undo:()=>Promise<void>}>{return this.run(async()=>{
   if(!this.inDaily(original.path))throw new SourceError('forbidden');

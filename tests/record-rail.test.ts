@@ -35,9 +35,10 @@ function fixture(extra:Partial<SoloRailOptions>={},records?:RecordEntry[]){
   const state:SoloRailState={calendarMode:'days',allTags:false,allNotes:false,savingFilter:false,confirmDelete:''};
   const host=document.createElement('div');document.body.append(host);
   const on=()=>vi.fn();
-  const handlers={onToggleCollapse:on(),onResetFilters:on(),onSelectRange:on(),onToggleStarred:on(),onSelectLink:on(),onSelectTag:on(),onSelectNote:on(),onPickDate:on(),onApplySaved:on(),onSaveFilter:vi.fn().mockResolvedValue(undefined),onRemoveFilter:vi.fn().mockResolvedValue(undefined),onOpenReview:on(),...extra};
+  const facets={annotation:0,annKinds:{quote:0,question:0,disagree:0,action:0,none:0},reply:0,quote:0,attachment:0,task:0,taskOpen:0,distilled:0,undistilled:rows.length};
+  const handlers={onToggleCollapse:on(),onResetFilters:on(),onSelectRange:on(),onToggleStarred:on(),onSelectLink:on(),onSelectKind:on(),onSelectAnnKind:on(),onSelectDistill:on(),onSelectTag:on(),onSelectNote:on(),onPickDate:on(),onApplySaved:on(),onSaveFilter:vi.fn().mockResolvedValue(undefined),onRemoveFilter:vi.fn().mockResolvedValue(undefined),onOpenReview:on(),...extra};
   const rail=host.appendChild(document.createElement('aside'));rail.className='wb-records-rail';rail.setAttribute('aria-label',plugin.t('railAria'));
-  const unmount=mountSoloRecordsRail(rail,{plugin,allRecords:rows,counts:new Map([['2026-12-15',2],['2026-12-14',1]]),today,range:'all',text:'',tags:[],starred:false,state,...handlers});
+  const unmount=mountSoloRecordsRail(rail,{plugin,allRecords:rows,facets,counts:new Map([['2026-12-15',2],['2026-12-14',1]]),today,range:'all',text:'',tags:[],starred:false,state,...handlers});
   const sibling=host.appendChild(document.createElement('section'));sibling.className='wb-records-col';
   return {host,state,handlers,unmount};
 }

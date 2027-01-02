@@ -27,6 +27,7 @@ vi.mock('obsidian',async()=>{
 const q=<T extends Element=HTMLElement>(selector:string,scope:ParentNode=document)=>scope.querySelector<T>(selector)!;
 const qa=<T extends Element=HTMLElement>(selector:string,scope:ParentNode=document)=>Array.from(scope.querySelectorAll<T>(selector));
 const entry=(path:string,date:string,text:string):RecordEntry=>({path,date,time:'09:00',heading:'09:00',text,line:3,lastLine:3,version:'v1'});
+const emptyFacets=()=>({annotation:0,annKinds:{quote:0,question:0,disagree:0,action:0,none:0},reply:0,quote:0,attachment:0,task:0,taskOpen:0,distilled:0,undistilled:0});
 
 beforeAll(()=>{
  Object.defineProperty(Node.prototype,'instanceOf',{configurable:true,value(this:unknown,ctor:new(...args:never[])=>unknown){return this instanceof ctor;}});
@@ -61,8 +62,9 @@ describe('record topics popover',()=>{
   const remove=vi.fn(async(name:string)=>{const idx=savedFilters.findIndex(f=>f.name===name);if(idx>=0)savedFilters.splice(idx,1);});
   const host:TopicsHost={
    getTags:()=>tags,getNote:()=>undefined,getStarred:()=>false,getLink:()=>undefined,
+   getKind:()=>undefined,getAnnKind:()=>undefined,getDistill:()=>undefined,getFacets:emptyFacets,
    tagSelected:tag=>{tags=tags.includes(tag)?tags.filter(t=>t!==tag):[...tags,tag];},
-   noteSelected:vi.fn(),starredToggled:vi.fn(),linkSelected:vi.fn(),filterSelected:vi.fn(),save,remove,
+   noteSelected:vi.fn(),starredToggled:vi.fn(),linkSelected:vi.fn(),kindSelected:vi.fn(),annKindSelected:vi.fn(),distillSelected:vi.fn(),filterSelected:vi.fn(),save,remove,
   };
   const popover=new RecordTopicsPopover(plugin,root);
   await popover.toggle(anchor,rows,host);
@@ -114,7 +116,8 @@ describe('record topics popover',()=>{
   anchor.getBoundingClientRect=()=>({top:340,bottom:386,left:274,right:320,width:46,height:46,x:274,y:340,toJSON(){return this;}});
   const host:TopicsHost={
    getTags:()=>[],getNote:()=>undefined,getStarred:()=>false,getLink:()=>undefined,
-   tagSelected:vi.fn(),noteSelected:vi.fn(),starredToggled:vi.fn(),linkSelected:vi.fn(),filterSelected:vi.fn(),
+   getKind:()=>undefined,getAnnKind:()=>undefined,getDistill:()=>undefined,getFacets:emptyFacets,
+   tagSelected:vi.fn(),noteSelected:vi.fn(),starredToggled:vi.fn(),linkSelected:vi.fn(),kindSelected:vi.fn(),annKindSelected:vi.fn(),distillSelected:vi.fn(),filterSelected:vi.fn(),
    save:vi.fn(async()=>{}),remove:vi.fn(async()=>{}),
   };
   const popover=new RecordTopicsPopover(plugin,root);
@@ -144,7 +147,8 @@ describe('record topics popover',()=>{
   anchor.dataset.wbFocus='records-topics';
   const host:TopicsHost={
    getTags:()=>[],getNote:()=>undefined,getStarred:()=>false,getLink:()=>undefined,
-   tagSelected:vi.fn(),noteSelected:vi.fn(),starredToggled:vi.fn(),linkSelected:vi.fn(),filterSelected:vi.fn(),
+   getKind:()=>undefined,getAnnKind:()=>undefined,getDistill:()=>undefined,getFacets:emptyFacets,
+   tagSelected:vi.fn(),noteSelected:vi.fn(),starredToggled:vi.fn(),linkSelected:vi.fn(),kindSelected:vi.fn(),annKindSelected:vi.fn(),distillSelected:vi.fn(),filterSelected:vi.fn(),
    save:vi.fn(async()=>{}),remove:vi.fn(async()=>{}),
   };
   const popover=new RecordTopicsPopover(plugin,root);

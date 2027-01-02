@@ -1,13 +1,16 @@
-import { Component, ItemView, Scope, setTooltip, type ViewStateResult, type WorkspaceLeaf } from 'obsidian';
+import { Component, ItemView, Menu, Notice, Scope, setTooltip, type ViewStateResult, type WorkspaceLeaf } from 'obsidian';
 import { createRef, render } from 'preact';
-import { calendarDate, localCalendar } from '../capture-service';
+import { calendarDate, calendarShiftParts, localCalendar } from '../capture-service';
 import type HomePlugin from '../main';
+import { demoteRecordBlockHeadings } from '../record-search';
 import { recordExcerpt, scanRecords, type RecordEntry } from '../record-service';
 import { normalizeRecordStudioState, normalizeStudioTopic, recordStudioTitle, topicPrefix, type RecordStudioLogItem, type RecordStudioMode, type RecordStudioState } from '../record-studio-state';
+import { findLocalEchoes, type LocalEchoItem } from '../record-topics';
 import { SourceError } from '../source';
-import { errorText, modKey, runAction } from './dom';
+import { errorText, modKey, nextAccessibleNameId, runAction, showMenuAt } from './dom';
 import { FlashText } from './flash';
 import { Icon } from './modal';
+import { RecordBackfillDateModal } from './modals/record-backfill-date';
 import { formatMetricsLabel, FormatToolbar, renderMarkdownPreview } from './record-compose-parts';
 import { saveRecordFiles } from './record-files';
 import { RecordInput, restoreRecordSelection, type RecordSelection } from './record-input';
@@ -25,8 +28,15 @@ export class RecordStudioView extends ItemView {
  private receiving=0;
  private stale=false;
  private logOpen=false;
+ private echoesOpen=false;
+ private echoes:LocalEchoItem[]=[];
+ private echoTimer?:number;
+ private echoSeq=0;
+ private backfillDate?:string;
  private topicEditing=false;
  private gateOpen=false;
+ private readonly echoesLabelId=nextAccessibleNameId();
+ private readonly logLabelId=nextAccessibleNameId();
  private pendingSelection?:RecordSelection|null;
  private lastUndo?:{undo:()=>Promise<void>;previousEntry?:RecordEntry;previousText?:string};
  private readonly feedback=new FlashText();
@@ -83,6 +93,7 @@ export class RecordStudioView extends ItemView {
    this.syncAll();
    if(this.state.preview)this.refreshPreview();
    void this.verifyBoundEntry();
+   this.scheduleEchoes();
   }
   this.updateTabTitle();
   await super.setState(this.getState(),result);
@@ -110,6 +121,7 @@ export class RecordStudioView extends ItemView {
    else this.focusEditor(selection);
    this.persistNow();
    void this.verifyBoundEntry();
+   this.scheduleEchoes();
   }
   this.updateTabTitle();
  }
@@ -170,6 +182,7 @@ export class RecordStudioView extends ItemView {
    this.wakeChrome();
    if(this.topicEditing){event.preventDefault();this.topicEditing=false;this.draw();return;}
    if(this.gateOpen){event.preventDefault();this.gateOpen=false;this.draw();this.focusEditor();return;}
+   if(this.echoesOpen){event.preventDefault();this.echoesOpen=false;this.draw();return;}
    if(this.logOpen){event.preventDefault();this.logOpen=false;this.draw();return;}
    return;
   }
@@ -203,6 +216,7 @@ export class RecordStudioView extends ItemView {
      this.noteTyping();
      this.syncAll();
      this.schedulePersist();
+     this.scheduleEchoes();
     },
     onSubmit:()=>void this.submit(),
     onUndoWrite:()=>void this.undoLastWrite(),
@@ -238,6 +252,75 @@ export class RecordStudioView extends ItemView {
    if(!this.plugin.recordPrivacy)window.setTimeout(()=>this.focusEditor(sel),0);
   }
   void this.verifyBoundEntry();
+  this.scheduleEchoes();
+ }
+
+ private scheduleEchoes(){
+  window.clearTimeout(this.echoTimer);
+  this.echoTimer=window.setTimeout(()=>{
+   this.echoTimer=undefined;
+   void this.refreshEchoes();
+  },280);
+ }
+
+ private async refreshEchoes(){
+  if(!this.opened)return;
+  const text=this.input?.value??this.state.text;
+  if(!text.includes('#')&&!text.includes('[[')){
+   if(this.echoes.length){this.echoes=[];this.echoesOpen=false;this.draw();}
+   return;
+  }
+  const seq=++this.echoSeq;
+  try{
+   const [snap]=await Promise.all([
+    this.plugin.records.snapshot(),
+    this.plugin.data.ensureLinkCandidates().catch(()=>undefined),
+   ]);
+   if(!this.opened||seq!==this.echoSeq)return;
+   const next=findLocalEchoes(text,snap.items,this.plugin.data,{
+    sourcePath:this.state.entry?.path??'',
+    excludePath:this.state.entry?.path,
+    excludeHeading:this.state.entry?.heading,
+    limit:8,
+   });
+   const prevKey=this.echoes.map(item=>item.record.path+'#'+item.record.line).join(',');
+   const nextKey=next.map(item=>item.record.path+'#'+item.record.line).join(',');
+   this.echoes=next;
+   if(!next.length)this.echoesOpen=false;
+   if(prevKey!==nextKey)this.draw();
+  }catch{void 0;}
+ }
+
+ private async insertEchoLink(row:RecordEntry){
+  if(!this.input||this.busy)return;
+  try{
+   const citation=await this.plugin.records.citation(row);
+   this.input.insertSnippet(citation.link);
+   this.feedback.set('已插入引用链接','ok');
+  }catch(error){
+   this.feedback.set(errorText(error),'error');
+  }
+ }
+
+ private openStudioBackfillMenu(anchor:HTMLElement){
+  const now=this.plugin.capture.environment.now();
+  const today=calendarDate(localCalendar(now));
+  const yesterday=calendarDate(calendarShiftParts(now,-1));
+  const twoDays=calendarDate(calendarShiftParts(now,-2));
+  const menu=new Menu();
+  menu.addItem(item=>item.setTitle(this.plugin.t('recordBackfillYesterday')+'（'+yesterday.slice(5)+'）').setChecked(this.backfillDate===yesterday).onClick(()=>{this.backfillDate=yesterday;this.draw();}));
+  menu.addItem(item=>item.setTitle(this.plugin.t('recordBackfillTwoDays')+'（'+twoDays.slice(5)+'）').setChecked(this.backfillDate===twoDays).onClick(()=>{this.backfillDate=twoDays;this.draw();}));
+  menu.addItem(item=>item.setTitle(this.plugin.t('recordBackfillCustom')+'…').setIcon('calendar').onClick(()=>{
+   new RecordBackfillDateModal(this.plugin,today,this.backfillDate??yesterday,picked=>{
+    this.backfillDate=picked===today?undefined:picked;
+    this.draw();
+   }).open();
+  }));
+  if(this.backfillDate){
+   menu.addSeparator();
+   menu.addItem(item=>item.setTitle(this.plugin.t('recordBackfillToday')).setIcon('rotate-ccw').onClick(()=>{this.backfillDate=undefined;this.draw();}));
+  }
+  showMenuAt(anchor,menu);
  }
 
  private syncPrivacy(enabled:boolean){
@@ -335,10 +418,17 @@ export class RecordStudioView extends ItemView {
         <span>{this.stale?'正本已变化 · '+stamp:'已落盘 · '+stamp}</span>
        </button>
       ):(
-       <span class="wb-studio-badge is-draft">
-        <Icon name="file-edit"/>
-        <span>{this.state.mode==='stream'?'连续速记 · 今日日记':plugin.t('recordStudioDraftBadge')}</span>
-       </span>
+       <>
+        <span class="wb-studio-badge is-draft">
+         <Icon name="file-edit"/>
+         <span>{this.backfillDate?plugin.t('recordBackfillChip').replace('{d}',this.backfillDate.slice(5)):(this.state.mode==='stream'?'连续速记 · 今日日记':plugin.t('recordStudioDraftBadge'))}</span>
+        </span>
+        <button type="button" class={'wb-icon-button wb-studio-date-btn'+(this.backfillDate?' is-active':'')} data-wb-focus="studio-backfill"
+         aria-haspopup="menu" aria-label={plugin.t('recordBackfillBtn')} ref={tip(plugin.t('recordBackfillBtn'))}
+         onClick={event=>runAction(()=>this.openStudioBackfillMenu(event.currentTarget))}>
+         <Icon name="calendar-clock"/>
+        </button>
+       </>
       )}
      </div>
      <div class="wb-studio-topic-wrap">
@@ -386,9 +476,14 @@ export class RecordStudioView extends ItemView {
       aria-label={previewLabel} aria-pressed={preview} ref={tip(previewLabel)} onMouseDown={e=>e.preventDefault()} onClick={()=>this.togglePreview()}>
       <Icon name={preview?'pencil':'book-open'}/><span class="wb-label-text">{preview?plugin.t('recordStudioEdit'):plugin.t('recordStudioPreview')}</span>
      </button>
+     <button type="button" class={'wb-quiet wb-labeled wb-studio-echoes-toggle'+(this.echoesOpen?' is-active':'')} data-wb-focus="studio-echoes"
+      hidden={this.echoes.length===0} aria-expanded={this.echoes.length>0?this.echoesOpen:undefined}
+      onClick={()=>{this.echoesOpen=!this.echoesOpen;if(this.echoesOpen)this.logOpen=false;this.draw();}}>
+      {this.echoes.length>0&&<><Icon name="sparkles"/><span>{plugin.t('studioEchoesBtn')+' '+this.echoes.length}</span></>}
+     </button>
      <button type="button" class={'wb-quiet wb-labeled wb-studio-log-toggle'+(this.logOpen?' is-active':'')} data-wb-focus="studio-log"
       hidden={logCount===0} aria-expanded={logCount>0?this.logOpen:undefined}
-      onClick={()=>{this.logOpen=!this.logOpen;this.draw();}}>
+      onClick={()=>{this.logOpen=!this.logOpen;if(this.logOpen)this.echoesOpen=false;this.draw();}}>
       {logCount>0&&<><Icon name="history"/><span>{'本次 '+logCount+' 条'}</span></>}
      </button>
      <button type="button" class={'wb-icon-button wb-privacy-toggle'+(privacy?' is-active':'')} data-wb-focus="studio-privacy"
@@ -398,7 +493,40 @@ export class RecordStudioView extends ItemView {
      </button>
     </div>
    </header>
-   <section class="wb-studio-drawer" aria-label="本次会话已写记录" hidden={!this.logOpen||!logCount}>
+   <section class="wb-studio-drawer wb-studio-echoes" aria-labelledby={this.echoesLabelId} hidden={!this.echoesOpen||!this.echoes.length}>
+    <span hidden id={this.echoesLabelId}>{plugin.t('studioEchoesTitle')}</span>
+    {this.echoesOpen&&this.echoes.length>0&&<div class="wb-studio-drawer-inner">
+     <div class="wb-studio-drawer-head">
+      <span class="wb-studio-drawer-title">{plugin.t('studioEchoesTitle')+'（'+this.echoes.length+' 条）'}</span>
+      <button type="button" class="wb-text-button" aria-label="收起本地历史回声" onClick={()=>{this.echoesOpen=false;this.draw();}}>收起</button>
+     </div>
+     <div class="wb-studio-drawer-list">
+      {this.echoes.map(echo=>{
+       const row=echo.record;
+       const excerpt=recordExcerpt(plugin.data.sanitize(row.text,row.path).text)||'记录';
+       const chips=[
+        ...echo.matchedNotes.map(p=>p.replace(/\.md$/i,'').split('/').pop()||p),
+        ...echo.matchedTags,
+       ];
+       return <div class="wb-studio-log-row wb-studio-echo-row" key={row.path+'#'+row.line}>
+        <div class="wb-studio-echo-main">
+         <span class="wb-studio-log-time">{row.date+' '+row.time.slice(0,5)}</span>
+         <span class="wb-studio-echo-chips">{chips.slice(0,3).map(chip=><span class="wb-chip" key={chip}>{chip}</span>)}</span>
+         <span class="wb-studio-log-excerpt">{excerpt}</span>
+        </div>
+        <button type="button" class="wb-text-button wb-studio-echo-insert" ref={tip('在光标处插入指向此记录的双链')}
+         onClick={()=>void this.insertEchoLink(row)}>{plugin.t('studioEchoesInsert')}</button>
+        <button type="button" class="wb-icon-button wb-studio-log-open" aria-label="打开原日记"
+         onClick={()=>runAction(()=>plugin.openTarget({kind:'note',path:row.path,line:row.line}))}>
+         <Icon name="arrow-up-right"/>
+        </button>
+       </div>;
+      })}
+     </div>
+    </div>}
+   </section>
+   <section class="wb-studio-drawer" aria-labelledby={this.logLabelId} hidden={!this.logOpen||!logCount}>
+    <span hidden id={this.logLabelId}>本次会话已写记录</span>
     {this.logOpen&&logCount>0&&<div class="wb-studio-drawer-inner">
      <div class="wb-studio-drawer-head">
       <span class="wb-studio-drawer-title">{'本次会话已写入（'+logCount+' 条）'}</span>
@@ -627,6 +755,9 @@ export class RecordStudioView extends ItemView {
   if(!this.opened||!this.input||this.busy||this.receiving>0||this.input.isComposing)return;
   const rawText=this.input.value;
   if(!rawText.trim()){this.feedback.set('请先输入要记录的内容','error');return;}
+  const demoted=demoteRecordBlockHeadings(rawText);
+  const submitText=demoted.text;
+  if(demoted.demoted>0)new Notice(this.plugin.t('recordHeadingDemoted'));
   this.wakeChrome();
   this.gateOpen=false;
   this.busy=true;
@@ -634,9 +765,9 @@ export class RecordStudioView extends ItemView {
   try{
    if(this.state.mode==='continuous'&&this.state.entry){
     const previous=this.state.entry;
-    if(rawText===previous.text){this.busy=false;this.syncAll();return;}
+    if(submitText===previous.text){this.busy=false;this.syncAll();return;}
     let undoFn:(()=>Promise<void>)|undefined;
-    const updated=await this.plugin.records.edit(previous,{text:rawText},fn=>{undoFn=fn;});
+    const updated=await this.plugin.records.edit(previous,{text:submitText},fn=>{undoFn=fn;});
     if(!this.opened)return;
     this.state.entry=updated;
     this.state.text=updated.text;
@@ -650,16 +781,18 @@ export class RecordStudioView extends ItemView {
     this.persistNow();
     if(this.state.preview)this.refreshPreview();
    }else{
-    const created=await this.plugin.records.create(rawText);
+    const targetDate=this.backfillDate;
+    const created=await this.plugin.records.create(submitText,targetDate);
     if(!this.opened)return;
+    this.backfillDate=undefined;
     this.pushSessionLog(created.row);
-    this.lastUndo={undo:created.undo,previousText:rawText};
+    this.lastUndo={undo:created.undo,previousText:submitText};
     if(this.state.mode==='continuous'){
      this.state.entry=created.row;
      this.state.text=created.row.text;
      this.stale=false;
      this.input.commitValue(created.row.text);
-     this.feedback.set('已落盘 '+created.row.time.slice(0,5),'ok');
+     this.feedback.set((targetDate?'已补记 '+targetDate.slice(5)+' ':'已落盘 ')+created.row.time.slice(0,5),'ok');
     }else{
      this.state.entry=undefined;
      this.stale=false;
@@ -668,11 +801,12 @@ export class RecordStudioView extends ItemView {
      this.state.attachments=[];
      this.input.commitValue(starter);
      this.input.restoreAttachments([]);
-     this.feedback.set('已记下 '+created.row.time.slice(0,5),'ok');
+     this.feedback.set((targetDate?'已补记 '+targetDate.slice(5)+' ':'已记下 ')+created.row.time.slice(0,5),'ok');
     }
     this.plugin.refresh();
     this.syncAll();
     this.persistNow();
+    this.scheduleEchoes();
     if(this.state.preview)this.refreshPreview();
     else this.focusEditor();
    }
@@ -728,6 +862,7 @@ export class RecordStudioView extends ItemView {
   this.state=this.snapshotState();
   window.clearTimeout(this.saveTimer);this.saveTimer=undefined;
   window.clearTimeout(this.calmTimer);this.calmTimer=undefined;
+  window.clearTimeout(this.echoTimer);this.echoTimer=undefined;
   this.contentEl.removeEventListener('keydown',this.onKeyDown,true);
   this.contentEl.removeEventListener('pointermove',this.onPointerMove);
   this.unbindPrivacy?.();this.unbindPrivacy=undefined;

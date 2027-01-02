@@ -2,7 +2,7 @@ import { calendarDate, localCalendar, type CaptureService } from './capture-serv
 import type { HomeDataService } from './data-service';
 import { appendSection, markdownLines } from './markdown';
 import { buildNoteAnnotationDigest, type AnnotationDigestOrder, type AnnotationKind, type NoteAnnotation, type NoteAnnotationDigest } from './note-annotations';
-import { RecordError, type RecordEntry, type RecordService } from './record-service';
+import { parseAnnotationLink, RecordError, type RecordEntry, type RecordService } from './record-service';
 import { recordMentionPaths } from './record-topics';
 import { evaluateNoteFrontmatter } from './review-frontmatter';
 import { normalizePath, SourceError } from './source';
@@ -80,6 +80,32 @@ export class DistillService {
   const blocks:string[]=[];
   for(const row of rows){
    let block=demoteRecordHeadings(row.text.trim());
+   if(includeSourceLink){
+    try{
+     const citation=await this.records.citation(row);
+     block+='\n\n> 来源：'+citation.link;
+    }catch{
+     const name=row.path.replace(/\.md$/i,'').split('/').pop()||row.date;
+     block+='\n\n> 来源：[['+name+'|'+row.date+' '+row.time.slice(0,5)+']]';
+    }
+   }
+   blocks.push(block);
+  }
+  return blocks.join('\n\n---\n\n');
+ }
+
+ async formatThreadMarkdown(rows:readonly RecordEntry[],includeSourceLink:boolean):Promise<string> {
+  if(!rows.length)return '';
+  const blocks:string[]=[];
+  for(let i=0;i<rows.length;i++){
+   const row=rows[i];
+   let raw=row.text.trim();
+   if(i>0&&parseAnnotationLink(raw)){
+    const cut=raw.indexOf('\n');
+    raw=cut>=0?raw.slice(cut+1).trim():'（仅引用）';
+   }
+   const heading=i===0?'':`#### 追评 · ${row.date} ${row.time.slice(0,5)}\n\n`;
+   let block=heading+demoteRecordHeadings(raw);
    if(includeSourceLink){
     try{
      const citation=await this.records.citation(row);

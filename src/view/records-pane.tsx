@@ -1,30 +1,34 @@
 import { Menu, Notice } from 'obsidian';
 import { render, type ComponentChildren } from 'preact';
 import { openCustomShare, openShare } from './modals/share-note';
-import { buildRecordCollectionShareCard } from '../share/cards';
+import { buildRecordCollectionShareCard, buildRecordThreadShareCard } from '../share/cards';
 import { CaptureDraft, RecordTimeError, calendarDate, calendarShiftParts, composeRecord, localCalendar } from '../capture-service';
 import type HomePlugin from '../main';
 import { RecordMarkdown } from './record-renderer';
-import { recordId, recordKey, recordTimeline } from '../record-timeline';
-import { extractReadingSelectionContext, extractSelectionContext, parseNoteAnnotation, stripHighlightMarks, type NoteAnnotation } from '../note-annotations';
+import { collectRecordThread, recordId, recordKey, recordTimeline, type AnnotationMeta, type RecordFacetCounts } from '../record-timeline';
+import { ANNOTATION_KINDS, extractReadingSelectionContext, extractSelectionContext, parseNoteAnnotation, stripHighlightMarks, type AnnotationKind, type NoteAnnotation } from '../note-annotations';
 import { annotationSources, recordExcerpt, scanRecords, type RecordEntry, type RecordSnapshot } from '../record-service';
+import { demoteRecordBlockHeadings, firstHighlightSpan, parseRecordQuery } from '../record-search';
 import type { RecordLinkedTasks, RelatedRecords } from '../related-records';
 import { countRecordDates, recordInRange } from '../record-calendar';
 import { normalizeTag, type RecordLinkFilter } from '../markdown-tokens';
-import { recordMentionPaths } from '../record-topics';
-import { hitPosition } from '../render-safe';
-import { MAX_SAVED_RECORD_FILTERS, RECORD_PAGE, normalizeRecordView, type RecordRange, type SavedRecordFilter, type Target } from '../settings';
+import { recordMentionPaths, recordTopics } from '../record-topics';
+import { MAX_SAVED_RECORD_FILTERS, RECORD_PAGE, normalizeRecordView, type RecordAnnotationKindFilter, type RecordDistillFilter, type RecordKindFilter, type RecordRange, type SavedRecordFilter, type Target } from '../settings';
 import { SourceError } from '../source';
 import type { WorkbenchRecord } from '../workbench/parse';
+import { annotationKindLabel } from './annotation-kind';
 import { copyText, errorText, isNodeTarget, modKey, node, ringStep, showMenuAt } from './dom';
 import { bindMobileBack, popoverBottomLimit } from './popover-host';
 import { deleteAnnotation } from './annotation-actions';
 import { DeleteModal } from './modals/confirm';
 import { RecordAnnotateModal, NoteAnnotateModal } from './modals/annotate';
+import { RecordBackfillDateModal } from './modals/record-backfill-date';
+import { RecordBatchTagModal } from './modals/record-batch-tag';
 import { RecordEditModal } from './modals/record-edit';
 import { RecordComposeModal } from './modals/record-compose';
 import { RecordDistillModal } from './modals/record-distill';
 import { RecordReviewModal, type RecordReviewMode } from './modals/record-review';
+import { RecordThreadModal } from './modals/record-thread';
 import { AgentRecordReviewModal } from './modals/agent-drafts';
 import { recordDraftState } from '../record-draft';
 import type { TaskDraft } from './modals/task-add';
@@ -39,6 +43,7 @@ import { saveRecordFiles } from './record-files';
 import { FEEDBACK_MS, FlashText, type FlashTone } from './flash';
 import { RecordBatchBar, RecordCaptureInner, RecordErrorBanner, RecordFilterChips, RecordReceipt, RecordThreadBar, RecordToolbar } from './record-controls';
 import { RecordTimeline, TaskRelatedRecords } from './record-items';
+import { buildMonthBuckets, flattenTimelineGroups, RECORD_VIRTUAL_THRESHOLD, type MonthBucket } from './record-window';
 
 interface RecordsShell {
  phone():boolean;
@@ -80,8 +85,8 @@ function shiftedNeighborKeyBeforeDelete(shown:RecordEntry[],row:RecordEntry){
 }
 function captureTargetLabel(target:Target|undefined){if(!target)return '';const name=target.path.split('/').pop()!.replace(/\.md$/i,'');return '写入 '+name+' 日记的「'+(target.heading||'记录')+'」章节';}
 export class RecordsPane {
- captureText='';captureMessage='';captureError='';captureTimer?:number;draft?:CaptureDraft;
- recordText='';recordRange:RecordRange='all';recordDate?:string;recordTags:string[]=[];recordNote?:string;recordStarred=false;recordLink?:RecordLinkFilter;recordSortOrder:'desc'|'asc'='desc';recordLimit=RECORD_PAGE;recordMessage='';recordCache?:RecordSnapshot;recordError?:{text:string;source:boolean};
+ captureText='';captureMessage='';captureError='';captureTimer?:number;draft?:CaptureDraft;captureDate?:string;
+ recordText='';recordRange:RecordRange='all';recordDate?:string;recordTags:string[]=[];recordNote?:string;recordStarred=false;recordLink?:RecordLinkFilter;recordKind?:RecordKindFilter;recordAnnKind?:RecordAnnotationKindFilter;recordDistill?:RecordDistillFilter;recordSortOrder:'desc'|'asc'='desc';recordLimit=RECORD_PAGE;recordMessage='';recordCache?:RecordSnapshot;recordError?:{text:string;source:boolean};
  private review?:RecordReviewModal;
  private agentDraft?:AgentRecordReviewModal;
  calendarOpen=false;calendarMonth?:string;
@@ -122,9 +127,20 @@ export class RecordsPane {
  private readonly topicsPopover:RecordTopicsPopover;
  private readonly railState:SoloRailState={calendarMode:'days',allTags:false,allNotes:false,savingFilter:false,confirmDelete:''};
  private navEpoch=0;
+ private lastFacets:RecordFacetCounts={annotation:0,annKinds:{quote:0,question:0,disagree:0,action:0,none:0},reply:0,quote:0,attachment:0,task:0,taskOpen:0,distilled:0,undistilled:0};
+ private lastMeta?:AnnotationMeta;
+ private lastToday='';
+ private activeJumpMonth?:string;
+ private pendingJumpMonth?:string;
+ private scrollToVirtualIndex?:number;
+ private scrollToken=0;
 
  constructor(readonly plugin:HomePlugin,readonly session:ViewSession,readonly shell:RecordsShell){
-  this.markdown=new RecordMarkdown(plugin,(tag,shift)=>{if(shift){this.openTagSearch(tag);return;}this.filterByTag(tag);});
+  this.markdown=new RecordMarkdown(
+   plugin,
+   (tag,shift)=>{if(shift){this.openTagSearch(tag);return;}this.filterByTag(tag);},
+   (row,title)=>{void this.promoteInlineTodo(row,title);}
+  );
   this.refCard=new RecordRefCard(this.plugin,this.shell.contentEl);
   this.taskHoverCard=new TaskHoverCard(this.plugin,this.shell.contentEl);
   this.topicsPopover=new RecordTopicsPopover(this.plugin,this.shell.contentEl);
@@ -284,29 +300,50 @@ export class RecordsPane {
  async capture(){
   const draft=this.captureDraft();if(draft.busy||this.captureSubmitting||this.captureInput?.isComposing)return;
   if(!this.captureText.trim()){this.captureError='先输入要记录的内容';this.captureMessage='';await this.shell.render();return;}
-  const content=this.captureText;const target=draft.target;
+  const demoted=demoteRecordBlockHeadings(this.captureText);
+  const content=demoted.text;
+  if(demoted.demoted>0)new Notice(this.plugin.t('recordHeadingDemoted'));
+  const backfillDate=this.captureDate;
+  const target=backfillDate?await this.plugin.capture.previewAt('daily',backfillDate).catch(()=>undefined):draft.target;
   this.captureSubmitting=true;this.paintCapture(draft);this.captureInput?.setDisabled(true);
   let ok=false;
-  try{draft.input=content;ok=await draft.submit();draft.input='';}
-  finally{this.captureSubmitting=false;}
+  let undoWrite:(()=>Promise<void>)|undefined;
+  let writtenTarget=target;
+  let errText='';
+  try{
+   if(backfillDate){
+    const created=await this.plugin.records.create(content,backfillDate);
+    ok=true;
+    undoWrite=created.undo;
+    writtenTarget=created.target;
+   }else{
+    draft.input=content;
+    ok=await draft.submit();
+    draft.input='';
+    undoWrite=draft.undo;
+   }
+  }catch(error){
+   ok=false;
+   errText=errorText(error)+'，输入已保留。';
+  }finally{this.captureSubmitting=false;}
   if(ok){
    this.receiptFlash.clear();
    const heading=this.plugin.records.sectionHeading();
-   if(target){
-    this.plugin.records.markDirty(target.path);
-    const [saved]=scanRecords('## '+heading+'\n'+composeRecord(content,'00:00')+'\n',target.path,'',heading);
-    if(saved){this.createdRecord={target,text:saved.text};this.receiptFlash.set('created');}
+   if(writtenTarget){
+    this.plugin.records.markDirty(writtenTarget.path);
+    const [saved]=scanRecords('## '+heading+'\n'+composeRecord(content,'00:00')+'\n',writtenTarget.path,'',heading);
+    if(saved){this.createdRecord={target:writtenTarget,text:saved.text};this.receiptFlash.set('created');}
    }
    if(this.shell.phone())this.captureExpanded=false;
-   this.clearCaptureTimer();this.captureText='';this.captureAttachments=[];
+   this.clearCaptureTimer();this.captureText='';this.captureAttachments=[];this.captureDate=undefined;
    if(this.captureInput)this.captureInput.value='';
    this.clearSaveLayout();this.plugin.app.workspace.requestSaveLayout();
-   this.captureError='';this.captureMessage='已记录';
-   const undoWrite=draft.undo;const writtenPath=target?.path;
-   this.rememberRecordUndo(undoWrite?async()=>{await undoWrite();if(writtenPath)this.plugin.records.markDirty(writtenPath);}:undefined,'已写入今日日记');
+   this.captureError='';this.captureMessage=backfillDate?'已补记 '+backfillDate.slice(5):'已记录';
+   const writtenPath=writtenTarget?.path;
+   this.rememberRecordUndo(undoWrite?async()=>{await undoWrite();if(writtenPath)this.plugin.records.markDirty(writtenPath);}:undefined,backfillDate?'已补记到 '+backfillDate+' 日记':'已写入今日日记');
   }else{
    this.clearCaptureTimer();this.captureMessage='';
-   this.captureError=draft.error instanceof RecordTimeError?draft.error.message+'，输入已保留。':draft.error?.code==='conflict'?'正本或目标已变化，输入已保留。':'写入或配置不可用，输入已保留。';
+   this.captureError=errText||(draft.error instanceof RecordTimeError?draft.error.message+'，输入已保留。':draft.error?.code==='conflict'?'正本或目标已变化，输入已保留。':'写入或配置不可用，输入已保留。');
   }
   this.session.announce(this.captureError||this.captureMessage);
   await this.shell.render();
@@ -383,7 +420,7 @@ export class RecordsPane {
   },mode);
   this.review.open();
  }
- distillRecords(rows:readonly RecordEntry[],onSaved?:(path:string)=>void){
+ distillRecords(rows:readonly RecordEntry[],onSaved?:(path:string)=>void,threadMode=false){
   if(!rows.length)return;
   new RecordDistillModal(this.plugin,rows,{
    onDistilled:res=>{
@@ -392,7 +429,128 @@ export class RecordsPane {
     onSaved?.(res.path);
     void this.shell.render();
    }
+  },threadMode).open();
+ }
+ private openRecordThread(root:RecordEntry){
+  if(!this.lastMeta)return;
+  const thread=collectRecordThread(root,this.lastMeta);
+  new RecordThreadModal(this.plugin,thread,{
+   onAddReply:target=>this.annotateFrom(target),
+   onDistillThread:rows=>this.distillRecords(rows,undefined,true),
+   onShareThread:(head,replies)=>this.shareThreadCards(head,replies),
+   onReveal:row=>{void this.revealRecord(row);},
   }).open();
+ }
+ private distillThread(root:RecordEntry){
+  if(!this.lastMeta)return;
+  const thread=collectRecordThread(root,this.lastMeta);
+  this.distillRecords(thread,undefined,true);
+ }
+ private shareThread(root:RecordEntry){
+  if(!this.lastMeta)return;
+  const thread=collectRecordThread(root,this.lastMeta);
+  this.shareThreadCards(thread[0],thread.slice(1));
+ }
+ private shareThreadCards(root:RecordEntry,replies:readonly RecordEntry[]){
+  openCustomShare(this.plugin,buildRecordThreadShareCard(root,replies,{
+   path:root.path,
+   title:recordExcerpt(this.plugin.data.sanitize(root.text,root.path).text)||this.plugin.t('recordThreadTitle'),
+   sanitize:row=>this.plugin.data.sanitize(row.text,row.path).text,
+   locale:this.plugin.resolvedLocale(),
+  }));
+ }
+ private async promoteInlineTodo(row:RecordEntry,title:string){
+  try{
+   const citation=await this.plugin.records.citation(row);
+   const created=await this.shell.promoteToTask({
+    title,
+    note:'来源：'+citation.link,
+    source:row.date+' '+row.time.slice(0,5),
+   });
+   if(created&&!citation.exact)new Notice(AMBIGUOUS_CITATION);
+  }catch(error){this.sayFeedback(errorText(error),'error');}
+ }
+ private openAnnKindMenu(anchor:HTMLElement,row:RecordEntry,noteAnn:NoteAnnotation){
+  const menu=new Menu();
+  for(const k of ANNOTATION_KINDS){
+   menu.addItem(item=>item.setTitle(annotationKindLabel(this.plugin,k)).setChecked(noteAnn.kind===k).onClick(()=>void this.updateRecordAnnKind(row,noteAnn.kind===k?undefined:k)));
+  }
+  if(noteAnn.kind){
+   menu.addSeparator();
+   menu.addItem(item=>item.setTitle(this.plugin.t('recordAnnKindClear')).setIcon('x').onClick(()=>void this.updateRecordAnnKind(row,undefined)));
+  }
+  showMenuAt(anchor,menu);
+ }
+ private async updateRecordAnnKind(row:RecordEntry,kind:AnnotationKind|undefined){
+  try{
+   const result=await this.plugin.records.setAnnotationKind(row,kind);
+   const msg=kind?'已标记批注意图：'+annotationKindLabel(this.plugin,kind):'已清除批注意图';
+   this.rememberRecordUndo(result.undo,msg);
+   this.plugin.refresh(row.path);
+   await this.shell.render();
+  }catch(error){this.sayFeedback(errorText(error),'error');}
+ }
+ private async batchStarRecords(rows:readonly RecordEntry[],starred:boolean){
+  try{
+   const result=await this.plugin.records.batchSetStarred(rows,starred);
+   if(!result.count){this.sayFeedback(starred?'所选记录均已标星':'所选记录均未标星');return;}
+   this.session.recordSelecting=undefined;
+   this.rememberRecordUndo(result.undo,starred?`已为 ${result.count} 条记录添加星标`:`已取消 ${result.count} 条记录星标`);
+   await this.shell.render();
+  }catch(error){this.sayFeedback(errorText(error),'error');}
+ }
+ private openBatchTagModal(rows:readonly RecordEntry[],allRecords:readonly RecordEntry[]){
+  const existingTags=recordTopics(allRecords,this.plugin.data).tags.map(([tag])=>tag);
+  new RecordBatchTagModal(this.plugin,rows.length,existingTags,async tag=>{
+   const result=await this.plugin.records.batchAddTag(rows,tag);
+   this.session.recordSelecting=undefined;
+   if(!result.count){this.sayFeedback('所选记录均已包含 '+result.tag);await this.shell.render();return;}
+   this.rememberRecordUndo(result.undo,`已为 ${result.count} 条记录添加 ${result.tag}`);
+   await this.shell.render();
+  }).open();
+ }
+ private confirmMergeRecords(rows:readonly RecordEntry[]){
+  if(rows.length<2)return;
+  const sorted=[...rows].sort((a,b)=>a.date!==b.date?(a.date<b.date?-1:1):a.time!==b.time?(a.time<b.time?-1:1):a.line-b.line);
+  const first=sorted[0];
+  new DeleteModal(this.plugin,{
+   title:`合并 ${rows.length} 条记录`,
+   target:`将 ${rows.length} 条碎片按时间顺序合并到 ${first.date} ${first.time.slice(0,5)}`,
+   hint:['被合并记录的正文将按时间顺序拼接到最早的一条，星标与已沉淀标记会一并保留。','被合并的其余记录会从原日记移除，操作完成后支持立即撤销。'],
+   remove:async()=>{
+    const res=await this.plugin.records.mergeRecords(rows);
+    return {undo:res.undo};
+   },
+   deleted:undo=>{
+    this.session.recordSelecting=undefined;
+    this.rememberRecordUndo(undo.undo,`已合并 ${rows.length} 条记录`);
+    void this.shell.render();
+   }
+  }).open();
+ }
+ private openBackfillMenu(anchor:HTMLElement){
+  const now=this.plugin.capture.environment.now();
+  const today=calendarDate(localCalendar(now));
+  const yesterday=calendarDate(calendarShiftParts(now,-1));
+  const twoDays=calendarDate(calendarShiftParts(now,-2));
+  const viewingPast=this.recordRange==='day'&&this.recordDate&&this.recordDate<today?this.recordDate:undefined;
+  const menu=new Menu();
+  if(viewingPast&&viewingPast!==yesterday&&viewingPast!==twoDays){
+   menu.addItem(item=>item.setTitle('当前浏览日（'+viewingPast.slice(5)+'）').setChecked(this.captureDate===viewingPast).onClick(()=>{this.captureDate=viewingPast;this.paintCapture();}));
+  }
+  menu.addItem(item=>item.setTitle(this.plugin.t('recordBackfillYesterday')+'（'+yesterday.slice(5)+'）').setChecked(this.captureDate===yesterday).onClick(()=>{this.captureDate=yesterday;this.paintCapture();}));
+  menu.addItem(item=>item.setTitle(this.plugin.t('recordBackfillTwoDays')+'（'+twoDays.slice(5)+'）').setChecked(this.captureDate===twoDays).onClick(()=>{this.captureDate=twoDays;this.paintCapture();}));
+  menu.addItem(item=>item.setTitle(this.plugin.t('recordBackfillCustom')+'…').setIcon('calendar').onClick(()=>{
+   new RecordBackfillDateModal(this.plugin,today,this.captureDate??viewingPast??yesterday,picked=>{
+    this.captureDate=picked===today?undefined:picked;
+    this.paintCapture();
+   }).open();
+  }));
+  if(this.captureDate){
+   menu.addSeparator();
+   menu.addItem(item=>item.setTitle(this.plugin.t('recordBackfillToday')).setIcon('rotate-ccw').onClick(()=>{this.captureDate=undefined;this.paintCapture();}));
+  }
+  showMenuAt(anchor,menu);
  }
  async toggleRecordStar(row:RecordEntry){
   try{
@@ -405,6 +563,7 @@ export class RecordsPane {
   this.closeCalendar();
   return this.topicsPopover.toggle(anchor,records,{
    getTags:()=>this.recordTags,getNote:()=>this.recordNote,getStarred:()=>this.recordStarred,getLink:()=>this.recordLink,
+   getKind:()=>this.recordKind,getAnnKind:()=>this.recordAnnKind,getDistill:()=>this.recordDistill,getFacets:()=>this.lastFacets,
    tagSelected:tag=>this.filterByTag(tag),
    noteSelected:path=>{
     if(!this.plugin.data.allowed(path))return;
@@ -413,6 +572,17 @@ export class RecordsPane {
    },
    starredToggled:()=>{this.recordStarred=!this.recordStarred;this.refreshTopics();},
    linkSelected:kind=>{this.recordLink=kind;this.refreshTopics();},
+   kindSelected:kind=>{
+    this.recordKind=kind;
+    if(kind!=='annotation')this.recordAnnKind=undefined;
+    this.refreshTopics();
+   },
+   annKindSelected:annKind=>{
+    this.recordKind='annotation';
+    this.recordAnnKind=annKind;
+    this.refreshTopics();
+   },
+   distillSelected:distill=>{this.recordDistill=distill;this.refreshTopics();},
    filterSelected:filter=>this.applySavedFilter(filter),
    save:name=>this.saveFilter(name),
    remove:name=>this.removeFilter(name)
@@ -433,7 +603,14 @@ export class RecordsPane {
   if(saved.length>=MAX_SAVED_RECORD_FILTERS)throw Error('最多保存 8 个常用筛选器。');
   if(saved.some(filter=>filter.name.toLocaleLowerCase()===name.toLocaleLowerCase()))throw Error('已有同名筛选器，请换个名称。');
   const note=this.recordNote&&this.plugin.data.allowed(this.recordNote)?this.recordNote:undefined;
-  const next={name,text:this.recordText,tags:[...this.recordTags],range:this.recordRange,date:this.recordDate,note,...(this.recordStarred?{starred:true}:{}),...(this.recordLink?{link:this.recordLink}:{})};
+  const next={
+   name,text:this.recordText,tags:[...this.recordTags],range:this.recordRange,date:this.recordDate,note,
+   ...(this.recordStarred?{starred:true}:{}),
+   ...(this.recordLink?{link:this.recordLink}:{}),
+   ...(this.recordKind?{kind:this.recordKind}:{}),
+   ...(this.recordKind==='annotation'&&this.recordAnnKind?{annKind:this.recordAnnKind}:{}),
+   ...(this.recordDistill?{distill:this.recordDistill}:{}),
+  };
   await this.persistFilters([...saved,next]);
   this.sayFeedback('已保存筛选器「'+name+'」');
  }
@@ -447,6 +624,7 @@ export class RecordsPane {
   if(filter.note&&!this.plugin.data.allowed(filter.note))return;
   this.recordText=filter.text;this.recordTags=[...filter.tags];this.recordNote=filter.note;
   this.recordRange=filter.range;this.recordDate=filter.date;this.recordStarred=!!filter.starred;this.recordLink=filter.link;
+  this.recordKind=filter.kind;this.recordAnnKind=filter.kind==='annotation'?filter.annKind:undefined;this.recordDistill=filter.distill;
   this.session.pendingFocus='records-topics';
   this.refreshTopics();
  }
@@ -501,13 +679,18 @@ export class RecordsPane {
   if(!capture)return;
   const phone=this.shell.phone();
   capture.classList.toggle('is-focused',this.captureExpanded||(phone&&!!(this.captureText||this.captureError)));
-  const targetLabel=captureTargetLabel(draft.target);
-  const submitDisabled=!this.captureText.trim()||!!draft.error||!draft.target||draft.busy||this.captureSubmitting;
+  const today=this.lastToday||calendarDate(localCalendar(this.plugin.capture?.environment.now()??new Date()));
+  const suggestedBackfillDate=!this.captureDate&&this.recordRange==='day'&&this.recordDate&&this.recordDate<today?this.recordDate:undefined;
+  const targetLabel=this.captureDate?'补记到 '+this.captureDate+' 日记的「'+this.plugin.records.sectionHeading()+'」章节':captureTargetLabel(draft.target);
+  const submitDisabled=!this.captureText.trim()||(!this.captureDate&&(!!draft.error||!draft.target))||draft.busy||this.captureSubmitting;
   render(<RecordCaptureInner plugin={this.plugin} phone={phone} expanded={!!this.composeModal}
    captureError={this.captureError} captureMessage={this.captureMessage} target={draft.target}
-   targetLabel={targetLabel} submitDisabled={submitDisabled} mountField={this.mountCaptureField}
+   targetLabel={targetLabel} captureDate={this.captureDate} suggestedBackfillDate={suggestedBackfillDate} submitDisabled={submitDisabled} mountField={this.mountCaptureField}
    onSnippet={snippet=>this.captureInput?.insertSnippet(snippet)}
    onFiles={files=>this.captureInput?.receiveFiles(files)}
+   onOpenBackfill={anchor=>this.openBackfillMenu(anchor)}
+   onClearBackfill={()=>{this.captureDate=undefined;this.paintCapture();}}
+   onUseSuggestedBackfill={suggestedBackfillDate?()=>{this.captureDate=suggestedBackfillDate;this.paintCapture();}:undefined}
    onExpand={()=>void this.expandCapture()}
    onStudio={()=>void this.openCaptureInStudio(this.captureInput?.selection)}
    onSubmit={()=>void this.capture()}/>,capture);
@@ -520,6 +703,7 @@ export class RecordsPane {
  async renderRecords(page:HTMLElement,records:RecordSnapshot|undefined,today:string,now:Date,draft:CaptureDraft,current:()=>boolean){
   if(!current())return;
   this.draft=draft;
+  this.lastToday=today;
   this.markdown.prune();
   const allRecords=(records?.items??[]).filter(record=>this.plugin.data.allowed(record.path));
   if(this.recordNote&&!this.plugin.data.allowed(this.recordNote))this.recordNote=undefined;
@@ -532,9 +716,33 @@ export class RecordsPane {
    if(!current())return;
   }
 
-  const {items,shown,groups,meta}=recordTimeline(allRecords,this,today,now,this.plugin.data,path=>this.plugin.workbench.isDaily(path));
+  const {items,shown,groups,meta,facets}=recordTimeline(allRecords,this,today,now,this.plugin.data,path=>this.plugin.workbench.isDaily(path),row=>this.shell.linkedTasks?.(row));
+  this.lastFacets=facets;
+  this.lastMeta=meta;
   this.recordShown=shown;
   this.recordOrder=shown.map(recordKey);
+  const monthBuckets=buildMonthBuckets(items,today);
+  const virtualized=shown.length>=RECORD_VIRTUAL_THRESHOLD;
+  const flatItems=virtualized?flattenTimelineGroups(groups,recordId):[];
+  if(this.pendingJumpMonth){
+   const targetYm=this.pendingJumpMonth;
+   this.pendingJumpMonth=undefined;
+   this.activeJumpMonth=targetYm;
+   if(virtualized){
+    const idx=flatItems.findIndex(item=>item.kind==='day'&&item.group.date.startsWith(targetYm));
+    if(idx>=0){this.scrollToVirtualIndex=idx;this.scrollToken++;}
+   }
+  }
+  const pinnedVirtualIndices:number[]=[];
+  if(virtualized){
+   if(this.inlineSource){
+    const idx=flatItems.findIndex(item=>item.kind==='row'&&this.isInlineRow(item.row));
+    if(idx>=0)pinnedVirtualIndices.push(idx);
+   }
+   if(this.scrollToVirtualIndex!==undefined&&this.scrollToVirtualIndex>=0&&this.scrollToVirtualIndex<flatItems.length){
+    pinnedVirtualIndices.push(this.scrollToVirtualIndex);
+   }
+  }
   let markdownNodes=new Map<string,HTMLElement>();
   let showReceipt=false;
   if(records){
@@ -549,7 +757,20 @@ export class RecordsPane {
 
    this.recordTasksAbort?.abort();
    this.recordTasksAbort=new AbortController();
-   const nodes=await this.markdown.build(shown,meta,this.recordText,page.ownerDocument,current);
+   let initialBuildRows=shown;
+   if(virtualized){
+    const pick=new Set<RecordEntry>(shown.slice(0,32));
+    if(this.scrollToVirtualIndex!==undefined){
+     const start=Math.max(0,this.scrollToVirtualIndex-10);
+     const end=Math.min(flatItems.length,this.scrollToVirtualIndex+24);
+     for(let i=start;i<end;i++){
+      const item=flatItems[i];
+      if(item?.kind==='row')pick.add(item.row);
+     }
+    }
+    initialBuildRows=[...pick];
+   }
+   const nodes=await this.markdown.build(initialBuildRows,meta,this.recordText,page.ownerDocument,current);
    if(!nodes||!current())return;
    markdownNodes=nodes;
   }
@@ -557,14 +778,17 @@ export class RecordsPane {
   const captureHost=this.ensureCaptureHost(page.ownerDocument);
   this.paintCapture(draft);
   const railOptions:SoloRailOptions|undefined=solo&&!railCollapsed?{
-   plugin:this.plugin,allRecords,counts:calendarCounts,today,
+   plugin:this.plugin,allRecords,facets,counts:calendarCounts,today,
    range:this.recordRange,date:this.recordDate,text:this.recordText,tags:this.recordTags,
-   note:this.recordNote,starred:this.recordStarred,link:this.recordLink,state:this.railState,
+   note:this.recordNote,starred:this.recordStarred,link:this.recordLink,kind:this.recordKind,annKind:this.recordAnnKind,distill:this.recordDistill,state:this.railState,
    onToggleCollapse:()=>this.shell.toggleRecordsRail(),
    onResetFilters:()=>{this.clearRecordFilters();void this.shell.render();},
    onSelectRange:value=>{this.recordRange=value;this.recordDate=undefined;this.recordLimit=RECORD_PAGE;this.rememberRecordView();void this.shell.render();},
    onToggleStarred:()=>{this.recordStarred=!this.recordStarred;this.refreshTopics();},
    onSelectLink:kind=>{this.recordLink=kind;this.refreshTopics();},
+   onSelectKind:kind=>{this.recordKind=kind;if(kind!=='annotation')this.recordAnnKind=undefined;this.refreshTopics();},
+   onSelectAnnKind:annKind=>{this.recordKind='annotation';this.recordAnnKind=annKind;this.refreshTopics();},
+   onSelectDistill:distill=>{this.recordDistill=distill;this.refreshTopics();},
    onSelectTag:tag=>this.filterByTag(tag),
    onSelectNote:path=>{if(!this.plugin.data.allowed(path))return;this.recordNote=this.recordNote===path?undefined:path;this.refreshTopics();},
    onPickDate:date=>this.jumpToDate(date,true),
@@ -576,7 +800,7 @@ export class RecordsPane {
    activeCrossDragTaskId:()=>this.session.crossDrag?.kind==='task'?this.session.crossDrag.id:'',
   }:undefined;
 
-  const hasActiveFilters=!!this.recordText.trim()||this.recordTags.length>0||!!this.recordNote||this.recordStarred||!!this.recordLink||this.recordRange!=='all';
+  const hasActiveFilters=!!this.recordText.trim()||this.recordTags.length>0||!!this.recordNote||this.recordStarred||!!this.recordLink||!!this.recordKind||!!this.recordDistill||this.recordRange!=='all';
   let toolsEl:HTMLDivElement|null=null;
 
   const mountColumn=(col:HTMLElement|null)=>{
@@ -594,9 +818,41 @@ export class RecordsPane {
   };
   const mountRail=railOptions?(el:HTMLElement|null)=>{if(el)return mountSoloRecordsRail(el,railOptions);}:undefined;
 
+  const handleVisibleRows=(visibleRows:RecordEntry[])=>{
+   if(!virtualized||!records)return;
+   void this.markdown.buildMissing(visibleRows,markdownNodes,meta,this.recordText,page.ownerDocument,current).then(added=>{
+    if(added&&current()&&this.mountedHost===page){
+     paintColumn();
+     this.syncRecords();
+    }
+   });
+  };
+  const jumpToMonth=(bucket:MonthBucket)=>{
+   this.activeJumpMonth=bucket.month;
+   const needed=Math.max(this.recordLimit,bucket.firstIndex+RECORD_PAGE);
+   if(needed>this.recordLimit||items.length>=RECORD_VIRTUAL_THRESHOLD){
+    this.recordLimit=Math.max(needed,items.length>=RECORD_VIRTUAL_THRESHOLD?items.length:needed);
+    this.pendingJumpMonth=bucket.month;
+    this.rememberRecordView(true);
+    void this.shell.render().then(()=>{
+     if(!virtualized){
+      const el=this.shell.contentEl.querySelector<HTMLElement>(`.wb-day [data-wb-record]`);
+      const targetDay=Array.from(this.shell.contentEl.querySelectorAll<HTMLElement>('.wb-day')).find(sec=>sec.querySelector<HTMLElement>('[data-wb-record]')?.dataset.wbRecord?.includes(bucket.month));
+      (targetDay??el)?.scrollIntoView({block:'start'});
+     }
+    });
+    return;
+   }
+   const targetDay=Array.from(this.shell.contentEl.querySelectorAll<HTMLElement>('.wb-day')).find(sec=>sec.querySelector<HTMLElement>('[data-wb-record]')?.dataset.wbRecord?.includes(bucket.month));
+   targetDay?.scrollIntoView({block:'start'});
+   paintColumn();
+  };
+
   const paintColumn=()=>{
    if(this.mountedHost!==page)return;
    const selectedRows=this.session.recordSelecting?items.filter(row=>this.session.recordSelecting!.has(recordId(row))):[];
+   const allStarred=selectedRows.length>0&&selectedRows.every(row=>!!row.starred);
+   const canMerge=selectedRows.length>=2&&selectedRows.length<=20&&selectedRows.every(row=>!row.ambiguous&&!row.quoteMeta&&!meta.noteAnnotations.has(recordKey(row)));
    const detachedEditor=!!this.inlineEditor&&(!records||!shown.some(row=>this.isInlineRow(row)));
    const receiptActive=showReceipt&&!!this.createdRecord;
    const showThread=!!(records&&this.recordNote);
@@ -606,7 +862,7 @@ export class RecordsPane {
      recordText={this.recordText} pendingSearchFocus={this.session.pendingFocus==='records-search'}
      recordRange={this.recordRange} recordDate={this.recordDate} calendarOpen={this.calendarOpen}
      recordLink={this.recordLink} linkLabel={this.linkFilterLabel}
-     topicsActive={this.recordTags.length>0||!!this.recordNote||this.recordStarred||(phone&&!!this.recordLink)}
+     topicsActive={this.recordTags.length>0||!!this.recordNote||this.recordStarred||!!this.recordKind||!!this.recordDistill||(phone&&!!this.recordLink)}
      topicsOpen={this.topicsPopover.open} selectActive={!!this.session.recordSelecting}
      toolsRef={el=>{toolsEl=el;}}
      onToggleRail={()=>this.shell.toggleRecordsRail()}
@@ -619,9 +875,13 @@ export class RecordsPane {
      onOpenTopics={anchor=>void this.openTopics(anchor,allRecords)}
      onToggleSelect={()=>{this.session.recordSelecting=this.session.recordSelecting?undefined:new Set();void this.shell.render();}}/>
     <RecordFilterChips plugin={this.plugin} recordLink={this.recordLink} linkLabel={this.linkFilterLabel}
+     recordKind={this.recordKind} recordAnnKind={this.recordAnnKind} recordDistill={this.recordDistill}
      recordStarred={this.recordStarred} recordTags={this.recordTags} recordNote={showThread?undefined:this.recordNote}
      recordRange={this.recordRange} recordDate={this.recordDate}
      onSelectLink={kind=>{this.recordLink=kind;this.session.pendingFocus=kind?'records-link-chip':(phone?'records-topics':'records-link');this.refreshTopics();}}
+     onSelectKind={kind=>{this.recordKind=kind;if(kind!=='annotation')this.recordAnnKind=undefined;this.session.pendingFocus=kind?'records-kind-chip':'records-topics';this.refreshTopics();}}
+     onSelectAnnKind={annKind=>{this.recordKind='annotation';this.recordAnnKind=annKind;this.session.pendingFocus='records-kind-chip';this.refreshTopics();}}
+     onSelectDistill={distill=>{this.recordDistill=distill;this.session.pendingFocus=distill?'records-distill-chip':'records-topics';this.refreshTopics();}}
      onClearStarred={()=>{this.recordStarred=false;this.refreshTopics();}}
      onRemoveTag={tag=>{this.session.pendingFocus='records-topics';this.filterByTag(tag);}}
      onClearNote={()=>{this.recordNote=undefined;this.session.pendingFocus='records-topics';this.refreshTopics();}}
@@ -640,7 +900,10 @@ export class RecordsPane {
      onClose={()=>{this.recordNote=undefined;this.session.pendingFocus='records-topics';this.refreshTopics();}}/>}
     {receiptActive&&this.createdRecord&&<RecordReceipt onShow={()=>void this.showCreatedRecord(this.createdRecord!)} onClose={()=>this.receiptFlash.clear()}/>}
     <RecordTimeline plugin={this.plugin} phone={phone} hasRecords={!!records} hasAnyItems={!!records?.items.length}
-     hasActiveFilters={hasActiveFilters} totalFiltered={items.length} shownCount={shown.length} groups={groups} meta={meta}
+     hasActiveFilters={hasActiveFilters} totalFiltered={items.length} shownCount={shown.length} groups={groups}
+     monthBuckets={monthBuckets} activeJumpMonth={this.activeJumpMonth} virtualized={virtualized}
+     pinnedVirtualIndices={pinnedVirtualIndices} scrollToVirtualIndex={this.scrollToVirtualIndex} scrollToken={this.scrollToken}
+     meta={meta}
      markdownNodes={markdownNodes} selecting={this.session.recordSelecting} busyIds={this.session.busy}
      expandedAnnotations={this.expandedAnnotations} expandedRecordTasks={this.expandedRecordTasks}
      expandedDoneRecordTasks={this.expandedDoneRecordTasks} inlineEditor={this.inlineEditor}
@@ -660,20 +923,31 @@ export class RecordsPane {
      onToggleStar={row=>void this.toggleRecordStar(row)}
      onPromote={row=>void this.promote(row)}
      onMenu={(anchor,row,article,link,noteAnn)=>this.recordMenu(anchor,row,article,link,noteAnn)}
+     onOpenAnnKindMenu={(anchor,row,noteAnn)=>this.openAnnKindMenu(anchor,row,noteAnn)}
      onOpenRefSource={link=>void this.showRecordRow(rows=>annotationSources(link,rows),'原记录已删除，无法跳转。')}
      onOpenDistilled={(target,sourcePath)=>{const resolved=this.plugin.data.resolveLink(target,sourcePath);if(resolved)void this.plugin.openTarget(resolved);}}
      onOpenAmbiguous={row=>void this.plugin.openTarget({kind:'note',path:row.path,line:row.line})}
      onToggleAnnotations={foldKey=>{if(this.expandedAnnotations.has(foldKey))this.expandedAnnotations.delete(foldKey);else this.expandedAnnotations.add(foldKey);void this.shell.render();}}
      onJumpAnnotation={entry=>void this.showRecordRow(rows=>rows.filter(candidate=>candidate.path===entry.path&&candidate.heading===entry.heading&&candidate.text===entry.text),'该批注已不存在，请刷新后重试。')}
+     onOpenThread={root=>this.openRecordThread(root)}
+     onDistillThread={root=>this.distillThread(root)}
+     onShareThread={root=>this.shareThread(root)}
      onToggleTasksFold={foldKey=>{if(this.expandedRecordTasks.has(foldKey))this.expandedRecordTasks.delete(foldKey);else this.expandedRecordTasks.add(foldKey);void this.shell.render();}}
      onToggleDoneTasksFold={(foldKey,open)=>{if(open)this.expandedDoneRecordTasks.add(foldKey);else this.expandedDoneRecordTasks.delete(foldKey);void this.shell.render();}}
      onToggleClamp={(article,row)=>{const id=recordId(row);if(this.expandedRecords.has(id))this.expandedRecords.delete(id);else this.expandedRecords.add(id);this.syncRecordClamp(article);}}
      onRowKey={(event,article,row)=>this.recordRowKey(event,article,row)}
      onEditInline={(article,row)=>this.editInline(article,row)}
      onClearFilters={()=>{this.clearRecordFilters();void this.shell.render();}}
-     onLoadMore={()=>{this.recordLimit+=RECORD_PAGE;this.rememberRecordView();void this.shell.render();}}/>
+     onLoadMore={()=>{this.recordLimit+=RECORD_PAGE;this.rememberRecordView();void this.shell.render();}}
+     onShowAll={()=>{this.recordLimit=Math.max(this.recordLimit,items.length);this.rememberRecordView();void this.shell.render();}}
+     onJumpMonth={bucket=>jumpToMonth(bucket)}
+     onVisibleRows={handleVisibleRows}/>
     {records&&this.session.recordSelecting&&<RecordBatchBar plugin={this.plugin} selectedCount={selectedRows.length}
+     allStarred={allStarred} canMerge={canMerge}
      onSelectAll={()=>{for(const r of items.slice(0,this.recordLimit))this.session.recordSelecting!.add(recordId(r));void this.shell.render();}}
+     onBatchStar={()=>void this.batchStarRecords(selectedRows,!allStarred)}
+     onBatchTag={()=>this.openBatchTagModal(selectedRows,allRecords)}
+     onBatchMerge={()=>this.confirmMergeRecords(selectedRows)}
      onShare={()=>{
       if(!selectedRows.length)return;
       openCustomShare(this.plugin,buildRecordCollectionShareCard(selectedRows,{
@@ -718,7 +992,7 @@ export class RecordsPane {
   if(toggle){toggle.setAttribute('aria-expanded','false');toggle.setAttribute('aria-label','打开记录日历');}
   if(focusToggle)toggle?.focus();
  }
- private clearRecordFilters(){this.recordText='';this.recordTags=[];this.recordNote=undefined;this.recordStarred=false;this.recordLink=undefined;this.recordSortOrder='desc';this.recordRange='all';this.recordDate=undefined;this.recordLimit=RECORD_PAGE;this.rememberRecordView();}
+ private clearRecordFilters(){this.recordText='';this.recordTags=[];this.recordNote=undefined;this.recordStarred=false;this.recordLink=undefined;this.recordKind=undefined;this.recordAnnKind=undefined;this.recordDistill=undefined;this.recordSortOrder='desc';this.recordRange='all';this.recordDate=undefined;this.recordLimit=RECORD_PAGE;this.activeJumpMonth=undefined;this.scrollToVirtualIndex=undefined;this.rememberRecordView();}
  toggleTodayRange(){
   this.recordRange=this.recordRange==='today'?'all':'today';
   this.recordDate=undefined;this.recordLimit=RECORD_PAGE;this.rememberRecordView();
@@ -792,7 +1066,7 @@ export class RecordsPane {
  }
  private async locateRecordRow(snapshot:RecordSnapshot,row:RecordEntry,reset:boolean,token:number){
   if(token!==this.navEpoch)return undefined;
-  this.recordText='';this.recordTags=[];this.recordNote=undefined;this.recordLink=undefined;this.recordStarred=false;
+  this.recordText='';this.recordTags=[];this.recordNote=undefined;this.recordLink=undefined;this.recordStarred=false;this.recordKind=undefined;this.recordAnnKind=undefined;this.recordDistill=undefined;
   if(reset){this.recordRange='all';this.recordDate=undefined;}
   const idx=snapshot.items.indexOf(row);
   const pos=idx<0?0:(this.recordSortOrder==='asc'?snapshot.items.length-1-idx:idx);
@@ -810,7 +1084,7 @@ export class RecordsPane {
   if(token!==this.navEpoch)return;
   const matches=snapshot.items.filter(row=>row.path===receipt.target.path&&row.text===receipt.text);
   if(matches.length!==1){await this.plugin.openTarget(receipt.target);if(token!==this.navEpoch)return;this.receiptFlash.clear();this.session.announce('已打开来源日记，请在记录章节查看。');await this.shell.render();return;}
-  const row=matches[0];const changed=!!this.recordText||!!this.recordTags.length||!!this.recordNote||!!this.recordLink||this.recordStarred||this.recordRange!=='all';
+  const row=matches[0];const changed=!!this.recordText||!!this.recordTags.length||!!this.recordNote||!!this.recordLink||this.recordStarred||!!this.recordKind||!!this.recordDistill||this.recordRange!=='all';
   this.receiptFlash.clear();await this.locateRecordRow(snapshot,row,true,token);
   if(token!==this.navEpoch)return;
   this.session.announce(changed?'已清除筛选条件，定位到新记录。':'已定位到新记录。');
@@ -869,7 +1143,7 @@ export class RecordsPane {
   const now=this.plugin.capture.environment.now();const today=calendarDate(localCalendar(now));
   const weekStart=calendarDate(calendarShiftParts(now,-6));const monthStart=calendarDate(calendarShiftParts(now,-29));
   const outOfRange=!recordInRange(row,this.recordRange,this.recordDate,today,weekStart,monthStart);
-  const changed=outOfRange||!!this.recordText||!!this.recordTags.length||!!this.recordNote||!!this.recordLink||this.recordStarred;
+  const changed=outOfRange||!!this.recordText||!!this.recordTags.length||!!this.recordNote||!!this.recordLink||this.recordStarred||!!this.recordKind||!!this.recordDistill;
   const target=await this.locateRecordRow(snapshot,row,outOfRange,token);
   if(token!==this.navEpoch)return;
   if(target){target.classList.add('wb-record-highlight');window.setTimeout(()=>target.classList.remove('wb-record-highlight'),RECORD_HIGHLIGHT_MS);}
@@ -962,13 +1236,13 @@ export class RecordsPane {
   }
  }
  private hitBelowClamp(text:HTMLElement,clampHeight:number){
-  const needle=this.recordText.trim().toLocaleLowerCase();if(!needle)return false;
+  const terms=parseRecordQuery(this.recordText).include;if(!terms.length)return false;
   const doc=text.ownerDocument;
   const walker=doc.createTreeWalker(text,NodeFilter.SHOW_TEXT);let current:Text|null;
   while((current=walker.nextNode() as Text|null)){
-   const at=hitPosition(current.data,needle);if(at<0)continue;
-   const range=doc.createRange();range.setStart(current,at);range.setEnd(current,Math.min(current.data.length,at+needle.length));
-   return range.getBoundingClientRect().top-text.getBoundingClientRect().top>=clampHeight;
+   const span=firstHighlightSpan(current.data,terms);if(!span)continue;
+   const range=doc.createRange();range.setStart(current,span.start);range.setEnd(current,Math.min(current.data.length,span.end));
+   if(range.getBoundingClientRect().top-text.getBoundingClientRect().top>=clampHeight)return true;
   }
   return false;
  }
@@ -985,7 +1259,12 @@ export class RecordsPane {
   menu.addItem(item=>item.setTitle('弹窗长文编辑').setIcon('maximize-2').onClick(()=>new RecordEditModal(this.plugin,row,undo=>{this.rememberRecordUndo(undo,'已保存记录修改');}).open()));
   menu.addItem(item=>item.setTitle('在标签页中深入编辑').setIcon('external-link').onClick(()=>{void this.plugin.openRecordStudio({mode:'continuous',entry:row,text:row.text,attachments:[]},{newTab:true}).catch(error=>new Notice(errorText(error)));}));
   menu.addItem(item=>item.setTitle('批注').setIcon('message-square').onClick(()=>this.annotateFrom(row)));
+  const replies=this.lastMeta?.annotationIndex.get(row.path+'#'+row.heading);
+  if(replies?.length){
+   menu.addItem(item=>item.setTitle(this.plugin.t('recordThreadView')+'（'+(replies.length+1)+'）').setIcon('git-branch').onClick(()=>this.openRecordThread(row)));
+  }
   if(link)menu.addItem(item=>item.setTitle('跳转到原记录').setIcon('corner-up-left').onClick(()=>{void this.showRecordRow(rows=>annotationSources(link,rows),'原记录已删除，无法跳转。');}));
+  if(noteAnn)menu.addItem(item=>item.setTitle(this.plugin.t('recordAnnKindSet')+'…').setIcon('tag').onClick(()=>this.openAnnKindMenu(anchor,row,noteAnn)));
   if(noteAnn)menu.addItem(item=>item.setTitle('调整批注范围…').setIcon('text-select').onClick(()=>this.plugin.adjustAnnotation(noteAnn)));
   if(noteAnn)menu.addItem(item=>item.setTitle('定位原文片段').setIcon('locate-fixed').onClick(()=>void this.plugin.jumpToNoteAnnotation(noteAnn)));
   menu.addItem(item=>item.setTitle('在侧边栏编辑').setIcon('panel-right').onClick(()=>{void this.plugin.openRecordEditor(row).catch(error=>new Notice(errorText(error)));}));
@@ -1036,13 +1315,20 @@ export class RecordsPane {
  }
  rememberRecordView(keepNav=false){
   if(!keepNav)this.navEpoch++;
-  this.plugin.settings.recordView=normalizeRecordView({text:this.recordText,range:this.recordRange,limit:this.recordLimit,tags:this.recordTags,note:this.recordNote,starred:this.recordStarred||undefined,link:this.recordLink,order:this.recordSortOrder==='asc'?'asc':undefined});
+  this.plugin.settings.recordView=normalizeRecordView({
+   text:this.recordText,range:this.recordRange,limit:this.recordLimit,tags:this.recordTags,note:this.recordNote,
+   starred:this.recordStarred||undefined,link:this.recordLink,
+   kind:this.recordKind,annKind:this.recordKind==='annotation'?this.recordAnnKind:undefined,distill:this.recordDistill,
+   order:this.recordSortOrder==='asc'?'asc':undefined
+  });
   this.preferences.schedule();
  }
  restoreRecordView(){
   this.navEpoch++;
   const saved=normalizeRecordView(this.plugin.settings.recordView);
   this.recordText=saved.text;this.recordRange=saved.range;this.recordLimit=saved.limit;this.recordDate=undefined;
-  this.recordTags=saved.tags??[];this.recordNote=saved.note;this.recordStarred=!!saved.starred;this.recordLink=saved.link;this.recordSortOrder=saved.order??'desc';
+  this.recordTags=saved.tags??[];this.recordNote=saved.note;this.recordStarred=!!saved.starred;this.recordLink=saved.link;
+  this.recordKind=saved.kind;this.recordAnnKind=saved.kind==='annotation'?saved.annKind:undefined;this.recordDistill=saved.distill;
+  this.recordSortOrder=saved.order??'desc';
  }
 }

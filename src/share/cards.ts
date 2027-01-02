@@ -1,5 +1,5 @@
 import { ANNOTATION_KIND_META, type NoteAnnotationDigest } from '../note-annotations';
-import type { RecordEntry } from '../record-service';
+import { parseAnnotationLink, type RecordEntry } from '../record-service';
 import type { GoalRange, goalMetricStats } from '../workbench/goal-checkins';
 import type { LongTermGoal } from '../workbench/long-term-goals';
 import { formatSpentDuration } from '../workbench/metadata';
@@ -310,6 +310,46 @@ export function buildRecordCollectionShareCard(
   blocks,
   annotation:true,
   headerLabel:zh?'记 录 合 集':'C O L L E C T I O N',
+  recordSensitive:true,
+ };
+}
+
+export function buildRecordThreadShareCard(
+ root:RecordEntry,
+ replies:readonly RecordEntry[],
+ options:{path:string;title?:string;sanitize?:(row:RecordEntry)=>string;locale?:'zh'|'en'}
+):CustomShareSpec {
+ const locale=options.locale??'zh';
+ const zh=locale==='zh';
+ const blocks:Block[]=[];
+ const rootRaw=options.sanitize?options.sanitize(root):root.text;
+ const rootParsed=shareContent(rootRaw);
+ blocks.push({kind:'heading',runs:[{text:root.date+' '+root.time.slice(0,5)}]});
+ if(rootParsed.title)blocks.push({kind:'text',runs:[{text:rootParsed.title,bold:true}]});
+ blocks.push(...rootParsed.blocks);
+ const capped=replies.slice(0,COLLECTION_SHARE_LIMIT-1);
+ for(const reply of capped){
+  blocks.push({kind:'rule',runs:[]});
+  let raw=options.sanitize?options.sanitize(reply):reply.text;
+  if(parseAnnotationLink(raw)){
+   const cut=raw.indexOf('\n');
+   raw=cut>=0?raw.slice(cut+1).trim():(zh?'仅引用':'Reference only');
+  }
+  const parsed=shareContent(raw);
+  blocks.push({kind:'heading',runs:[{text:(zh?'↳ 追评 · ':'↳ Follow-up · ')+reply.date+' '+reply.time.slice(0,5)}]});
+  if(parsed.title)blocks.push({kind:'text',runs:[{text:parsed.title,bold:true}]});
+  blocks.push(...parsed.blocks);
+ }
+ if(replies.length>capped.length){
+  blocks.push({kind:'rule',runs:[]});
+  blocks.push({kind:'text',runs:[{text:zh?`共 ${replies.length} 条追评，本次展示前 ${capped.length} 条。`:`${replies.length} follow-ups total; showing the first ${capped.length}.`}]});
+ }
+ return {
+  path:options.path,
+  title:options.title||(zh?'思考演进线程':'Thought Thread'),
+  blocks,
+  annotation:true,
+  headerLabel:zh?'思 考 线 程':'T H R E A D',
   recordSensitive:true,
  };
 }

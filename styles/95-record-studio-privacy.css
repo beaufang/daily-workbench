@@ -59,7 +59,14 @@
 .home-workbench input.wb-studio-topic-input:focus { outline:none; box-shadow:0 0 0 2px color-mix(in srgb,var(--wb-accent) 16%,transparent); }
 .home-workbench button.wb-studio-topic-ok { font-size:var(--wb-fs-sm); color:var(--wb-accent); font-weight:600; padding:0 6px; height:var(--wb-h-compact); }
 
-.home-workbench button.wb-studio-preview-toggle.is-active,.home-workbench button.wb-studio-log-toggle.is-active { background:var(--wb-wash); color:var(--wb-accent); }
+.home-workbench button.wb-studio-preview-toggle.is-active,.home-workbench button.wb-studio-log-toggle.is-active,.home-workbench button.wb-studio-echoes-toggle.is-active { background:var(--wb-wash); color:var(--wb-accent); }
+.home-workbench button.wb-studio-date-btn { width:26px; height:26px; margin-left:4px; border-radius:var(--wb-radius); color:var(--wb-faint); }
+.home-workbench button.wb-studio-date-btn:hover:not(:disabled),.home-workbench button.wb-studio-date-btn.is-active { background:var(--wb-wash); color:var(--wb-accent); }
+.wb-studio-date-btn .wb-icon svg { width:13px; height:13px; }
+.wb-studio-echo-main { flex:1 1 auto; min-width:0; display:flex; align-items:center; gap:8px; padding:4px 10px; border:1px solid var(--wb-line); border-radius:var(--wb-r-segment); background:var(--wb-card); font-size:var(--wb-fs-sm); color:var(--wb-ink); }
+.wb-studio-echo-chips { display:inline-flex; align-items:center; gap:4px; flex:none; }
+.wb-studio-echo-chips .wb-chip { font-size:var(--wb-fs-xs); padding:0 6px; }
+.home-workbench button.wb-studio-echo-insert { flex:none; font-size:var(--wb-fs-xs); color:var(--wb-accent-text); padding:0 6px; height:26px; }
 
 .wb-studio-drawer { flex:none; border-bottom:1px solid var(--wb-line); background:color-mix(in srgb,var(--wb-soft) 55%,var(--wb-paper)); }
 .wb-studio-drawer[hidden] { display:none; }
@@ -163,7 +170,10 @@
 .wb-record-studio.is-record-privacy .wb-studio-preview-body,
 .wb-record-studio.is-record-privacy .wb-studio-topic-text,
 .wb-record-studio.is-record-privacy .wb-studio-log-excerpt,
+.wb-record-studio.is-record-privacy .wb-studio-echo-chips,
 .wb-record-studio.is-record-privacy .wb-attachment-bar,
+.wb-thread-modal.is-record-privacy .wb-thread-item-body,
+.wb-batch-tag-modal.is-record-privacy .wb-topic-chip-name,
 .wb-record-sidebar.is-record-privacy .wb-record-input:not(:focus),
 .wb-record-sidebar.is-record-privacy .wb-sidebar-history-text,
 .wb-record-sidebar.is-record-privacy .wb-sidebar-quote-source,
@@ -219,7 +229,10 @@
 .wb-record-studio.is-record-privacy .wb-studio-preview:hover .wb-studio-preview-body,
 .wb-record-studio.is-record-privacy .wb-studio-topic:hover .wb-studio-topic-text,
 .wb-record-studio.is-record-privacy .wb-studio-log-row:hover .wb-studio-log-excerpt,
+.wb-record-studio.is-record-privacy .wb-studio-echo-row:hover .wb-studio-echo-chips,
 .wb-record-studio.is-record-privacy .wb-studio-canvas:hover .wb-attachment-bar,
+.wb-thread-modal.is-record-privacy .wb-thread-node:hover .wb-thread-item-body,
+.wb-batch-tag-modal.is-record-privacy .wb-topic-chip:is(:hover,:focus-visible) .wb-topic-chip-name,
 .wb-record-sidebar.is-record-privacy .wb-sidebar-history-item:is(:hover,.is-editing) .wb-sidebar-history-text,
 .wb-record-sidebar.is-record-privacy .wb-sidebar-history-item:is(:hover,.is-editing) .wb-sidebar-quote-ref-text,
 .wb-record-sidebar.is-record-privacy .wb-sidebar-history-item:is(:hover,.is-editing) .wb-sidebar-quote-ref-sec,

@@ -2,7 +2,7 @@ import { Notice } from 'obsidian';
 import type { ComponentChildren } from 'preact';
 import type HomePlugin from '../../main';
 import { ANNOTATION_KINDS, formatAnnotationDigestMarkdown, type AnnotationDigestOrder, type AnnotationKind, type NoteAnnotation, type NoteAnnotationDigest } from '../../note-annotations';
-import { recordExcerpt, type RecordEntry } from '../../record-service';
+import { parseAnnotationLink, recordExcerpt, type RecordEntry } from '../../record-service';
 import type { DistillResult, DistillSuggestion } from '../../distill-service';
 import { annotationNotice } from '../annotation-actions';
 import { annotationKindLabel } from '../annotation-kind';
@@ -171,21 +171,45 @@ abstract class NoteWriter extends WorkbenchModal {
 }
 
 export class RecordDistillModal extends NoteWriter {
- constructor(plugin:HomePlugin,rows:readonly RecordEntry[],host:RecordDistillHost={}){
+ private threadMarkdown?:string;
+ private threadMarkdownNoSource?:string;
+ constructor(plugin:HomePlugin,rows:readonly RecordEntry[],host:RecordDistillHost={},private readonly threadMode=false){
   super(plugin,rows,host,false);
   const first=rows[0];
   if(first)this.title=recordExcerpt(plugin.data.sanitize(first.text,first.path).text).replace(/[…]+$/,'');
  }
- protected prepare(){this.ready=true;return Promise.resolve();}
- protected payload(){return {rows:this.rows};}
+ protected async prepare(){
+  if(this.threadMode){
+   const [withSrc,noSrc]=await Promise.all([
+    this.plugin.distill.formatThreadMarkdown(this.rows,true),
+    this.plugin.distill.formatThreadMarkdown(this.rows,false),
+   ]);
+   this.threadMarkdown=withSrc;
+   this.threadMarkdownNoSource=noSrc;
+  }
+  this.ready=true;
+ }
+ protected payload(){
+  if(this.threadMode){
+   return {rows:this.rows,markdown:this.includeSource?this.threadMarkdown:this.threadMarkdownNoSource};
+  }
+  return {rows:this.rows};
+ }
  protected preview(){
   return <div class="wb-distill-summary">
-   <span class="wb-distill-count">{'已选 '+this.rows.length+' 条记录'}</span>
+   <span class="wb-distill-count">{this.threadMode?'思考演进线程 · 共 '+this.rows.length+' 条':'已选 '+this.rows.length+' 条记录'}</span>
    <div class="wb-distill-previews">
-    {this.rows.slice(0,4).map(row=><div class="wb-distill-preview" key={row.path+'#'+row.line}>
-     <span class="wb-distill-time">{row.date+' '+row.time.slice(0,5)}</span>
-     <span class="wb-distill-excerpt">{recordExcerpt(this.plugin.data.sanitize(row.text,row.path).text)}</span>
-    </div>)}
+    {this.rows.slice(0,4).map((row,idx)=>{
+     let raw=this.plugin.data.sanitize(row.text,row.path).text;
+     if(this.threadMode&&idx>0&&parseAnnotationLink(raw)){
+      const cut=raw.indexOf('\n');
+      raw=cut>=0?raw.slice(cut+1).trim():'仅引用';
+     }
+     return <div class="wb-distill-preview" key={row.path+'#'+row.line}>
+      <span class="wb-distill-time">{(this.threadMode&&idx>0?'↳ ':'')+row.date+' '+row.time.slice(0,5)}</span>
+      <span class="wb-distill-excerpt">{recordExcerpt(raw)}</span>
+     </div>;
+    })}
     {this.rows.length>4&&<span class="wb-hint">{'其余 '+(this.rows.length-4)+' 条也将一并写入'}</span>}
    </div>
   </div>;

@@ -1174,6 +1174,14 @@
       "minimumAssertions": 15
     },
     {
+      "file": "test-records-polish.js",
+      "kind": "journey",
+      "features": ["records", "layout"],
+      "requires": ["test-workbench-fixture.js"],
+      "requiresVisible": true,
+      "minimumAssertions": 28
+    },
+    {
       "file": "capture-evolution.js",
       "kind": "capture",
       "features": ["visual"],

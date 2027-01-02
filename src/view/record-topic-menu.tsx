@@ -1,9 +1,12 @@
 import { createRef, render, type ComponentChildren } from 'preact';
 import type HomePlugin from '../main';
 import { recordLinkPresence, type RecordLinkFilter } from '../markdown-tokens';
+import { ANNOTATION_KINDS } from '../note-annotations';
 import type { RecordEntry } from '../record-service';
+import type { RecordFacetCounts } from '../record-timeline';
 import { recordTopics } from '../record-topics';
-import { MAX_SAVED_RECORD_FILTERS, type SavedRecordFilter } from '../settings';
+import { MAX_SAVED_RECORD_FILTERS, type RecordAnnotationKindFilter, type RecordDistillFilter, type RecordKindFilter, type SavedRecordFilter } from '../settings';
+import { annotationKindLabel } from './annotation-kind';
 import { errorText, isNodeTarget, node, ringStep, runAction } from './dom';
 import { Icon } from './modal';
 import { popoverBottomLimit, bindMobileBack } from './popover-host';
@@ -14,10 +17,17 @@ export interface TopicsHost {
  getNote():string|undefined;
  getStarred():boolean;
  getLink():RecordLinkFilter|undefined;
+ getKind():RecordKindFilter|undefined;
+ getAnnKind():RecordAnnotationKindFilter|undefined;
+ getDistill():RecordDistillFilter|undefined;
+ getFacets():RecordFacetCounts;
  tagSelected(tag:string):void;
  noteSelected(path:string):void;
  starredToggled():void;
  linkSelected(kind:RecordLinkFilter|undefined):void;
+ kindSelected(kind:RecordKindFilter|undefined):void;
+ annKindSelected(kind:RecordAnnotationKindFilter|undefined):void;
+ distillSelected(distill:RecordDistillFilter|undefined):void;
  filterSelected(filter:SavedRecordFilter):void;
  save(name:string):Promise<void>;
  remove(name:string):Promise<void>;
@@ -88,7 +98,7 @@ export class RecordTopicsPopover {
   const popup=node('div',anchor.ownerDocument.body,'wb-topics-popup');
   popup.setAttribute('role','dialog');
   popup.setAttribute('aria-modal','true');
-  popup.setAttribute('aria-label','主题标签与常用筛选器');
+  popup.setAttribute('aria-label','形态筛选、主题标签与常用筛选器');
   popup.setAttribute('popover','manual');
   popup.tabIndex=-1;
   this.popup=popup;
@@ -208,6 +218,10 @@ export class RecordTopicsPopover {
   const activeNote=host.getNote();
   const activeStarred=host.getStarred();
   const activeLink=host.getLink();
+  const activeKind=host.getKind();
+  const activeAnnKind=host.getAnnKind();
+  const activeDistill=host.getDistill();
+  const facets=host.getFacets();
   const starredCount=this.records.filter(r=>r.starred).length;
   let webLinkCount=0;let wikiLinkCount=0;
   for(const r of this.records){
@@ -219,6 +233,39 @@ export class RecordTopicsPopover {
   const filteredTags=needle?topics.tags.filter(([tag])=>tag.toLocaleLowerCase().includes(needle)):topics.tags;
   const filteredNotes=needle?topics.notes.filter(([path])=>path.replace(/\.md$/i,'').toLocaleLowerCase().includes(needle)):topics.notes;
   const filteredSaved=needle?saved.filter(filter=>filter.name.toLocaleLowerCase().includes(needle)):saved;
+
+  const facetChip=(key:string,icon:string,label:string,count:number,pressed:boolean,run:()=>void)=>(
+   <button type="button" key={key} class={'wb-topic-chip'+(pressed?' is-active':'')} data-wb-topic-key={key}
+    aria-pressed={pressed} onClick={()=>runAction(()=>{run();this.paint(key);})}>
+    <Icon name={icon}/><span class="wb-topic-chip-name">{label}</span><span class="wb-topic-chip-count">{String(count)}</span>
+   </button>
+  );
+
+  const kindItems:{id:RecordKindFilter;icon:string;label:string;count:number;pressed:boolean;run:()=>void}[]=[
+   ...(facets.annotation>0||activeKind==='annotation'?[{
+    id:'annotation' as const,icon:'quote',label:this.plugin.t('recordKindAnnotation'),count:facets.annotation,
+    pressed:activeKind==='annotation',run:()=>host.kindSelected(activeKind==='annotation'?undefined:'annotation')
+   }]:[]),
+   ...(facets.reply>0||activeKind==='reply'?[{
+    id:'reply' as const,icon:'message-square',label:this.plugin.t('recordKindReply'),count:facets.reply,
+    pressed:activeKind==='reply',run:()=>host.kindSelected(activeKind==='reply'?undefined:'reply')
+   }]:[]),
+   ...(facets.quote>0||activeKind==='quote'?[{
+    id:'quote' as const,icon:'text-quote',label:this.plugin.t('recordKindQuote'),count:facets.quote,
+    pressed:activeKind==='quote',run:()=>host.kindSelected(activeKind==='quote'?undefined:'quote')
+   }]:[]),
+   ...(facets.attachment>0||activeKind==='attachment'?[{
+    id:'attachment' as const,icon:'paperclip',label:this.plugin.t('recordKindAttachment'),count:facets.attachment,
+    pressed:activeKind==='attachment',run:()=>host.kindSelected(activeKind==='attachment'?undefined:'attachment')
+   }]:[]),
+   ...(facets.task>0||activeKind==='task'||activeKind==='task-open'?[{
+    id:'task' as const,icon:'list-checks',label:this.plugin.t('recordKindTask'),count:facets.task,
+    pressed:activeKind==='task'||activeKind==='task-open',run:()=>host.kindSelected(activeKind==='task'||activeKind==='task-open'?undefined:'task')
+   }]:[]),
+  ];
+  const visibleKindItems=needle?kindItems.filter(item=>item.label.toLocaleLowerCase().includes(needle)):kindItems;
+  const showDistill=(facets.distilled>0||!!activeDistill)&&(!needle||this.plugin.t('recordDistillUndistilled').toLocaleLowerCase().includes(needle)||this.plugin.t('recordDistillDistilled').toLocaleLowerCase().includes(needle));
+  const showFacets=visibleKindItems.length>0||showDistill;
 
   const renderTags=():ComponentChildren=>{
    const shownTags=this.allTags||needle?filteredTags:filteredTags.slice(0,DEFAULT_TAGS);
@@ -280,7 +327,7 @@ export class RecordTopicsPopover {
   render(<>
    <div class="wb-topics-search-wrap">
     <Icon name="search"/>
-    <input ref={this.searchRef} type="text" class="wb-topics-search" role="searchbox" placeholder="筛选标签、笔记或筛选器…"
+    <input ref={this.searchRef} type="text" class="wb-topics-search" role="searchbox" placeholder="筛选形态、标签、笔记或筛选器…"
      aria-label="筛选主题" data-wb-topic-key="search"
      onCompositionStart={()=>{this.composing=true;}}
      onCompositionEnd={event=>{this.composing=false;this.query=event.currentTarget.value;this.paint();}}
@@ -306,6 +353,47 @@ export class RecordTopicsPopover {
        <Icon name="file-text"/><span class="wb-topic-chip-name">{this.plugin.t('recordLinkWiki')}</span><span class="wb-topic-chip-count">{String(wikiLinkCount)}</span>
       </button>}
      </div>
+    </section>}
+    {showFacets&&<section class="wb-topics-sec" key="facets">
+     <div class="wb-topics-sec-head">
+      <span class="wb-topics-sec-title">{this.plugin.t('recordFacetTitle')}</span>
+     </div>
+     <div class="wb-topics-chips">
+      {visibleKindItems.map(item=>facetChip('kind:'+item.id,item.icon,item.label,item.count,item.pressed,item.run))}
+      {showDistill&&<>
+       {facetChip('distill:undistilled','circle-dashed',this.plugin.t('recordDistillUndistilled'),facets.undistilled,activeDistill==='undistilled',()=>host.distillSelected(activeDistill==='undistilled'?undefined:'undistilled'))}
+       {facetChip('distill:distilled','sparkles',this.plugin.t('recordDistillDistilled'),facets.distilled,activeDistill==='distilled',()=>host.distillSelected(activeDistill==='distilled'?undefined:'distilled'))}
+      </>}
+     </div>
+     {activeKind==='annotation'&&!needle&&<div class="wb-topics-subchips">
+      <button type="button" class={'wb-topic-chip is-sub'+(!activeAnnKind?' is-active':'')} data-wb-topic-key="ann:all"
+       aria-pressed={!activeAnnKind} onClick={()=>runAction(()=>{host.annKindSelected(undefined);this.paint('ann:all');})}>
+       <span class="wb-topic-chip-name">{this.plugin.t('recordAnnKindAll')}</span>
+       <span class="wb-topic-chip-count">{String(facets.annotation)}</span>
+      </button>
+      {ANNOTATION_KINDS.map(kind=>{
+       const c=facets.annKinds[kind];
+       if(!c&&activeAnnKind!==kind)return null;
+       const key='ann:'+kind;
+       return <button type="button" key={kind} class={'wb-topic-chip is-sub is-kind-'+kind+(activeAnnKind===kind?' is-active':'')} data-wb-topic-key={key}
+        aria-pressed={activeAnnKind===kind} onClick={()=>runAction(()=>{host.annKindSelected(activeAnnKind===kind?undefined:kind);this.paint(key);})}>
+        <span class="wb-topic-chip-name">{annotationKindLabel(this.plugin,kind)}</span>
+        <span class="wb-topic-chip-count">{String(c)}</span>
+       </button>;
+      })}
+      {(facets.annKinds.none>0||activeAnnKind==='none')&&<button type="button" class={'wb-topic-chip is-sub'+(activeAnnKind==='none'?' is-active':'')} data-wb-topic-key="ann:none"
+       aria-pressed={activeAnnKind==='none'} onClick={()=>runAction(()=>{host.annKindSelected(activeAnnKind==='none'?undefined:'none');this.paint('ann:none');})}>
+       <span class="wb-topic-chip-name">{this.plugin.t('recordAnnKindNone')}</span>
+       <span class="wb-topic-chip-count">{String(facets.annKinds.none)}</span>
+      </button>}
+     </div>}
+     {(activeKind==='task'||activeKind==='task-open')&&!needle&&(facets.taskOpen>0||activeKind==='task-open')&&<div class="wb-topics-subchips">
+      <button type="button" class={'wb-topic-chip is-sub'+(activeKind==='task-open'?' is-active':'')} data-wb-topic-key="kind:task-open"
+       aria-pressed={activeKind==='task-open'} onClick={()=>runAction(()=>{host.kindSelected(activeKind==='task-open'?'task':'task-open');this.paint('kind:task-open');})}>
+       <span class="wb-topic-chip-name">{this.plugin.t('recordKindTaskOpen')}</span>
+       <span class="wb-topic-chip-count">{String(facets.taskOpen)}</span>
+      </button>
+     </div>}
     </section>}
     {notesFirst?<>{renderNotes()}{renderTags()}</>:<>{renderTags()}{renderNotes()}</>}
     <section class="wb-topics-sec" key="filters">

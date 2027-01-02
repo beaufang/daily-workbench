@@ -3,6 +3,7 @@ import { createRef, render } from 'preact';
 import type { FeatureHost } from '../feature-api';
 import { openSettings } from '../feature-api';
 import { CaptureService, CaptureDraft, RecordTimeError, attachmentDestination, type DailyConfig } from '../capture-service';
+import { demoteRecordBlockHeadings } from '../record-search';
 import type { PeriodNoteTarget } from '../settings';
 import { DEFAULT_PERIOD_FORMATS, type PeriodNoteConfig } from '../workbench/period-notes';
 import type { ReviewPeriod } from '../workbench/period-review';
@@ -181,7 +182,9 @@ class CaptureModal extends Modal {
  private async handleSubmit(){
   const text=this.recordInput;
   if(!text||this.draft.busy||this.receiving>0||!text.value.trim())return;
-  this.draft.input=text.value;
+  const normalized=demoteRecordBlockHeadings(text.value);
+  this.draft.input=normalized.text;
+  if(normalized.demoted>0)new Notice(this.host.t('recordHeadingDemoted'));
   const pending=this.draft.submit();
   text.setDisabled(true);
   this.receipt='';

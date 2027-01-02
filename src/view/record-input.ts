@@ -12,6 +12,7 @@ import { refreshAfterComposition } from './input-suggest';
 import { quickLinkSuggestions } from '../record-links';
 import { isAutoFetchSafeUrl, markdownLink, plainUrlText } from '../link-title';
 import { fetchLinkTitle } from '../page-title';
+import { demoteRecordBlockHeadings } from '../record-search';
 
 export interface RecordSelection {anchor:number;head:number}
 interface RecordInputOptions {
@@ -77,7 +78,7 @@ export class RecordInput extends AbstractInputSuggest<RecordSuggestion> {
   listen(el,'compositionstart',()=>{this.composing=true;this.beforeSelection=recordSelection(el)||undefined;this.dismiss();},true);
   listen(el,'compositionend',()=>{this.composing=false;this.inputType='composition';this.remember();this.options.onChange(this.value);this.updateEmpty();this.syncAttachments();this.skipNextInput=true;refreshAfterComposition(el,()=>!this.inactive&&!this.disabled&&!this.composing);queueMicrotask(()=>{this.skipNextInput=false;});this.finishComposition();});
   listen(el,'beforeinput',event=>{const input=event as InputEvent;if(this.composing||input.isComposing)return;this.beforeSelection=recordSelection(el)||undefined;this.inputType=input.inputType;if(['historyUndo','historyRedo'].includes(input.inputType)){event.preventDefault();this.travel(input.inputType==='historyRedo');}else if(['insertParagraph','insertLineBreak'].includes(input.inputType)){event.preventDefault();if(!this.editMarkdown(input.inputType==='insertLineBreak'?'break':'enter'))this.insert('\n');}});
-  listen(el,'paste',event=>{const paste=event as ClipboardEvent;if(this.composing)return;const files=Array.from(paste.clipboardData?.files??[]);if(files.length){event.preventDefault();void this.receiveFiles(files);return;}event.preventDefault();const text=paste.clipboardData?.getData('text/plain');if(!text)return;const url=this.takePlainPaste()?null:plainUrlText(text);if(url){this.insertUrlWithAutoTitle(url);return;}this.insert(text.split('\0').join('').replace(/\r\n?/g,'\n'));});
+  listen(el,'paste',event=>{const paste=event as ClipboardEvent;if(this.composing)return;const files=Array.from(paste.clipboardData?.files??[]);if(files.length){event.preventDefault();void this.receiveFiles(files);return;}event.preventDefault();const text=paste.clipboardData?.getData('text/plain');if(!text)return;const url=this.takePlainPaste()?null:plainUrlText(text);if(url){this.insertUrlWithAutoTitle(url);return;}const clean=text.split('\0').join('').replace(/\r\n?/g,'\n');const demoted=demoteRecordBlockHeadings(clean);this.insert(demoted.text);if(demoted.demoted>0)new Notice('已自动将粘贴内容中的 1–3 级标题降为四级标题');});
   listen(el,'dragover',event=>{const drag=event as DragEvent;if(!Array.from(drag.dataTransfer?.types??[]).includes('Files'))return;event.preventDefault();if(drag.dataTransfer)drag.dataTransfer.dropEffect='copy';el.classList.add('is-dropping');});
   listen(el,'dragleave',()=>el.classList.remove('is-dropping'));
   listen(el,'drop',event=>{const drop=event as DragEvent;el.classList.remove('is-dropping');if(this.composing)return;const files=Array.from(drop.dataTransfer?.files??[]);if(!files.length)return;event.preventDefault();void this.receiveFiles(files);});

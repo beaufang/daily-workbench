@@ -10,6 +10,8 @@
 .is-mobile .home-workbench .wb-row-hover-actions > .wb-row-act-btn:not(.wb-source-button):not(.wb-step-menu) { display:none; }
 .is-mobile .home-workbench .wb-insp-sub-acts { opacity:1; }
 .is-mobile .home-workbench .wb-record-text .wb-code-copy { opacity:1; }
+.is-mobile .home-workbench .wb-record-text button.wb-inline-todo-promote { opacity:.9; width:28px; height:28px; }
+.is-mobile .home-workbench button.wb-ann-kind-trigger { opacity:1; min-height:28px; }
 .is-mobile .home-workbench .wb-sidebar-history-actions { opacity:1; }
 
 .is-mobile .home-workbench .wb-icon-button { width:36px; height:36px; }
@@ -146,3 +148,6 @@ body.is-mobile .wb-ann-popover button.wb-ann-popover-act { height:auto; min-heig
 .is-phone .wb-topics-search-wrap { height:44px; flex:none; }
 body.is-phone .wb-topics-popup .wb-topics-search-wrap input.wb-topics-search { font-size:var(--wb-fs-lg); }
 body.is-phone .wb-topics-popup button:is(.wb-topic-chip,.wb-topic-filter-apply,.wb-topics-more,.wb-topics-save,.wb-topics-save-ok) { min-height:44px; font-size:var(--wb-fs-md); }
+.is-phone .home-workbench button.wb-timeline-jump-pill { height:30px; padding:0 10px; font-size:var(--wb-fs-sm); }
+.is-phone .home-workbench .wb-studio-echoes { margin-inline:10px; }
+.is-phone .wb-thread-node.is-reply { margin-left:10px; }

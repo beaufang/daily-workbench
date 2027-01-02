@@ -69,10 +69,22 @@ export function normalizeReviewFrontmatter(raw:unknown):ReviewFrontmatterSetting
   deferProperty:deferRaw===undefined?defaults.deferProperty:deferRaw,
  };
 }
+export type RecordKindFilter='annotation'|'reply'|'quote'|'attachment'|'task'|'task-open';
+export type RecordAnnotationKindFilter='quote'|'question'|'disagree'|'action'|'none';
+export type RecordDistillFilter='undistilled'|'distilled';
 export function normalizeRecordLinkFilter(value:unknown):RecordLinkFilter|undefined {
  return value==='web'||value==='wiki'||value==='any'?value:undefined;
 }
-export interface RecordViewState {text:string;range:typeof RECORD_RANGES[number];limit:number;tags?:string[];note?:string;starred?:boolean;link?:RecordLinkFilter;order?:'asc'|'desc'}
+export function normalizeRecordKindFilter(value:unknown):RecordKindFilter|undefined {
+ return value==='annotation'||value==='reply'||value==='quote'||value==='attachment'||value==='task'||value==='task-open'?value:undefined;
+}
+export function normalizeRecordAnnotationKindFilter(value:unknown):RecordAnnotationKindFilter|undefined {
+ return value==='quote'||value==='question'||value==='disagree'||value==='action'||value==='none'?value:undefined;
+}
+export function normalizeRecordDistillFilter(value:unknown):RecordDistillFilter|undefined {
+ return value==='undistilled'||value==='distilled'?value:undefined;
+}
+export interface RecordViewState {text:string;range:typeof RECORD_RANGES[number];limit:number;tags?:string[];note?:string;starred?:boolean;link?:RecordLinkFilter;kind?:RecordKindFilter;annKind?:RecordAnnotationKindFilter;distill?:RecordDistillFilter;order?:'asc'|'desc'}
 export function normalizeSectionHeading(value:unknown,fallback:string):string {
  if(typeof value!=='string')return fallback;
  const clean=stripControlChars(value.trim().replace(/^#+\s*/,'')).slice(0,40);
@@ -169,11 +181,14 @@ export function normalizeStaleDays(value:unknown):number {
  return typeof value==='number'&&Number.isInteger(value)&&value>=0?Math.min(365,value):14;
 }
 export function normalizeRecordView(raw:unknown):RecordViewState {
- const value=(raw&&typeof raw==='object'&&!Array.isArray(raw)?raw:{}) as {text?:unknown;range?:unknown;limit?:unknown;tags?:unknown;note?:unknown;starred?:unknown;link?:unknown;order?:unknown};
+ const value=(raw&&typeof raw==='object'&&!Array.isArray(raw)?raw:{}) as {text?:unknown;range?:unknown;limit?:unknown;tags?:unknown;note?:unknown;starred?:unknown;link?:unknown;kind?:unknown;annKind?:unknown;distill?:unknown;order?:unknown};
  const limit=value.limit;
  const tags=normalizeTags(value.tags);
  const note=typeof value.note==='string'?normalizePath(value.note):null;
  const link=normalizeRecordLinkFilter(value.link);
+ const kind=normalizeRecordKindFilter(value.kind);
+ const annKind=kind==='annotation'?normalizeRecordAnnotationKindFilter(value.annKind):undefined;
+ const distill=normalizeRecordDistillFilter(value.distill);
  return {
   text:typeof value.text==='string'?value.text:'',
   range:RECORD_RANGES.find(candidate=>candidate===value.range)??'all',
@@ -182,11 +197,14 @@ export function normalizeRecordView(raw:unknown):RecordViewState {
   ...(note?{note}:{}),
   ...(value.starred===true?{starred:true}:{}),
   ...(link?{link}:{}),
+  ...(kind?{kind}:{}),
+  ...(annKind?{annKind}:{}),
+  ...(distill?{distill}:{}),
   ...(value.order==='asc'?{order:'asc' as const}:{}),
  };
 }
 export const MAX_SAVED_RECORD_FILTERS=8;
-export interface SavedRecordFilter {name:string;text:string;tags:string[];range:RecordRange;date?:string;note?:string;starred?:boolean;link?:RecordLinkFilter}
+export interface SavedRecordFilter {name:string;text:string;tags:string[];range:RecordRange;date?:string;note?:string;starred?:boolean;link?:RecordLinkFilter;kind?:RecordKindFilter;annKind?:RecordAnnotationKindFilter;distill?:RecordDistillFilter}
 export function normalizeSavedRecordFilters(value:unknown):SavedRecordFilter[]{
  if(!Array.isArray(value))return [];
  const filters:SavedRecordFilter[]=[];
@@ -201,7 +219,7 @@ export function normalizeSavedRecordFilters(value:unknown):SavedRecordFilter[]{
   names.add(key);
   const base=normalizeRecordView(entry);
   const date=raw.range==='day'&&typeof raw.date==='string'?calendarDay(raw.date):undefined;
-  filters.push({name,text:base.text,tags:base.tags??[],range:date?'day':base.range,...(date?{date}:{}),...(base.note?{note:base.note}:{}),...(base.starred?{starred:true}:{}),...(base.link?{link:base.link}:{})});
+  filters.push({name,text:base.text,tags:base.tags??[],range:date?'day':base.range,...(date?{date}:{}),...(base.note?{note:base.note}:{}),...(base.starred?{starred:true}:{}),...(base.link?{link:base.link}:{}),...(base.kind?{kind:base.kind}:{}),...(base.annKind?{annKind:base.annKind}:{}),...(base.distill?{distill:base.distill}:{})});
   if(filters.length>=MAX_SAVED_RECORD_FILTERS)break;
  }
  return filters;

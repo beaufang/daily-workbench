@@ -2,13 +2,28 @@ import { Menu, setTooltip } from 'obsidian';
 import { createRef, type TargetedMouseEvent } from 'preact';
 import type HomePlugin from '../main';
 import type { RecordLinkFilter } from '../markdown-tokens';
+import { ANNOTATION_KINDS } from '../note-annotations';
 import type { RecordEntry, RecordSnapshot } from '../record-service';
-import { RECORD_RANGES, RECORD_RANGE_LABELS, type RecordRange, type Target } from '../settings';
+import { RECORD_RANGES, RECORD_RANGE_LABELS, type RecordAnnotationKindFilter, type RecordDistillFilter, type RecordKindFilter, type RecordRange, type Target } from '../settings';
+import { annotationKindLabel } from './annotation-kind';
 import { modKey, runAction, showMenuAt } from './dom';
 import { Icon } from './modal';
 import type { RecordReviewMode } from './modals/record-review';
 
 const tip=(label:string)=>(el:HTMLElement|null)=>{if(el)setTooltip(el,label);};
+
+export function recordKindLabel(plugin:HomePlugin,kind:RecordKindFilter,annKind?:RecordAnnotationKindFilter):string {
+ if(kind==='annotation'){
+  const base=plugin.t('recordKindAnnotation');
+  if(!annKind)return base;
+  return base+' · '+(annKind==='none'?plugin.t('recordAnnKindNone'):annotationKindLabel(plugin,annKind));
+ }
+ if(kind==='reply')return plugin.t('recordKindReply');
+ if(kind==='quote')return plugin.t('recordKindQuote');
+ if(kind==='attachment')return plugin.t('recordKindAttachment');
+ if(kind==='task-open')return plugin.t('recordKindTaskOpen');
+ return plugin.t('recordKindTask');
+}
 
 export interface CaptureViewProps {
  plugin:HomePlugin;
@@ -18,17 +33,22 @@ export interface CaptureViewProps {
  captureMessage:string;
  target?:Target;
  targetLabel:string;
+ captureDate?:string;
+ suggestedBackfillDate?:string;
  submitDisabled:boolean;
  mountField:(field:HTMLDivElement|null)=>void;
  onSnippet:(snippet:string)=>void;
  onFiles:(files:File[])=>void;
+ onOpenBackfill:(anchor:HTMLElement)=>void;
+ onClearBackfill:()=>void;
+ onUseSuggestedBackfill?:()=>void;
  onExpand:()=>void;
  onStudio:()=>void;
  onSubmit:(button:HTMLButtonElement)=>void;
 }
 
 export function RecordCaptureInner(props:CaptureViewProps){
- const {plugin,phone,expanded,captureError,captureMessage,target,targetLabel,submitDisabled}=props;
+ const {plugin,phone,expanded,captureError,captureMessage,target,targetLabel,captureDate,suggestedBackfillDate,submitDisabled}=props;
  const fileRef=createRef<HTMLInputElement>();
  const submitRef=createRef<HTMLButtonElement>();
  const expandLabel=expanded?'收起编辑':'展开编辑';
@@ -37,6 +57,8 @@ export function RecordCaptureInner(props:CaptureViewProps){
    <Icon name={iconName}/>
   </button>
  );
+ const backfillLabel=captureDate?plugin.t('recordBackfillChip').replace('{d}',captureDate.slice(5)):plugin.t('recordBackfillBtn');
+ const submitText=captureDate?plugin.t('recordBackfillSubmit'):'记录';
  return <>
   <div class="wb-capture-body">
    <div class="wb-capture-field" ref={props.mountField}/>
@@ -53,6 +75,31 @@ export function RecordCaptureInner(props:CaptureViewProps){
       }}/>
       {tool('paperclip','添加附件',()=>fileRef.current?.click())}
      </>}
+     {captureDate?(
+      <span class="wb-capture-backfill-chip">
+       <button type="button" class="wb-capture-backfill-main" data-wb-focus="capture-backfill"
+        aria-haspopup="menu" aria-label={backfillLabel} ref={tip(targetLabel||backfillLabel)}
+        onMouseDown={e=>e.preventDefault()} onClick={e=>runAction(()=>props.onOpenBackfill(e.currentTarget))}>
+        <Icon name="calendar-clock"/><span>{backfillLabel}</span>
+       </button>
+       <button type="button" class="wb-capture-backfill-clear" aria-label={plugin.t('recordBackfillClear')}
+        ref={tip(plugin.t('recordBackfillClear'))} onMouseDown={e=>e.preventDefault()} onClick={()=>runAction(props.onClearBackfill)}>
+        <Icon name="x"/>
+       </button>
+      </span>
+     ):(
+      <button type="button" class="wb-icon-button wb-capture-tool wb-capture-backfill" data-wb-focus="capture-backfill"
+       aria-haspopup="menu" aria-label={plugin.t('recordBackfillBtn')} ref={tip(plugin.t('recordBackfillBtn'))}
+       onMouseDown={e=>e.preventDefault()} onClick={e=>runAction(()=>props.onOpenBackfill(e.currentTarget))}>
+       <Icon name="calendar-clock"/>
+      </button>
+     )}
+     {!captureDate&&suggestedBackfillDate&&props.onUseSuggestedBackfill&&(
+      <button type="button" class="wb-text-button wb-capture-suggest-date" data-wb-focus="capture-backfill-suggest"
+       onMouseDown={e=>e.preventDefault()} onClick={()=>runAction(props.onUseSuggestedBackfill!)}>
+       {'补记到 '+suggestedBackfillDate.slice(5)}
+      </button>
+     )}
      <button type="button" class="wb-icon-button wb-capture-tool wb-capture-expand" data-wb-focus="capture-expand"
       aria-haspopup="dialog" aria-expanded={expanded} aria-label={expandLabel} onMouseDown={e=>e.preventDefault()}
       onClick={()=>runAction(props.onExpand)}><Icon name={expanded?'minimize-2':'maximize-2'}/></button>
@@ -65,9 +112,9 @@ export function RecordCaptureInner(props:CaptureViewProps){
       ref={el=>{if(el)setTooltip(el,captureMessage);}}>{captureMessage||modKey()+' + Enter'}</span>}
      <button type="button" ref={el=>{
       submitRef.current=el;
-      if(el)setTooltip(el,targetLabel?'记录 · '+targetLabel:'');
+      if(el)setTooltip(el,targetLabel?submitText+' · '+targetLabel:'');
      }} class="wb-primary" data-wb-focus="capture-submit" disabled={submitDisabled}
-      aria-description={targetLabel||undefined} onClick={()=>runAction(()=>{if(submitRef.current)props.onSubmit(submitRef.current);})}>记录</button>
+      aria-description={targetLabel||undefined} onClick={()=>runAction(()=>{if(submitRef.current)props.onSubmit(submitRef.current);})}>{submitText}</button>
     </div>
    </div>
    {captureError&&<div class="wb-capture-status is-error" role="alert"><Icon name="alert-triangle"/><span>{captureError}</span></div>}
@@ -112,7 +159,7 @@ export function RecordToolbar(props:ToolbarProps){
  const railOpen=solo&&!railCollapsed;
  const linkActive=!!recordLink;
  const linkTip=recordLink?props.linkLabel(recordLink)+'（点击取消）':plugin.t('recordLinkToggle');
- const selectTip=selectActive?'退出多选合成':'多选记录合成笔记';
+ const selectTip=selectActive?'退出多选':'多选整理与合成';
  const openRangeMenu=(event:TargetedMouseEvent<HTMLButtonElement>)=>{
   const menu=new Menu();
   for(const value of RECORD_RANGES){
@@ -130,7 +177,7 @@ export function RecordToolbar(props:ToolbarProps){
    <input ref={el=>{
     searchInputRef.current=el;
     if(el&&el.value!==recordText)el.value=recordText;
-   }} type="search" class="wb-search wb-record-search" placeholder="搜索记录、标签或双链…" aria-label="搜索记录"
+   }} type="search" class="wb-search wb-record-search" placeholder="搜索记录（空格多词、-排除、#标签）…" aria-label="搜索记录"
     data-wb-focus="records-search" enterKeyHint={phone?'search':undefined} defaultValue={recordText}
     onBlur={phone?()=>{if(!searchInputRef.current?.value)searchBoxRef.current?.classList.remove('is-open');}:undefined}
     onInput={event=>{
@@ -167,7 +214,7 @@ export function RecordToolbar(props:ToolbarProps){
    {!phone&&<button type="button" class={'wb-pill-trigger wb-icon-button wb-record-link-filter'+(linkActive?' is-filtered':'')} data-wb-focus="records-link"
     aria-label={linkTip} aria-pressed={linkActive} ref={tip(linkTip)} onClick={()=>runAction(props.onToggleLink)}><Icon name="link"/></button>}
    <button type="button" class={'wb-pill-trigger wb-icon-button wb-record-topics'+(topicsActive?' is-filtered':'')} data-wb-focus="records-topics"
-    aria-label={phone?'筛选标签、笔记、星标或链接':'主题标签与常用筛选器'} aria-haspopup="dialog" aria-expanded={topicsOpen}
+    aria-label={phone?'筛选形态、标签、笔记、星标或链接':'形态筛选、主题标签与常用筛选器'} aria-haspopup="dialog" aria-expanded={topicsOpen}
     onClick={event=>runAction(()=>props.onOpenTopics(event.currentTarget))}><Icon name={phone?'sliders-horizontal':'hash'}/></button>
   </>}
   <button type="button" class={'wb-pill-trigger wb-icon-button wb-record-select-toggle'+(selectActive?' is-filtered':'')} data-wb-focus="records-select"
@@ -179,12 +226,18 @@ export interface FilterChipsProps {
  plugin:HomePlugin;
  recordLink?:RecordLinkFilter;
  linkLabel:(kind:RecordLinkFilter)=>string;
+ recordKind?:RecordKindFilter;
+ recordAnnKind?:RecordAnnotationKindFilter;
+ recordDistill?:RecordDistillFilter;
  recordStarred:boolean;
  recordTags:readonly string[];
  recordNote?:string;
  recordRange:RecordRange;
  recordDate?:string;
  onSelectLink:(kind:RecordLinkFilter|undefined)=>void;
+ onSelectKind:(kind:RecordKindFilter|undefined)=>void;
+ onSelectAnnKind:(kind:RecordAnnotationKindFilter|undefined)=>void;
+ onSelectDistill:(distill:RecordDistillFilter|undefined)=>void;
  onClearStarred:()=>void;
  onRemoveTag:(tag:string)=>void;
  onClearNote:()=>void;
@@ -192,7 +245,7 @@ export interface FilterChipsProps {
 }
 
 export function RecordFilterChips(props:FilterChipsProps){
- const {plugin,recordLink,recordStarred,recordTags,recordNote,recordRange,recordDate}=props;
+ const {plugin,recordLink,recordKind,recordAnnKind,recordDistill,recordStarred,recordTags,recordNote,recordRange,recordDate}=props;
  const openLinkMenu=(event:TargetedMouseEvent<HTMLButtonElement>)=>{
   const menu=new Menu();
   for(const mode of ['web','wiki','any'] as const){
@@ -204,8 +257,51 @@ export function RecordFilterChips(props:FilterChipsProps){
   menu.addItem(item=>item.setTitle(plugin.t('recordLinkClear')).setIcon('x').onClick(()=>props.onSelectLink(undefined)));
   showMenuAt(event.currentTarget,menu);
  };
+ const openKindSubMenu=(event:TargetedMouseEvent<HTMLButtonElement>)=>{
+  if(!recordKind)return;
+  const menu=new Menu();
+  if(recordKind==='annotation'){
+   menu.addItem(item=>item.setTitle(plugin.t('recordAnnKindAll')).setChecked(!recordAnnKind).onClick(()=>props.onSelectAnnKind(undefined)));
+   for(const k of ANNOTATION_KINDS){
+    menu.addItem(item=>item.setTitle(annotationKindLabel(plugin,k)).setChecked(recordAnnKind===k).onClick(()=>props.onSelectAnnKind(k)));
+   }
+   menu.addItem(item=>item.setTitle(plugin.t('recordAnnKindNone')).setChecked(recordAnnKind==='none').onClick(()=>props.onSelectAnnKind('none')));
+   menu.addSeparator();
+   menu.addItem(item=>item.setTitle(plugin.t('recordKindClear')).setIcon('x').onClick(()=>props.onSelectKind(undefined)));
+   showMenuAt(event.currentTarget,menu);
+   return;
+  }
+  if(recordKind==='task'||recordKind==='task-open'){
+   menu.addItem(item=>item.setTitle(plugin.t('recordKindTask')).setChecked(recordKind==='task').onClick(()=>props.onSelectKind('task')));
+   menu.addItem(item=>item.setTitle(plugin.t('recordKindTaskOpen')).setChecked(recordKind==='task-open').onClick(()=>props.onSelectKind('task-open')));
+   menu.addSeparator();
+   menu.addItem(item=>item.setTitle(plugin.t('recordKindClear')).setIcon('x').onClick(()=>props.onSelectKind(undefined)));
+   showMenuAt(event.currentTarget,menu);
+  }
+ };
+ const kindHasMenu=recordKind==='annotation'||recordKind==='task'||recordKind==='task-open';
  const noteLabel=recordNote?recordNote.split('/').pop()!.replace(/\.md$/i,''):'';
  return <div class="wb-filter-chips">
+  {recordKind&&(kindHasMenu?(
+   <span class="wb-filter-chip-group">
+    <button type="button" class="wb-filter-chip wb-filter-chip-main" data-wb-focus="records-kind-chip" aria-haspopup="menu"
+     aria-label={'切换形态筛选：'+recordKindLabel(plugin,recordKind,recordAnnKind)} onClick={openKindSubMenu}>
+     <Icon name={recordKind==='annotation'?'quote':'list-checks'}/><span>{recordKindLabel(plugin,recordKind,recordAnnKind)}</span><Icon name="chevron-down"/>
+    </button>
+    <button type="button" class="wb-filter-chip wb-filter-chip-clear" aria-label={plugin.t('recordKindClear')}
+     onClick={()=>runAction(()=>props.onSelectKind(undefined))}><Icon name="x"/></button>
+   </span>
+  ):(
+   <button type="button" class="wb-filter-chip" data-wb-focus="records-kind-chip" aria-label={plugin.t('recordKindClear')}
+    onClick={()=>runAction(()=>props.onSelectKind(undefined))}>
+    <Icon name={recordKind==='reply'?'message-square':recordKind==='attachment'?'paperclip':'quote'}/>
+    <span>{recordKindLabel(plugin,recordKind)}</span><Icon name="x"/>
+   </button>
+  ))}
+  {recordDistill&&<button type="button" class="wb-filter-chip" data-wb-focus="records-distill-chip" aria-label={plugin.t('recordDistillClear')}
+   onClick={()=>runAction(()=>props.onSelectDistill(undefined))}>
+   <Icon name="sparkles"/><span>{plugin.t(recordDistill==='distilled'?'recordDistillDistilled':'recordDistillUndistilled')}</span><Icon name="x"/>
+  </button>}
   {recordLink&&<span class="wb-filter-chip-group">
    <button type="button" class="wb-filter-chip wb-filter-chip-main" data-wb-focus="records-link-chip" aria-haspopup="menu"
     aria-label={'切换链接筛选类型：'+props.linkLabel(recordLink)} onClick={openLinkMenu}>
@@ -284,10 +380,15 @@ export function RecordThreadBar({plugin,notePath,items,sortOrder,onToggleOrder,o
  </div>;
 }
 
-export function RecordBatchBar({plugin,selectedCount,onSelectAll,onShare,onDistill,onExit}:{
+export function RecordBatchBar({plugin,selectedCount,allStarred,canMerge,onSelectAll,onBatchStar,onBatchTag,onBatchMerge,onShare,onDistill,onExit}:{
  plugin:HomePlugin;
  selectedCount:number;
+ allStarred:boolean;
+ canMerge:boolean;
  onSelectAll:()=>void;
+ onBatchStar:()=>void;
+ onBatchTag:()=>void;
+ onBatchMerge:()=>void;
  onShare:()=>void;
  onDistill:()=>void;
  onExit:()=>void;
@@ -296,6 +397,17 @@ export function RecordBatchBar({plugin,selectedCount,onSelectAll,onShare,onDisti
   <span class="wb-hint">{'已选 '+selectedCount+' 条记录'}</span>
   <div class="wb-thread-actions">
    <button type="button" class="wb-text-button" onClick={()=>runAction(onSelectAll)}>全选当前</button>
+   <button type="button" class="wb-review-pill is-quiet" data-wb-focus="records-batch-star" disabled={!selectedCount} onClick={()=>runAction(onBatchStar)}>
+    <Icon name="star"/><span>{plugin.t(allStarred?'recordBatchUnstar':'recordBatchStar')}</span>
+   </button>
+   <button type="button" class="wb-review-pill is-quiet" data-wb-focus="records-batch-tag" disabled={!selectedCount} onClick={()=>runAction(onBatchTag)}>
+    <Icon name="hash"/><span>{plugin.t('recordBatchTag')}</span>
+   </button>
+   {selectedCount>=2&&<button type="button" class="wb-review-pill is-quiet" data-wb-focus="records-batch-merge" disabled={!canMerge}
+    ref={tip(canMerge?'将所选碎片按时间顺序合并到最早的一条（可撤销）':'包含文章批注或重复时间标题，暂不可合并')}
+    onClick={()=>runAction(onBatchMerge)}>
+    <Icon name="git-merge"/><span>{plugin.t('recordBatchMerge')}</span>
+   </button>}
    <button type="button" class="wb-review-pill is-quiet" data-wb-focus="records-batch-share" disabled={!selectedCount} onClick={()=>runAction(onShare)}>
     <Icon name="image"/><span>{plugin.t('shareCollectionBtn')}</span>
    </button>

@@ -1,4 +1,4 @@
-import { Component, Notice, setTooltip, TFile } from 'obsidian';
+import { Component, Notice, setIcon, setTooltip, TFile } from 'obsidian';
 import type HomePlugin from '../main';
 import { renderMarkdown } from '../markdown-render';
 import { extractImageEmbeds, IMAGE_TOKEN_PATTERN } from '../record-render';
@@ -7,54 +7,114 @@ import { recordId, recordKey, type AnnotationMeta } from '../record-timeline';
 import { hardenRendered, markHits } from '../render-safe';
 import { button, copyText, docId, errorText } from './dom';
 
+const MAX_MARKUP_CACHE=600;
+
+function extractInlineTodoTitle(li:HTMLElement):string {
+ const parts:string[]=[];
+ for(const child of Array.from(li.childNodes)){
+  if(child.nodeType===3){
+   parts.push(child.textContent??'');
+   continue;
+  }
+  if(child.nodeType!==1)continue;
+  const el=child as HTMLElement;
+  if(el.matches('ul,ol,input,.wb-inline-todo-promote'))continue;
+  parts.push(el.textContent??'');
+ }
+ return parts.join('').replace(/\s+/g,' ').trim();
+}
+
 export class RecordMarkdown {
  private readonly recordMarkup=new Map<string,{path:string;node:HTMLElement}>();
  private component?:Component;
- constructor(private readonly plugin:HomePlugin,private readonly filterByTag:(tag:string,shift?:boolean)=>void){}
+ constructor(
+  private readonly plugin:HomePlugin,
+  private readonly filterByTag:(tag:string,shift?:boolean)=>void,
+  private readonly promoteInlineTodo?:(row:RecordEntry,title:string)=>void
+ ){}
  clear(){this.recordMarkup.clear();}
  detach(){this.component?.unload();this.component=undefined;}
+ private async renderRow(
+  row:RecordEntry,
+  meta:AnnotationMeta,
+  query:string,
+  doc:Document,
+  component:Component,
+  current:()=>boolean
+ ):Promise<HTMLElement|undefined>{
+  const id=recordId(row);
+  const rKey=recordKey(row);
+  const refLink=meta.annotationLinks.get(rKey);
+  const refSource=refLink?meta.annotationSource.get(rKey):undefined;
+  const noteAnn=meta.noteAnnotations.get(rKey);
+  const cut=row.text.indexOf('\n');
+  const inner=(refSource||noteAnn)?(cut>=0?row.text.slice(cut+1):''):row.text;
+  const needle=query.trim();
+  const cacheKey=needle?'':'r:'+row.path+':'+id+'@'+row.version+(refSource?'|ref':'')+(noteAnn?'|noteref':'')+'#'+this.plugin.data.treeVersion+':'+this.plugin.data.policyVersion+'@'+docId(doc);
+  const cached=cacheKey?this.recordMarkup.get(cacheKey):undefined;
+  if(cached&&cached.path===row.path){
+   this.recordMarkup.delete(cacheKey);
+   this.recordMarkup.set(cacheKey,cached);
+   return cached.node;
+  }
+  const win=doc.defaultView!;
+  const content=win.createDiv('wb-record-text');
+  const extracted=extractImageEmbeds(inner);
+  try{
+   await renderMarkdown(this.plugin.app,extracted.text,content,row.path,component);
+   if(!current()||this.component!==component)return undefined;
+   hardenRendered(content,(raw,sourcePath)=>this.plugin.data.resolveInteractiveLink(raw,sourcePath),row.path,{
+    tags:true,
+    openTag:(tag,shift)=>this.filterByTag(tag,shift),
+    open:target=>{void this.plugin.openTarget(target).catch(error=>new Notice(errorText(error)));},
+    create:target=>{void this.plugin.openOrCreateLink(target,row.path).catch(error=>new Notice(errorText(error)));},
+    decorateUnresolved:(anchor,target)=>{setTooltip(anchor,this.plugin.t('unresolvedLinkCreate').replace('{name}',target.path.replace(/\.md$/i,'')));},
+    tabbableLinks:false
+   });
+   this.insertRecordImages(content,extracted.images,row.path);
+   this.attachCodeCopyButtons(content);
+   if(this.promoteInlineTodo)this.attachInlineTodoButtons(content,row);
+   markHits(content,query);
+  }catch{
+   if(!current()||this.component!==component)return undefined;
+   content.textContent=inner;
+  }
+  if(cacheKey)this.rememberRecordMarkup(cacheKey,row.path,content);
+  return content;
+ }
  async build(shown:readonly RecordEntry[],meta:AnnotationMeta,query:string,doc:Document,current:()=>boolean){
   this.detach();
   const component=new Component();component.load();this.component=component;
   const nodes=new Map<string,HTMLElement>();
-  const needle=query.trim();
-  const win=doc.defaultView!;
   for(const row of shown){
    if(!current()||this.component!==component)return undefined;
-   const id=recordId(row);
-   const rKey=recordKey(row);
-   const refLink=meta.annotationLinks.get(rKey);
-   const refSource=refLink?meta.annotationSource.get(rKey):undefined;
-   const noteAnn=meta.noteAnnotations.get(rKey);
-   const cut=row.text.indexOf('\n');
-   const inner=(refSource||noteAnn)?(cut>=0?row.text.slice(cut+1):''):row.text;
-   const cacheKey=needle?'':'r:'+row.path+':'+id+'@'+row.version+(refSource?'|ref':'')+(noteAnn?'|noteref':'')+'#'+this.plugin.data.treeVersion+':'+this.plugin.data.policyVersion+'@'+docId(doc);
-   const cached=cacheKey?this.recordMarkup.get(cacheKey):undefined;
-   if(cached&&cached.path===row.path){nodes.set(id,cached.node);continue;}
-   const content=win.createDiv('wb-record-text');
-   const extracted=extractImageEmbeds(inner);
-   try{
-    await renderMarkdown(this.plugin.app,extracted.text,content,row.path,component);
-    if(!current()||this.component!==component)return undefined;
-    hardenRendered(content,(raw,sourcePath)=>this.plugin.data.resolveInteractiveLink(raw,sourcePath),row.path,{
-     tags:true,
-     openTag:(tag,shift)=>this.filterByTag(tag,shift),
-     open:target=>{void this.plugin.openTarget(target).catch(error=>new Notice(errorText(error)));},
-     create:target=>{void this.plugin.openOrCreateLink(target,row.path).catch(error=>new Notice(errorText(error)));},
-     decorateUnresolved:(anchor,target)=>{setTooltip(anchor,this.plugin.t('unresolvedLinkCreate').replace('{name}',target.path.replace(/\.md$/i,'')));},
-     tabbableLinks:false
-    });
-    this.insertRecordImages(content,extracted.images,row.path);
-    this.attachCodeCopyButtons(content);
-    markHits(content,query);
-   }catch{
-    if(!current()||this.component!==component)return undefined;
-    content.textContent=inner;
-   }
-   if(cacheKey)this.rememberRecordMarkup(cacheKey,row.path,content);
-   nodes.set(id,content);
+   const content=await this.renderRow(row,meta,query,doc,component,current);
+   if(!content)return undefined;
+   nodes.set(recordId(row),content);
   }
   return nodes;
+ }
+ async buildMissing(
+  rows:readonly RecordEntry[],
+  existing:Map<string,HTMLElement>,
+  meta:AnnotationMeta,
+  query:string,
+  doc:Document,
+  current:()=>boolean
+ ):Promise<boolean>{
+  let component=this.component;
+  if(!component){component=new Component();component.load();this.component=component;}
+  let added=false;
+  for(const row of rows){
+   const id=recordId(row);
+   if(existing.has(id))continue;
+   if(!current()||this.component!==component)return false;
+   const content=await this.renderRow(row,meta,query,doc,component,current);
+   if(!content)return false;
+   existing.set(id,content);
+   added=true;
+  }
+  return added;
  }
 
  prune(){
@@ -62,7 +122,7 @@ export class RecordMarkdown {
  }
  private rememberRecordMarkup(key:string,path:string,el:HTMLElement){
   this.recordMarkup.set(key,{path,node:el});
-  if(this.recordMarkup.size>400){const oldest=this.recordMarkup.keys().next();if(!oldest.done)this.recordMarkup.delete(oldest.value);}
+  if(this.recordMarkup.size>MAX_MARKUP_CACHE){const oldest=this.recordMarkup.keys().next();if(!oldest.done)this.recordMarkup.delete(oldest.value);}
  }
  private insertRecordImages(content:HTMLElement,images:string[],sourcePath:string){
   const walker=content.ownerDocument.createTreeWalker(content,NodeFilter.SHOW_TEXT);const hits:Text[]=[];
@@ -105,6 +165,33 @@ export class RecordMarkdown {
    },'wb-code-copy');
    btn.tabIndex=-1;
    btn.setAttribute('aria-label','复制代码块');
+  }
+ }
+ private attachInlineTodoButtons(content:HTMLElement,row:RecordEntry){
+  const onPromote=this.promoteInlineTodo;
+  if(!onPromote)return;
+  const win=content.ownerDocument.defaultView!;
+  for(const li of Array.from(content.querySelectorAll<HTMLElement>('li.task-list-item'))){
+   if(li.querySelector(':scope > .wb-inline-todo-promote'))continue;
+   const box=li.querySelector<HTMLInputElement>(':scope > input.task-list-item-checkbox');
+   if(!box||box.checked)continue;
+   const title=extractInlineTodoTitle(li);
+   if(!title)continue;
+   const btn=win.createEl('button',{cls:'wb-inline-todo-promote'});
+   btn.type='button';
+   btn.tabIndex=-1;
+   const label=this.plugin.t('recordInlineTodoPromote');
+   btn.setAttribute('aria-label',label+'：'+title);
+   setTooltip(btn,label);
+   setIcon(btn,'list-todo');
+   btn.addEventListener('click',event=>{
+    event.preventDefault();
+    event.stopPropagation();
+    onPromote(row,title);
+   });
+   const nested=li.querySelector(':scope > ul, :scope > ol');
+   if(nested)li.insertBefore(btn,nested);
+   else li.appendChild(btn);
   }
  }
 }

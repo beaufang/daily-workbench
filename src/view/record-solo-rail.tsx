@@ -2,10 +2,13 @@ import { setTooltip } from 'obsidian';
 import { createRef, render, type TargetedDragEvent, type TargetedKeyboardEvent, type VNode } from 'preact';
 import type HomePlugin from '../main';
 import { recordLinkPresence, type RecordLinkFilter } from '../markdown-tokens';
+import { ANNOTATION_KINDS } from '../note-annotations';
 import { calendarGrid, shiftMonth } from '../record-calendar';
 import type { RecordEntry } from '../record-service';
+import type { RecordFacetCounts } from '../record-timeline';
 import { recordTopics } from '../record-topics';
-import { MAX_SAVED_RECORD_FILTERS, RECORD_RANGES, type RecordRange, type SavedRecordFilter } from '../settings';
+import { MAX_SAVED_RECORD_FILTERS, RECORD_RANGES, type RecordAnnotationKindFilter, type RecordDistillFilter, type RecordKindFilter, type RecordRange, type SavedRecordFilter } from '../settings';
+import { annotationKindLabel } from './annotation-kind';
 import { errorText, runAction } from './dom';
 import { Icon } from './modal';
 import type { RecordReviewMode } from './modals/record-review';
@@ -51,6 +54,7 @@ export interface SoloRailState {
 export interface SoloRailOptions {
   plugin:HomePlugin;
   allRecords:readonly RecordEntry[];
+  facets:RecordFacetCounts;
   counts:Map<string,number>;
   today:string;
   range:RecordRange;
@@ -60,12 +64,18 @@ export interface SoloRailOptions {
   note?:string;
   starred:boolean;
   link?:RecordLinkFilter;
+  kind?:RecordKindFilter;
+  annKind?:RecordAnnotationKindFilter;
+  distill?:RecordDistillFilter;
   state:SoloRailState;
   onToggleCollapse:()=>void;
   onResetFilters:()=>void;
   onSelectRange:(range:typeof RECORD_RANGES[number])=>void;
   onToggleStarred:()=>void;
   onSelectLink:(kind:RecordLinkFilter|undefined)=>void;
+  onSelectKind:(kind:RecordKindFilter|undefined)=>void;
+  onSelectAnnKind:(kind:RecordAnnotationKindFilter|undefined)=>void;
+  onSelectDistill:(distill:RecordDistillFilter|undefined)=>void;
   onSelectTag:(tag:string)=>void;
   onSelectNote:(path:string)=>void;
   onPickDate:(date:string)=>void;
@@ -254,8 +264,8 @@ class SoloRail {
     catch(caught){this.saveError=errorText(caught);this.saveBusy=false;this.paint();this.focus('.wb-rail-save-input');}
   });
   private content(){
-    const {plugin,allRecords,counts,range,text,tags,note,starred,link,state}=this.options;
-    const hasFilter=range!=='all'||!!text.trim()||tags.length>0||!!note||starred||!!link;
+    const {plugin,allRecords,facets,counts,range,text,tags,note,starred,link,kind,annKind,distill,state}=this.options;
+    const hasFilter=range!=='all'||!!text.trim()||tags.length>0||!!note||starred||!!link||!!kind||!!distill;
     const starredCount=allRecords.filter(r=>r.starred).length;
     let webCount=0;let wikiCount=0;
     for(const r of allRecords){
@@ -266,6 +276,7 @@ class SoloRail {
     const saved=plugin.settings.savedRecordFilters;
     const canSave=hasFilter&&saved.length<MAX_SAVED_RECORD_FILTERS;
     const topics=recordTopics(allRecords,plugin.data);
+    const showFacets=facets.annotation>0||facets.reply>0||facets.quote>0||facets.attachment>0||facets.task>0||facets.distilled>0||!!kind||!!distill;
     const reviewItems:[RecordReviewMode,string,string,string][]=[
       ['history','history',plugin.t('railReviewHistory'),plugin.t('reviewHistory')],
       ['random','shuffle',plugin.t('railReviewRandom'),plugin.t('reviewRandom')],
@@ -300,7 +311,7 @@ class SoloRail {
           </div>
         </div>
         <div class="wb-rail-stats">
-          <button type="button" class={'wb-rail-stat'+(range==='all'&&!starred&&!link&&!tags.length&&!note&&!text.trim()?' is-active':'')} onClick={()=>runAction(()=>this.options.onSelectRange('all'))}>
+          <button type="button" class={'wb-rail-stat'+(range==='all'&&!starred&&!link&&!kind&&!distill&&!tags.length&&!note&&!text.trim()?' is-active':'')} onClick={()=>runAction(()=>this.options.onSelectRange('all'))}>
             <span class="wb-rail-stat-num">{String(allRecords.length)}</span><span class="wb-rail-stat-label">{plugin.t('railStatTotal')}</span>
           </button>
           <div class="wb-rail-stat is-static">
@@ -336,6 +347,34 @@ class SoloRail {
             {(wikiCount>0||link==='wiki')&&chip(link==='wiki',()=>this.options.onSelectLink(link==='wiki'?undefined:'wiki'),{key:'wiki',icon:'file-text',text:plugin.t('recordLinkWiki'),count:wikiCount})}
           </div>
         ):null}
+        {showFacets&&(
+          <div class="wb-rail-facets">
+            <div class="wb-rail-sub-title">{plugin.t('recordFacetTitle')}</div>
+            <div class="wb-rail-chips">
+              {(facets.annotation>0||kind==='annotation')&&chip(kind==='annotation',()=>this.options.onSelectKind(kind==='annotation'?undefined:'annotation'),{key:'kind:ann',icon:'quote',text:plugin.t('recordKindAnnotation'),count:facets.annotation})}
+              {(facets.reply>0||kind==='reply')&&chip(kind==='reply',()=>this.options.onSelectKind(kind==='reply'?undefined:'reply'),{key:'kind:reply',icon:'message-square',text:plugin.t('recordKindReply'),count:facets.reply})}
+              {(facets.quote>0||kind==='quote')&&chip(kind==='quote',()=>this.options.onSelectKind(kind==='quote'?undefined:'quote'),{key:'kind:quote',icon:'text-quote',text:plugin.t('recordKindQuote'),count:facets.quote})}
+              {(facets.attachment>0||kind==='attachment')&&chip(kind==='attachment',()=>this.options.onSelectKind(kind==='attachment'?undefined:'attachment'),{key:'kind:att',icon:'paperclip',text:plugin.t('recordKindAttachment'),count:facets.attachment})}
+              {(facets.task>0||kind==='task'||kind==='task-open')&&chip(kind==='task'||kind==='task-open',()=>this.options.onSelectKind(kind==='task'||kind==='task-open'?undefined:'task'),{key:'kind:task',icon:'list-checks',text:plugin.t('recordKindTask'),count:facets.task})}
+              {(facets.distilled>0||!!distill)&&<>
+                {chip(distill==='undistilled',()=>this.options.onSelectDistill(distill==='undistilled'?undefined:'undistilled'),{key:'distill:no',icon:'circle-dashed',text:plugin.t('recordDistillUndistilled'),count:facets.undistilled})}
+                {chip(distill==='distilled',()=>this.options.onSelectDistill(distill==='distilled'?undefined:'distilled'),{key:'distill:yes',icon:'sparkles',text:plugin.t('recordDistillDistilled'),count:facets.distilled})}
+              </>}
+            </div>
+            {kind==='annotation'&&(
+              <div class="wb-rail-chips wb-rail-subchips">
+                {chip(!annKind,()=>this.options.onSelectAnnKind(undefined),{key:'ann:all',text:plugin.t('recordAnnKindAll'),count:facets.annotation})}
+                {ANNOTATION_KINDS.map(k=>facets.annKinds[k]>0||annKind===k?chip(annKind===k,()=>this.options.onSelectAnnKind(annKind===k?undefined:k),{key:'ann:'+k,text:annotationKindLabel(plugin,k),count:facets.annKinds[k]}):null)}
+                {(facets.annKinds.none>0||annKind==='none')&&chip(annKind==='none',()=>this.options.onSelectAnnKind(annKind==='none'?undefined:'none'),{key:'ann:none',text:plugin.t('recordAnnKindNone'),count:facets.annKinds.none})}
+              </div>
+            )}
+            {(kind==='task'||kind==='task-open')&&(facets.taskOpen>0||kind==='task-open')&&(
+              <div class="wb-rail-chips wb-rail-subchips">
+                {chip(kind==='task-open',()=>this.options.onSelectKind(kind==='task-open'?'task':'task-open'),{key:'kind:task-open',text:plugin.t('recordKindTaskOpen'),count:facets.taskOpen})}
+              </div>
+            )}
+          </div>
+        )}
         {saved.length>0||canSave?(
           <div class="wb-rail-saved">
             {saved.length>0&&<>

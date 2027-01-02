@@ -1,6 +1,7 @@
 import type { Target } from './settings';
 import { internalLinkLabel, recordLinkTarget } from './record-render';
 import { normalizeTag, textTagSpans } from './markdown-tokens';
+import { findHighlightSpans, parseRecordQuery } from './record-search';
 
 export interface RenderedLink { target:Target; unresolved?:boolean }
 type OpenTag=(tag:string,shift:boolean)=>void;
@@ -74,22 +75,23 @@ export function hitPosition(data:string,needle:string,from=0):number{
  return lower.length===data.length?lower.indexOf(needle,from):-1;
 }
 export function markHits(content:HTMLElement,query:string){
- const needle=query.trim().toLocaleLowerCase();if(!needle)return;
+ const terms=parseRecordQuery(query).include;if(!terms.length)return;
  const doc=content.ownerDocument;
- const walker=doc.createTreeWalker(content,NodeFilter.SHOW_TEXT);const nodes:Text[]=[];
+ const walker=doc.createTreeWalker(content,NodeFilter.SHOW_TEXT);const nodes:{node:Text;spans:{start:number;end:number}[]}[]=[];
  while(walker.nextNode()){
   const node=walker.currentNode as Text;if(!node.data.trim())continue;
   const parent=node.parentElement;if(!parent||parent.closest('a,code,pre,mark,.tag'))continue;
-  if(hitPosition(node.data,needle)<0)continue;
-  nodes.push(node);
+  const spans=findHighlightSpans(node.data,terms);
+  if(!spans.length)continue;
+  nodes.push({node,spans});
  }
- for(const node of nodes){
+ for(const {node,spans} of nodes){
   const text=node.data;
-  let index=0;let at=hitPosition(text,needle);if(at<0)continue;const fragment=doc.defaultView!.createFragment();
-  while(at>=0){
-   if(at>index)fragment.append(text.slice(index,at));
-   fragment.createEl('mark',{cls:'wb-hit',text:text.slice(at,at+needle.length)});
-   index=at+needle.length;at=hitPosition(text,needle,index);
+  let index=0;const fragment=doc.defaultView!.createFragment();
+  for(const span of spans){
+   if(span.start>index)fragment.append(text.slice(index,span.start));
+   fragment.createEl('mark',{cls:'wb-hit',text:text.slice(span.start,span.end)});
+   index=span.end;
   }
   if(index<text.length)fragment.append(text.slice(index));
   node.replaceWith(fragment);

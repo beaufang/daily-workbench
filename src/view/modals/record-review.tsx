@@ -4,13 +4,15 @@ import { useEffect, useRef } from 'preact/hooks';
 import { calendarDate, calendarShiftParts, localCalendar } from '../../capture-service';
 import type HomePlugin from '../../main';
 import { sampleNoteHighlights, scanNoteHighlights, type NoteHighlight } from '../../note-highlights';
-import { extractReadingSelectionContext, extractSelectionContext, stripHighlightMarks } from '../../note-annotations';
+import { ANNOTATION_KINDS, extractReadingSelectionContext, extractSelectionContext, parseNoteAnnotation, stripHighlightMarks, type AnnotationKind, type NoteAnnotation } from '../../note-annotations';
 import { NoteAnnotateModal } from './annotate';
 import { renderMarkdown } from '../../markdown-render';
 import { type RecordEntry } from '../../record-service';
 import { historicalRecords, queryVaultReviewNotes, recordTopics, reviewSample, type VaultReviewNote, type VaultReviewQueryResult } from '../../record-topics';
 import { updateVaultNoteDigest, type VaultReviewSort, type VaultReviewStatusFilter } from '../../review-frontmatter';
 import { hardenRendered } from '../../render-safe';
+import type { RecordAnnotationKindFilter } from '../../settings';
+import { AnnotationKindBadge, annotationKindLabel } from '../annotation-kind';
 import { errorText, nextAccessibleNameId, runAction, showMenuAt } from '../dom';
 import { Icon } from '../modal';
 import { RecordDistillModal } from './record-distill';
@@ -92,9 +94,10 @@ function ReviewMarkdown({plugin,markdown,sourcePath,className,highlight}:{
 export class RecordReviewModal extends Modal {
  private closed=false;
  private busy=false;
- private readonly undoStack:{promoteKey?:string;annotateKey?:string;highlightKey?:string;vault?:boolean}[]=[];
+ private readonly undoStack:{promoteKey?:string;annotateKey?:string;highlightKey?:string;vault?:boolean;kindReload?:boolean}[]=[];
  private mode:RecordReviewMode='random';
- private range:'older'|'all'|'tag'|'note'|'starred'='older';
+ private range:'older'|'all'|'tag'|'note'|'starred'|'annotations'|'undistilled'='older';
+ private annKindFilter:RecordAnnotationKindFilter|''='';
  private randomFallback=false;
  private tag='';
  private note='';
@@ -178,6 +181,7 @@ export class RecordReviewModal extends Modal {
    if(entry?.highlightKey)this.annotatedHighlights.delete(entry.highlightKey);
    this.statusText='已撤销上次操作';
    this.statusTone='ok';
+   if(entry?.kindReload)await this.reloadHistoryRows();
    if(this.mode==='vault'||entry?.vault){
     this.vaultUpdated.clear();
     await this.pickVault(true);
@@ -233,6 +237,44 @@ export class RecordReviewModal extends Modal {
   this.paint();
   if(mode==='vault'&&!this.vaultBatch.length&&!this.vaultLoading)void this.pickVault(true).then(()=>{if(!this.closed&&this.mode==='vault')this.paint();});
  }
+ private async reloadHistoryRows(){
+  const snapshot=await this.plugin.records.snapshot();
+  if(this.closed)return;
+  this.history=snapshot.items.filter(row=>row.date<this.today&&this.plugin.data.allowed(row.path));
+  const byKey=new Map(this.history.map(item=>[this.rowKey(item),item]));
+  this.batch=this.batch.map(item=>byKey.get(this.rowKey(item))??item);
+ }
+ private async updateReviewAnnKind(row:RecordEntry,kind:AnnotationKind|undefined){
+  if(this.busy)return;
+  this.busy=true;this.paint();
+  try{
+   const result=await this.plugin.records.setAnnotationKind(row,kind);
+   if(this.closed)return;
+   const msg=kind?'已标记批注意图：'+annotationKindLabel(this.plugin,kind):'已清除批注意图';
+   this.host.rememberUndo?.(result.undo,msg);
+   if(this.host.undo)this.undoStack.push({kindReload:true});
+   await this.reloadHistoryRows();
+   this.statusText=msg;
+   this.statusTone='ok';
+   this.plugin.refresh(row.path);
+  }catch(error){
+   if(!this.closed){this.statusText=errorText(error);this.statusTone='error';}
+  }finally{
+   this.busy=false;
+   if(!this.closed)this.paint();
+  }
+ }
+ private openReviewAnnKindMenu(anchor:HTMLElement,row:RecordEntry,ann:NoteAnnotation){
+  const menu=new Menu();
+  for(const k of ANNOTATION_KINDS){
+   menu.addItem(item=>item.setTitle(annotationKindLabel(this.plugin,k)).setChecked(ann.kind===k).onClick(()=>void this.updateReviewAnnKind(row,ann.kind===k?undefined:k)));
+  }
+  if(ann.kind){
+   menu.addSeparator();
+   menu.addItem(item=>item.setTitle(this.plugin.t('recordAnnKindClear')).setIcon('x').onClick(()=>void this.updateReviewAnnKind(row,undefined)));
+  }
+  showMenuAt(anchor,menu);
+ }
  private pick(){
   const rows=(this.history??[]).filter(row=>this.plugin.data.allowed(row.path));
   this.randomFallback=false;
@@ -242,7 +284,15 @@ export class RecordReviewModal extends Modal {
    this.range==='tag'?this.tag:'',
    this.batch,
    Math.random,
-   {note:this.range==='note'?this.note:undefined,starredOnly:this.range==='starred',data:this.plugin.data}
+   {
+    note:this.range==='note'?this.note:undefined,
+    starredOnly:this.range==='starred',
+    annotationsOnly:this.range==='annotations',
+    annotationKind:this.range==='annotations'?(this.annKindFilter||undefined):undefined,
+    undistilledOnly:this.range==='undistilled',
+    data:this.plugin.data,
+    isDaily:path=>this.plugin.workbench.isDaily(path),
+   }
   );
   if(this.range==='older'&&!this.batch.length&&rows.length){
    this.batch=reviewSample(rows,'','',this.batch,Math.random,{data:this.plugin.data});
@@ -614,14 +664,16 @@ export class RecordReviewModal extends Modal {
   const waitingHistory=needsHistory&&!this.history;
   const history=(this.history??[]).filter(row=>this.plugin.data.allowed(row.path));
   let rows:RecordEntry[]=[];
-  let historyFallback=false;
+  let historyMode:'exact'|'month'|'slices'|'empty'='exact';
+  let sliceLabels:Map<string,string>|undefined;
   let controls:ComponentChildren=null;
 
   if(!waitingHistory){
    if(this.mode==='history'){
     const selection=historicalRecords(history,this.today);
     rows=selection.records;
-    historyFallback=selection.fallback&&rows.length>0;
+    historyMode=selection.mode;
+    sliceLabels=selection.sliceLabels;
    }else if(this.mode==='random'){
     const topics=recordTopics(history,this.plugin.data);
     const tags=topics.tags.map(([tag])=>tag);
@@ -636,10 +688,21 @@ export class RecordReviewModal extends Modal {
       }}>
       <option value="older">30 天前</option>
       <option value="all">全部历史</option>
+      <option value="annotations">{t('reviewRandomAnnotations')}</option>
+      <option value="undistilled">{t('reviewRandomUndistilled')}</option>
       <option value="note">指定笔记</option>
       <option value="tag">指定标签</option>
       <option value="starred">{t('starredOnly')}</option>
      </select>
+     {this.range==='annotations'&&<select class="wb-review-select" data-wb-focus="review-ann-kind" aria-label="随机漫步批注意图"
+      value={this.annKindFilter} disabled={this.busy} onChange={event=>{
+       this.annKindFilter=event.currentTarget.value as RecordAnnotationKindFilter|'';
+       this.pick();this.paint();
+      }}>
+      <option value="">{t('recordAnnKindAll')}</option>
+      {ANNOTATION_KINDS.map(kind=><option key={kind} value={kind}>{annotationKindLabel(this.plugin,kind)}</option>)}
+      <option value="none">{t('recordAnnKindNone')}</option>
+     </select>}
      {this.range==='tag'&&<select class="wb-review-select" data-wb-focus="review-tag" aria-label="随机漫步标签"
       value={tags.length?this.tag:''} disabled={this.busy||!tags.length} onChange={event=>{this.tag=event.currentTarget.value;this.pick();this.paint();}}>
       {!tags.length?<option value="">暂无标签</option>:tags.map(tag=><option key={tag} value={tag}>{tag}</option>)}
@@ -689,7 +752,8 @@ export class RecordReviewModal extends Modal {
      {this.historyError&&<button type="button" class="wb-text-button" disabled={this.busy} onClick={()=>void this.load()}>重新读取</button>}
     </div>
    ):<>
-    {historyFallback&&<p class="wb-review-note">这一天没有往年记录，先看看往年同月。</p>}
+    {this.mode==='history'&&historyMode==='month'&&rows.length>0&&<p class="wb-review-note">这一天没有往年记录，先看看往年同月。</p>}
+    {this.mode==='history'&&historyMode==='slices'&&rows.length>0&&<p class="wb-review-note">{t('reviewHistorySlices')}</p>}
     {this.mode==='random'&&this.randomFallback&&<p class="wb-review-note">{t('reviewRandomFallback')}</p>}
     <div class={'wb-form-status wb-review-status'+(this.statusText?(this.statusTone==='error'?' is-error':' is-ok'):'')} role="status" hidden={!this.statusText}>
      <span class="wb-review-status-text">{this.statusText}</span>
@@ -699,15 +763,21 @@ export class RecordReviewModal extends Modal {
      {this.mode==='highlights'?this.renderHighlights():this.mode==='vault'?this.renderVault():!rows.length?(
       <div class="wb-empty wb-review-empty">
        <Icon name="history"/>
-       <p>{this.mode==='history'?'往年同月还没有记录。':'当前范围还没有可回顾的记录。'}</p>
+       <p>{this.mode==='history'?'往年同月及近期时光切片还没有记录。':'当前范围还没有可回顾的记录。'}</p>
       </div>
      ):rows.map(row=>{
       const key=this.rowKey(row);
       const sanitized=this.plugin.data.sanitize(row.text,row.path).text;
       const alreadyPromoted=this.promoted.has(key);
+      const sliceLabel=sliceLabels?.get(row.path+'#'+row.line);
+      const noteAnn=parseNoteAnnotation(row,this.plugin.data,path=>this.plugin.workbench.isDaily(path));
       return <article class="wb-review-card" key={key+'@'+row.version}>
        <header class="wb-review-card-head">
-        <span class="wb-related-time">{row.date+' '+row.time.slice(0,5)}</span>
+        <div class="wb-review-card-stamp">
+         <span class="wb-related-time">{row.date+' '+row.time.slice(0,5)}</span>
+         {sliceLabel&&<span class="wb-chip wb-review-slice-chip">{sliceLabel}</span>}
+         {noteAnn?.kind&&<AnnotationKindBadge plugin={this.plugin} kind={noteAnn.kind}/>}
+        </div>
         <div class="wb-review-card-marks">
          {row.starred&&<span class="wb-review-stat is-accent">★ 星标</span>}
          {this.annotated.has(key)&&<span class="wb-review-stat is-accent">已批注</span>}
@@ -717,6 +787,10 @@ export class RecordReviewModal extends Modal {
        </header>
        <ReviewMarkdown plugin={this.plugin} markdown={sanitized} sourcePath={row.path} className="wb-record-text wb-review-text"/>
        <div class="wb-review-card-foot">
+        {noteAnn&&<button type="button" class="wb-review-pill" aria-haspopup="menu" disabled={this.busy}
+         onClick={event=>this.openReviewAnnKindMenu(event.currentTarget,row,noteAnn)}>
+         <Icon name="tag"/><span>{noteAnn.kind?annotationKindLabel(this.plugin,noteAnn.kind):t('recordAnnKindSet')}</span>
+        </button>}
         <button type="button" class="wb-review-pill" disabled={this.busy} onClick={()=>{
          if(this.busy)return;
          this.host.annotate(row,()=>{
