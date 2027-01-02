@@ -84,6 +84,7 @@
    view.undoAction=undefined;view.recordUndo=undefined;view.stepAdd=undefined;view.quickError=undefined;
    view.collapsedSteps?.clear();view.expandedRecords?.clear();
    view.records?.restoreRecordView?.();
+   if (view.records) view.records.captureDate = undefined;
    if ('recordText' in view) view.recordText = '';
    if ('recordRange' in view) view.recordRange = 'all';
    if ('recordLimit' in view) view.recordLimit = 20;

@@ -63,11 +63,12 @@ export class RecordThreadModal extends Modal {
   render(<>
    <div class="wb-thread-timeline">
     {this.thread.map((row,index)=>{
-     let body=this.plugin.data.sanitize(row.text,row.path).text;
-     if(index>0&&parseAnnotationLink(body)){
-      const cut=body.indexOf('\n');
-      body=cut>=0?body.slice(cut+1).trim():'（仅引用）';
+     let raw=row.text;
+     if(index>0&&parseAnnotationLink(raw)){
+      const cut=raw.indexOf('\n');
+      raw=cut>=0?raw.slice(cut+1).trim():'（仅引用）';
      }
+     const body=this.plugin.data.sanitize(raw,row.path).text;
      return <article class={'wb-thread-node'+(index===0?' is-root':' is-reply')} key={row.path+'#'+row.line}>
       <div class="wb-thread-node-head">
        <span class="wb-thread-node-badge">{index===0?'原始记录':'追评 #'+index}</span>

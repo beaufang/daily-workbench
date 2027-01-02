@@ -517,6 +517,8 @@ export class RecordsPane {
    title:`合并 ${rows.length} 条记录`,
    target:`将 ${rows.length} 条碎片按时间顺序合并到 ${first.date} ${first.time.slice(0,5)}`,
    hint:['被合并记录的正文将按时间顺序拼接到最早的一条，星标与已沉淀标记会一并保留。','被合并的其余记录会从原日记移除，操作完成后支持立即撤销。'],
+   confirm:'确认合并',
+   danger:false,
    remove:async()=>{
     const res=await this.plugin.records.mergeRecords(rows);
     return {undo:res.undo};

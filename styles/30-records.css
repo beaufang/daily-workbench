@@ -466,9 +466,9 @@ body .wb-topics-popup button.wb-topic-chip.is-sub { height:22px; min-height:22px
 .wb-thread-timeline { display:flex; flex-direction:column; gap:10px; position:relative; }
 .wb-thread-node { display:flex; flex-direction:column; gap:6px; padding:12px 14px; border:1px solid var(--wb-line); border-radius:var(--wb-r-card); background:var(--wb-card); }
 .wb-thread-node.is-reply { margin-left:18px; border-left:2.5px solid var(--wb-accent); }
-.wb-thread-node-head { display:flex; align-items:center; gap:8px; font-size:var(--wb-fs-xs); }
+.wb-thread-node-head { display:flex; align-items:center; gap:8px; width:100%; font-size:var(--wb-fs-xs); }
 .wb-thread-node-badge { padding:1px 7px; border-radius:var(--wb-r-pill); background:var(--wb-wash); color:var(--wb-accent-text); font-weight:600; }
-.wb-thread-node-open { margin-left:auto; font-size:var(--wb-fs-xs); }
+.wb-thread-modal button.wb-thread-node-open { margin-left:auto; font-size:var(--wb-fs-xs); }
 .wb-thread-modal-actions { display:flex; align-items:center; flex-wrap:wrap; justify-content:flex-end; gap:8px; }
 
 .wb-batch-tag-suggestions { display:flex; flex-direction:column; gap:6px; margin-top:4px; }

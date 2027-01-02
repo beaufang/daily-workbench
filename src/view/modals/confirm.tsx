@@ -7,6 +7,8 @@ interface DeleteOptions {
  title:string;
  target:string|((privateMode:boolean)=>ComponentChildren);
  hint:string[];
+ confirm?:string;
+ danger?:boolean;
  remove:()=>Promise<UndoDeletion>;
  deleted:(undo:UndoDeletion)=>void;
 }
@@ -49,7 +51,7 @@ export class DeleteModal extends Confirmation {
    this.contentEl.classList.add('wb-delete-annotation');
    this.unbind=this.plugin.onRecordPrivacy(value=>{hidden=value;this.update();});
   }
-  this.ask(title,()=>typeof target==='string'?<p class="wb-delete-target">{target}</p>:target(hidden),hint,{confirm:'确认删除',danger:true,accept:()=>{
+  this.ask(title,()=>typeof target==='string'?<p class="wb-delete-target">{target}</p>:target(hidden),hint,{confirm:this.options.confirm??'确认删除',danger:this.options.danger??true,accept:()=>{
    this.submit(remove,undo=>{
     try{deleted(undo);this.plugin.refresh();}
     finally{this.close();}

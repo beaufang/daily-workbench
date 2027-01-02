@@ -2,8 +2,9 @@ import { Component, ItemView, Menu, Notice, Scope, setTooltip, type ViewStateRes
 import { createRef, render } from 'preact';
 import { calendarDate, calendarShiftParts, localCalendar } from '../capture-service';
 import type HomePlugin from '../main';
+import { parseNoteAnnotation } from '../note-annotations';
 import { demoteRecordBlockHeadings } from '../record-search';
-import { recordExcerpt, scanRecords, type RecordEntry } from '../record-service';
+import { parseAnnotationLink, recordExcerpt, scanRecords, type RecordEntry } from '../record-service';
 import { normalizeRecordStudioState, normalizeStudioTopic, recordStudioTitle, topicPrefix, type RecordStudioLogItem, type RecordStudioMode, type RecordStudioState } from '../record-studio-state';
 import { findLocalEchoes, type LocalEchoItem } from '../record-topics';
 import { SourceError } from '../source';
@@ -503,7 +504,14 @@ export class RecordStudioView extends ItemView {
      <div class="wb-studio-drawer-list">
       {this.echoes.map(echo=>{
        const row=echo.record;
-       const excerpt=recordExcerpt(plugin.data.sanitize(row.text,row.path).text)||'记录';
+       const ann=parseNoteAnnotation(row,plugin.data,path=>plugin.workbench.isDaily(path));
+       let rawText=row.text;
+       if(ann)rawText=ann.comment||'「'+ann.quote+'」';
+       else if(parseAnnotationLink(rawText)){
+        const cut=rawText.indexOf('\n');
+        rawText=cut>=0?rawText.slice(cut+1):'';
+       }
+       const excerpt=recordExcerpt(plugin.data.sanitize(rawText,row.path).text)||'记录';
        const chips=[
         ...echo.matchedNotes.map(p=>p.replace(/\.md$/i,'').split('/').pop()||p),
         ...echo.matchedTags,

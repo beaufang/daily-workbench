@@ -177,7 +177,8 @@ export function RecordToolbar(props:ToolbarProps){
    <input ref={el=>{
     searchInputRef.current=el;
     if(el&&el.value!==recordText)el.value=recordText;
-   }} type="search" class="wb-search wb-record-search" placeholder="搜索记录（空格多词、-排除、#标签）…" aria-label="搜索记录"
+   }} type="search" class="wb-search wb-record-search" placeholder="搜索记录…" aria-label="搜索记录"
+    aria-description="支持空格多词、引号短语、-排除词与 #标签"
     data-wb-focus="records-search" enterKeyHint={phone?'search':undefined} defaultValue={recordText}
     onBlur={phone?()=>{if(!searchInputRef.current?.value)searchBoxRef.current?.classList.remove('is-open');}:undefined}
     onInput={event=>{

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CaptureService, type DailyConfig } from '../src/capture-service';
+import { CaptureService, validateRecordBody, type DailyConfig } from '../src/capture-service';
 import { HomeDataService } from '../src/data-service';
 import { DistillService } from '../src/distill-service';
 import { demoteRecordBlockHeadings, findHighlightSpans, firstHighlightSpan, matchesRecordQuery, parseRecordQuery, searchableRecordText } from '../src/record-search';
@@ -91,6 +91,8 @@ describe('Phase 1: multi-term search, highlight spans, heading demotion',()=>{
   const res=demoteRecordBlockHeadings(raw);
   expect(res.demoted).toBe(4);
   expect(res.text).toBe(['#### 一级标题','#### 二级标题','#### 三级标题','#### 四级保持','```python','# 代码注释不降级','## 也不降级','```','  #### 缩进二级'].join('\n'));
+  expect(validateRecordBody(res.text)).toBe(res.text);
+  expect(()=>validateRecordBody('# 围栏外一级标题')).toThrow('标题行');
  });
 });
 

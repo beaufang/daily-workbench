@@ -32,7 +32,13 @@ export function validateRecordBody(text:string,allowEmpty=false):string {
  const value=lines.join('\n');
  if(!allowEmpty&&!value.trim())throw new RecordTimeError('记录内容不能为空');
  if(value.length>10000||hasControlChars(value,true))throw new RecordTimeError('记录内容最多 10000 字，且不能包含控制字符');
- if(lines.some(line=>/^ {0,3}#{1,3}(?:\s|$)/.test(line)))throw new RecordTimeError('记录正文不能包含行首 # 到 ### 的标题行，它们会切断这条记录');
+ let fence:{mark:string;length:number}|null=null;
+ for(const line of lines){
+  if(fence){if(fenceClose(line,fence))fence=null;continue;}
+  const opened=fenceOpen(line);
+  if(opened){fence=opened;continue;}
+  if(/^ {0,3}#{1,3}(?:\s|$)/.test(line))throw new RecordTimeError('记录正文不能包含行首 # 到 ### 的标题行，它们会切断这条记录');
+ }
  return value;
 }
 const RECORD_META_COMMENT=/^<!--\s*wb:(?:star|distilled=\[\[[^\]\r\n]+\]\]|quote\s+[^\r\n]*?)\s*-->(?:\s*<!--\s*wb:(?:star|distilled=\[\[[^\]\r\n]+\]\]|quote\s+[^\r\n]*?)\s*-->)*\s*$/;

@@ -5,7 +5,7 @@ import type { TargetedDragEvent, TargetedKeyboardEvent, TargetedMouseEvent } fro
 import { useCallback } from 'preact/hooks';
 import type HomePlugin from '../main';
 import type { NoteAnnotation } from '../note-annotations';
-import { recordExcerpt, type RecordEntry } from '../record-service';
+import { parseAnnotationLink, recordExcerpt, type RecordEntry } from '../record-service';
 import type { RecordLinkedTasks, RelatedRecords } from '../related-records';
 import type { Priority } from '../task-view-settings';
 import { dueDisplay, scheduledDisplay, shortDate } from '../workbench/metadata';
@@ -135,6 +135,12 @@ function RecordLinkedTasksView(props:LinkedTasksProps){
  </div>;
 }
 
+const refSourceExcerpt=(text:string)=>{
+ if(!parseAnnotationLink(text))return recordExcerpt(text);
+ const cut=text.indexOf('\n');
+ return recordExcerpt(cut>=0?text.slice(cut+1):'');
+};
+
 export interface TimelineProps {
  plugin:HomePlugin;
  phone:boolean;
@@ -263,7 +269,7 @@ function RecordCard({row,props}:{row:RecordEntry;props:TimelineProps}){
       onClick={()=>runAction(()=>props.onOpenRefSource(refLink))}>
       <Icon name="corner-up-left"/>
       <span class="wb-record-annref-time">{refSource.date===meta.today?refSource.time.slice(0,5):refSource.date.slice(5)+' '+refSource.time.slice(0,5)}</span>
-      <span class="wb-record-annref-src">{recordExcerpt(refSource.text)}</span>
+      <span class="wb-record-annref-src">{refSourceExcerpt(refSource.text)}</span>
      </button>
     ):noteAnn?(
      <div class="wb-record-noteref-bar">

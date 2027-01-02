@@ -59,6 +59,11 @@
  app.workspace.revealLeaf=async()=>{};
  const view=await qa.home();
  const {root,q,control,record}=qa.definitions(view);
+ const clearFilters=(limit=200)=>{
+  p.settings.recordView={text:'',range:'all',limit};
+  view.records.restoreRecordView();
+  view.records.captureDate=undefined;
+ };
  const tick=String.fromCharCode(96),fence=tick.repeat(3);
  const longTail='尾部独特命中词QA尾巴';
  const longParagraph=('这是一段用于测试长记录多词命中后自动展开收敛区的合成正文内容。').repeat(34)+longTail;
@@ -83,8 +88,26 @@
   }
   await write(weekAgoPath,[
    '## 记录',
-   '### 09:00:00',
+   '### 10:00:00',
    'QA 时光切片七天前记录 [[QA-打磨文章]] #复盘',
+   '',
+   '### 09:10:00',
+   '[[QA-打磨文章]]',
+   '> 无意图批注也可以事后随时补标意图。',
+   '',
+   'QA 历史未标意图批注',
+   '<!-- wb:quote pre="第二段核心论述：" -->',
+   '',
+   '### 09:20:00',
+   '[[QA-打磨文章]]',
+   '> 工作台需要极致的纯文本记录体验。',
+   '',
+   'QA 历史金句批注',
+   '<!-- wb:quote kind="quote" -->',
+   '',
+   '### 09:30:00',
+   'QA 历史已沉淀记录',
+   '<!-- wb:distilled=[[Notes/QA-打磨文章]] -->',
    '',
   ].join('\n'));
   await write(yesterdayPath,[
@@ -152,20 +175,20 @@
   ].join('\n'));
 
   view.mode='dual';
-  view.records.resetRecordFilters();
-  view.recordRange='all';
-  view.recordLimit=200;
+  clearFilters(200);
   await view.render();
   await wait(()=>record('QA Agent 评估新方案')&&record('QA 原始线程根记录'),'合成记录就绪');
 
   const search=control('records-search');
   type(search,'Agent 评估 -旧版');
   await wait(()=>record('QA Agent 评估新方案')&&!record('QA Agent 评估旧版方案'),'多词与排除搜索生效');
+  assert(!!record('QA Agent 评估新方案')&&!record('QA Agent 评估旧版方案'),'多词与排除词搜索精准过滤');
   const hits=record('QA Agent 评估新方案').querySelectorAll('.wb-hit');
   assert(hits.length>=2,'多词搜索高亮多个命中词');
 
   type(search,'"精准短语 词组"');
   await wait(()=>record('QA Agent 评估新方案')&&!record('QA 金句批注内容'),'引号精准短语搜索生效');
+  assert(!!record('QA Agent 评估新方案')&&!record('QA 金句批注内容'),'引号精准短语搜索命中正确记录');
 
   type(search,longTail);
   await wait(()=>{
@@ -181,7 +204,7 @@
   await click(()=>control('records-topics'),'打开主题浮层测试形态筛选');
   const topicsPopup=await wait(()=>document.querySelector('.wb-topics-popup'),'主题浮层已打开');
   const topicBtn=label=>Array.from(topicsPopup.querySelectorAll('.wb-topic-chip')).find(el=>el.textContent.includes(label));
-  assert(!!topicBtn('文章批注')&&!!topicBtn('追评')&&!!topicBtn('摘录引用')&&!!topicBtn('含附件')&&!!topicBtn('未沉淀')&&!!topicBtn('已沉淀'),'主题浮层展示自动派生的记录形态与沉淀状态筛选');
+  assert(!!topicBtn('文章批注')&&!!topicBtn('记录追评')&&!!topicBtn('含引用')&&!!topicBtn('含图片/附件')&&!!topicBtn('未沉淀')&&!!topicBtn('已沉淀'),'主题浮层展示自动派生的记录形态与沉淀状态筛选');
   await click(()=>topicBtn('文章批注'),'筛选文章批注');
   await wait(()=>record('QA 金句批注内容')&&record('QA 无意图批注内容')&&!record('QA 碎片合并一'),'形态筛选命中全部文章批注');
   const subChips=await wait(()=>topicsPopup.querySelector('.wb-topics-subchips'),'展示文章批注意图二级筛选');
@@ -196,17 +219,17 @@
   type(saveInput,'QA 未标批注');
   await click(()=>topicsPopup.querySelector('.wb-topics-save-ok'),'提交保存形态筛选器');
   await wait(()=>p.settings.savedRecordFilters.some(f=>f.name==='QA 未标批注'&&f.kind==='annotation'&&f.annKind==='none'),'形态筛选器落盘持久化');
+  assert(p.settings.savedRecordFilters.some(f=>f.name==='QA 未标批注'&&f.kind==='annotation'&&f.annKind==='none'),'形态与意图组合筛选器持久化保存');
   await click(()=>control('records-topics'),'关闭主题浮层');
 
   await click(()=>control('mode-records'),'切换到独立记录模式检查左侧栏形态筛选');
   await wait(()=>q('.wb-records-rail .wb-rail-facets'),'独立记录左侧栏渲染记录形态筛选');
-  const railReply=Array.from(q('.wb-records-rail .wb-rail-facets').querySelectorAll('.wb-rail-chip')).find(el=>el.textContent.includes('追评'));
+  const railReply=Array.from(q('.wb-records-rail .wb-rail-facets').querySelectorAll('.wb-rail-chip')).find(el=>el.textContent.includes('记录追评'));
   assert(!!railReply,'左侧栏提供追评形态筛选');
   railReply.click();
   await wait(()=>record('QA 一级追评思考')&&!record('QA 无意图批注内容'),'左侧栏点击追评筛选生效');
   await click(()=>control('mode-dual'),'切回双栏模式');
-  view.records.resetRecordFilters();
-  view.recordLimit=200;
+  clearFilters(200);
   await view.render();
   await wait(()=>record('QA 碎片合并一'),'重置形态筛选恢复列表');
 
@@ -217,7 +240,9 @@
    const txt=await read(target.path);
    return txt.includes('#### QA一级降级标题')&&txt.includes('#### QA二级降级标题')&&txt.includes('# QA代码块注释保留');
   },'标题自动降级写回且代码围栏内注释原样保留');
-  assert(!(await read(target.path)).includes('\n# QA一级降级标题'),'日记中不再残留破坏层级的 H1 标题');
+  const afterDemote=await read(target.path);
+  assert(afterDemote.includes('#### QA一级降级标题')&&afterDemote.includes('#### QA二级降级标题')&&afterDemote.includes('# QA代码块注释保留'),'1–3 级标题自动降为四级且保留代码围栏内井号注释');
+  assert(!afterDemote.includes('\n# QA一级降级标题'),'日记中不再残留破坏层级的 H1 标题');
 
   await click(()=>control('capture-backfill'),'打开补记日期菜单');
   await menu(/^昨天/);
@@ -229,13 +254,18 @@
   assert(!q('.wb-capture-backfill-chip'),'提交补记后自动归位到今日');
   await click(()=>root.parentElement.querySelector('.wb-toast-undo'),'撤销昨天补记');
   await wait(async()=>!(await read(yesterdayPath)).includes('QA 补记到昨天的记录'),'撤销补记恢复昨天日记');
+  assert(!(await read(yesterdayPath)).includes('QA 补记到昨天的记录'),'昨天补记可完整撤销');
 
   const rootRec=()=>record('QA 原始线程根记录');
   await click(()=>rootRec()?.querySelector('.wb-ann-toggle'),'展开根记录批注列表');
   await wait(()=>rootRec()?.querySelector('.wb-ann-thread-actions'),'展开后显示整条线程操作条');
   assert(rootRec().querySelectorAll('.wb-record-annotations button').length===2,'原批注列表结构保持向后兼容');
   await click(()=>rootRec().querySelector('.wb-ann-thread-actions button'),'打开完整追评线程视图');
-  const threadModal=await wait(()=>document.querySelector('.wb-thread-modal'),'完整线程弹窗打开');
+  const threadModal=await wait(()=>{
+   const m=document.querySelector('.wb-thread-modal');
+   const ns=m?.querySelectorAll('.wb-thread-node');
+   return ns&&ns.length===3&&ns[0].textContent.includes('QA 原始线程根记录')&&ns[1].textContent.includes('QA 一级追评思考')&&ns[2].textContent.includes('QA 二级延伸追评')&&m;
+  },'完整线程弹窗按时间正序展示全部 3 层追评');
   const nodes=threadModal.querySelectorAll('.wb-thread-node');
   assert(nodes.length===3&&nodes[0].textContent.includes('QA 原始线程根记录')&&nodes[1].textContent.includes('QA 一级追评思考')&&nodes[2].textContent.includes('QA 二级延伸追评'),'完整线程弹窗按时间正序展示全部 3 层追评');
   await captureShot('records-polish-thread');
@@ -250,8 +280,9 @@
 
   await click(()=>rootRec().querySelector('.wb-ann-thread-actions [data-wb-focus*="thread-distill"]'),'打开整条线程沉淀弹窗');
   const distillModal=await wait(()=>document.querySelector('.wb-distill'),'线程沉淀弹窗打开');
-  const nameInput=distillModal.querySelector('input[type="text"]');
-  if(nameInput){type(nameInput,'QA-线程沉淀目标');}
+  await click(()=>distillModal.querySelector('[data-wb-focus="distill-tab-create"]'),'切到新建笔记标签页');
+  const nameInput=await wait(()=>distillModal.querySelector('[data-wb-focus="distill-title"]'),'等待新笔记标题输入框');
+  type(nameInput,'QA-线程沉淀目标');
   await click(()=>distillModal.querySelector('[data-wb-focus="distill-submit"]'),'提交整条线程沉淀');
   await wait(async()=>{
    const txt=await read(threadDistillPath);
@@ -277,6 +308,7 @@
   await wait(async()=>((await read(yesterdayPath)).match(/<!-- wb:star -->/g)||[]).length>=2,'批量星标写入 2 条记录');
   await click(()=>root.parentElement.querySelector('.wb-toast-undo'),'撤销批量星标');
   await wait(async()=>(await read(yesterdayPath))===beforeBatch,'撤销批量星标完整还原');
+  assert((await read(yesterdayPath))===beforeBatch,'批量星标写回与撤销完整还原');
 
   await click(()=>control('records-select'),'再次开启多选测试批量加标签');
   await wait(()=>record('QA 碎片合并一')?.querySelector('.wb-record-check'),'等待复选框');
@@ -289,6 +321,7 @@
   await wait(async()=>((await read(yesterdayPath)).match(/#批次整理/g)||[]).length===2,'批量添加标签写入两条记录');
   await click(()=>root.parentElement.querySelector('.wb-toast-undo'),'撤销批量添加标签');
   await wait(async()=>(await read(yesterdayPath))===beforeBatch,'撤销批量加标签完整还原');
+  assert((await read(yesterdayPath))===beforeBatch,'批量加标签写回与撤销完整还原');
 
   await click(()=>control('records-select'),'开启多选测试合并碎片');
   await wait(()=>record('QA 碎片合并一')?.querySelector('.wb-record-check'),'等待合并复选框');
@@ -299,24 +332,29 @@
   mergeConfirm.click();
   await wait(async()=>{
    const txt=await read(yesterdayPath);
-   return txt.includes('QA 碎片合并一\n\nQA 碎片合并二')&&!txt.includes('### 08:20:00');
+   return txt.includes('QA 碎片合并一 #整理\n\nQA 碎片合并二')&&!txt.includes('### 08:20:00');
   },'合并碎片按时间先后合入最早一条并移除旧碎片');
   await click(()=>root.parentElement.querySelector('.wb-toast-undo'),'撤销合并碎片');
   await wait(async()=>(await read(yesterdayPath))===beforeBatch,'撤销合并完整恢复两条原始碎片');
+  assert((await read(yesterdayPath))===beforeBatch,'合并碎片写回与撤销完整恢复原始两条记录');
 
   const unmarkedRow=()=>record('QA 无意图批注内容');
   await click(()=>unmarkedRow()?.querySelector('.wb-ann-kind-trigger'),'在记录流给无意图批注事后补标意图');
-  await menu('行动');
-  await wait(async()=>(await read(target.path)).includes('kind="action"'),'记录流事后补标行动意图写入日记');
-  await wait(()=>unmarkedRow()?.querySelector('.wb-record-noteref .wb-ann-kind-badge.is-kind-action'),'记录流实时展示行动意图徽标');
+  await menu('待实践');
+  await wait(async()=>(await read(target.path)).includes('kind="action"'),'记录流事后补标待实践意图写入日记');
+  await wait(()=>unmarkedRow()?.querySelector('.wb-record-noteref .wb-ann-kind-badge.is-kind-action'),'记录流实时展示待实践意图徽标');
   await click(()=>root.parentElement.querySelector('.wb-toast-undo'),'撤销事后补标意图');
   await wait(async()=>!(await read(target.path)).includes('kind="action"'),'撤销补标恢复无意图状态');
+  assert(!(await read(target.path)).includes('kind="action"'),'记录流事后补标意图与撤销闭环');
 
   await click(()=>control('records-review'),'打开回顾弹窗测试时光切片与意图抽样');
   const review=await wait(()=>document.querySelector('.wb-record-review'),'回顾弹窗打开');
   await click(()=>review.querySelector('[data-wb-focus="review-mode-history"]'),'切到历史上的今天');
-  const sliceChip=await wait(()=>review.querySelector('.wb-review-slice-chip'),'无往年同日时自动回退至时光切片');
-  assert(sliceChip.textContent.includes('7 天前')&&review.textContent.includes('QA 时光切片七天前记录'),'时光切片准确召回 7 天前记录并带切片标签');
+  const sliceChip=await wait(()=>{
+   const chips=Array.from(review.querySelectorAll('.wb-review-slice-chip'));
+   return chips.find(el=>el.textContent.includes('7 天前'))&&review.textContent.includes('QA 时光切片七天前记录')&&chips[0];
+  },'无往年同日时自动回退至时光切片');
+  assert(!!sliceChip&&Array.from(review.querySelectorAll('.wb-review-slice-chip')).some(el=>el.textContent.includes('7 天前'))&&review.textContent.includes('QA 时光切片七天前记录'),'时光切片准确召回 7 天前记录并带切片标签');
 
   await click(()=>review.querySelector('[data-wb-focus="review-mode-random"]'),'切到随机漫步');
   const rangeSelect=await wait(()=>review.querySelector('[data-wb-focus="review-range"]'),'随机漫步范围下拉');
@@ -325,19 +363,24 @@
   const annKindSelect=await wait(()=>review.querySelector('[data-wb-focus="review-ann-kind"]'),'随机漫步批注意图二级下拉');
   annKindSelect.value='none';
   annKindSelect.dispatchEvent(new Event('change',{bubbles:true}));
-  await wait(()=>review.textContent.includes('QA 无意图批注内容')&&!review.textContent.includes('QA 金句批注内容'),'随机漫步仅未标意图批注精确抽样');
+  await wait(()=>review.textContent.includes('QA 历史未标意图批注')&&!review.textContent.includes('QA 历史金句批注'),'随机漫步仅未标意图批注精确抽样');
   await click(()=>Array.from(review.querySelectorAll('.wb-review-card button')).find(b=>b.textContent.includes('设置批注意图')),'在回顾卡内直接补标批注意图');
   await menu('金句');
-  await wait(async()=>(await read(target.path)).includes('pre="第二段核心论述：" kind="quote"')||(await read(target.path)).includes('kind="quote" pre="第二段核心论述："'),'回顾卡事后补标意图写入日记');
+  await wait(async()=>{
+   const block=(await read(weekAgoPath)).split('### 09:10:00')[1]?.split('### ')[0]||'';
+   return block.includes('kind="quote"');
+  },'回顾卡事后补标意图写入日记');
   await click(()=>review.querySelector('[data-wb-focus="review-undo"]'),'在回顾弹窗内撤销补标意图');
   await wait(async()=>{
-   const block=(await read(target.path)).split('### 09:20:00')[1]?.split('### ')[0]||'';
+   const block=(await read(weekAgoPath)).split('### 09:10:00')[1]?.split('### ')[0]||'';
    return !block.includes('kind=');
   },'回顾弹窗内撤销还原无意图批注');
+  assert(!((await read(weekAgoPath)).split('### 09:10:00')[1]?.split('### ')[0]||'').includes('kind='),'回顾卡片事后补标意图与弹窗内撤销闭环');
 
   rangeSelect.value='undistilled';
   rangeSelect.dispatchEvent(new Event('change',{bubbles:true}));
-  await wait(()=>review.querySelector('.wb-review-card')&&!review.textContent.includes('带附件记录'),'随机漫步未沉淀模式排除已沉淀记录');
+  await wait(()=>review.querySelector('.wb-review-card')&&!review.textContent.includes('QA 历史已沉淀记录'),'随机漫步未沉淀模式排除已沉淀记录');
+  assert(!!review.querySelector('.wb-review-card')&&!review.textContent.includes('QA 历史已沉淀记录'),'随机漫步未沉淀模式精确过滤');
   await closeModal(review,'关闭回顾弹窗');
 
   await click(()=>control('capture-studio'),'打开独立写作标签页测试本地回声');
@@ -357,7 +400,8 @@
   assert(echoDrawer.closest('.wb-studio-echoes').textContent.includes('QA 时光切片七天前记录'),'本地回声展示共同双链或标签的历史记录');
   await captureShot('records-polish-studio-echoes');
   await click(()=>sRoot().querySelector('.wb-studio-echo-insert'),'点击回声引用插入双链');
-  await wait(()=>sInput.textContent.includes('[['+weekAgo+'#09:00:00')||sInput.textContent.includes('#09:00:00]]'),'引用按钮向编辑器插入历史记录双链');
+  await wait(()=>sInput.textContent.includes('[['+weekAgo+'#10:00:00')||sInput.textContent.includes('#10:00:00]]'),'引用按钮向编辑器插入历史记录双链');
+  assert(sInput.textContent.includes('#10:00:00'),'本地回声一键插入历史记录双链');
   studioLeaf.detach();
 
   await qa.home();
@@ -367,14 +411,12 @@
   const bulkMonth2=['## 记录'];
   for(let i=0;i<28;i++)bulkMonth2.push('### 11:'+String(i).padStart(2,'0')+':00','QA 虚拟滚动批次二 #'+i,'');
   await write(twoMonthsAgoPath,bulkMonth2.join('\n'));
-  view.records.resetRecordFilters();
-  view.recordRange='all';
-  view.recordLimit=20;
+  clearFilters(20);
   await view.render();
   const jumpBar=await wait(()=>q('.wb-timeline-jump'),'跨 3 个月以上自动展示年月快跳条');
   const jumpPills=jumpBar.querySelectorAll('.wb-timeline-jump-pill');
   assert(jumpPills.length>=3,'年月快跳条包含至少 3 个月份胶囊');
-  const loadAllBtn=await wait(()=>control('records-more-all'),'分页底部提供展开全部按钮');
+  const loadAllBtn=await wait(()=>control('records-show-all'),'分页底部提供展开全部按钮');
   loadAllBtn.click();
   const vlist=await wait(()=>q('.wb-record-vlist'),'展开超过阈值条数后启用虚拟列表');
   const renderedSlots=vlist.querySelectorAll('.wb-record-vslot').length;
