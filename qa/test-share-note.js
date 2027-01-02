@@ -56,18 +56,20 @@
   await command();
   assert(root().querySelector('textarea').value==='允许自己慢一点','选区标题');
   const choices=Array.from(root().querySelectorAll('.wb-share-theme'));
-  assert(choices.map(b=>b.ariaLabel).join(',')==='精装,美术馆,墨夜,霜玫,杏纱,暮霭','六款成品样式');
-  assert(choices[0].getAttribute('aria-pressed')==='true','首次打开默认精装');
+  assert(choices.map(b=>b.ariaLabel).join(',')==='跟随主题,精装,美术馆,墨夜,霜玫,杏纱,暮霭','跟随主题加六款成品样式');
+  assert(choices[1].getAttribute('aria-pressed')==='true','首次打开默认精装');
   assert(!/自定义|配色效果|排版模板/.test(root().textContent),'无需二次选配色');
   const checkGrid=()=>{
    const rects=choices.map(b=>b.getBoundingClientRect());
-   assert(new Set(rects.map(r=>r.top)).size===2&&new Set(rects.map(r=>r.left)).size===3,'样式两行三列');
-   assert(rects.every(r=>r.height>=40&&r.width>=80),'样式卡尺寸可点击');
+   const wide=rects[0],grid=rects.slice(1);
+   assert(wide.width>=240&&wide.height>=40&&wide.bottom<=grid[0].top+1,'跟随主题通栏置顶');
+   assert(new Set(grid.map(r=>r.top)).size===2&&new Set(grid.map(r=>r.left)).size===3,'六款样式两行三列');
+   assert(grid.every(r=>r.height>=40&&r.width>=80),'样式卡尺寸可点击');
   };
   checkGrid();
   const specimens=()=>Array.from(root().querySelectorAll('.wb-share-theme'),b=>b.querySelector('canvas').toDataURL());
   const nativeSpecimens=specimens();
-  assert(new Set(nativeSpecimens).size===6,'六款缩略图各不相同');
+  assert(new Set(nativeSpecimens).size===7,'七款缩略图各不相同');
   const old=img().src;
   type(root().querySelector('input'),'林间来信');
   await ready(old);
@@ -81,8 +83,8 @@
    fs.writeFileSync(folder+'/'+b.ariaLabel+'.png',Buffer.from(blob));
   }
   const beforeRose=img().src;
-  choices[4].click();choices[1].click();choices[3].click();await ready(beforeRose);
-  assert(choices[3].getAttribute('aria-pressed')==='true','快速切换样式以最后一次为准');
+  choices[5].click();choices[2].click();choices[4].click();await ready(beforeRose);
+  assert(choices[4].getAttribute('aria-pressed')==='true','快速切换样式以最后一次为准');
   assert(root().querySelector('.wb-share-pager').hidden,'单页隐藏翻页控件');
   await capture('desktop');
   assert(Buffer.from(await (await fetch(img().src)).arrayBuffer()).equals(fs.readFileSync(folder+'/霜玫.png')),'再次选择霜玫，导出一致');
@@ -167,7 +169,7 @@
   editor.setValue(flow);await wait(()=>editor.getValue()===flow,'流程图笔记');
   editor.setCursor({line:0,ch:0});await command();
   const diagramThemes=Array.from(root().querySelectorAll('.wb-share-theme'));
-  const palette=['#a43321','#2149ae','#e2b878','#395788','#8f4f42','#ffdbbb'];
+  const palette=[null,'#a43321','#2149ae','#e2b878','#395788','#8f4f42','#ffdbbb'];
   const colorPixels=(color)=>{
    const canvas=createEl('canvas');canvas.width=1600;canvas.height=2000;
    const ctx=canvas.getContext('2d');ctx.drawImage(img(),0,0);
@@ -179,13 +181,14 @@
   };
   for(const [i,b] of diagramThemes.entries()){
    const before=img().src;b.click();await ready(before);
-   assert(!root().querySelector('.wb-share-warning:not([hidden])')&&colorPixels(palette[i])>500,b.ariaLabel+' 的 PNG 中有模板配色的流程图边框');
+   if(palette[i])assert(!root().querySelector('.wb-share-warning:not([hidden])')&&colorPixels(palette[i])>500,b.ariaLabel+' 的 PNG 中有模板配色的流程图边框');
+   else assert(!root().querySelector('.wb-share-warning:not([hidden])'),b.ariaLabel+' 流程图正常绘制');
    assert(root().querySelector('.wb-share-pager').textContent.includes('1 / 1'),b.ariaLabel+' 流程图完整单页');
    fs.writeFileSync(folder+'/mermaid-'+b.ariaLabel+'.png',Buffer.from(await (await fetch(img().src)).arrayBuffer()));
   }
   const previousTheme=img().src;
-  diagramThemes[2].click();diagramThemes[3].click();await ready(previousTheme);
-  assert(colorPixels(palette[3])>500,'连续切换模板保留最后的图表配色');
+  diagramThemes[3].click();diagramThemes[4].click();await ready(previousTheme);
+  assert(colorPixels(palette[4])>500,'连续切换模板保留最后的图表配色');
   await closeModal(root(),'关闭流程图');await wait(()=>!root(),'流程图关闭');
   const mixed=['# 讨论记录','','~~~mermaid','sequenceDiagram',' 小林->>小雨: 明天开会吗？',' 小雨-->>小林: 好的','~~~','','~~~mermaid','not-a-graph','~~~','','会议结束。'].join('\n');
   editor.setValue(mixed);await wait(()=>editor.getValue()===mixed,'混合图表笔记');

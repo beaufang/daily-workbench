@@ -35,18 +35,26 @@ const preview=()=>q<HTMLImageElement>('.wb-share-preview');
 const type=(field:HTMLInputElement|HTMLTextAreaElement,value:string)=>{field.value=value;field.dispatchEvent(new Event('input',{bubbles:true}));};
 function setup(){
   const privacy=new Set<(enabled:boolean)=>void>();
+  const cssListeners=new Set<()=>void>();
   const save=vi.fn(async()=>{}),createBinary=vi.fn(async(_path:string,_bytes:ArrayBuffer)=>{}),saveLocalStorage=vi.fn();
   const plugin={
-    app:{loadLocalStorage:()=>null,saveLocalStorage,fileManager:{getAvailablePathForAttachment:async(name:string)=>name}},
+    app:{
+      loadLocalStorage:()=>null,saveLocalStorage,
+      fileManager:{getAvailablePathForAttachment:async(name:string)=>name},
+      workspace:{
+        on:(name:string,cb:()=>void)=>{if(name==='css-change')cssListeners.add(cb);return {name,cb};},
+        offref:(ref:{cb?:()=>void})=>{if(ref?.cb)cssListeners.delete(ref.cb);},
+      },
+    },
     data:{allowed:()=>true,createBinary},workbench:{isDaily:()=>true},settings:{shareAuthor:''},
     t:(key:Parameters<typeof msg>[1])=>msg('zh',key),save,markOnboardingShared:vi.fn(),
     onRecordPrivacy:(listener:(enabled:boolean)=>void)=>{privacy.add(listener);return ()=>privacy.delete(listener);},
   } as unknown as HomePlugin;
-  return {plugin,privacy,save,createBinary,saveLocalStorage};
+  return {plugin,privacy,cssListeners,save,createBinary,saveLocalStorage};
 }
 
 it('renders single-select styles with stable thumbnails, a persisted preference and the same control states',()=>{
-  const {plugin,privacy,saveLocalStorage}=setup();
+  const {plugin,privacy,cssListeners,saveLocalStorage}=setup();
   openShare(plugin,'Note.md','# 标题\n\n正文',{title:'标题'});
   const root=q('.wb-share');
   expect(document.querySelector('.wb-share-modal')).not.toBeNull();
@@ -54,16 +62,34 @@ it('renders single-select styles with stable thumbnails, a persisted preference 
   expect(q('.wb-share-status').getAttribute('role')).toBe('status');
   expect(q<HTMLTextAreaElement>('.wb-share-field textarea').value).toBe('标题');
   const choices=all('.wb-share-theme');
-  expect(choices.map(b=>b.getAttribute('aria-label'))).toEqual(themes.map(theme=>theme.name));
-  expect(choices.map(b=>b.getAttribute('aria-pressed'))).toEqual(['true','false','false','false','false','false']);
+  expect(choices.map(b=>b.getAttribute('aria-label'))).toEqual(['跟随主题',...themes.map(theme=>theme.name)]);
+  expect(choices.map(b=>b.getAttribute('aria-pressed'))).toEqual(['false','true','false','false','false','false','false']);
   const canvases=choices.map(b=>b.querySelector('canvas'));
-  expect(canvases.every(canvas=>canvas?.width===400&&canvas.height===200)).toBe(true);
+  expect(canvases[0]?.width===600&&canvases[0].height===158).toBe(true);
+  expect(canvases.slice(1).every(canvas=>canvas?.width===400&&canvas.height===200)).toBe(true);
   const first=preview().src;
   expect(first).toMatch(/^blob:page-/);
-  choices[3].click();
-  expect(choices.map(b=>b.getAttribute('aria-pressed'))).toEqual(['false','false','false','true','false','false']);
+  choices[0].click();
+  expect(choices.map(b=>b.getAttribute('aria-pressed'))).toEqual(['true','false','false','false','false','false','false']);
+  expect(saveLocalStorage).toHaveBeenCalledWith('daily-workbench:share-style','obsidian');
+  const obsidianLight=preview().src;
+  expect(obsidianLight).not.toBe(first);
+  document.body.classList.add('theme-dark');
+  document.body.style.setProperty('--background-primary','#1b1f27');
+  document.body.style.setProperty('--text-normal','#e6edf3');
+  document.body.style.setProperty('--interactive-accent','#58a6ff');
+  try{
+    for(const listener of cssListeners)listener();
+    expect(preview().src).not.toBe(obsidianLight);
+  }finally{
+    document.body.classList.remove('theme-dark');
+    document.body.style.removeProperty('--background-primary');
+    document.body.style.removeProperty('--text-normal');
+    document.body.style.removeProperty('--interactive-accent');
+  }
+  choices[4].click();
+  expect(choices.map(b=>b.getAttribute('aria-pressed'))).toEqual(['false','false','false','false','true','false','false']);
   expect(saveLocalStorage).toHaveBeenCalledWith('daily-workbench:share-style',themes[3].id);
-  expect(preview().src).not.toBe(first);
   expect(URL.revokeObjectURL).toHaveBeenCalledWith(first);
   expect(choices.map(b=>b.querySelector('canvas'))).toEqual(canvases);
   expect(q('.wb-share-status').textContent).toBe('PNG · 1600 × 2000');
@@ -73,6 +99,7 @@ it('renders single-select styles with stable thumbnails, a persisted preference 
   for(const listener of privacy)listener(true);
   expect(document.querySelector('.wb-share')).toBeNull();
   expect(privacy.size).toBe(0);
+  expect(cssListeners.size).toBe(0);
 });
 
 it('relayouts debounced input for the optional reflection and title while keeping focus and the typed text',async()=>{

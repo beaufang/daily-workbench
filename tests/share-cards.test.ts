@@ -4,6 +4,7 @@ import { buildNoteAnnotationDigest } from '../src/note-annotations';
 import type { RecordEntry } from '../src/record-service';
 import { defaultSettings } from '../src/settings';
 import { themes } from '../src/share/art';
+import { obsidianFallbackTheme } from '../src/share/obsidian-theme';
 import {
  COLLECTION_SHARE_LIMIT,
  buildAnnotationDeckShareCard,
@@ -75,7 +76,7 @@ describe('7A 三类新分享图构建与渲染', () => {
    expect(spec.blocks.some(b => b.kind === 'metrics')).toBe(true);
    expect(spec.blocks.some(b => b.kind === 'visual')).toBe(true);
    expect(spec.blocks.some(b => b.runs.some(r => r.text.includes('专注投入：')))).toBe(true);
-   for (const theme of themes) for (const { height } of formats) {
+   for (const theme of [...themes, obsidianFallbackTheme(false), obsidianFallbackTheme(true)]) for (const { height } of formats) {
     const pages = paginate(spec.title, spec.blocks, theme, height, fontMeasure, new Map(), { headerLabel: spec.headerLabel });
     expect(pages.length).toBeGreaterThanOrEqual(1);
     const { ctx, texts } = mockCtx();

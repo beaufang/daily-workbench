@@ -146,6 +146,49 @@ function rule(c:CanvasRenderingContext2D,x:number,y:number,width:number,color:st
 }
 
 const chromeRenderers:Record<ChromeStyle,ChromeRenderer>={
+ obsidian:{
+  backdrop(c,theme,height){
+   const w=WIDTH-theme.margin-theme.right;
+   rule(c,theme.margin,138,w,theme.rule,1.5);
+   rule(c,theme.margin,height-152,w,theme.rule,1.5);
+   rounded(c,theme.margin,88,34,10,5);
+   c.fillStyle=theme.accent;
+   c.fill();
+  },
+  header({c,theme,height,margin,full,annotationLabel,first,end,roomBelow,short,signature,number,metaFont,label,text}){
+   text(annotationLabel||(short?'摘   录':'随   笔'),margin+48,93,metaFont,theme.ink);
+   text(theme.dark?'OBSIDIAN · DARK':'OBSIDIAN',WIDTH-margin,93,label,theme.muted,'right');
+   if(short&&first.y>340){
+    text('“',margin-8,first.y-10,'168px Georgia,serif',alphaColor(theme.accent,.36));
+    if(roomBelow>100){
+     rounded(c,margin,end+60,96,4,2);
+     c.fillStyle=theme.accent;
+     c.fill();
+    }
+   }
+   if(signature)text(signature,margin,height-100,metaFont,theme.muted,'left',full-280);
+   if(number)text(number,WIDTH-margin,height-100,label,theme.accent,'right',240);
+  },
+  divider(c,theme,y,margin,full){
+   rule(c,margin,y,full,theme.rule);
+   rounded(c,WIDTH/2-28,y-2,56,4,2);
+   c.fillStyle=theme.accent;
+   c.fill();
+  },
+  section(c,theme,num,x,center,indent,label,text){
+   text(num,x,center,label,theme.accent,'left',indent*.46);
+   rounded(c,x+indent*.54,center-1.5,indent*.24,3,1.5);
+   c.fillStyle=theme.accent;
+   c.fill();
+  },
+  sample(c,theme){
+   rule(c,116,120,1368,theme.rule,6);
+   rule(c,116,690,1368,theme.rule,6);
+   rounded(c,116,256,28,288,14);
+   c.fillStyle=theme.accent;
+   c.fill();
+  }
+ },
  journal:{
   backdrop(c,theme,height){
    const w=WIDTH-theme.margin-theme.right;
@@ -301,6 +344,39 @@ const chromeRenderers:Record<ChromeStyle,ChromeRenderer>={
 
 export function specimen(c:CanvasRenderingContext2D,theme:Theme){
  c.save();
+ if(theme.chrome==='obsidian'&&c.canvas.width/Math.max(1,c.canvas.height)>2.4){
+  const W=1600,H=420;
+  c.scale(c.canvas.width/W,c.canvas.height/H);
+  drawBackdropSpec(c,theme.backdrop,W,H);
+  rounded(c,18,18,W-36,H-36,28);
+  c.strokeStyle=theme.surfaceBorder;
+  c.lineWidth=4;
+  c.stroke();
+  rounded(c,72,94,20,232,10);
+  c.fillStyle=theme.accent;
+  c.fill();
+  c.textAlign='left';
+  c.textBaseline='middle';
+  c.font=theme.titleWeight+' 104px '+theme.display;
+  c.fillStyle=theme.ink;
+  c.fillText(theme.name,132,174,820);
+  c.font='500 50px '+sans;
+  c.fillStyle=theme.muted;
+  c.fillText(theme.dark?'当前 Obsidian 深色主题':'当前 Obsidian 浅色主题',134,274,860);
+  const swatchY=166,swatchSize=88,gap=24,rightX=W-88;
+  const swatches=[theme.codeBg,theme.wash,theme.accent];
+  swatches.forEach((fill,idx)=>{
+   const sx=rightX-(swatches.length-idx)*swatchSize-(swatches.length-1-idx)*gap;
+   rounded(c,sx,swatchY,swatchSize,swatchSize,22);
+   c.fillStyle=fill;
+   c.fill();
+   c.strokeStyle=theme.surfaceBorder;
+   c.lineWidth=4;
+   c.stroke();
+  });
+  c.restore();
+  return;
+ }
  c.scale(c.canvas.width/WIDTH,c.canvas.height/800);
  drawBackdropSpec(c,theme.backdrop,WIDTH,800);
  chromeRenderers[theme.chrome].sample(c,theme);
@@ -308,7 +384,7 @@ export function specimen(c:CanvasRenderingContext2D,theme:Theme){
  c.textAlign=center?'center':'left';c.textBaseline='middle';
  c.font=theme.titleWeight+' 218px '+theme.display;
  c.fillStyle=theme.ink;
- c.fillText(theme.name,center?800:theme.margin,center?442:theme.chrome==='twilight'?310:402,1100);
+ c.fillText(theme.name,center?800:theme.chrome==='obsidian'?184:theme.margin,center?442:theme.chrome==='twilight'?310:402,1100);
  c.restore();
 }
 

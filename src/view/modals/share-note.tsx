@@ -1,8 +1,9 @@
-import { MarkdownView, Modal, Notice, Platform, TFile } from 'obsidian';
+import { MarkdownView, Modal, Notice, Platform, TFile, type EventRef } from 'obsidian';
 import { createRef, render, type RefCallback, type RefObject } from 'preact';
 import { useCallback } from 'preact/hooks';
 import type HomePlugin from '../../main';
 import { preferredTheme, themes, type Theme } from '../../share/art';
+import { resolveObsidianShareTheme, themeRenderKey } from '../../share/obsidian-theme';
 import type { CustomShareSpec } from '../../share/cards';
 import { shareContent, type ShareOptions } from '../../share/content';
 import { externalImages, imageByteLimit, loadExternalImages } from '../../share/images';
@@ -81,7 +82,7 @@ export function openCustomShare(plugin:HomePlugin,spec:CustomShareSpec){
 type Remote={hidden:true}|{hidden:false;loading:boolean;failed:boolean;count:number};
 
 interface ShareView {
-  theme:Theme;height:number;typeScale:number;pages:Page[];index:number;
+  theme:Theme;themeOptions:readonly Theme[];height:number;typeScale:number;pages:Page[];index:number;
   file?:File;url:string;shareable:boolean;sharePages:number;
   stale:boolean;failed:boolean;diagramFailed:number;status:string;
   busy:boolean;savingAuthor:boolean;remote:Remote;author:string;
@@ -113,9 +114,10 @@ interface ShareHost {
   readonly download:()=>void;
 }
 
-function ThemeThumb({theme}:{theme:Theme}){
-  const ref=useCallback((el:HTMLCanvasElement|null)=>{if(el)specimen(el.getContext('2d')!,theme);},[theme]);
-  return <canvas width={400} height={200} ref={ref}>{theme.name}</canvas>;
+function ThemeThumb({theme,wide}:{theme:Theme;wide?:boolean}){
+  const renderKey=themeRenderKey(theme);
+  const ref=useCallback((el:HTMLCanvasElement|null)=>{if(el)specimen(el.getContext('2d')!,theme);},[theme,renderKey]);
+  return <canvas width={wide?600:400} height={wide?158:200} ref={ref}>{theme.name}</canvas>;
 }
 
 const remoteHint=(remote:Remote)=>remote.hidden?''
@@ -154,8 +156,11 @@ function ShareDialog({host}:{host:ShareHost}){
     </div>
     <div class="wb-share-label">图片样式</div>
     <div class="wb-share-options wb-share-themes">
-     {themes.map(option=><button type="button" key={option.id} class="wb-share-theme" aria-label={option.name} aria-pressed={option===v.theme}
-      disabled={v.busy} onClick={act(()=>host.pick({theme:option}))}><ThemeThumb theme={option}/></button>)}
+     {v.themeOptions.map(option=>{
+      const wide=option.id==='obsidian';
+      return <button type="button" key={option.id} class={'wb-share-theme'+(wide?' is-wide':'')} aria-label={option.name} aria-pressed={option.id===v.theme.id}
+       disabled={v.busy} onClick={act(()=>host.pick({theme:option}))}><ThemeThumb theme={option} wide={wide}/></button>;
+     })}
     </div>
     <div class="wb-share-label">图片比例</div>
     <div class="wb-share-options">
@@ -215,6 +220,7 @@ class ShareModal extends Modal implements ShareHost {
   readonly reflectionField=createRef<HTMLInputElement>();
   private images=new Map<string,HTMLCanvasElement>();
   private unsubscribe?:()=>void;
+  private cssChangeRef?:EventRef;
   private url='';
   private refreshTimer?:number;
   private closed=false;
@@ -240,7 +246,11 @@ class ShareModal extends Modal implements ShareHost {
   ){
     super(plugin.app);
     this.sources=source.blocks.flatMap(block=>block.kind==='mermaid'?[block.source]:[]);
-    this.view={theme:preferredTheme(plugin.app.loadLocalStorage(styleKey)),height:formats[0].height,typeScale:1,pages:[],index:0,
+    const savedStyle:unknown=plugin.app.loadLocalStorage(styleKey);
+    const initialObsidian=resolveObsidianShareTheme(this.contentEl.ownerDocument);
+    const initialOptions:readonly Theme[]=[initialObsidian,...themes];
+    const initialTheme=savedStyle==='obsidian'?initialObsidian:preferredTheme(savedStyle);
+    this.view={theme:initialTheme,themeOptions:initialOptions,height:formats[0].height,typeScale:1,pages:[],index:0,
      url:'',shareable:false,sharePages:0,stale:false,failed:false,diagramFailed:0,status:'',busy:false,savingAuthor:false,remote:{hidden:true},author:plugin.settings.shareAuthor};
   }
 
@@ -251,11 +261,15 @@ class ShareModal extends Modal implements ShareHost {
     this.contentEl.classList.add('wb-share');
     this.modalEl.addEventListener('keydown',this.onKey);
     this.unsubscribe=this.plugin.onRecordPrivacy(enabled=>{if(enabled&&(this.recordSensitive||this.plugin.workbench.isDaily(this.path)))this.close();});
+    this.cssChangeRef=this.app.workspace?.on?.('css-change',this.onCssChange);
+    this.syncHostTheme(false);
     render('正在排版…',this.contentEl);
     void this.load().catch(()=>{if(!this.closed)render('图片生成失败，请尝试分享较短的选区。',this.contentEl);});
   }
   onClose(){
     this.closed=true;this.detail?.close();window.clearTimeout(this.refreshTimer);this.unsubscribe?.();
+    if(this.cssChangeRef)this.app.workspace?.offref?.(this.cssChangeRef);
+    this.cssChangeRef=undefined;
     this.modalEl.removeEventListener('keydown',this.onKey);
     if(this.url)URL.revokeObjectURL(this.url);
     this.images.clear();render(null,this.contentEl);
@@ -509,17 +523,37 @@ class ShareModal extends Modal implements ShareHost {
     }
     this.paint();
   }
+  private readonly onCssChange=()=>{
+    this.syncHostTheme(true);
+  };
+  private syncHostTheme(relayout:boolean){
+    if(this.closed)return;
+    const prevKey=themeRenderKey(this.view.themeOptions[0]);
+    const nextObsidian=resolveObsidianShareTheme(this.contentEl.ownerDocument);
+    const nextKey=themeRenderKey(nextObsidian);
+    if(prevKey===nextKey)return;
+    this.view.themeOptions=[nextObsidian,...themes];
+    if(this.view.theme.id==='obsidian'){
+      this.view.theme=nextObsidian;
+      if(relayout&&this.brush){
+        void this.layout();
+        return;
+      }
+    }
+    if(relayout&&this.brush)this.paint();
+  }
   private async layout(){
     window.clearTimeout(this.refreshTimer);
     const v=this.view,current=++this.revision;
     this.batch=[];
-    if(this.sources.length&&this.diagramKey!==v.theme.id){
+    const nextDiagramKey=themeRenderKey(v.theme);
+    if(this.sources.length&&this.diagramKey!==nextDiagramKey){
       Object.assign(v,{file:undefined,stale:true,status:'正在绘制 Mermaid 图…'});
       this.paint();
       const cancelled=()=>this.closed||current!==this.revision;
       const rendered=await renderDiagrams(this.sources,v.theme,this.contentEl.ownerDocument,this.app,this.path,cancelled);
       if(cancelled())return;
-      this.diagrams=rendered;this.diagramKey=v.theme.id;
+      this.diagrams=rendered;this.diagramKey=nextDiagramKey;
     }
     const reflection=this.reflectionField.current?.value.trim();
     const blocks=reflection?[...this.source.blocks,{kind:'quote' as const,runs:[{text:reflection}]}]:this.source.blocks;
